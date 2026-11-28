@@ -220,7 +220,9 @@ class AppContainer(val application: Application) {
             runCatching { SyncPendingMutationsWorker.cancel(application) }
             runCatching { cookieJar.clearAll() }
             clearTransientUserData()
+            runSuspendCatching { serverConfigStore.setBiometricLockEnabled(false) }
             runSuspendCatching { serverConfigStore.setLastAuthenticatedPrincipal(null) }
+            resetLockState()
         }
     }
 

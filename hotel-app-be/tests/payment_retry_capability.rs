@@ -572,4 +572,91 @@ mod postgres_tests {
             "an unknown link must get the same generic answer: {result:?}"
         );
     }
+
+    #[tokio::test]
+    async fn postgres_consumed_capability_expires_after_grace_and_terminal_payment() {
+        let Some(pool) = pool().await else {
+            return;
+        };
+        let suffix = unique_suffix(9);
+        let (guest_id, booking_id) = seed_booking(&pool, suffix, 9).await;
+        let token = format!("{suffix:064x}");
+
+        let capability = PaymentRetryRepository::create(
+            &pool,
+            booking_id,
+            None,
+            &token_hash(&token),
+            Utc::now() + Duration::hours(2),
+        )
+        .await
+        .expect("create");
+
+        let payment_id: i64 = sqlx::query_scalar(
+            "INSERT INTO payments (booking_id, amount, payment_method, status) \
+             VALUES ($1, 100, 'bank_transfer', 'pending') RETURNING id",
+        )
+        .bind(booking_id)
+        .fetch_one(&pool)
+        .await
+        .expect("seed payment");
+
+        let mut tx = pool.begin().await.expect("begin");
+        PaymentRetryRepository::consume_tx(&mut tx, capability.id, payment_id)
+            .await
+            .expect("consume");
+        tx.commit().await.expect("commit");
+
+        // Exceed CONSUMED_EXPIRY_GRACE_HOURS (2h) -> consumed token must no longer resolve.
+        sqlx::query(
+            "UPDATE payment_retry_capabilities \
+             SET expires_at = CURRENT_TIMESTAMP - INTERVAL '4 hours' WHERE id = $1",
+        )
+        .bind(capability.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let expired =
+            hotel_app_be::modules::payment_retry::service::resolve_capability(&pool, &token).await;
+        assert!(
+            expired.is_err(),
+            "consumed capability well past expiry must be rejected: {expired:?}"
+        );
+
+        // Inside CONSUMED_EXPIRY_GRACE_HOURS (2h past expiry): still resolves while pending,
+        // then rejects once the replacement payment reaches terminal status.
+        sqlx::query(
+            "UPDATE payment_retry_capabilities \
+             SET expires_at = CURRENT_TIMESTAMP - INTERVAL '30 minutes' WHERE id = $1",
+        )
+        .bind(capability.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let in_grace_pending =
+            hotel_app_be::modules::payment_retry::service::resolve_capability(&pool, &token).await;
+        assert!(
+            in_grace_pending.is_ok(),
+            "consumed capability inside grace window with open replacement must still resolve: {in_grace_pending:?}"
+        );
+
+        sqlx::query("UPDATE payments SET status = 'completed' WHERE id = $1")
+            .bind(payment_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let terminal =
+            hotel_app_be::modules::payment_retry::service::resolve_capability(&pool, &token).await;
+        cleanup(&pool, guest_id, booking_id).await;
+        assert!(
+            matches!(
+                terminal,
+                Err(hotel_app_be::core::error::ApiError::NotFound(_))
+            ),
+            "consumed capability past expiry whose replacement payment is terminal must be rejected: {terminal:?}"
+        );
+    }
 }

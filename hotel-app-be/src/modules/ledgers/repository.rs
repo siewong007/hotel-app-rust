@@ -583,6 +583,11 @@ pub async fn update_customer_ledger(
             "Cannot modify a voided or reversal ledger entry".to_string(),
         ));
     }
+    if has_active_reversal_tx(&mut tx, ledger_id).await? {
+        return Err(ApiError::BadRequest(
+            "Cannot modify a ledger entry that has an active reversal".to_string(),
+        ));
+    }
 
     if request.status.as_deref() == Some("void") {
         return Err(ApiError::BadRequest(
@@ -910,18 +915,26 @@ pub async fn delete_customer_ledger(
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
 
-    let ledger_row =
-        sqlx::query("SELECT status, paid_amount FROM customer_ledgers WHERE id = $1 FOR UPDATE")
-            .bind(ledger_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|e| ApiError::Database(e.to_string()))?;
+    let ledger_row = sqlx::query(
+        "SELECT status, paid_amount, COALESCE(is_reversal, false) AS is_reversal \
+         FROM customer_ledgers WHERE id = $1 FOR UPDATE",
+    )
+    .bind(ledger_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| ApiError::Database(e.to_string()))?;
 
     match ledger_row {
         None => return Err(ApiError::NotFound("Customer ledger not found".to_string())),
         Some(row) => {
             let status: String = row.try_get("status").unwrap_or_default();
             let paid_amount = get_decimal(&row, "paid_amount");
+            let is_reversal: bool = row.try_get("is_reversal").unwrap_or(false);
+            if is_reversal {
+                return Err(ApiError::BadRequest(
+                    "Cannot delete a reversal ledger entry".to_string(),
+                ));
+            }
             if status == "paid" {
                 return Err(ApiError::BadRequest(
                     "Cannot delete a paid ledger entry".to_string(),
@@ -931,6 +944,11 @@ pub async fn delete_customer_ledger(
                 return Err(ApiError::BadRequest(
                     "Cannot delete a ledger with partial payments. Mark it as voided instead."
                         .to_string(),
+                ));
+            }
+            if has_active_reversal_tx(&mut tx, ledger_id).await? {
+                return Err(ApiError::BadRequest(
+                    "Cannot delete a ledger entry that has an active reversal".to_string(),
                 ));
             }
         }
@@ -970,6 +988,8 @@ struct LockedLedger {
     paid_amount: Decimal,
     status: String,
     is_voided: bool,
+    is_reversal: bool,
+    has_active_reversal: bool,
 }
 
 #[derive(Debug)]
@@ -1194,12 +1214,31 @@ fn batch_storage_key(raw_key: &str) -> String {
     key
 }
 
+async fn has_active_reversal_tx(
+    tx: &mut DbTransaction<'_>,
+    ledger_id: i64,
+) -> Result<bool, ApiError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM customer_ledgers \
+         WHERE original_transaction_id = $1 \
+           AND COALESCE(is_reversal, FALSE) = TRUE \
+           AND void_at IS NULL \
+           AND status <> 'void')",
+    )
+    .bind(ledger_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(ApiError::from)
+}
+
 async fn lock_ledger_for_payment_tx(
     tx: &mut DbTransaction<'_>,
     ledger_id: i64,
 ) -> Result<LockedLedger, ApiError> {
     let sql = format!(
-        "SELECT id, company_name, amount, paid_amount, status, void_at FROM customer_ledgers WHERE id = {} FOR UPDATE",
+        "SELECT id, company_name, amount, paid_amount, status, void_at, \
+         COALESCE(is_reversal, FALSE) AS is_reversal \
+         FROM customer_ledgers WHERE id = {} FOR UPDATE",
         crate::param!(1),
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(&*sql))
@@ -1208,6 +1247,9 @@ async fn lock_ledger_for_payment_tx(
         .await
         .map_err(ApiError::from)?
         .ok_or_else(|| ApiError::NotFound("Customer ledger not found".to_string()))?;
+
+    let is_reversal: bool = row.try_get("is_reversal").map_err(ApiError::from)?;
+    let has_active_reversal = has_active_reversal_tx(tx, ledger_id).await?;
 
     Ok(LockedLedger {
         id: row.try_get("id").map_err(ApiError::from)?,
@@ -1219,6 +1261,8 @@ async fn lock_ledger_for_payment_tx(
             .try_get::<Option<chrono::DateTime<chrono::Utc>>, _>("void_at")
             .map_err(ApiError::from)?
             .is_some(),
+        is_reversal,
+        has_active_reversal,
     })
 }
 
@@ -1226,6 +1270,11 @@ fn ensure_payable(ledger: &LockedLedger) -> Result<(), ApiError> {
     if ledger.status == "void" || ledger.is_voided {
         return Err(ApiError::BadRequest(
             "Cannot record payment for a voided ledger".to_string(),
+        ));
+    }
+    if ledger.is_reversal || ledger.has_active_reversal {
+        return Err(ApiError::BadRequest(
+            "Cannot record payment for a reversal or reversed ledger".to_string(),
         ));
     }
     if !matches!(ledger.status.as_str(), "pending" | "partial" | "overdue")
@@ -1902,7 +1951,8 @@ pub async fn void_ledger(
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
 
     let existing_row = sqlx::query(
-        "SELECT void_at IS NOT NULL AS is_voided, paid_amount FROM customer_ledgers WHERE id = $1 FOR UPDATE",
+        "SELECT void_at IS NOT NULL AS is_voided, paid_amount, COALESCE(is_reversal, false) AS is_reversal \
+         FROM customer_ledgers WHERE id = $1 FOR UPDATE",
     )
     .bind(ledger_id)
     .fetch_optional(&mut *tx)
@@ -1918,11 +1968,22 @@ pub async fn void_ledger(
     if is_voided {
         return Err(ApiError::BadRequest("Ledger is already voided".to_string()));
     }
+    let is_reversal: bool = row.try_get("is_reversal").unwrap_or(false);
+    if is_reversal {
+        return Err(ApiError::BadRequest(
+            "Cannot void a reversal ledger entry".to_string(),
+        ));
+    }
 
     let paid_amount = get_decimal(&row, "paid_amount");
     if paid_amount > Decimal::ZERO {
         return Err(ApiError::BadRequest(
             "Cannot void a ledger with a paid_amount greater than zero; collected payments cannot be voided away".to_string(),
+        ));
+    }
+    if has_active_reversal_tx(&mut tx, ledger_id).await? {
+        return Err(ApiError::BadRequest(
+            "Cannot void a ledger entry that has an active reversal".to_string(),
         ));
     }
 

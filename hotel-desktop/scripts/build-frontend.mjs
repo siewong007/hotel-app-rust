@@ -25,13 +25,14 @@ const requiredOutputs = [
   join(frontendRoot, 'dist', 'salim-inn', 'index.html'),
 ];
 const rawExecPath = process.env.npm_execpath;
-if (rawExecPath && /["&|<>^%]/.test(rawExecPath)) {
+if (rawExecPath && (/["&|<>^%]/.test(rawExecPath) || /[\r\n\0]/.test(rawExecPath))) {
   console.error('Refusing unsafe npm_execpath value.');
   process.exit(1);
 }
-const bunExecPath = rawExecPath && /bun(?:\.exe)?$/i.test(rawExecPath)
-  ? rawExecPath
-  : 'bun';
+const bunExecPath =
+  rawExecPath && /bun(?:\.exe)?$/i.test(rawExecPath) && existsSync(rawExecPath)
+    ? rawExecPath
+    : 'bun';
 const buildCommand = [bunExecPath, 'run', 'build:tauri'];
 
 const inputs = [

@@ -19,12 +19,13 @@ const DashboardRouter: React.FC = () => {
 
   const fallbackPath = useMemo(() => {
     if (isAdminOrSuper || isExec || isEmployee) return null;
+    if (!user) return null;
     // Non-guest operational roles (e.g. support_readonly, housekeeper, staff)
     // normalize to `user_type === 'admin'` and must never be routed to
     // /guest-portal, which rejects staff back to `/` and triggers a full-page
     // reload loop. Land them on their first allowed staff route, or `/profile`
     // when no sidebar route is permitted.
-    if (user?.user_type === 'admin') {
+    if (user.user_type === 'admin') {
       const firstAllowed = navigationRouteDefinitions.find(
         (route) =>
           route.id !== 'dashboard' &&
@@ -33,7 +34,7 @@ const DashboardRouter: React.FC = () => {
       return firstAllowed?.path ?? '/profile';
     }
     return '/guest-portal';
-  }, [isAdminOrSuper, isExec, isEmployee, user?.user_type, hasPermission, hasRole, getRoutePolicy]);
+  }, [isAdminOrSuper, isExec, isEmployee, user, hasPermission, hasRole, getRoutePolicy]);
 
   useEffect(() => {
     if (fallbackPath) {

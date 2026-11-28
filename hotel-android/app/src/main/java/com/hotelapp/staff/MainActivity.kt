@@ -136,20 +136,14 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-                container.lastBackgroundedElapsedMs = SystemClock.elapsedRealtime()
-            }
-
             LifecycleEventEffect(Lifecycle.Event.ON_START) {
                 if (isConfigLoaded &&
                     authState is AuthState.Authenticated &&
                     !isSigningOutFromLock &&
                     serverConfig.biometricLockEnabled &&
                     hasUnlockedInProcess &&
-                    container.lastBackgroundedElapsedMs > 0L &&
-                    SystemClock.elapsedRealtime() - container.lastBackgroundedElapsedMs >= LOCK_IDLE_THRESHOLD_MS
+                    isAppLocked
                 ) {
-                    container.setAppLocked(true)
                     promptUnlock()
                 }
             }
@@ -166,7 +160,8 @@ class MainActivity : FragmentActivity() {
             }
 
             LaunchedEffect(isConfigLoaded, effectiveLocked, authState, serverConfig.biometricLockEnabled) {
-                val shouldSecureWindow = !isConfigLoaded ||
+                val shouldSecureWindow = !BuildConfig.DEBUG ||
+                    !isConfigLoaded ||
                     effectiveLocked ||
                     authState !is AuthState.Unauthenticated
                 if (shouldSecureWindow) {
@@ -195,7 +190,7 @@ class MainActivity : FragmentActivity() {
                         !isConfigLoaded || authState is AuthState.Checking -> {
                             Surface(modifier = Modifier.fillMaxSize()) {}
                         }
-                        needsColdLock -> {
+                        authState is AuthState.Authenticated && effectiveLocked -> {
                             BiometricLockOverlay(
                                 hotelName = serverConfig.hotelName,
                                 errorMessage = lockError,
@@ -210,22 +205,38 @@ class MainActivity : FragmentActivity() {
                                 windowWidthSizeClass = windowSizeClass.widthSizeClass,
                                 pendingDeepLink = pendingDeepLink,
                                 onConsumeDeepLink = { _pendingDeepLink.value = null },
-                                deferDeepLinks = effectiveLocked,
+                                deferDeepLinks = false,
                             )
-                            if (authState is AuthState.Authenticated && effectiveLocked) {
-                                BiometricLockOverlay(
-                                    hotelName = serverConfig.hotelName,
-                                    errorMessage = lockError,
-                                    isSigningOut = isSigningOutFromLock,
-                                    onUnlockClick = { promptUnlock() },
-                                    onSignOut = signOutFromLock,
-                                )
-                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val container = (application as? HotelStaffApp)?.container ?: return
+        if (shouldLockAppOnResume(
+                isConfigLoaded = container.serverConfigStore.isLoaded.value,
+                isAuthenticated = container.sessionManager.authState.value is AuthState.Authenticated,
+                biometricLockEnabled = container.serverConfigStore.config.value.biometricLockEnabled,
+                hasUnlockedInProcess = container.hasUnlockedInProcess.value,
+                lastBackgroundedElapsedMs = container.lastBackgroundedElapsedMs,
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+                idleThresholdMs = LOCK_IDLE_THRESHOLD_MS,
+            )
+        ) {
+            container.setAppLocked(true)
+        }
+    }
+
+    override fun onStop() {
+        val container = (application as? HotelStaffApp)?.container
+        if (container != null) {
+            container.lastBackgroundedElapsedMs = SystemClock.elapsedRealtime()
+        }
+        super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -252,3 +263,18 @@ class MainActivity : FragmentActivity() {
         private const val LOCK_IDLE_THRESHOLD_MS = 30_000L
     }
 }
+
+internal fun shouldLockAppOnResume(
+    isConfigLoaded: Boolean,
+    isAuthenticated: Boolean,
+    biometricLockEnabled: Boolean,
+    hasUnlockedInProcess: Boolean,
+    lastBackgroundedElapsedMs: Long,
+    nowElapsedMs: Long,
+    idleThresholdMs: Long = 30_000L,
+): Boolean = isConfigLoaded &&
+    isAuthenticated &&
+    biometricLockEnabled &&
+    hasUnlockedInProcess &&
+    lastBackgroundedElapsedMs > 0L &&
+    nowElapsedMs - lastBackgroundedElapsedMs >= idleThresholdMs

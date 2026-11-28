@@ -4,6 +4,9 @@
 //! (patch 0029). Also covers group dates following their rooms and the
 //! "room too small" quote error. Opt-in through `DATABASE_URL`; every fixture
 //! is deleted afterwards.
+
+#![allow(clippy::unwrap_used)]
+
 use chrono::{Duration, NaiveDate};
 use hotel_app_be::core::error::ApiError;
 use hotel_app_be::modules::booking_groups::repository::BookingGroupRepository;

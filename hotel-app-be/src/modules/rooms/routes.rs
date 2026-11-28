@@ -123,7 +123,12 @@ async fn update_room(
     path: Path<i64>,
     Json(input): Json<models::RoomUpdateInput>,
 ) -> Result<Json<models::Room>, ApiError> {
-    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+    let required_perm = if input.price_per_night.is_some() {
+        "rooms:manage"
+    } else {
+        "rooms:update"
+    };
+    let user_id = require_permission_helper(&pool, &headers, required_perm).await?;
     handlers::update_room_handler(State(pool), user_id, path, Json(input)).await
 }
 
@@ -317,15 +322,15 @@ async fn get_rooms_with_occupancy(
 }
 
 // ==================== Bulk room-type prices ====================
-// `rooms:update` is held by admin and reception; `rooms:manage` (manager)
-// implies it via check_permission.
+// Restricted to `rooms:manage` (manager / admin) so housekeeping (`rooms:update`
+// for cleaning state transitions) cannot inspect or alter rate pricing.
 
 async fn bulk_price_preview(
     State(pool): State<DbPool>,
     headers: HeaderMap,
     Json(input): Json<bulk_prices::BulkPriceRequest>,
 ) -> Result<Json<bulk_prices::BulkPricePreview>, ApiError> {
-    require_permission_helper(&pool, &headers, "rooms:update").await?;
+    require_permission_helper(&pool, &headers, "rooms:manage").await?;
     Ok(Json(bulk_prices::preview(&pool, &input).await?))
 }
 
@@ -334,7 +339,7 @@ async fn bulk_price_update(
     headers: HeaderMap,
     Json(input): Json<bulk_prices::BulkPriceRequest>,
 ) -> Result<Json<bulk_prices::BulkPriceResult>, ApiError> {
-    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+    let user_id = require_permission_helper(&pool, &headers, "rooms:manage").await?;
     Ok(Json(bulk_prices::apply(&pool, user_id, &input).await?))
 }
 
@@ -348,7 +353,7 @@ async fn bulk_price_revert(
     headers: HeaderMap,
     Json(input): Json<BulkRevertInput>,
 ) -> Result<Json<bulk_prices::LastBulkPriceChange>, ApiError> {
-    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+    let user_id = require_permission_helper(&pool, &headers, "rooms:manage").await?;
     Ok(Json(
         bulk_prices::revert_last(&pool, user_id, &input.reason).await?,
     ))
@@ -358,6 +363,6 @@ async fn bulk_price_last(
     State(pool): State<DbPool>,
     headers: HeaderMap,
 ) -> Result<Json<Option<bulk_prices::LastBulkPriceChange>>, ApiError> {
-    require_permission_helper(&pool, &headers, "rooms:update").await?;
+    require_permission_helper(&pool, &headers, "rooms:manage").await?;
     Ok(Json(bulk_prices::last_change(&pool).await?))
 }

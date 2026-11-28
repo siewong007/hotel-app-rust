@@ -325,8 +325,9 @@ impl GuestRelationsRepository {
             "#
         );
 
-        let page_size = page_size.max(1);
-        let offset = (page.max(1) - 1) * page_size;
+        let page_size = page_size.clamp(1, 100);
+        let page = page.clamp(1, 100_000);
+        let offset = (page - 1).saturating_mul(page_size);
         let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(&*count_sql))
             .bind(guest_id)
             .bind(viewer_user_id)
@@ -1178,8 +1179,9 @@ impl GuestRelationsRepository {
             "#
         );
 
-        let page_size = page_size.max(1);
-        let offset = (page.max(1) - 1) * page_size;
+        let page_size = page_size.clamp(1, 100);
+        let page = page.clamp(1, 100_000);
+        let offset = (page - 1).saturating_mul(page_size);
         let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(&*count_sql))
             .bind(viewer_user_id)
             .bind(include_private)

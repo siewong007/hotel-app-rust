@@ -19,6 +19,7 @@ use crate::modules::profile::service::{location_from_timezone, mask_ip_address};
 use crate::modules::rbac::repository::RbacRepository;
 use crate::modules::rbac::service::{
     ensure_actor_can_manage_roles_until, ensure_actor_can_manage_user,
+    ensure_actor_can_manage_user_until,
 };
 use crate::services::audit::AuditLog;
 use crate::utils::pagination::normalize_pagination;
@@ -133,15 +134,19 @@ pub async fn update_user(
         .validate()
         .map_err(|e| ApiError::BadRequest(e.to_string()))?;
 
-    let existing = UserRepository::find_by_id(pool, user_id)
-        .await?
-        .ok_or_else(|| ApiError::NotFound("User not found".to_string()))?;
-    ensure_actor_can_manage_user(pool, admin_user_id, user_id).await?;
-
-    if admin_user_id == user_id && input.is_active == Some(false) {
+    if admin_user_id == user_id {
         return Err(ApiError::BadRequest(
-            "Cannot deactivate your own user account".to_string(),
+            "Use profile settings to update your own account".to_string(),
         ));
+    }
+
+    let existing = staff_target(pool, admin_user_id, user_id).await?;
+    if input.password.is_some()
+        || input.email.is_some()
+        || input.username.is_some()
+        || input.is_active == Some(true)
+    {
+        ensure_actor_can_manage_user_until(pool, admin_user_id, user_id).await?;
     }
 
     if UserRepository::username_or_email_exists_for_other(
@@ -260,10 +265,7 @@ pub async fn delete_user(pool: &DbPool, admin_user_id: i64, user_id: i64) -> Res
         ));
     }
 
-    if !UserRepository::exists(pool, user_id).await? {
-        return Err(ApiError::NotFound("User not found".to_string()));
-    }
-    ensure_actor_can_manage_user(pool, admin_user_id, user_id).await?;
+    staff_target(pool, admin_user_id, user_id).await?;
 
     // Revoke first so a failure to delete cannot leave a known-compromised
     // session usable while the administrator retries the operation.
@@ -376,6 +378,7 @@ pub async fn reactivate_user(
     user_id: i64,
 ) -> Result<UserResponse, ApiError> {
     let target = staff_target(pool, admin_user_id, user_id).await?;
+    ensure_actor_can_manage_user_until(pool, admin_user_id, user_id).await?;
     if target.is_active {
         return Err(ApiError::BadRequest("User is already active".to_string()));
     }
@@ -594,6 +597,7 @@ pub async fn resend_invite(
     user_id: i64,
 ) -> Result<InviteUserResponse, ApiError> {
     let target = staff_target(pool, admin_user_id, user_id).await?;
+    ensure_actor_can_manage_user_until(pool, admin_user_id, user_id).await?;
     if !UserRepository::invitation_pending(pool, user_id).await? {
         return Err(ApiError::BadRequest(
             "This account has already accepted its invitation".to_string(),

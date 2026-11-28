@@ -63,7 +63,7 @@ describe('UsersService', () => {
 
   describe('updatePassword', () => {
     it('posts the password payload as json to profile/password', async () => {
-      const input = { current_password: 'old', new_password: 'newpass1' };
+      const input = { current_password: 'old', new_password: 'newpass1', totp_code: '123456' };
       post.mockReturnValue(Promise.resolve(undefined));
 
       await UsersService.updatePassword(input);

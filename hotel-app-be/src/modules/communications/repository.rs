@@ -384,6 +384,8 @@ impl CommunicationsRepository {
         page: i64,
         page_size: i64,
     ) -> Result<(Vec<EmailSuppression>, i64), ApiError> {
+        let page = page.clamp(1, 100_000);
+        let page_size = page_size.clamp(1, 100);
         let total: i64 = query_scalar("SELECT COUNT(*) FROM email_suppressions")
             .fetch_one(pool)
             .await
@@ -392,7 +394,7 @@ impl CommunicationsRepository {
         .replace("{COLS}", SUPPRESSION_COLUMNS);
         let rows = query(sqlx::AssertSqlSafe(&*sql))
             .bind(page_size)
-            .bind((page - 1) * page_size)
+            .bind((page - 1).saturating_mul(page_size))
             .fetch_all(pool)
             .await
             .map_err(ApiError::from)?;
@@ -584,6 +586,8 @@ impl CommunicationsRepository {
         .await
         .map_err(ApiError::from)?;
 
+        let page = page.clamp(1, 100_000);
+        let page_size = page_size.clamp(1, 100);
         let sql = r#"
                 SELECT {COLS} FROM email_campaigns
                 WHERE ($1 IS NULL OR status = $1)
@@ -596,7 +600,7 @@ impl CommunicationsRepository {
             .bind(&status)
             .bind(&campaign_type)
             .bind(page_size)
-            .bind((page - 1) * page_size)
+            .bind((page - 1).saturating_mul(page_size))
             .fetch_all(pool)
             .await
             .map_err(ApiError::from)?;
@@ -750,6 +754,8 @@ impl CommunicationsRepository {
         page: i64,
         page_size: i64,
     ) -> Result<(Vec<EmailDelivery>, i64), ApiError> {
+        let page = page.clamp(1, 100_000);
+        let page_size = page_size.clamp(1, 100);
         let total: i64 =
             query_scalar("SELECT COUNT(*) FROM email_deliveries WHERE campaign_id = $1")
                 .bind(campaign_id)
@@ -761,7 +767,7 @@ impl CommunicationsRepository {
         let rows = query(sqlx::AssertSqlSafe(&*sql))
             .bind(campaign_id)
             .bind(page_size)
-            .bind((page - 1) * page_size)
+            .bind((page - 1).saturating_mul(page_size))
             .fetch_all(pool)
             .await
             .map_err(ApiError::from)?;
@@ -888,8 +894,14 @@ impl CommunicationsRepository {
         .await
         .map_err(ApiError::from)?;
 
+        const DELIVERY_LIST_COLUMNS: &str = r#"
+            id, campaign_id, kind, guest_id, topic, recipient_email, subject,
+            ''::text AS body_html, NULL::text AS body_text, voucher_id, status,
+            attempts, max_attempts, next_attempt_at, lease_owner, lease_expires_at,
+            provider_message_id, idempotency_key, last_error, sent_at, created_at, updated_at
+        "#;
         let page_sql = format!(
-            "SELECT {DELIVERY_COLUMNS} FROM email_deliveries              WHERE (cardinality($1::text[]) = 0 OR kind = ANY($1))                AND ($2::text IS NULL OR status = $2)              ORDER BY id DESC LIMIT $3 OFFSET $4"
+            "SELECT {DELIVERY_LIST_COLUMNS} FROM email_deliveries WHERE (cardinality($1::text[]) = 0 OR kind = ANY($1)) AND ($2::text IS NULL OR status = $2) ORDER BY id DESC LIMIT $3 OFFSET $4"
         );
         let rows = query(sqlx::AssertSqlSafe(&*page_sql))
             .bind(kinds)

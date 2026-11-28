@@ -14,7 +14,7 @@ const HelpArticlePage = lazyRoute(
 function HelpArticleRoute() {
   const { slug } = Route.useParams();
   return (
-    <ProtectedRoute routeId="help">
+    <ProtectedRoute routeId="help" requiresPolicy>
       <AnimatedRoute animationType="fade">
         <ComponentErrorBoundary>
           <Suspense fallback={<LogoLoader variant="page" />}>

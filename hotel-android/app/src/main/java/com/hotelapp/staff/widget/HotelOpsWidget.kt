@@ -47,11 +47,34 @@ class HotelOpsWidget : GlanceAppWidget() {
 
     private suspend fun loadSnapshot(context: Context): OpsWidgetSnapshot {
         val app = context.applicationContext as? HotelStaffApp ?: return OpsWidgetSnapshot()
+        app.container.serverConfigStore.loadInitial()
+        val config = app.container.serverConfigStore.config.value
+        if (config.biometricLockEnabled) {
+            return redactWidgetSnapshotForLock(
+                snapshot = OpsWidgetSnapshot(hotelName = config.hotelName, isAuthenticated = false),
+                biometricLockEnabled = true,
+                fallbackHotelName = config.hotelName,
+            )
+        }
         val raw = app.container.localStore.getCache(OpsWidgetSnapshot.CACHE_KEY)?.payloadJson ?: return OpsWidgetSnapshot()
         return runCatching {
             HotelJson.decodeFromString(OpsWidgetSnapshot.serializer(), raw)
         }.getOrDefault(OpsWidgetSnapshot())
     }
+}
+
+internal fun redactWidgetSnapshotForLock(
+    snapshot: OpsWidgetSnapshot,
+    biometricLockEnabled: Boolean,
+    fallbackHotelName: String = snapshot.hotelName,
+): OpsWidgetSnapshot = if (biometricLockEnabled) {
+    OpsWidgetSnapshot(
+        hotelName = fallbackHotelName,
+        occupancyPercent = "—",
+        isAuthenticated = false,
+    )
+} else {
+    snapshot
 }
 
 @Composable

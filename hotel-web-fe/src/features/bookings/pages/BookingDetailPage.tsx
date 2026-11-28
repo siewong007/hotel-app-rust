@@ -37,11 +37,12 @@ const BookingDetailPage: React.FC<BookingDetailPageProps> = ({ bookingId }) => {
   const { t } = useTranslation('bookings');
   const navigate = useNavigate();
   const isAdmin = hasPermission('bookings:update') || hasPermission('bookings:manage');
+  const isValidBookingId = /^\d+$/.test(String(bookingId).trim());
 
-  const bookingQuery = useBooking(bookingId);
-  const roomsQuery = useRooms();
+  const bookingQuery = useBooking(bookingId, isValidBookingId);
+  const roomsQuery = useRooms(isValidBookingId);
   const [pageError, setPageError] = useState<string | null>(null);
-  const booking = bookingQuery.data;
+  const booking = isValidBookingId ? bookingQuery.data : undefined;
 
   const { callbacks, dialogs } = useBookingActions({
     rooms: roomsQuery.data ?? [],
@@ -82,9 +83,9 @@ const BookingDetailPage: React.FC<BookingDetailPageProps> = ({ bookingId }) => {
         </Alert>
       )}
 
-      {bookingQuery.isPending ? (
+      {isValidBookingId && bookingQuery.isPending ? (
         <LogoLoader variant="page" />
-      ) : bookingQuery.error || !booking ? (
+      ) : !isValidBookingId || bookingQuery.error || !booking ? (
         <EmptyState
           title={t('details.notFoundTitle')}
           description={

@@ -13,6 +13,7 @@ vi.mock('../../../api/client', () => ({
 
 vi.mock('../../guest-portal/api/portalTokenStore', () => ({
   getPortalToken: () => getPortalToken(),
+  getValidPortalToken: () => getPortalToken(),
 }));
 
 import { PortalPromotionsApi } from './portalPromotionsApi';

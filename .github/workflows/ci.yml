@@ -464,7 +464,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@46817827a5bfabe028bf34e1cce71fd40e2ff697 # 1.95.0
         with:
-          components: rustfmt
+          components: clippy, rustfmt
 
       - name: Cargo fmt
         run: cargo fmt --check
@@ -506,6 +506,9 @@ jobs:
 
       - name: Cargo check
         run: cargo check
+
+      - name: Cargo clippy
+        run: cargo clippy -- -D warnings
 
       # The desktop crate has real unit tests (postmaster.pid parsing, pgdata
       # build-identity classification, patch-catalog validation). psql-spawning

@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 //! Hotel Management Backend Library
 //!
 //! This crate provides the core functionality for the hotel management system.

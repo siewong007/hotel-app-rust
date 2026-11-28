@@ -7,6 +7,8 @@
 //! sub-band (994_0xx / 994_1xx / 994_2xx) and a band-scoped `country`
 //! sentinel so the suite runs in parallel without cross-test matches.
 
+#![allow(clippy::unwrap_used)]
+
 mod postgres_tests {
     use hotel_app_be::modules::communications::models::CampaignInput;
     use hotel_app_be::modules::communications::repository::CommunicationsRepository as CommsRepo;
@@ -403,6 +405,71 @@ mod postgres_tests {
                 .await
                 .is_err()
         );
+
+        cleanup(&pool, BASE).await;
+    }
+
+    #[tokio::test]
+    async fn oversized_segment_rule_trees_are_rejected() {
+        const BASE: i64 = 994_300;
+        let Some(pool) = pg_pool().await else {
+            return;
+        };
+        cleanup(&pool, BASE).await;
+
+        let simple_condition = json!({ "field": "country", "operator": "eq", "value": "MY" });
+        let too_many_groups: Vec<_> = (0..11)
+            .map(|_| json!({ "combinator": "and", "conditions": [simple_condition] }))
+            .collect();
+        let err_groups = segments_service::create_segment(
+            &pool,
+            ACTOR,
+            SegmentInput {
+                name: format!("Seg994 too many groups {BASE}"),
+                description: None,
+                rules: json!({ "combinator": "or", "groups": too_many_groups }),
+                is_active: Some(true),
+            },
+            None,
+            None,
+        )
+        .await;
+        assert!(err_groups.is_err(), ">10 rule groups must be rejected");
+
+        let too_many_conditions: Vec<_> = (0..21).map(|_| simple_condition.clone()).collect();
+        let err_conditions = segments_service::preview_rules(
+            &pool,
+            SegmentPreviewInput {
+                rules: json!({
+                    "combinator": "and",
+                    "groups": [{ "combinator": "and", "conditions": too_many_conditions }]
+                }),
+            },
+        )
+        .await;
+        assert!(err_conditions.is_err(), ">20 conditions must be rejected");
+
+        let too_many_in_values: Vec<String> = (0..101).map(|i| format!("V{i}")).collect();
+        let err_in = segments_service::create_segment(
+            &pool,
+            ACTOR,
+            SegmentInput {
+                name: format!("Seg994 too many in {BASE}"),
+                description: None,
+                rules: json!({
+                    "combinator": "and",
+                    "groups": [{
+                        "combinator": "and",
+                        "conditions": [{ "field": "country", "operator": "in", "value": too_many_in_values }]
+                    }]
+                }),
+                is_active: Some(true),
+            },
+            None,
+            None,
+        )
+        .await;
+        assert!(err_in.is_err(), ">100 `in` list values must be rejected");
 
         cleanup(&pool, BASE).await;
     }

@@ -178,8 +178,10 @@ pub async fn follow_ups_handler(
     Query(query): Query<FollowUpQueueQuery>,
 ) -> Result<Json<FollowUpQueueResponse>, ApiError> {
     let actor_id = require_permission_helper(&pool, &headers, "guests:read").await?;
-    let page = query.page.unwrap_or(1);
-    let page_size = query.page_size.unwrap_or(20);
+    let pagination =
+        crate::utils::pagination::normalize_pagination(query.page, query.page_size, 20, 100);
+    let page = pagination.page.clamp(1, 100_000);
+    let page_size = pagination.page_size;
     let (total, data) = service::list_follow_ups(
         &pool,
         actor_id,

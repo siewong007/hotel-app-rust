@@ -69,6 +69,26 @@ impl GuestPortalRepository {
     /// Whether any active login-capable account is bound to `guest_id`,
     /// covering legacy `users.guest_id`, multi-guest `user_guests` links,
     /// password credentials, and Google-linked identities.
+    pub async fn guest_has_locked_ekyc_identity(
+        pool: &DbPool,
+        guest_id: i64,
+    ) -> Result<bool, ApiError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS ( \
+                SELECT 1 FROM ekyc_verifications \
+                WHERE guest_id = $1 \
+                  AND status IN ( \
+                      'submitted', 'pending', 'automated_review', 'pending_manual_review', \
+                      'escalated', 'in_review', 'under_review', 'in_progress', 'approved', 'verified' \
+                  ) \
+             )",
+        )
+        .bind(guest_id)
+        .fetch_one(pool)
+        .await
+        .map_err(ApiError::from)
+    }
+
     pub async fn guest_has_active_account(pool: &DbPool, guest_id: i64) -> Result<bool, ApiError> {
         sqlx::query_scalar(
             "SELECT EXISTS ( \
@@ -239,12 +259,10 @@ impl GuestPortalRepository {
             "last_name",
             &guest_update.last_name,
         );
-        if let Some(email) = &guest_update.email {
-            if email.is_empty() {
-                query_parts.push("email = NULL".to_string());
-            } else {
-                push_update(&mut query_parts, &mut values, "email", &guest_update.email);
-            }
+        if let Some(email) = &guest_update.email
+            && !email.trim().is_empty()
+        {
+            push_update(&mut query_parts, &mut values, "email", &guest_update.email);
         }
         push_update(&mut query_parts, &mut values, "phone", &guest_update.phone);
         push_update(

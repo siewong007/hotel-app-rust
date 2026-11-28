@@ -344,9 +344,6 @@ pub fn normalize_status(status: &str) -> String {
 pub fn validate_transition(from: &str, to: &str, action: &str) -> Result<(), ApiError> {
     let from = normalize_status(from);
     let to = normalize_status(to);
-    if from == to {
-        return Ok(());
-    }
 
     if matches!(from.as_str(), "expired" | "void") {
         return Err(ApiError::Conflict(
@@ -358,6 +355,10 @@ pub fn validate_transition(from: &str, to: &str, action: &str) -> Result<(), Api
         return Err(ApiError::Conflict(
             "Final eKYC decisions require a controlled manual override".to_string(),
         ));
+    }
+
+    if from == to {
+        return Ok(());
     }
 
     let allowed = match action {
@@ -617,12 +618,20 @@ pub fn differences_for_record(record: &EkycVerification) -> Vec<EkycFieldCompari
         record.full_name.clone(),
         json_string(ocr, "full_name"),
     );
-    push_comparison(
-        &mut comparisons,
-        "date_of_birth",
-        record.date_of_birth.map(|date| date.to_string()),
-        json_string(ocr, "date_of_birth"),
-    );
+    let submitted_dob = record.date_of_birth.map(|date| date.to_string());
+    let extracted_dob = json_string(ocr, "date_of_birth");
+    if submitted_dob.is_some() || extracted_dob.is_some() {
+        let matches = submitted_dob
+            .as_deref()
+            .zip(extracted_dob.as_deref())
+            .is_some_and(|(left, right)| left.eq_ignore_ascii_case(right));
+        comparisons.push(EkycFieldComparison {
+            field: "date_of_birth".to_string(),
+            submitted_value: submitted_dob.map(|_| "****-**-**".to_string()),
+            extracted_value: extracted_dob.map(|_| "****-**-**".to_string()),
+            matches,
+        });
+    }
     push_comparison(
         &mut comparisons,
         "id_number",

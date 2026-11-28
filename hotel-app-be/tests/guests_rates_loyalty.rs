@@ -27,6 +27,8 @@
 //! cleanup -- the closest available equivalent to a fixed ID for tables the
 //! service itself must be the one to insert into.
 
+#![allow(clippy::unwrap_used)]
+
 mod postgres_tests {
     use axum::Json;
     use axum::extract::{Extension, Path, State};

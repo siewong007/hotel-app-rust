@@ -13,6 +13,7 @@ vi.mock('../../../api/client', () => ({
 
 vi.mock('../api/portalTokenStore', () => ({
   getPortalToken: () => getPortalToken(),
+  getValidPortalToken: () => getPortalToken(),
 }));
 
 import { GuestBookingApi, PublicBookingApi } from './api';

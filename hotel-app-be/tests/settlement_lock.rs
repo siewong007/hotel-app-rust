@@ -7,6 +7,8 @@
 //! Requires `DATABASE_URL` (PostgreSQL); skips gracefully without it.
 //! Fixture IDs live in the 971_0xx block (grepped: unused elsewhere).
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::core::error::ApiError;
 use hotel_app_be::models::{RecordPaymentRequest, UpdatePaymentRequest};
 use hotel_app_be::modules::bookings::queries::{GET_BOOKING_BY_ID_QUERY, GET_BOOKINGS_BASE_QUERY};

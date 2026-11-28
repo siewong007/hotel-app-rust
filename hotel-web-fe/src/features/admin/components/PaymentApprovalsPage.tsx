@@ -648,6 +648,8 @@ const PaymentApprovalsPage: React.FC = () => {
           {receiptPreview ? (
             <Box
               component="iframe"
+              sandbox="allow-same-origin"
+              referrerPolicy="no-referrer"
               title={t('paymentApprovals.receiptPreview.iframeTitle', { ref: receiptPreview.bookingNumber })}
               src={receiptPreview.url}
               sx={{ border: 0, display: 'block', width: '100%', height: '100%' }}

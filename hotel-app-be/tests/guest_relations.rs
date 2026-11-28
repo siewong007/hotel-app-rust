@@ -24,6 +24,8 @@
 //!
 //! All tests skip gracefully when `DATABASE_URL` is unset.
 
+#![allow(clippy::unwrap_used)]
+
 use axum::{
     Router,
     body::{Body, to_bytes},

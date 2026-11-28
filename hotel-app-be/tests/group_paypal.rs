@@ -3,6 +3,9 @@
 //! points `PAYPAL_API_BASE` at an in-process mock before config initialises.
 //! Rows are committed (the service owns its transactions) and hard-deleted at
 //! the end.
+
+#![allow(clippy::unwrap_used)]
+
 use axum::{Json, Router, extract::Path, routing::post};
 use hotel_app_be::core::error::ApiError;
 use hotel_app_be::modules::payments::service::{

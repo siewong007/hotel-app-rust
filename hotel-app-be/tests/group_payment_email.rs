@@ -3,6 +3,9 @@
 //! `DATABASE_URL`; rows are committed by the services and hard-deleted after.
 //! The recipient is an example.com address and nothing is sent: the email is
 //! only queued in `email_deliveries`.
+
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::modules::payments::service as payments;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 

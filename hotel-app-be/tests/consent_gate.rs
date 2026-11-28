@@ -9,6 +9,8 @@
 //! This suite pins the exact database facts the worker branch now relies on,
 //! against live PostgreSQL. Skipped without `DATABASE_URL`.
 
+#![allow(clippy::unwrap_used)]
+
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 

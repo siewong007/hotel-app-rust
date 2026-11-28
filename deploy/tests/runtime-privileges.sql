@@ -118,24 +118,64 @@ DO $$ BEGIN
             RAISE;
         END IF;
     END;
-    -- Setting app.allow_audit_mutation as hotel_app must still fail the owner check.
+    -- Setting app.allow_audit_mutation as hotel_app must still fail at ACL or trigger guard.
     SET LOCAL app.allow_audit_mutation = 'on';
     BEGIN
         UPDATE public.audit_logs SET action = action WHERE id = 929990002;
         RAISE EXCEPTION 'runtime role updated audit_logs with app.allow_audit_mutation=on';
-    EXCEPTION WHEN raise_exception THEN
-        IF SQLERRM <> 'audit_logs is append-only: UPDATE and DELETE are forbidden' THEN
+    EXCEPTION WHEN raise_exception OR insufficient_privilege THEN
+        IF SQLERRM = 'runtime role updated audit_logs with app.allow_audit_mutation=on' THEN
             RAISE;
         END IF;
     END;
     BEGIN
         DELETE FROM public.audit_logs WHERE id = 929990002;
         RAISE EXCEPTION 'runtime role deleted audit_logs with app.allow_audit_mutation=on';
-    EXCEPTION WHEN raise_exception THEN
-        IF SQLERRM <> 'audit_logs is append-only: UPDATE and DELETE are forbidden' THEN
+    EXCEPTION WHEN raise_exception OR insufficient_privilege THEN
+        IF SQLERRM = 'runtime role deleted audit_logs with app.allow_audit_mutation=on' THEN
             RAISE;
         END IF;
     END;
+    BEGIN
+        UPDATE public.audit_logs_2098_02 SET action = action WHERE id = 929990002;
+        RAISE EXCEPTION 'runtime role updated audit partition directly';
+    EXCEPTION WHEN raise_exception OR insufficient_privilege THEN
+        IF SQLERRM = 'runtime role updated audit partition directly' THEN
+            RAISE;
+        END IF;
+    END;
+    BEGIN
+        DELETE FROM public.audit_logs_2098_02 WHERE id = 929990002;
+        RAISE EXCEPTION 'runtime role deleted audit partition directly';
+    EXCEPTION WHEN raise_exception OR insufficient_privilege THEN
+        IF SQLERRM = 'runtime role deleted audit partition directly' THEN
+            RAISE;
+        END IF;
+    END;
+    BEGIN
+        DELETE FROM public.audit_logs_default;
+        RAISE EXCEPTION 'runtime role deleted audit_logs_default directly';
+    EXCEPTION WHEN raise_exception OR insufficient_privilege THEN
+        IF SQLERRM = 'runtime role deleted audit_logs_default directly' THEN
+            RAISE;
+        END IF;
+    END;
+    BEGIN
+        PERFORM public.transfer_import_ddl('public', 'audit_logs', 'triggers_off', NULL);
+        RAISE EXCEPTION 'helper unexpectedly disabled triggers on audit_logs';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    PERFORM public.transfer_import_ddl('public', 'booking_groups', 'triggers_off', NULL);
+    PERFORM public.transfer_import_ddl('public', 'booking_groups', 'triggers_on', NULL);
+    SET LOCAL TimeZone = 'Asia/Kuala_Lumpur';
+    PERFORM public.maintain_audit_partition(DATE '2098-03-01');
+    SET LOCAL TimeZone = 'UTC';
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_class
+        WHERE relname = 'audit_logs_2098_03' AND relnamespace = 'public'::regnamespace
+          AND pg_catalog.pg_get_expr(relpartbound, oid, true) LIKE '%2098-03-01 00:00:00+00%'
+    ) THEN
+        RAISE EXCEPTION 'maintain_audit_partition failed to create UTC-aligned partition under Asia/Kuala_Lumpur';
+    END IF;
     RESET app.allow_audit_mutation;
 END $$;
 ROLLBACK;

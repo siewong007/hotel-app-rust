@@ -71,7 +71,7 @@ pub fn plan_group_action(
     let mut skipped = Vec::new();
     for (id, status) in rooms {
         let s = status.as_str();
-        if s == "voided" {
+        if matches!(s, "voided" | "comp_void") {
             continue;
         }
         let take = match action {
@@ -264,10 +264,6 @@ async fn run_checkout(
 
     // Preflight: the same balance/deposit guard the per-room checkout applies,
     // for every room, before any room is touched.
-    let checkout_input = BookingUpdateInput {
-        status: Some("checked_out".to_string()),
-        ..Default::default()
-    };
     for id in &targets {
         let booking = booking_service::fetch_booking_by_id(pool, *id).await?;
         let billable_total =
@@ -277,13 +273,18 @@ async fn run_checkout(
             .await?
             .map(|s| s.billable_total())
             .unwrap_or(booking.total_amount);
+        let has_company_billing = booking.company_id.is_some()
+            || booking
+                .company_name
+                .as_deref()
+                .is_some_and(|name| !name.trim().is_empty());
         super::lifecycle::ensure_checkout_balance_resolved(
             pool,
             *id,
             &booking,
-            &checkout_input,
             "checked_out",
             billable_total,
+            has_company_billing,
         )
         .await
         .map_err(|e| match e {
@@ -338,8 +339,8 @@ pub async fn reactivate_group(
     let group_id = group_id_for(pool, booking_id).await?;
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     BookingGroupRepository::lock_tx(&mut tx, group_id).await?;
-    let rooms: Vec<(i64, String, i64, chrono::NaiveDate, chrono::NaiveDate)> = sqlx::query_as(
-        "SELECT id, COALESCE(status, 'pending'), room_id, check_in_date, check_out_date \
+    let rooms: Vec<(i64, String, bool, i64, chrono::NaiveDate, chrono::NaiveDate)> = sqlx::query_as(
+        "SELECT id, COALESCE(status, 'pending'), COALESCE(is_complimentary, false), room_id, check_in_date, check_out_date \
          FROM bookings WHERE booking_group_id = $1 ORDER BY id FOR UPDATE",
     )
     .bind(group_id)
@@ -351,7 +352,16 @@ pub async fn reactivate_group(
             "Only a fully cancelled group can be reactivated.".to_string(),
         ));
     }
-    for (id, _, room_id, check_in, check_out) in &rooms {
+    if rooms
+        .iter()
+        .any(|(_, _, is_complimentary, ..)| *is_complimentary)
+    {
+        return Err(ApiError::BadRequest(
+            "Complimentary bookings cannot be reactivated; create a new booking from the guest's credits instead."
+                .to_string(),
+        ));
+    }
+    for (id, _, _, room_id, check_in, check_out) in &rooms {
         let conflict: bool = sqlx::query_scalar(
             r#"
             SELECT EXISTS (
@@ -377,18 +387,31 @@ pub async fn reactivate_group(
         }
     }
     let ids: Vec<i64> = rooms.iter().map(|(id, ..)| *id).collect();
-    for (id, _, room_id, _, _) in &rooms {
+    for (id, _, _, room_id, _, _) in &rooms {
         let target_status: String = sqlx::query_scalar(
             r#"
             SELECT CASE
                 WHEN (
-                    SELECT bh.previous_status
-                    FROM booking_history bh
-                    WHERE bh.booking_id = b.id
-                      AND bh.new_status = 'voided'
-                    ORDER BY bh.created_at DESC
-                    LIMIT 1
-                ) IN ('pending_payment', 'pending', 'pending_confirmation')
+                    (
+                        SELECT bh.previous_status
+                        FROM booking_history bh
+                        WHERE bh.booking_id = b.id
+                          AND bh.new_status = 'voided'
+                        ORDER BY bh.created_at DESC
+                        LIMIT 1
+                    ) IN ('pending_payment', 'pending', 'pending_confirmation')
+                    OR (
+                        NOT COALESCE(b.is_complimentary, false)
+                        AND EXISTS (
+                            SELECT 1 FROM payments p
+                            WHERE p.booking_id = b.id
+                              AND (
+                                  p.status = 'refunded'
+                                  OR (p.payment_type = 'refund' AND COALESCE(p.notes, '') LIKE 'Room charge refunded%')
+                              )
+                        )
+                    )
+                )
                 AND NOT EXISTS (
                     SELECT 1 FROM payments p
                     WHERE p.booking_id = b.id

@@ -715,6 +715,35 @@ async fn auto_checkin(
     handlers::auto_checkin_by_token(State(pool), Path(token)).await
 }
 
+async fn token_group_paypal_create_order_header(
+    State(pool): State<DbPool>,
+    Extension(limiters): Extension<RateLimiters>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Json<models::TokenPaymentRequest>,
+) -> Result<Json<models::PaypalCreateOrderResponse>, ApiError> {
+    let token = require_payment_booking_token(&limiters, &headers, peer_addr, None).await?;
+    handlers::token_group_paypal_create_order(
+        State(pool),
+        ConnectInfo(peer_addr),
+        headers,
+        Path(token),
+        body,
+    )
+    .await
+}
+
+async fn token_group_paypal_capture_header(
+    State(pool): State<DbPool>,
+    Extension(limiters): Extension<RateLimiters>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Json<models::PaypalCaptureRequest>,
+) -> Result<Json<models::PaymentActionResponse>, ApiError> {
+    let token = require_payment_booking_token(&limiters, &headers, peer_addr, None).await?;
+    handlers::token_group_paypal_capture(State(pool), Path(token), body).await
+}
+
 #[cfg(test)]
 mod portal_token_shape_tests {
     use super::ensure_plausible_portal_token;
@@ -815,33 +844,4 @@ mod portal_token_shape_tests {
             super::PaymentConfigCredential::BookingAccessToken(token)
         );
     }
-}
-
-async fn token_group_paypal_create_order_header(
-    State(pool): State<DbPool>,
-    Extension(limiters): Extension<RateLimiters>,
-    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-    body: Json<models::TokenPaymentRequest>,
-) -> Result<Json<models::PaypalCreateOrderResponse>, ApiError> {
-    let token = require_payment_booking_token(&limiters, &headers, peer_addr, None).await?;
-    handlers::token_group_paypal_create_order(
-        State(pool),
-        ConnectInfo(peer_addr),
-        headers,
-        Path(token),
-        body,
-    )
-    .await
-}
-
-async fn token_group_paypal_capture_header(
-    State(pool): State<DbPool>,
-    Extension(limiters): Extension<RateLimiters>,
-    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-    body: Json<models::PaypalCaptureRequest>,
-) -> Result<Json<models::PaymentActionResponse>, ApiError> {
-    let token = require_payment_booking_token(&limiters, &headers, peer_addr, None).await?;
-    handlers::token_group_paypal_capture(State(pool), Path(token), body).await
 }

@@ -160,7 +160,7 @@ fn row_date(row: &DbRow, col: &str) -> NaiveDate {
     row.try_get::<String, _>(col)
         .ok()
         .and_then(|value| NaiveDate::parse_from_str(&value, "%Y-%m-%d").ok())
-        .unwrap_or_else(|| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap())
+        .unwrap_or_else(|| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN))
 }
 
 fn decimal_to_f64(value: Decimal) -> f64 {

@@ -5,6 +5,8 @@
 //! masking, unread math, pagination, and param validation against live
 //! PostgreSQL. Skipped without `DATABASE_URL`.
 
+#![allow(clippy::unwrap_used)]
+
 use axum::{
     Json,
     extract::{Query, State},

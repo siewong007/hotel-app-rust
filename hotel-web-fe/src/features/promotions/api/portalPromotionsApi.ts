@@ -1,6 +1,7 @@
 import { api } from '../../../api/client';
 import { SKIP_API_NOTIFICATION_HEADER } from '../../../utils/apiNotifications';
-import { getPortalToken } from '../../guest-portal/api/portalTokenStore';
+import { storage } from '../../../utils/storage';
+import { getValidPortalToken } from '../../guest-portal/api/portalTokenStore';
 import { t } from '../../../i18n';
 import type {
   ClaimPromotionInput,
@@ -12,7 +13,8 @@ import type {
 } from '../types';
 
 function authHeaders(token?: string): Record<string, string> {
-  const portalToken = token ?? getPortalToken();
+  const ownerId = storage.getItem<{ id?: string | number }>('user')?.id ?? null;
+  const portalToken = token ?? getValidPortalToken(ownerId);
   if (!portalToken) {
     throw new Error(t('api.unauthorized', undefined, 'errors'));
   }

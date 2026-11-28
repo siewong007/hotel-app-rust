@@ -33,7 +33,8 @@ vi.mock('../utils/documentLocation', () => ({
 // APIError is re-implemented here (not imported from the real module) so that
 // `error instanceof APIError` inside AuthContext.tsx checks against the SAME
 // class the test constructs instances of below.
-vi.mock('../api/client', () => {
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
   class APIError extends Error {
     statusCode?: number;
     details?: unknown;
@@ -46,6 +47,7 @@ vi.mock('../api/client', () => {
   }
   return {
     api: { post: (...args: unknown[]) => mocks.apiPost(...args) },
+    clearStoredAuth: actual.clearStoredAuth,
     refreshAccessToken: (...args: unknown[]) => mocks.refreshAccessToken(...args),
     trackPendingLogout: (...args: unknown[]) => mocks.trackPendingLogout(...args),
     APIError,
@@ -79,6 +81,11 @@ vi.mock('../api/users.service', () => ({
 import { APIError } from '../api/client';
 import { buildKyHttpError } from '../api/testSupport/httpError';
 import { isTwoFactorEnrollmentRequired } from '../features/auth/twoFactorEnrollment';
+import { getPortalToken, setPortalToken } from '../features/guest-portal/api/portalTokenStore';
+import {
+  getBookingAccessToken,
+  setBookingAccessToken,
+} from '../features/guest-portal/api/bookingAccessTokenStore';
 import { storage } from '../utils/storage';
 import { AuthProvider, useAuth } from './AuthContext';
 
@@ -338,6 +345,29 @@ describe('AuthContext', () => {
 
       expect(result.current.isAuthenticated).toBe(true);
       expect(localStorage.getItem('cmdRecents')).toBeNull();
+    });
+
+    it('clears previous portal, booking-access, and notification tokens when applying a new session', async () => {
+      mocks.refreshAccessToken.mockResolvedValue(null);
+      stubPasskeyAssertion();
+      passkeyResponses();
+
+      const { wrapper } = createWrapper();
+      const { result } = renderHook(() => useAuth(), { wrapper });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+      window.sessionStorage.clear();
+      setPortalToken('stale-portal-token', '2999-01-01T00:00:00Z', '101');
+      setBookingAccessToken('stale-booking-token');
+      localStorage.setItem('notificationHistory', JSON.stringify({ guest: [{ id: 1 }] }));
+
+      await act(async () => {
+        await result.current.loginWithPasskey('clerk');
+      });
+
+      expect(getPortalToken()).toBeNull();
+      expect(getBookingAccessToken()).toBeNull();
+      expect(localStorage.getItem('notificationHistory')).toBeNull();
     });
 
     it('authenticates and reports whether this is a first login', async () => {

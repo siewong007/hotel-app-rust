@@ -633,9 +633,31 @@ async fn apply_group_voucher(
             Err(other) => return Err(other),
         }
     }
-    let voucher = voucher.ok_or_else(|| {
+    let mut voucher = voucher.ok_or_else(|| {
         ApiError::Conflict("This voucher is not eligible for the selected stay".to_string())
     })?;
+    let eligible_subtotal: Decimal = rooms
+        .iter()
+        .filter(|room| eligible_types.contains(&room.quote.room_type_id))
+        .map(|room| room.quote.subtotal)
+        .sum();
+    if eligible_subtotal < group_subtotal {
+        voucher = Repository::eligible_voucher(
+            pool,
+            voucher_id,
+            VoucherEligibilityQuery {
+                guest_id,
+                room_type_id: eligible_types[0],
+                check_in: stay.check_in_date,
+                check_out: stay.check_out_date,
+                nights: (stay.check_out_date - stay.check_in_date).num_days(),
+                subtotal: eligible_subtotal,
+                currency: &currency,
+                booking_channel_id,
+            },
+        )
+        .await?;
+    }
     let payable: Vec<Vec<Decimal>> = rooms
         .iter()
         .map(|room| {
@@ -1381,7 +1403,7 @@ async fn confirmation_for(
 async fn payable_total(pool: &DbPool, group_id: i64) -> Result<Decimal, ApiError> {
     let total: Decimal = sqlx::query_scalar(
         "SELECT COALESCE(SUM(total_amount + COALESCE(tourism_tax_amount, 0) + COALESCE(extra_bed_charge, 0)), 0) \
-         FROM bookings WHERE booking_group_id = $1 AND status <> 'voided'",
+         FROM bookings WHERE booking_group_id = $1 AND status NOT IN ('voided', 'comp_void')",
     )
     .bind(group_id)
     .fetch_one(pool)
@@ -1672,7 +1694,7 @@ pub async fn add_room_for_guest(
     BookingGroupRepository::ensure_no_room_arrived_tx(&mut tx, group.id).await?;
     BookingGroupRepository::ensure_unpaid_tx(&mut tx, group.id).await?;
     let live_rooms: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM bookings WHERE booking_group_id = $1 AND status <> 'voided'",
+        "SELECT COUNT(*) FROM bookings WHERE booking_group_id = $1 AND status NOT IN ('voided', 'comp_void')",
     )
     .bind(group.id)
     .fetch_one(&mut *tx)

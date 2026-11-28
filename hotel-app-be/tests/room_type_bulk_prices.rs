@@ -3,6 +3,8 @@
 //! Skipped without `DATABASE_URL`. One test function because revert reads the
 //! global "latest bulk change" audit head.
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::core::error::ApiError;
 use hotel_app_be::modules::rooms::bulk_prices::{self as bp, BulkPriceRequest, PriceMethod};
 use hotel_app_be::modules::rooms::queries as rq;

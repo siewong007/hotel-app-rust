@@ -402,7 +402,7 @@ pub async fn fetch_existing_room_for_update(
 const UPDATE_ROOM_WITH_STATUS_QUERY: &str = r#"
 UPDATE rooms
 SET room_number = $1,
-    custom_price = $2,
+    custom_price = COALESCE($2, custom_price),
     status = $3,
     notes = $4,
     is_smoking = COALESCE($5, is_smoking),
@@ -435,7 +435,7 @@ pub async fn update_room_with_status(
 const UPDATE_ROOM_NO_STATUS_QUERY: &str = r#"
 UPDATE rooms
 SET room_number = $1,
-    custom_price = $2,
+    custom_price = COALESCE($2, custom_price),
     notes = $3,
     is_smoking = COALESCE($4, is_smoking),
     updated_at = CURRENT_TIMESTAMP

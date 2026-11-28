@@ -74,14 +74,14 @@ export const GuestCheckInForm: React.FC = () => {
   const [receiptSubmitted, setReceiptSubmitted] = useState(false);
 
   // Portal session minted in this visit (claim-account) or kept in this tab.
-  const [claimedPortalToken, setPortalTokenState] = useState<string | null>(() =>
-    getValidPortalToken(),
-  );
   // A guest already signed in to their account (password or Google) gets a
   // portal session from that login, so the wizard must not ask them to
   // register again just because this tab has no stored portal token.
   const { isAuthenticated, user } = useAuth();
   const isSignedInGuest = isAuthenticated && user?.user_type === 'guest';
+  const [claimedPortalToken, setPortalTokenState] = useState<string | null>(() =>
+    getValidPortalToken(user?.user_type === 'guest' ? user.id : undefined),
+  );
   const portalBootstrap = usePortalSessionBootstrap();
   const portalToken = claimedPortalToken ?? (isSignedInGuest ? portalBootstrap.token : null);
   const [hasAccount, setHasAccount] = useState(false);

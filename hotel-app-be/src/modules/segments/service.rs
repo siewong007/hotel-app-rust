@@ -94,7 +94,7 @@ async fn available_slug(
 }
 
 fn validate_input(input: SegmentInput) -> Result<SegmentDraft, ApiError> {
-    rules::parse_rules(&input.rules)?;
+    rules::compile_rules(&input.rules, 1)?;
     Ok(SegmentDraft {
         name: sanitize_name(&input.name)?,
         slug: String::new(),
@@ -154,16 +154,29 @@ pub async fn list_segments(
         pagination.offset,
     )
     .await?;
-    let mut clauses = Vec::with_capacity(items.len());
+    let mut clauses = Vec::new();
+    let mut compiled_indices = Vec::new();
     let mut next_param = 1;
-    for segment in &items {
-        // Segments are stored validated, so compile failure means corruption —
-        // surface it as a 500 rather than silently reporting 0 members.
-        let clause = compile(segment, next_param)?;
-        next_param += clause.binds.len();
-        clauses.push(clause);
+    for (idx, segment) in items.iter().enumerate() {
+        match compile(segment, next_param) {
+            Ok(clause) => {
+                next_param += clause.binds.len();
+                clauses.push(clause);
+                compiled_indices.push(idx);
+            }
+            Err(error) => {
+                log::warn!(
+                    "Skipping invalid segment rule compilation for segment {}: {error}",
+                    segment.id
+                );
+            }
+        }
     }
-    let counts = SegmentRepository::count_matching_batch(pool, &clauses).await?;
+    let batch_counts = SegmentRepository::count_matching_batch(pool, &clauses).await?;
+    let mut counts = vec![0_i64; items.len()];
+    for (idx, count) in compiled_indices.into_iter().zip(batch_counts) {
+        counts[idx] = count;
+    }
     let summaries = items
         .into_iter()
         .zip(counts)

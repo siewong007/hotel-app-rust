@@ -279,7 +279,7 @@ impl UserRepository {
                  is_active = COALESCE($6, is_active), \
                  password_hash = COALESCE($7, password_hash), \
                  updated_at = CURRENT_TIMESTAMP \
-             WHERE id = $1 AND deleted_at IS NULL \
+             WHERE id = $1 AND deleted_at IS NULL AND user_type = 'staff' \
              RETURNING {USER_COLUMNS}"
         )))
         .bind(user_id)
@@ -314,7 +314,7 @@ impl UserRepository {
             SET is_active = false,
                 deleted_at = CURRENT_TIMESTAMP,
                 updated_at = CURRENT_TIMESTAMP
-            WHERE id = $1 AND deleted_at IS NULL
+            WHERE id = $1 AND deleted_at IS NULL AND user_type = 'staff'
             "#,
         )
         .bind(user_id)
@@ -536,6 +536,7 @@ impl UserRepository {
              WHERE email_verification_token = $1 \
                AND email_token_expires_at > CURRENT_TIMESTAMP \
                AND password_hash IS NULL AND user_type = 'staff' \
+               AND is_active = true \
                AND deleted_at IS NULL \
              RETURNING id",
         )

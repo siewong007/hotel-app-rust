@@ -66,7 +66,7 @@ fn run_make_database_harness(
     let fake_psql = command_dir.join("psql");
     std::fs::write(
         &fake_psql,
-        "#!/usr/bin/env bash\nprintf 'psql-arg=<%s> env=<%s>\\n' \"$1\" \"$DATABASE_URL\" >> \"$CAPTURE_FILE\"\n",
+        "#!/usr/bin/env bash\nif [[ \"$1\" == \"-v\" && \"$2\" == \"ON_ERROR_STOP=1\" ]]; then shift 2; fi\nprintf 'psql-arg=<%s> env=<%s>\\n' \"$1\" \"$DATABASE_URL\" >> \"$CAPTURE_FILE\"\n",
     )
     .expect("fake psql must be written");
     let fake_runner = runner_dir.join("apply-patches.sh");
@@ -175,107 +175,121 @@ fn deployment_static_contracts_reject_commented_commands() {
 
 #[test]
 fn deployment_release_bundle_contains_the_complete_verified_patch_catalog() {
-    let workflow = repository_file(".github/workflows/deploy.yml");
-    let bundle_step = workflow
-        .split("      - name: Create checksummed release bundle\n")
-        .nth(1)
-        .and_then(|source| {
-            source
-                .split("      - name: Configure pinned SSH access\n")
-                .next()
-        })
-        .expect("release workflow must define the checksummed bundle step");
-    let bundle_lines = active_lines(bundle_step);
-    let mut resources = vec![
-        "apply-patches.sh".to_owned(),
-        "patches/manifest.tsv".to_owned(),
-        "patches/_begin.sql".to_owned(),
-        "patches/_end.sql".to_owned(),
-    ];
-    resources.extend(
-        manifest_entries()
-            .into_iter()
-            .map(|entry| format!("patches/{}", entry.file)),
-    );
+    for (workflow_path, bundle_header) in [
+        (
+            ".github/workflows/deploy.yml",
+            "      - name: Create checksummed release bundle\n",
+        ),
+        (
+            ".github/workflows/deploy-staging.yml",
+            "      - name: Create checksummed staging release bundle\n",
+        ),
+    ] {
+        let workflow = repository_file(workflow_path);
+        let bundle_step = workflow
+            .split(bundle_header)
+            .nth(1)
+            .and_then(|source| {
+                source
+                    .split("      - name: Configure pinned SSH access\n")
+                    .next()
+            })
+            .unwrap_or_else(|| panic!("{workflow_path} must define the checksummed bundle step"));
+        let bundle_lines = active_lines(bundle_step);
+        let mut resources = vec![
+            "apply-patches.sh".to_owned(),
+            "patches/manifest.tsv".to_owned(),
+            "patches/_begin.sql".to_owned(),
+            "patches/_end.sql".to_owned(),
+        ];
+        resources.extend(
+            manifest_entries()
+                .into_iter()
+                .map(|entry| format!("patches/{}", entry.file)),
+        );
 
-    for resource in resources {
-        let source = format!("hotel-app-be/database/postgres/{resource}");
-        let bundled = format!("database/{resource}");
+        for resource in resources {
+            let source = format!("hotel-app-be/database/postgres/{resource}");
+            let bundled = format!("database/{resource}");
+            assert!(
+                bundle_lines.contains(&format!("cp {source} \\").as_str()),
+                "{workflow_path} must actively copy authoritative resource {source}"
+            );
+            assert!(
+                bundle_lines.contains(&format!("\"$bundle_dir/{bundled}\"").as_str()),
+                "{workflow_path} must actively install {bundled} into the bundle"
+            );
+            assert!(
+                bundle_lines.contains(&format!("{bundled} \\").as_str()),
+                "{workflow_path} SHA256SUMS must actively cover bundled resource {bundled}"
+            );
+        }
+
         assert!(
-            bundle_lines.contains(&format!("cp {source} \\").as_str()),
-            "release workflow must actively copy authoritative resource {source}"
-        );
-        assert!(
-            bundle_lines.contains(&format!("\"$bundle_dir/{bundled}\"").as_str()),
-            "release workflow must actively install {bundled} into the bundle"
-        );
-        assert!(
-            bundle_lines.contains(&format!("{bundled} \\").as_str()),
-            "SHA256SUMS must actively cover bundled resource {bundled}"
+            !bundle_lines.iter().any(|line| {
+                line.contains("postgres/patches/*")
+                    || line.contains("postgres/patches/.")
+                    || line.contains("cp -r hotel-app-be/database/postgres/patches")
+            }),
+            "{workflow_path} release bundling must not admit files outside the manifest and control catalog"
         );
     }
-
-    assert!(
-        !bundle_lines.iter().any(|line| {
-            line.contains("postgres/patches/*")
-                || line.contains("postgres/patches/.")
-                || line.contains("cp -r hotel-app-be/database/postgres/patches")
-        }),
-        "release bundling must not admit files outside the manifest and control catalog"
-    );
 }
 
 #[test]
 fn deployment_installs_the_verified_catalog_with_exact_modes() {
-    let deploy = repository_file("deploy/deploy.sh");
-    let install_function = deploy
-        .split("install_release_files() {")
-        .nth(1)
-        .and_then(|source| source.split("\n}\n").next())
-        .expect("deploy script must define install_release_files");
-    let deploy_lines = active_lines(&deploy);
-    let install_lines = active_lines(install_function);
-    let mut patch_files = vec![
-        "manifest.tsv".to_owned(),
-        "_begin.sql".to_owned(),
-        "_end.sql".to_owned(),
-    ];
-    patch_files.extend(manifest_entries().into_iter().map(|entry| entry.file));
+    for deploy_path in ["deploy/deploy.sh", "deploy/deploy-staging.sh"] {
+        let deploy = repository_file(deploy_path);
+        let install_function = deploy
+            .split("install_release_files() {")
+            .nth(1)
+            .and_then(|source| source.split("\n}\n").next())
+            .unwrap_or_else(|| panic!("{deploy_path} must define install_release_files"));
+        let deploy_lines = active_lines(&deploy);
+        let install_lines = active_lines(install_function);
+        let mut patch_files = vec![
+            "manifest.tsv".to_owned(),
+            "_begin.sql".to_owned(),
+            "_end.sql".to_owned(),
+        ];
+        patch_files.extend(manifest_entries().into_iter().map(|entry| entry.file));
 
-    for payload in std::iter::once("database/apply-patches.sh".to_owned()).chain(
-        patch_files
-            .iter()
-            .map(|file| format!("database/patches/{file}")),
-    ) {
-        assert!(
-            deploy_lines.contains(&payload.as_str()),
-            "deploy script must actively require release payload {payload}"
-        );
-    }
-    assert!(
-        install_lines
-            .contains(&"install -d -m 0755 \"$APP_DIR/database\" \"$APP_DIR/database/patches\"")
-    );
-    assert!(install_lines.contains(
-        &"install -m 0750 \"$RELEASE_DIR/database/apply-patches.sh\" \"$APP_DIR/database/apply-patches.sh\""
-    ));
-    for file in patch_files {
+        for payload in std::iter::once("database/apply-patches.sh".to_owned()).chain(
+            patch_files
+                .iter()
+                .map(|file| format!("database/patches/{file}")),
+        ) {
+            assert!(
+                deploy_lines.contains(&payload.as_str()),
+                "{deploy_path} must actively require release payload {payload}"
+            );
+        }
         assert!(
             install_lines.contains(
-                &format!(
-                    "install -m 0644 \"$RELEASE_DIR/database/patches/{file}\" \"$APP_DIR/database/patches/{file}\""
-                )
-                .as_str()
-            ),
-            "deploy script must install {file} with mode 0644"
+                &"install -d -m 0755 \"$APP_DIR/database\" \"$APP_DIR/database/patches\""
+            )
+        );
+        assert!(install_lines.contains(
+            &"install -m 0750 \"$RELEASE_DIR/database/apply-patches.sh\" \"$APP_DIR/database/apply-patches.sh\""
+        ));
+        for file in patch_files {
+            assert!(
+                install_lines.contains(
+                    &format!(
+                        "install -m 0644 \"$RELEASE_DIR/database/patches/{file}\" \"$APP_DIR/database/patches/{file}\""
+                    )
+                    .as_str()
+                ),
+                "{deploy_path} must install {file} with mode 0644"
+            );
+        }
+        assert!(
+            !install_lines
+                .iter()
+                .any(|line| line.contains("patches/*") || line.contains("patches/.")),
+            "{deploy_path} deploy installation must not admit files outside the checked catalog"
         );
     }
-    assert!(
-        !install_lines
-            .iter()
-            .any(|line| line.contains("patches/*") || line.contains("patches/.")),
-        "deploy installation must not admit files outside the checked catalog"
-    );
 }
 
 #[test]
@@ -473,11 +487,11 @@ fn deployment_local_database_setup_records_the_patch_catalog() {
     let setup_lines = active_lines(setup);
     let baseline = active_line_position(
         &setup_lines,
-        "psql \"$$DATABASE_URL\" -f hotel-app-be/database/postgres/migrations/0001_v1_baseline.sql",
+        "psql -v ON_ERROR_STOP=1 \"$$DATABASE_URL\" -f hotel-app-be/database/postgres/migrations/0001_v1_baseline.sql",
     );
     let seed = active_line_position(
         &setup_lines,
-        "psql \"$$DATABASE_URL\" -f hotel-app-be/database/postgres/seed.sql",
+        "psql -v ON_ERROR_STOP=1 \"$$DATABASE_URL\" -f hotel-app-be/database/postgres/seed.sql",
     );
     let patches = active_line_position(&setup_lines, "$(MAKE) db-patch");
     assert!(baseline < seed && seed < patches);

@@ -2345,6 +2345,7 @@ mod tests {
         );
     }
 
+    #[allow(unsafe_code)]
     #[test]
     fn anonymous_pending_mail_is_branded_and_tells_the_guest_how_to_pay() {
         unsafe {
@@ -2391,6 +2392,7 @@ mod tests {
         );
     }
 
+    #[allow(unsafe_code)]
     #[test]
     fn credit_settled_mail_is_a_confirmation_not_a_payment_nudge() {
         unsafe {

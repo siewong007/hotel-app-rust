@@ -1396,3 +1396,108 @@ async fn history_lists_the_just_run_transfer_events() {
     fixture.revoke_all(WORKER_ID).await;
     Fixture::cleanup(&fixture.pool).await;
 }
+
+#[tokio::test]
+async fn restore_parent_table_expansion_requires_sensitive_permission_and_export_semaphore_caps_concurrency()
+ {
+    let _serial = FIXTURE_LOCK.lock().await;
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+
+    assert!(
+        hotel_app_be::modules::data_transfer::service::table_is_sensitive("public.vouchers"),
+        "vouchers table must be classified as sensitive"
+    );
+
+    // Worker has import + restore (no import_sensitive), and uploads only
+    // non-sensitive parent table `public.rooms`. Restore expands to dependent
+    // sensitive tables (`bookings`, `payments`, `vouchers`), so it must 403.
+    fixture.grant(WORKER_ID, "data_transfer:import").await;
+    fixture.grant(WORKER_ID, "data_transfer:restore").await;
+    let rooms_doc = v1_document(&[V1Entity {
+        name: "public.rooms",
+        primary_key: &["id"],
+        rows: vec![json!({ "id": 1 })],
+    }]);
+    let upload_id = fixture.stage_upload_as(WORKER_ID, rooms_doc).await;
+    let step_up = fixture.step_up_token(WORKER_ID);
+    let (status, job_id) = fixture
+        .execute(WORKER_ID, &upload_id, "restore", None, Some(&step_up))
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "restore expanding a parent table into sensitive dependents must require data_transfer:import_sensitive"
+    );
+    assert!(job_id.is_none());
+    if let Ok(uuid) = uuid::Uuid::parse_str(&upload_id) {
+        let _ = hotel_app_be::modules::data_transfer::jobs::delete_staged_upload(uuid).await;
+    }
+
+    // Hold two unread export streams open to saturate EXPORT_SEMAPHORE(2) and
+    // confirm a 3rd export/preview request is rejected with 429 until released.
+    let build_export_req = |uri: &str| {
+        let mut req = Request::builder()
+            .method("GET")
+            .uri(uri)
+            .header(header::AUTHORIZATION, fixture.auth(ADMIN_ID))
+            .body(Body::empty())
+            .expect("export request must build");
+        req.extensions_mut().insert(ConnectInfo(IP_EXPORT));
+        req
+    };
+
+    let resp1 = fixture
+        .app
+        .clone()
+        .oneshot(build_export_req("/api/data-transfer/export?scope=standard"))
+        .await
+        .expect("first export response");
+    assert_eq!(resp1.status(), StatusCode::OK);
+    let resp2 = fixture
+        .app
+        .clone()
+        .oneshot(build_export_req("/api/data-transfer/export?scope=standard"))
+        .await
+        .expect("second export response");
+    assert_eq!(resp2.status(), StatusCode::OK);
+
+    let (throttled_status, _) = fixture
+        .request(
+            "GET",
+            "/api/data-transfer/export/preview?scope=standard",
+            Some(fixture.auth(ADMIN_ID)),
+            &[],
+            &[],
+            IP_EXPORT,
+        )
+        .await;
+    assert_eq!(
+        throttled_status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "3rd concurrent export/preview must return 429 while 2 streams are active"
+    );
+
+    drop(resp1);
+    drop(resp2);
+
+    let (recovered_status, _) = fixture
+        .request(
+            "GET",
+            "/api/data-transfer/export/preview?scope=standard",
+            Some(fixture.auth(ADMIN_ID)),
+            &[],
+            &[],
+            IP_EXPORT,
+        )
+        .await;
+    assert_eq!(
+        recovered_status,
+        StatusCode::OK,
+        "dropping active export streams must release EXPORT_SEMAPHORE permits"
+    );
+
+    fixture.revoke_all(WORKER_ID).await;
+    Fixture::cleanup(&fixture.pool).await;
+}

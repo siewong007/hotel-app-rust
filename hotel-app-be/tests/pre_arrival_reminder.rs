@@ -4,6 +4,8 @@
 //! Skipped without `DATABASE_URL`. Exercises the settings gate, the window
 //! selection, and the once-per-booking idempotency key against live PostgreSQL.
 
+#![allow(clippy::unwrap_used)]
+
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 

@@ -43,20 +43,32 @@ NOW="${CHECK_BACKUP_NOW:-}"
 
 ALERT_ENV_FILE="${CHECK_BACKUP_ALERT_ENV:-$(dirname "$STATUS_FILE")/../backup-alert.env}"
 ALERT_WEBHOOK="${SALIMINN_ALERT_WEBHOOK:-}"
-if [ -r "$ALERT_ENV_FILE" ]; then
-    while IFS= read -r line || [ -n "$line" ]; do
-        line="${line%$'\r'}"
-        case "$line" in
-            ""|\#*) continue ;;
-            SALIMINN_ALERT_WEBHOOK=*)
-                ALERT_WEBHOOK="${line#SALIMINN_ALERT_WEBHOOK=}"
-                case "$ALERT_WEBHOOK" in
-                    \"*\") ALERT_WEBHOOK="${ALERT_WEBHOOK#\"}"; ALERT_WEBHOOK="${ALERT_WEBHOOK%\"}" ;;
-                    \'*\') ALERT_WEBHOOK="${ALERT_WEBHOOK#\'}"; ALERT_WEBHOOK="${ALERT_WEBHOOK%\'}" ;;
-                esac
-                ;;
-        esac
-    done < "$ALERT_ENV_FILE"
+if [ -L "$ALERT_ENV_FILE" ]; then
+    printf '[saliminn-backup-health] WARNING: refusing symlinked alert env file: %s\n' "$ALERT_ENV_FILE"
+elif [ -f "$ALERT_ENV_FILE" ]; then
+    alert_mode=$(ls -ld "$ALERT_ENV_FILE" 2>/dev/null | awk '{print $1}')
+    case "$alert_mode" in
+        -????-??-?*)
+            if [ -r "$ALERT_ENV_FILE" ]; then
+                while IFS= read -r line || [ -n "$line" ]; do
+                    line="${line%$'\r'}"
+                    case "$line" in
+                        ""|\#*) continue ;;
+                        SALIMINN_ALERT_WEBHOOK=*)
+                            ALERT_WEBHOOK="${line#SALIMINN_ALERT_WEBHOOK=}"
+                            case "$ALERT_WEBHOOK" in
+                                \"*\") ALERT_WEBHOOK="${ALERT_WEBHOOK#\"}"; ALERT_WEBHOOK="${ALERT_WEBHOOK%\"}" ;;
+                                \'*\') ALERT_WEBHOOK="${ALERT_WEBHOOK#\'}"; ALERT_WEBHOOK="${ALERT_WEBHOOK%\'}" ;;
+                            esac
+                            ;;
+                    esac
+                done < "$ALERT_ENV_FILE"
+            fi
+            ;;
+        *)
+            printf '[saliminn-backup-health] WARNING: refusing group/world-writable or unsafe alert env file: %s\n' "$ALERT_ENV_FILE"
+            ;;
+    esac
 fi
 
 emit() { printf '[saliminn-backup-health] %s\n' "$*"; }
@@ -83,7 +95,7 @@ alert() {
     command -v curl >/dev/null 2>&1 || return 0
     local text
     text=$(json_escape "saliminn backup-health: $1")
-    curl -fsS -m 10 -X POST -H 'Content-Type: application/json' \
+    curl -fsS --proto '=https' --proto-redir '=https' --max-redirs 0 -m 10 -X POST -H 'Content-Type: application/json' \
         -d "{\"text\":\"$text\"}" "$ALERT_WEBHOOK" >/dev/null 2>&1 \
         || emit "WARNING: alert webhook POST failed"
 }

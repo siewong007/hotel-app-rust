@@ -5,6 +5,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import HomeIcon from '@mui/icons-material/Home';
 import BugReportIcon from '@mui/icons-material/BugReport';
 import { useTranslation } from '../../i18n';
+import { replaceDocumentLocation } from '../../utils/documentLocation';
 import { reportClientError } from '../../utils/errorReporter';
 
 interface ErrorFallbackProps extends FallbackProps {
@@ -48,7 +49,7 @@ function ErrorFallback({ error, resetErrorBoundary, title, detailMessage }: Erro
 
         <Alert severity="error" sx={{ mt: 2, mb: 3, textAlign: 'left' }}>
           <AlertTitle>{t('boundary.details')}</AlertTitle>
-          {detailMessage ?? (errorMessage || t('boundary.unexpected'))}
+          {detailMessage ?? (isDevelopment && errorMessage ? errorMessage : t('boundary.unexpected'))}
         </Alert>
 
         {isDevelopment && errorStack && (
@@ -81,7 +82,7 @@ function ErrorFallback({ error, resetErrorBoundary, title, detailMessage }: Erro
           <Button
             variant="outlined"
             startIcon={<HomeIcon />}
-            onClick={() => window.location.href = '/'}
+            onClick={() => replaceDocumentLocation('/')}
           >
             {t('common:actions.goHome')}
           </Button>
@@ -157,7 +158,9 @@ export function PageErrorBoundary({ children }: { children: React.ReactNode }) {
     <ErrorBoundary
       title={t('boundary.page')}
       onError={(error, errorInfo) => {
-        console.error('Page Error:', error, errorInfo);
+        if (import.meta.env.DEV) {
+          console.error('Page Error:', error, errorInfo);
+        }
       }}
       onReset={() => {
         // Reload only — sessionStorage.clear() would also destroy the

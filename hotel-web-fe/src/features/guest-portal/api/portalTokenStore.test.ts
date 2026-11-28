@@ -45,4 +45,21 @@ describe('portalTokenStore', () => {
     expect(isPortalTokenExpired()).toBe(false);
     expect(getValidPortalToken()).toBe('current');
   });
+
+  it('binds stored token to ownerUserId and clears it on owner mismatch', () => {
+    setPortalToken('user-101-token', '2999-01-01T00:00:00Z', 101);
+    expect(getValidPortalToken(101)).toBe('user-101-token');
+
+    expect(getValidPortalToken(202)).toBeNull();
+    expect(getPortalToken()).toBeNull();
+  });
+
+  it('fails closed when expectedOwnerUserId is provided for an unowned portal token', () => {
+    setPortalToken('unowned-token', '2999-01-01T00:00:00Z');
+    expect(getValidPortalToken(101)).toBeNull();
+    expect(getPortalToken()).toBeNull();
+
+    setPortalToken('anonymous-token', '2999-01-01T00:00:00Z');
+    expect(getValidPortalToken()).toBe('anonymous-token');
+  });
 });

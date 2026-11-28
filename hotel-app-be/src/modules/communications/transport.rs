@@ -126,7 +126,8 @@ impl SmtpMailer {
             _ => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&config.host)
                 .map_err(|e| internal(e.to_string()))?,
         }
-        .port(config.port);
+        .port(config.port)
+        .timeout(Some(std::time::Duration::from_secs(15)));
         if let (Some(user), Some(pass)) = (&config.username, &config.password) {
             builder = builder.credentials(Credentials::new(user.clone(), pass.clone()));
         }

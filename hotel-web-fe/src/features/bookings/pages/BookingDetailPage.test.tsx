@@ -561,4 +561,12 @@ describe('BookingDetailPage', () => {
     expect((await screen.findAllByText('Jane Doe')).length).toBeGreaterThanOrEqual(1);
     await expectNoAxeViolations(container);
   });
+
+  it('blocks API fetches and renders not-found state for non-numeric or traversal booking IDs', async () => {
+    renderPage('../admin/users');
+
+    expect(await screen.findByText('Booking not found')).toBeDefined();
+    expect(mocks.getBookingById).not.toHaveBeenCalled();
+    expect(mocks.useRooms).toHaveBeenCalledWith(false);
+  });
 });

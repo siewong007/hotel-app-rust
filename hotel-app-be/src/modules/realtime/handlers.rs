@@ -1,6 +1,10 @@
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
-use crate::modules::realtime::hub::{DataChangeHub, serve_socket};
+use crate::core::rate_limiter::RateLimiters;
+use crate::modules::realtime::hub::{
+    DataChangeHub, WS_MAX_FRAME_BYTES, WS_MAX_MESSAGE_BYTES, WS_SCOPE_STAFF,
+    check_staff_ws_rate_limit, serve_socket, try_acquire_ws_slot,
+};
 use axum::{
     extract::{Extension, State, WebSocketUpgrade},
     http::{HeaderMap, HeaderValue},
@@ -16,6 +20,7 @@ use axum::{
 pub async fn updates_socket_handler(
     State(pool): State<DbPool>,
     Extension(hub): Extension<DataChangeHub>,
+    limiters: Option<Extension<RateLimiters>>,
     headers: HeaderMap,
     websocket: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
@@ -40,6 +45,11 @@ pub async fn updates_socket_handler(
     // session keeps this feed for the token's full lifetime.
     let claims = crate::core::middleware::extract_claims(&auth_headers).await?;
     let actor_user_id = crate::core::middleware::extract_user_id(&claims)?;
+    let Some(token_exp) = claims.exp.and_then(|exp| i64::try_from(exp).ok()) else {
+        return Err(ApiError::Unauthorized(
+            "Token expiration claim is required".to_string(),
+        ));
+    };
     let Some(session_id) = claims.sid else {
         return Err(ApiError::Unauthorized(
             "Session-bound authentication is required".to_string(),
@@ -60,7 +70,14 @@ pub async fn updates_socket_handler(
         }
     }
     crate::core::middleware::reject_guest_only(&pool, actor_user_id).await?;
+    check_staff_ws_rate_limit(limiters.as_ref().map(|Extension(l)| l), actor_user_id).await?;
+    let ws_guard = try_acquire_ws_slot(WS_SCOPE_STAFF, actor_user_id)?;
     Ok(websocket
+        .max_message_size(WS_MAX_MESSAGE_BYTES)
+        .max_frame_size(WS_MAX_FRAME_BYTES)
         .protocols(["hotel-updates"])
-        .on_upgrade(move |socket| serve_socket(socket, hub, pool, actor_user_id, session_id)))
+        .on_upgrade(move |socket| async move {
+            let _guard = ws_guard;
+            serve_socket(socket, hub, pool, actor_user_id, session_id, token_exp).await;
+        }))
 }

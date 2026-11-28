@@ -162,7 +162,9 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
   const { user, isLoading } = useAuth();
   const signOut = useGuestSignOut();
   const hotelName = getHotelSettings().hotel_name;
-  const [portalToken, setPortalToken] = useState<string | null>(() => getValidPortalToken());
+  const [portalToken, setPortalToken] = useState<string | null>(() =>
+    getValidPortalToken(user?.id ?? null),
+  );
   const [moreOpen, setMoreOpen] = useState(false);
   const [rewardsAnchor, setRewardsAnchor] = useState<HTMLElement | null>(null);
   const [accountAnchor, setAccountAnchor] = useState<HTMLElement | null>(null);
@@ -190,10 +192,11 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
     .toUpperCase();
 
   useEffect(() => {
-    const syncPortalToken = () => setPortalToken(getValidPortalToken());
+    const syncPortalToken = () => setPortalToken(getValidPortalToken(user?.id ?? null));
+    syncPortalToken();
     window.addEventListener(PORTAL_TOKEN_CHANGE_EVENT, syncPortalToken);
     return () => window.removeEventListener(PORTAL_TOKEN_CHANGE_EVENT, syncPortalToken);
-  }, []);
+  }, [user?.id]);
 
   // Any navigation closes the phone "More" sheet, so it never covers the page
   // the guest just opened.

@@ -415,10 +415,11 @@ impl AuditRepository {
         let rows = sqlx::query(
             "SELECT query, calls, total_exec_time, mean_exec_time, rows \
              FROM pg_stat_statements \
+             WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) \
              ORDER BY total_exec_time DESC \
              LIMIT $1",
         )
-        .bind(limit)
+        .bind(limit.clamp(1, 100))
         .fetch_all(pool)
         .await?;
 

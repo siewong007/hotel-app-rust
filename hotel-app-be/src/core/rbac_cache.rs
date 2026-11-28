@@ -141,7 +141,7 @@ impl RbacCache {
 
     /// Return the cached (permissions, roles) for a user if still fresh.
     fn get(&self, user_id: i64) -> Option<RbacSets> {
-        let map = self.entries.lock().unwrap();
+        let map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         let entry = map.get(&user_id)?;
         if entry.loaded_at.elapsed() < entry.ttl {
             Some((entry.permissions.clone(), entry.roles.clone()))
@@ -157,7 +157,7 @@ impl RbacCache {
         permissions: Arc<HashSet<String>>,
         roles: Arc<HashSet<String>>,
     ) {
-        let mut map = self.entries.lock().unwrap();
+        let mut map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if map.len() >= MAX_CACHE_ENTRIES && !map.contains_key(&user_id) {
             map.retain(|_, entry| entry.loaded_at.elapsed() < entry.ttl);
             if map.len() >= MAX_CACHE_ENTRIES {
@@ -262,7 +262,11 @@ pub async fn invalidate_all(pool: &DbPool) {
 /// replica converges; the cache-bus listener calls this on remote
 /// notifications, and tests use it to reset fixtures locally.
 pub fn clear_all() {
-    CACHE.entries.lock().unwrap().clear();
+    CACHE
+        .entries
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
 }
 
 #[cfg(test)]

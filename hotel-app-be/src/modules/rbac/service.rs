@@ -886,6 +886,27 @@ pub(crate) async fn ensure_actor_can_manage_user(
     ensure_actor_can_manage_roles(pool, actor_user_id, &target_role_ids).await
 }
 
+/// Like [`ensure_actor_can_manage_user`], also enforcing that the actor's
+/// qualifying authority lasts at least as long as the target user's effective
+/// role horizon (preventing temporary admins from resetting permanent or
+/// longer-lived accounts' credentials or reactivating them).
+pub(crate) async fn ensure_actor_can_manage_user_until(
+    pool: &DbPool,
+    actor_user_id: i64,
+    target_user_id: i64,
+) -> Result<(), ApiError> {
+    if crate::core::middleware::is_super_admin_account(pool, target_user_id).await?
+        && !crate::core::middleware::is_super_admin(pool, actor_user_id).await?
+    {
+        return Err(ApiError::Forbidden(
+            "Only a super administrator can manage a super administrator account".to_string(),
+        ));
+    }
+    let (target_role_ids, horizon) =
+        RbacRepository::effective_role_horizon(pool, target_user_id).await?;
+    ensure_actor_can_manage_roles_until(pool, actor_user_id, &target_role_ids, horizon).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

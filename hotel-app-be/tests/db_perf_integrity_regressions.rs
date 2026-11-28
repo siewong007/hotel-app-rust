@@ -2,6 +2,8 @@
 //! search, financial, and concurrency fixes. Skips gracefully when
 //! `DATABASE_URL` is unset (matching the other integration suites).
 
+#![allow(clippy::unwrap_used)]
+
 mod postgres_tests {
     use axum::Json;
     use axum::extract::{Extension, Path, Query, State};

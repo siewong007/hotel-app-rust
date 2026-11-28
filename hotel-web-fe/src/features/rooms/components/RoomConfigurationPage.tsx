@@ -257,6 +257,9 @@ const RoomConfigurationPage: React.FC = () => {
     hasPermission('rooms:write') ||
     hasPermission('rooms:update') ||
     hasPermission('rooms:manage');
+  const canManageRoomConfig =
+    hasPermission('rooms:manage') ||
+    hasPermission('rooms:write');
 
   const [error, setError] = useState<string | null>(null);
   const [bulkPriceOpen, setBulkPriceOpen] = useState(false);
@@ -902,7 +905,7 @@ const RoomConfigurationPage: React.FC = () => {
             {t('config.subtitle')}
           </Typography>
         </Box>
-        {canEdit && (
+        {canManageRoomConfig && (
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             <Button
               variant="outlined"
@@ -1199,7 +1202,7 @@ const RoomConfigurationPage: React.FC = () => {
                       <Box component="span" sx={{ color: C.emerald }}>{avail}</Box>
                       <Box component="span" sx={{ color: C.ink3, fontWeight: 500 }}>/{total}</Box>
                     </Box>
-                    {isType && rt && canEdit && (
+                    {isType && rt && canManageRoomConfig && (
                       <ActionsMenu triggerLabel={t('card.moreActions')} actions={typeActions} />
                     )}
                   </>
@@ -1226,7 +1229,7 @@ const RoomConfigurationPage: React.FC = () => {
                         }}
                       />
                     </Box>
-                    {isType && rt && canEdit && (
+                    {isType && rt && canManageRoomConfig && (
                       <Box sx={{ display: 'flex', gap: 0.5, ml: 1 }}>
                         <Tooltip title={rt.is_active ? t('config.hideFromBooking') : t('config.showInBooking')}>
                           <IconButton size="small" sx={COARSE_HIT_AREA_SX} onClick={() => handleToggleTypeActive(rt)}>
@@ -1273,7 +1276,7 @@ const RoomConfigurationPage: React.FC = () => {
                     {g.items.map((r) => (
                       <RoomCard key={r.id} room={r} />
                     ))}
-                    {isType && rt && canEdit && (
+                    {isType && rt && canManageRoomConfig && (
                       <Box
                         onClick={() => openAddRoom(rt)}
                         sx={{

@@ -310,26 +310,19 @@ pub async fn availability_socket_handler(
         .ok_or_else(|| ApiError::Unauthorized("Missing guest session token".to_string()))?;
     let guest_id = guest_portal::require_guest_session_token(token, &pool).await?;
     require_read_capacity(&limiters, guest_id).await?;
+    let ws_guard = crate::modules::realtime::hub::try_acquire_ws_slot(
+        crate::modules::realtime::hub::WS_SCOPE_GUEST,
+        guest_id,
+    )?;
     let session_token = token.to_string();
     Ok(websocket
+        .max_message_size(crate::modules::realtime::hub::WS_MAX_MESSAGE_BYTES)
+        .max_frame_size(crate::modules::realtime::hub::WS_MAX_FRAME_BYTES)
         .protocols(["hotel-guest-availability"])
-        .on_upgrade(move |socket| serve_socket(socket, hub, pool, session_token)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::http::HeaderValue;
-
-    #[test]
-    fn websocket_token_comes_from_subprotocol_header() {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            axum::http::header::SEC_WEBSOCKET_PROTOCOL,
-            HeaderValue::from_static("hotel-guest-availability, abc123"),
-        );
-        assert_eq!(websocket_token(&headers), Some("abc123"));
-    }
+        .on_upgrade(move |socket| async move {
+            let _guard = ws_guard;
+            serve_socket(socket, hub, pool, session_token).await;
+        }))
 }
 
 // ------------------------------------------------------- multi-room carts
@@ -504,4 +497,20 @@ pub async fn get_group_booking_handler(
     Ok(Json(
         super::group::get_for_guest(&pool, guest_id, group_id).await?,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn websocket_token_comes_from_subprotocol_header() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::SEC_WEBSOCKET_PROTOCOL,
+            HeaderValue::from_static("hotel-guest-availability, abc123"),
+        );
+        assert_eq!(websocket_token(&headers), Some("abc123"));
+    }
 }

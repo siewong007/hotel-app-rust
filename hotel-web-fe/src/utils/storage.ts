@@ -1,5 +1,5 @@
 /**
- * Efficient localStorage wrapper with batching and caching
+ * Efficient localStorage wrapper with per-key TTL caching.
  */
 
 // NOTE: 'accessToken'/'refreshToken' are intentionally NOT storage keys.
@@ -23,27 +23,26 @@ type StorageKey =
   | 'navCollapsed'
   | 'grpcContexts';
 
-interface StorageCache {
-  [key: string]: unknown;
-  _lastUpdate: number;
+interface CacheEntry {
+  value: unknown;
+  expiresAt: number;
 }
 
 class StorageManager {
-  private cache: StorageCache = { _lastUpdate: Date.now() };
-  private cacheTimeout = 5000; // 5 seconds cache validity
+  private cache = new Map<StorageKey, CacheEntry>();
+  private cacheTimeout = 5000; // 5 seconds per-key cache validity
 
   /**
    * Get item from cache or localStorage
    */
   getItem<T = string>(key: StorageKey): T | null {
     const now = Date.now();
-
-    // Check cache first
-    if (
-      this.cache[key] !== undefined &&
-      now - this.cache._lastUpdate < this.cacheTimeout
-    ) {
-      return this.cache[key] as T;
+    const cached = this.cache.get(key);
+    if (cached && now < cached.expiresAt) {
+      return cached.value as T;
+    }
+    if (cached) {
+      this.cache.delete(key);
     }
 
     // Fetch from localStorage
@@ -54,14 +53,13 @@ class StorageManager {
       }
 
       // Try to parse JSON, fallback to string
+      let parsed: unknown;
       try {
-        const parsed = JSON.parse(item);
-        this.cache[key] = parsed;
-        return parsed;
+        parsed = JSON.parse(item);
       } catch {
-        this.cache[key] = item;
-        return item as T;
+        parsed = item;
       }
+      return parsed as T;
     } catch (error) {
       console.error(`Error reading from localStorage: ${key}`, error);
       return null;
@@ -75,8 +73,7 @@ class StorageManager {
     try {
       const serialized = typeof value === 'string' ? value : JSON.stringify(value);
       localStorage.setItem(key, serialized);
-      this.cache[key] = value;
-      this.cache._lastUpdate = Date.now();
+      this.cache.set(key, { value, expiresAt: Date.now() + this.cacheTimeout });
     } catch (error) {
       console.error(`Error writing to localStorage: ${key}`, error);
     }
@@ -88,8 +85,7 @@ class StorageManager {
   removeItem(key: StorageKey): void {
     try {
       localStorage.removeItem(key);
-      delete this.cache[key];
-      this.cache._lastUpdate = Date.now();
+      this.cache.delete(key);
     } catch (error) {
       console.error(`Error removing from localStorage: ${key}`, error);
     }
@@ -101,7 +97,7 @@ class StorageManager {
   clear(): void {
     try {
       localStorage.clear();
-      this.cache = { _lastUpdate: Date.now() };
+      this.cache.clear();
     } catch (error) {
       console.error('Error clearing localStorage', error);
     }
@@ -110,7 +106,7 @@ class StorageManager {
   /**
    * Batch set multiple items efficiently
    */
-  setItems(items: Partial<Record<StorageKey, any>>): void {
+  setItems(items: Partial<Record<StorageKey, unknown>>): void {
     Object.entries(items).forEach(([key, value]) => {
       this.setItem(key as StorageKey, value);
     });
@@ -119,7 +115,7 @@ class StorageManager {
   /**
    * Batch get multiple items efficiently
    */
-  getItems<T = any>(keys: StorageKey[]): Record<string, T | null> {
+  getItems<T = unknown>(keys: StorageKey[]): Record<string, T | null> {
     const result: Record<string, T | null> = {};
     keys.forEach(key => {
       result[key] = this.getItem<T>(key);
@@ -131,7 +127,7 @@ class StorageManager {
    * Invalidate cache to force fresh reads
    */
   invalidateCache(): void {
-    this.cache = { _lastUpdate: 0 };
+    this.cache.clear();
   }
 }
 

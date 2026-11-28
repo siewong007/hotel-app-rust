@@ -561,7 +561,7 @@ async fn find_commission_rule(
             .unwrap_or_else(|_| "per_booking".to_string()),
         effective_from: row
             .try_get("effective_from")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN)),
         effective_to: row.try_get("effective_to").ok().flatten(),
         priority: row.try_get("priority").unwrap_or_default(),
         is_active: row.try_get("is_active").unwrap_or(true),

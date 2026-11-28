@@ -7,6 +7,8 @@
 //! already covered by `booking_service.rs`, while the receipt logic — skip
 //! rules, idempotency key, row shape — lives entirely in the queue function.
 
+#![allow(clippy::unwrap_used)]
+
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 

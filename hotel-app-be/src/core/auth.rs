@@ -539,6 +539,7 @@ impl AuthService {
         let user_id: i64 = row.try_get("user_id")?;
         let session_id: String = row.try_get("session_id")?;
         Self::invalidate_session_cache_for_session(pool, &session_id).await;
+        Self::revoke_guest_portal_sessions_if_no_active_sessions(pool, user_id).await?;
         Ok(Some((user_id, session_id)))
     }
 
@@ -578,7 +579,32 @@ impl AuthService {
         Ok(revoked)
     }
 
-    /// Revokes all refresh tokens for a user
+    /// Deletes a guest's portal sessions when no active refresh session remains.
+    pub async fn revoke_guest_portal_sessions_if_no_active_sessions(
+        pool: &DbPool,
+        user_id: i64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            r#"
+            DELETE FROM guest_portal_sessions
+            WHERE guest_id = (SELECT guest_id FROM users WHERE id = $1 AND guest_id IS NOT NULL)
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM refresh_tokens rt
+                  WHERE rt.user_id = $1
+                    AND rt.revoked_at IS NULL
+                    AND rt.is_revoked = false
+                    AND rt.expires_at > CURRENT_TIMESTAMP
+              )
+            "#,
+        )
+        .bind(user_id)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Revokes all refresh tokens and pending auth challenges for a user.
     pub async fn revoke_all_user_tokens(pool: &DbPool, user_id: i64) -> Result<(), sqlx::Error> {
         sqlx::query(
             r#"
@@ -602,6 +628,16 @@ impl AuthService {
         .bind(user_id)
         .execute(pool)
         .await?;
+
+        sqlx::query("DELETE FROM two_factor_challenges WHERE user_id = $1")
+            .bind(user_id)
+            .execute(pool)
+            .await?;
+
+        sqlx::query("DELETE FROM passkey_challenges WHERE user_id = $1")
+            .bind(user_id)
+            .execute(pool)
+            .await?;
 
         Ok(())
     }
@@ -686,25 +722,29 @@ impl AuthService {
             == 1;
         if revoked {
             Self::invalidate_session_cache_for_session(pool, session_id).await;
+            Self::revoke_guest_portal_sessions_if_no_active_sessions(pool, user_id).await?;
         }
         Ok(revoked)
     }
 
     pub fn clear_session_cache() {
-        ACTIVE_SESSION_CACHE.lock().unwrap().clear();
+        ACTIVE_SESSION_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     pub fn clear_session_cache_for_user(user_id: i64) {
         ACTIVE_SESSION_CACHE
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .retain(|(uid, _), _| *uid != user_id);
     }
 
     pub fn clear_session_cache_for_session(session_id: &str) {
         ACTIVE_SESSION_CACHE
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .retain(|(_, sid), _| sid != session_id);
     }
 
@@ -731,7 +771,9 @@ impl AuthService {
         let ttl = *SESSION_CACHE_TTL;
         if !ttl.is_zero() {
             let now = Instant::now();
-            let cache = ACTIVE_SESSION_CACHE.lock().unwrap();
+            let cache = ACTIVE_SESSION_CACHE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(&valid_until) = cache.get(&(user_id, session_id.to_string()))
                 && now < valid_until
             {
@@ -748,6 +790,7 @@ impl AuthService {
                   AND session.revoked_at IS NULL AND session.is_revoked = false
                   AND account.is_active = true
                   AND account.is_locked = false
+                  AND (account.locked_until IS NULL OR account.locked_until <= CURRENT_TIMESTAMP)
                   AND account.deleted_at IS NULL
                 LIMIT 1
             "#;
@@ -768,7 +811,9 @@ impl AuthService {
             let effective_ttl = ttl.min(remaining);
             if !effective_ttl.is_zero() {
                 let valid_until = Instant::now() + effective_ttl;
-                let mut cache = ACTIVE_SESSION_CACHE.lock().unwrap();
+                let mut cache = ACTIVE_SESSION_CACHE
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 if cache.len() >= SESSION_CACHE_MAX_ENTRIES {
                     let now = Instant::now();
                     cache.retain(|_, until| now < *until);
@@ -920,7 +965,7 @@ impl AuthService {
         hex::encode(hasher.finalize())
     }
 
-    /// Verify email token and mark user as verified
+    /// Verify email token and mark guest user as verified
     pub async fn verify_email_token(
         pool: &DbPool,
         token: &str,
@@ -935,6 +980,9 @@ impl AuthService {
             WHERE email_verification_token = $1
               AND email_token_expires_at > CURRENT_TIMESTAMP
               AND is_verified = false
+              AND user_type = 'guest'
+              AND is_active = true
+              AND deleted_at IS NULL
             RETURNING id
             "#,
         )

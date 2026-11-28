@@ -41,7 +41,7 @@ pub async fn export_audit_logs_csv(
     let (filename, csv_content) =
         audit_service::export_audit_logs_csv(&pool, user_id, params).await?;
 
-    Ok(axum::response::Response::builder()
+    axum::response::Response::builder()
         .status(axum::http::StatusCode::OK)
         .header("Content-Type", "text/csv; charset=utf-8")
         .header("Cache-Control", "private, no-store")
@@ -51,7 +51,7 @@ pub async fn export_audit_logs_csv(
             format!("attachment; filename=\"{}\"", filename),
         )
         .body(axum::body::Body::from(csv_content))
-        .unwrap())
+        .map_err(|e| ApiError::Internal(format!("Failed to build CSV response: {e}")))
 }
 
 /// GET /audit-logs/export/json

@@ -399,10 +399,11 @@ impl IntoResponse for ApiError {
         // Add Retry-After header for rate limit errors
         if let ApiError::TooManyRequestsRetryAfter(_, secs) = &self {
             let mut response = (status, body).into_response();
-            response.headers_mut().insert(
-                "Retry-After",
-                axum::http::HeaderValue::from_str(&secs.to_string()).unwrap(),
-            );
+            if let Ok(header_value) = axum::http::HeaderValue::from_str(&secs.to_string()) {
+                response
+                    .headers_mut()
+                    .insert(axum::http::header::RETRY_AFTER, header_value);
+            }
             return response;
         }
 

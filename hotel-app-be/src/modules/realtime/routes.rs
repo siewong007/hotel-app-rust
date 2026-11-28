@@ -16,8 +16,10 @@ pub fn routes() -> Router<DbPool> {
 async fn updates_socket(
     State(pool): State<DbPool>,
     Extension(hub): Extension<crate::modules::realtime::hub::DataChangeHub>,
+    limiters: Option<Extension<crate::core::rate_limiter::RateLimiters>>,
     headers: HeaderMap,
     websocket: axum::extract::WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
-    handlers::updates_socket_handler(State(pool), Extension(hub), headers, websocket).await
+    handlers::updates_socket_handler(State(pool), Extension(hub), limiters, headers, websocket)
+        .await
 }

@@ -13,13 +13,14 @@ import {
   addDays, check, defaultChoice, guestsText, portalUrl, summary, todayInSibu, track, whatsappUrl,
   type BookingChoice, type Check, type Field,
 } from './booking';
+import { esc } from '../utils/html';
 
 const layouts = roomLayouts();
 
 /** The registration card's facts — the same card sits on the counter in chapter 5. */
 export function regCardHtml(extraClass = ''): string {
   const { checkIn, checkOut, hours } = copy.frontDesk;
-  return `<div class="reg-card ${extraClass}"><p class="reg-card__name">${SITE.name}</p><ul class="reg-card__facts">${[checkIn, checkOut, hours].map((f) => `<li>${f}</li>`).join('')}</ul></div>`;
+  return `<div class="reg-card ${esc(extraClass)}"><p class="reg-card__name">${esc(SITE.name)}</p><ul class="reg-card__facts">${[checkIn, checkOut, hours].map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>`;
 }
 
 export class BookingPanel {
@@ -35,28 +36,28 @@ export class BookingPanel {
     const c = copy.booking;
     const today = todayInSibu();
     const first = defaultChoice('DLX', today);
-    const opt = (v: number | string, label: string) => `<option value="${v}">${label}</option>`;
+    const opt = (v: number | string, label: string) => `<option value="${esc(String(v))}">${esc(label)}</option>`;
     const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
     host.innerHTML = `
-      <form class="booking" novalidate aria-label="${c.formLabel}">
+      <form class="booking" novalidate aria-label="${esc(c.formLabel)}">
         ${regCardHtml('reg-card--compact')}
         <div class="bk-grid">
-          <label class="bk-field"><span>${c.checkIn}</span><input type="date" name="checkIn" required min="${today}" value="${first.checkIn}" aria-describedby="bk-msg"></label>
-          <label class="bk-field"><span>${c.checkOut}</span><input type="date" name="checkOut" required min="${addDays(today, 1)}" value="${first.checkOut}" aria-describedby="bk-msg"></label>
-          <label class="bk-field"><span>${c.adults}</span><select name="adults" aria-describedby="bk-msg">${range(1, 5).map((n) => opt(n, String(n))).join('')}</select></label>
-          <label class="bk-field"><span>${c.children}</span><select name="children" aria-describedby="bk-msg">${range(0, 4).map((n) => opt(n, String(n))).join('')}</select></label>
-          <label class="bk-field bk-field--wide"><span>${c.room}</span><select name="room" aria-describedby="bk-msg">${ROOM_ORDER.map((code) => opt(code, `${fill(c.roomOption, { room: roomName(code), n: layouts[code].maxGuests })}${SHOW_PRICES ? fill(c.roomOptionRate, { rate: WEB_RATES[code] }) : ''}`)).join('')}</select></label>
+          <label class="bk-field"><span>${esc(c.checkIn)}</span><input type="date" name="checkIn" required min="${esc(today)}" value="${esc(first.checkIn)}" aria-describedby="bk-msg"></label>
+          <label class="bk-field"><span>${esc(c.checkOut)}</span><input type="date" name="checkOut" required min="${esc(addDays(today, 1))}" value="${esc(first.checkOut)}" aria-describedby="bk-msg"></label>
+          <label class="bk-field"><span>${esc(c.adults)}</span><select name="adults" aria-describedby="bk-msg">${range(1, 5).map((n) => opt(n, String(n))).join('')}</select></label>
+          <label class="bk-field"><span>${esc(c.children)}</span><select name="children" aria-describedby="bk-msg">${range(0, 4).map((n) => opt(n, String(n))).join('')}</select></label>
+          <label class="bk-field bk-field--wide"><span>${esc(c.room)}</span><select name="room" aria-describedby="bk-msg">${ROOM_ORDER.map((code) => opt(code, `${fill(c.roomOption, { room: roomName(code), n: layouts[code].maxGuests })}${SHOW_PRICES ? fill(c.roomOptionRate, { rate: WEB_RATES[code] }) : ''}`)).join('')}</select></label>
         </div>
         <p class="bk-msg" id="bk-msg" aria-live="polite"></p>
         <div class="bk-actions">
-          <button class="pill pill--gold" type="submit">${c.submit}</button>
-          <a class="pill" data-bk="wa" href="${whatsappUrl('')}" target="_blank" rel="noopener noreferrer">${c.whatsapp}</a>
-          <a class="pill" data-bk="call" href="tel:${SITE.phoneE164}">${c.call}</a>
+          <button class="pill pill--gold" type="submit">${esc(c.submit)}</button>
+          <a class="pill" data-bk="wa" href="${esc(whatsappUrl(''))}" target="_blank" rel="noopener noreferrer">${esc(c.whatsapp)}</a>
+          <a class="pill" data-bk="call" href="tel:${esc(SITE.phoneE164)}">${esc(c.call)}</a>
         </div>
         <ul class="bk-trust">
-          <li>${c.cancellation}</li>
-          <li>${fill(c.payLine, { methods: c.paymentMethods.join(c.listSep) })}</li>
-          ${SHOW_PRICES ? `<li>${c.webRate}</li>` : ''}
+          <li>${esc(c.cancellation)}</li>
+          <li>${esc(fill(c.payLine, { methods: c.paymentMethods.join(c.listSep) }))}</li>
+          ${SHOW_PRICES ? `<li>${esc(c.webRate)}</li>` : ''}
         </ul>
       </form>`;
     this.el = host.querySelector('form')!;

@@ -17,16 +17,12 @@
 import { Code, ConnectError, createClient, type Interceptor, type Transport } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 
-import { getAccessToken, clearAccessToken } from '../auth/tokenStore';
-import { clearPortalToken } from '../features/guest-portal/api/portalTokenStore';
-import { clearBookingAccessToken } from '../features/guest-portal/api/bookingAccessTokenStore';
-import { clearCheckoutResume } from '../features/guest-portal/booking/checkoutResume';
+import { getAccessToken } from '../auth/tokenStore';
 import { getActiveLocale } from '../i18n/localeStore';
 import { getApiBaseUrl, getDesktopClientToken } from '../desktop/runtimeApi';
-import { refreshAccessToken } from './client';
+import { clearStoredAuth, refreshAccessToken } from './client';
 import { queryClient } from './queryClient';
 import { invalidateDomain, type ApiDomain } from './queryInvalidation';
-import { storage } from '../utils/storage';
 
 import { GuestService } from '../gen/hotel/guests/v1/guest_service_pb';
 import { HousekeepingService } from '../gen/hotel/housekeeping/v1/housekeeping_service_pb';
@@ -40,20 +36,6 @@ function resolveClientTimezone(): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-function clearStoredAuth(): void {
-  clearAccessToken();
-  clearPortalToken();
-  clearBookingAccessToken();
-  clearCheckoutResume();
-  storage.removeItem('user');
-  storage.removeItem('roles');
-  storage.removeItem('permissions');
-  storage.removeItem('routePolicies');
-  storage.removeItem('cmdRecents');
-  storage.removeItem('ekycAdminFilters');
-  storage.removeItem('helpRecentSearches');
 }
 
 /**
@@ -133,15 +115,19 @@ export const grpcInterceptor: Interceptor = next => async req => {
 };
 
 let transport: Transport | null = null;
+let transportBaseUrl: string | null = null;
 
 export function grpcTransport(): Transport {
-  if (!transport) {
+  const baseUrl = getApiBaseUrl() || '/';
+  if (!transport || transportBaseUrl !== baseUrl) {
+    transportBaseUrl = baseUrl;
     transport = createGrpcWebTransport({
-      baseUrl: getApiBaseUrl() || '/',
+      baseUrl,
       useBinaryFormat: true,
       defaultTimeoutMs: 30_000,
       interceptors: [grpcInterceptor],
     });
+    room = roomType = housekeeping = maintenance = guest = null;
   }
   return transport;
 }
@@ -151,6 +137,7 @@ export function grpcTransport(): Transport {
 // resolves during bootstrap, and any call happens after that.
 export function resetGrpcTransportForTests(): void {
   transport = null;
+  transportBaseUrl = null;
   room = roomType = housekeeping = maintenance = guest = null;
 }
 

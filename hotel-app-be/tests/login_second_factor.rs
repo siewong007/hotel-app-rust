@@ -14,6 +14,8 @@
 //! reports a pass — judge by wall-clock. Fixture ids use the 982_xxx block, one
 //! per test, because cargo runs the test fns concurrently.
 
+#![allow(clippy::unwrap_used)]
+
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use hotel_app_be::AuthService;

@@ -7,6 +7,8 @@
 //! the fixed `927_xxx` block (users `927_0xx`, roles `927_1xx`); the custom
 //! permissions are `test_*_927:*` and the policy row is `test-route-927-*`.
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::core::error::ApiError;
 use hotel_app_be::models::{Permission, PermissionInput};
 use hotel_app_be::modules::rbac::repository::RbacRepository;

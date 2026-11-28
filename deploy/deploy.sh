@@ -123,6 +123,7 @@ required_payload=(
   database/patches/0035_bughunter_security_fixes.sql
   database/patches/0036_wave2_security_hardening.sql
   database/patches/0037_sync_invoice_paid_from_ledger.sql
+  database/patches/0038_audit_partition_and_transfer_fixes.sql
   database/db-least-privilege.sql
 )
 for payload in "${required_payload[@]}"; do
@@ -252,14 +253,15 @@ ensure_secrets() {
   ensure_secret_default() {
     local key="$1"
     local default="$2"
-    local current
+    local current tmp
     current=$(grep -E "^${key}=" "$SECRETS_FILE" 2>/dev/null | tail -n1 | cut -d= -f2- || true)
     if [[ -z "${current// }" ]]; then
-      if grep -qE "^${key}=" "$SECRETS_FILE" 2>/dev/null; then
-        sed -i "s|^${key}=.*|${key}=${default}|" "$SECRETS_FILE"
-      else
-        printf '%s=%s\n' "$key" "$default" >> "$SECRETS_FILE"
-      fi
+      tmp=$(mktemp "$APP_DIR/.secrets.env.XXXXXX") || return 1
+      chmod 0600 "$tmp"
+      grep -vE "^${key}=" "$SECRETS_FILE" > "$tmp" 2>/dev/null || true
+      printf '%s=%s\n' "$key" "$default" >> "$tmp"
+      mv "$tmp" "$SECRETS_FILE"
+      chmod 0600 "$SECRETS_FILE"
       log "Initialized ${key} with a default value"
     fi
   }
@@ -441,6 +443,7 @@ install_release_files() {
   install -m 0644 "$RELEASE_DIR/database/patches/0035_bughunter_security_fixes.sql" "$APP_DIR/database/patches/0035_bughunter_security_fixes.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0036_wave2_security_hardening.sql" "$APP_DIR/database/patches/0036_wave2_security_hardening.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0037_sync_invoice_paid_from_ledger.sql" "$APP_DIR/database/patches/0037_sync_invoice_paid_from_ledger.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0038_audit_partition_and_transfer_fixes.sql" "$APP_DIR/database/patches/0038_audit_partition_and_transfer_fixes.sql"
   install -m 0644 "$RELEASE_DIR/database/db-least-privilege.sql" "$APP_DIR/database/db-least-privilege.sql"
   # The backend image runs as uid/gid 1000. Bind-mounted application state must
   # stay writable by that non-root user across container replacements.
@@ -452,7 +455,15 @@ install_release_files() {
     "$APP_DIR/data/private_uploads/ekyc" \
     "$APP_DIR/logs"
 
-  cat > /etc/logrotate.d/saliminn <<'LOGROTATE'
+  local logrotate_su=""
+  local log_user log_group
+  log_user=$(getent passwd 1000 | cut -d: -f1 || true)
+  log_group=$(getent group 1000 | cut -d: -f1 || true)
+  if [[ -n "$log_user" && -n "$log_group" ]]; then
+    logrotate_su="    su ${log_user} ${log_group}"
+  fi
+
+  cat > /etc/logrotate.d/saliminn <<LOGROTATE
 /opt/saliminn/logs/*.log {
     daily
     maxsize 10M
@@ -462,8 +473,10 @@ install_release_files() {
     compress
     delaycompress
     copytruncate
+${logrotate_su}
 }
 LOGROTATE
+  sed -i '/^[[:space:]]*$/d' /etc/logrotate.d/saliminn
   chmod 0644 /etc/logrotate.d/saliminn
 }
 
@@ -697,7 +710,7 @@ ensure_initial_admin_password() {
   fi
 
   password=$(openssl rand -hex 20) || return 1
-  password_hash=$(htpasswd -bnBC 12 '' "$password" | tr -d ':\n') || return 1
+  password_hash=$(printf '%s' "$password" | htpasswd -inBC 12 '' | tr -d ':\n') || return 1
   password_hash=${password_hash/#\$2y\$/\$2b\$}
 
   # Atomically publish and durably flush the credential before activating its
@@ -780,7 +793,7 @@ saliminn.my {
         format filter {
             wrap json
             fields {
-                request>uri regexp "(/guest-portal/(?:booking|pre-checkin|auto-checkin)/|/booking/recover-payment/|/communications/unsubscribe/)[A-Za-z0-9._~-]{16,}|([?&]token=)[^&#]+" "${1}${2}REDACTED"
+                request>uri regexp "(/guest-portal/(?:booking|pre-checkin|auto-checkin)/|/booking/recover-payment/|(?:/communications)?/unsubscribe/)[A-Za-z0-9._~-]{16,}|([?&]token=)[^&#]+" "${1}${2}REDACTED"
                 request>headers>Sec-WebSocket-Protocol delete
                 request>headers>X-Booking-Access-Token delete
                 request>headers>X-Desktop-Client-Token delete
@@ -823,6 +836,7 @@ CADDY
 {
     servers {
         trusted_proxies static private_ranges 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+        trusted_proxies_strict
         client_ip_headers Cf-Connecting-Ip X-Forwarded-For
     }
 }
@@ -833,7 +847,7 @@ GLOBAL
       install -m 0644 "$caddy_main_tmp" "$CADDY_FILE"
       rm -f "$caddy_main_tmp"
     else
-      log "WARNING: $CADDY_FILE already has a global options block without trusted_proxies; add Cloudflare trusted_proxies and client_ip_headers so {client_ip} resolves real client IPs"
+      die "$CADDY_FILE already has a global options block without trusted_proxies; add Cloudflare trusted_proxies, trusted_proxies_strict, and client_ip_headers so {client_ip} resolves real client IPs"
     fi
   fi
 

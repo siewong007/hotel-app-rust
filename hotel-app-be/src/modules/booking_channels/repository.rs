@@ -200,7 +200,7 @@ fn row_to_pricing_rule(row: &DbRow) -> ChannelPricingRule {
         value: row_mappers::get_decimal(row, "value"),
         effective_from: row
             .try_get("effective_from")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN)),
         effective_to: row.try_get("effective_to").ok().flatten(),
         min_price: row_mappers::get_opt_decimal(row, "min_price"),
         max_price: row_mappers::get_opt_decimal(row, "max_price"),
@@ -229,7 +229,7 @@ fn row_to_commission_rule(row: &DbRow) -> ChannelCommissionRule {
             .unwrap_or_else(|_| "per_booking".to_string()),
         effective_from: row
             .try_get("effective_from")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN)),
         effective_to: row.try_get("effective_to").ok().flatten(),
         priority: row.try_get("priority").unwrap_or_default(),
         is_active: row_mappers::get_bool(row, "is_active"),

@@ -410,6 +410,18 @@ fn room_rate_bulk_values(input: BulkRoomRateInput) -> Result<RoomRateBulkValues,
             "room_type_ids must not be empty".to_string(),
         ));
     }
+    let mut seen_room_types = std::collections::HashSet::with_capacity(input.room_type_ids.len());
+    let mut room_type_ids = Vec::with_capacity(input.room_type_ids.len());
+    for id in input.room_type_ids {
+        if seen_room_types.insert(id) {
+            room_type_ids.push(id);
+        }
+    }
+    if room_type_ids.len() > 200 {
+        return Err(ApiError::BadRequest(
+            "room_type_ids must contain at most 200 unique room types".to_string(),
+        ));
+    }
     if effective_from > effective_to {
         return Err(ApiError::BadRequest(
             "effective_from must not be after effective_to".to_string(),
@@ -420,7 +432,7 @@ fn room_rate_bulk_values(input: BulkRoomRateInput) -> Result<RoomRateBulkValues,
         .ok_or_else(|| ApiError::BadRequest("price must be a positive number".to_string()))?;
     Ok(RoomRateBulkValues {
         rate_plan_id: input.rate_plan_id,
-        room_type_ids: input.room_type_ids,
+        room_type_ids,
         effective_from,
         effective_to,
         price,

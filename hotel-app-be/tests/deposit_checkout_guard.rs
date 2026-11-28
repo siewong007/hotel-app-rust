@@ -31,6 +31,8 @@
 //! before writing this file): actors 987_0xx, bookings 987_1xx, guests
 //! 987_2xx, rooms 987_3xx, room_types 987_4xx.
 
+#![allow(clippy::unwrap_used)]
+
 use axum::Json;
 use axum::extract::{Extension, Path, State};
 use hotel_app_be::core::error::ApiError;
@@ -1113,6 +1115,138 @@ async fn forfeit_deposit_appends_staff_notes() {
         row.notes.as_deref(),
         Some("Deposit forfeited: Room damage — broken lamp, photo on file")
     );
+
+    cleanup_fixture(&pool, &f).await;
+}
+
+#[tokio::test]
+async fn clear_company_blocks_unpaid_checkout_and_company_id_resolves_canonical_name() {
+    let Some((pool, _serial_guard)) = setup_pg_pool().await else {
+        return;
+    };
+    let f = CheckoutFixture {
+        actor_id: 987_016,
+        booking_id: 987_116,
+        guest_id: 987_216,
+        room_id: 987_316,
+        room_type_id: 987_416,
+        company_name: Some("Old Corp 987"),
+    };
+    let company_id: i64 = 987_501;
+    cleanup_fixture(&pool, &f).await;
+    let _ = sqlx::query("DELETE FROM companies WHERE id = $1")
+        .bind(company_id)
+        .execute(&pool)
+        .await;
+    seed_checked_in_booking(&pool, &f).await;
+
+    // Attempting to clear company billing during an unpaid checkout must fail
+    // the balance check rather than relying on the pre-update company name.
+    let cleared = update_booking(
+        &pool,
+        f.actor_id,
+        f.booking_id,
+        BookingUpdateInput {
+            status: Some("checked_out".to_string()),
+            clear_company: Some(true),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(
+        matches!(cleared, Err(ApiError::BadRequest(_))),
+        "clearing company billing on an unpaid booking must block checkout: {cleared:?}"
+    );
+    let (status, _) = booking_status_and_mirror(&pool, f.booking_id).await;
+    assert_eq!(status, "checked_in");
+
+    sqlx::query(
+        "INSERT INTO companies (id, company_name) \
+         OVERRIDING SYSTEM VALUE VALUES ($1, 'Canonical Corp 987') \
+         ON CONFLICT (id) DO UPDATE SET company_name = EXCLUDED.company_name",
+    )
+    .bind(company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Passing company_id without company_name resolves and stores the
+    // canonical company name in the same checkout transaction.
+    let updated = update_booking(
+        &pool,
+        f.actor_id,
+        f.booking_id,
+        BookingUpdateInput {
+            status: Some("checked_out".to_string()),
+            company_id: Some(company_id),
+            company_name: None,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("canonical company_id checkout should succeed");
+    assert_eq!(updated.status.as_str(), "checked_out");
+    assert_eq!(updated.company_id, Some(company_id));
+    assert_eq!(updated.company_name.as_deref(), Some("Canonical Corp 987"));
+
+    cleanup_fixture(&pool, &f).await;
+    let _ = sqlx::query("DELETE FROM companies WHERE id = $1")
+        .bind(company_id)
+        .execute(&pool)
+        .await;
+}
+
+#[tokio::test]
+async fn deposit_paid_true_or_positive_amount_folded_into_checkout_is_rejected() {
+    let Some((pool, _serial_guard)) = setup_pg_pool().await else {
+        return;
+    };
+    let f = CheckoutFixture {
+        actor_id: 987_017,
+        booking_id: 987_117,
+        guest_id: 987_217,
+        room_id: 987_317,
+        room_type_id: 987_417,
+        company_name: None,
+    };
+    cleanup_fixture(&pool, &f).await;
+    seed_checked_in_booking(&pool, &f).await;
+    insert_completed_payment(&pool, f.booking_id, "booking", d("300.00"), f.actor_id).await;
+
+    let with_paid_true = update_booking(
+        &pool,
+        f.actor_id,
+        f.booking_id,
+        BookingUpdateInput {
+            status: Some("checked_out".to_string()),
+            deposit_paid: Some(true),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(
+        matches!(with_paid_true, Err(ApiError::BadRequest(_))),
+        "checkout must reject deposit_paid=true folded into checkout: {with_paid_true:?}"
+    );
+
+    let with_pos_amount = update_booking(
+        &pool,
+        f.actor_id,
+        f.booking_id,
+        BookingUpdateInput {
+            status: Some("checked_out".to_string()),
+            deposit_amount: Some(50.0),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(
+        matches!(with_pos_amount, Err(ApiError::BadRequest(_))),
+        "checkout must reject positive deposit_amount folded into checkout: {with_pos_amount:?}"
+    );
+
+    let (status, _) = booking_status_and_mirror(&pool, f.booking_id).await;
+    assert_eq!(status, "checked_in");
 
     cleanup_fixture(&pool, &f).await;
 }

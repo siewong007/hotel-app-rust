@@ -35,8 +35,9 @@ pub async fn activity_handler(
 pub async fn guest_rewards_handler(
     State(pool): State<DbPool>,
     Extension(user_id): Extension<i64>,
-    Query(query): Query<LoyaltyRewardQuery>,
+    Query(mut query): Query<LoyaltyRewardQuery>,
 ) -> Result<Json<Vec<LoyaltyReward>>, ApiError> {
+    query.include_inactive = Some(false);
     Ok(Json(service::rewards(&pool, Some(user_id), query).await?))
 }
 
@@ -120,15 +121,25 @@ pub async fn guest_loyalty_socket_handler(
             ));
         }
     }
+    let ws_guard = crate::modules::realtime::hub::try_acquire_ws_slot(
+        crate::modules::realtime::hub::WS_SCOPE_GUEST,
+        guest_id,
+    )?;
     let session_token = token.to_string();
     Ok(websocket
+        .max_message_size(crate::modules::realtime::hub::WS_MAX_MESSAGE_BYTES)
+        .max_frame_size(crate::modules::realtime::hub::WS_MAX_FRAME_BYTES)
         .protocols(["hotel-guest-loyalty"])
-        .on_upgrade(move |socket| serve_guest_socket(socket, hub, pool, guest_id, session_token)))
+        .on_upgrade(move |socket| async move {
+            let _guard = ws_guard;
+            serve_guest_socket(socket, hub, pool, guest_id, session_token).await;
+        }))
 }
 
 pub async fn loyalty_socket_handler(
     State(pool): State<DbPool>,
     Extension(hub): Extension<LoyaltyHub>,
+    limiters: Option<Extension<crate::core::rate_limiter::RateLimiters>>,
     headers: HeaderMap,
     websocket: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
@@ -161,6 +172,11 @@ pub async fn loyalty_socket_handler(
     // never joins users/refresh_tokens.
     let claims = crate::core::middleware::extract_claims(&auth_headers).await?;
     let actor_user_id = crate::core::middleware::extract_user_id(&claims)?;
+    let Some(token_exp) = claims.exp.and_then(|exp| i64::try_from(exp).ok()) else {
+        return Err(ApiError::Unauthorized(
+            "Token expiration claim is required".to_string(),
+        ));
+    };
     let Some(session_id) = claims.sid else {
         return Err(ApiError::Unauthorized(
             "Session-bound authentication is required".to_string(),
@@ -180,9 +196,23 @@ pub async fn loyalty_socket_handler(
             )));
         }
     }
+    crate::modules::realtime::hub::check_staff_ws_rate_limit(
+        limiters.as_ref().map(|Extension(l)| l),
+        actor_user_id,
+    )
+    .await?;
+    let ws_guard = crate::modules::realtime::hub::try_acquire_ws_slot(
+        crate::modules::realtime::hub::WS_SCOPE_STAFF,
+        actor_user_id,
+    )?;
     Ok(websocket
+        .max_message_size(crate::modules::realtime::hub::WS_MAX_MESSAGE_BYTES)
+        .max_frame_size(crate::modules::realtime::hub::WS_MAX_FRAME_BYTES)
         .protocols(["hotel-loyalty"])
-        .on_upgrade(move |socket| serve_socket(socket, hub, pool, actor_user_id, session_id)))
+        .on_upgrade(move |socket| async move {
+            let _guard = ws_guard;
+            serve_socket(socket, hub, pool, actor_user_id, session_id, token_exp).await;
+        }))
 }
 
 pub async fn rules_handler(

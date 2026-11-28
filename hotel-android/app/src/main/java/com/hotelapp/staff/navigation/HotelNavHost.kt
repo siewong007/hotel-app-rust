@@ -88,6 +88,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -257,6 +258,7 @@ private fun AuthenticatedNavHost(
     deferDeepLinks: Boolean = false,
 ) {
     val colors = HotelTheme.colors
+    val currentSession by rememberUpdatedState(session)
     val haptics = rememberPlatformHaptics()
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -818,14 +820,22 @@ private fun AuthenticatedNavHost(
                             ekycRepository = container.ekycRepository,
                             hotelNameProvider = { container.serverConfigStore.config.value.hotelName },
                             onWidgetSnapshotReady = { snapshot ->
-                                WidgetRefreshWorker.saveAndPush(
-                                    context = container.application,
-                                    localStore = container.localStore,
-                                    snapshot = snapshot,
-                                )
+                                if (container.serverConfigStore.config.value.biometricLockEnabled) {
+                                    WidgetRefreshWorker.clearWidget(
+                                        context = container.application,
+                                        localStore = container.localStore,
+                                        hotelName = container.serverConfigStore.config.value.hotelName,
+                                    )
+                                } else {
+                                    WidgetRefreshWorker.saveAndPush(
+                                        context = container.application,
+                                        localStore = container.localStore,
+                                        snapshot = snapshot,
+                                    )
+                                }
                             },
                             hotelTimezoneProvider = { container.serverConfigStore.config.value.hotelTimezone },
-                            sessionProvider = { session },
+                            sessionProvider = { currentSession },
                         )
                     }
                     DashboardScreen(
@@ -890,7 +900,7 @@ private fun AuthenticatedNavHost(
                                             canReadPayments = session.hasPermission("payments:read"),
                                             realtimeSocketClient = container.realtimeSocketClient,
                                             onBookingMutated = { vm.refresh(silent = true) },
-                                            sessionProvider = { session },
+                                            sessionProvider = { currentSession },
                                         )
                                     }
                                     LaunchedEffect(detailId) {
@@ -947,14 +957,14 @@ private fun AuthenticatedNavHost(
                     popExitTransition = { detailPopExit },
                 ) { entry ->
                     val route = entry.toRoute<BookingDetailRoute>()
-                    val vm = rememberViewModel(key = "booking_${route.bookingId}") {
+                    val vm = rememberViewModel(key = "user_${session.user.id}_booking_${route.bookingId}") {
                         BookingDetailViewModel(
                             bookingId = route.bookingId,
                             repository = container.bookingsRepository,
                             paymentsRepository = container.paymentsRepository,
                             canReadPayments = session.hasPermission("payments:read"),
                             realtimeSocketClient = container.realtimeSocketClient,
-                            sessionProvider = { session },
+                            sessionProvider = { currentSession },
                         )
                     }
                     BookingDetailScreen(
@@ -1018,7 +1028,16 @@ private fun AuthenticatedNavHost(
                         pendingSyncCount = pendingSyncCount,
                         onSyncNow = { container.triggerSyncNow() },
                         staffNotificationManager = container.staffNotificationManager,
-                        onBiometricEnabled = { container.markUnlockedInProcess() },
+                        onBiometricEnabled = {
+                            container.markUnlockedInProcess()
+                            scope.launch {
+                                WidgetRefreshWorker.clearWidget(
+                                    context = container.application,
+                                    localStore = container.localStore,
+                                    hotelName = serverConfig.hotelName,
+                                )
+                            }
+                        },
                     )
                 }
 
@@ -1087,7 +1106,7 @@ private fun AuthenticatedNavHost(
                             session = session,
                             repository = container.ekycRepository,
                             realtimeSocketClient = container.realtimeSocketClient,
-                            sessionProvider = { session },
+                            sessionProvider = { currentSession },
                         )
                     }
                     EkycQueueScreen(
@@ -1184,7 +1203,7 @@ private fun AuthenticatedNavHost(
                     popExitTransition = { detailPopExit },
                 ) { entry ->
                     val route = entry.toRoute<GuestDetailRoute>()
-                    val vm = rememberViewModel(key = "guest_${route.guestId}") {
+                    val vm = rememberViewModel(key = "user_${session.user.id}_guest_${route.guestId}") {
                         GuestDetailViewModel(route.guestId, container.guestsRepository)
                     }
                     GuestDetailScreen(

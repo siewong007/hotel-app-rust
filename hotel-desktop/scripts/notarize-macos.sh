@@ -28,12 +28,17 @@ if [ -n "${APPLE_API_KEY:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ] && [ -n "${APPL
   xcrun notarytool submit "$DMG" \
     --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" \
     --wait
+elif [ -n "${APPLE_NOTARY_KEYCHAIN_PROFILE:-}" ]; then
+  xcrun notarytool submit "$DMG" \
+    --keychain-profile "$APPLE_NOTARY_KEYCHAIN_PROFILE" \
+    --wait
 elif [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+  echo "warning: APPLE_PASSWORD via CLI args is deprecated; set APPLE_NOTARY_KEYCHAIN_PROFILE instead" >&2
   xcrun notarytool submit "$DMG" \
     --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
     --wait
 else
-  echo "no notarization credentials: set APPLE_API_KEY+APPLE_API_ISSUER+APPLE_API_KEY_PATH or APPLE_ID+APPLE_PASSWORD+APPLE_TEAM_ID" >&2
+  echo "no notarization credentials: set APPLE_API_KEY+APPLE_API_ISSUER+APPLE_API_KEY_PATH, APPLE_NOTARY_KEYCHAIN_PROFILE, or APPLE_ID+APPLE_PASSWORD+APPLE_TEAM_ID" >&2
   exit 1
 fi
 

@@ -32,23 +32,30 @@ export interface PortalSessionBootstrap {
  * session exchange has one finite, recoverable state machine.
  */
 export function usePortalSessionBootstrap(): PortalSessionBootstrap {
-  const { token: storedToken, logout: logoutPortal } = usePortalSession();
   const {
     user,
     isAuthenticated,
     isLoading,
     logout: logoutAccount,
   } = useAuth();
+  const { token: storedToken, logout: logoutPortal } = usePortalSession(user?.id);
   const [bootstrapToken, setBootstrapToken] = useState<string | null>(null);
+  const [bootstrapOwnerId, setBootstrapOwnerId] = useState<string | number | undefined>(user?.id);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [bootstrapAttempt, setBootstrapAttempt] = useState(0);
   const [didAccountCheckTimeOut, setDidAccountCheckTimeOut] = useState(false);
   const isGuestAccount = isAuthenticated && user?.user_type === 'guest';
   // A stored portal token must never grant access on its own after the normal
-  // account session has ended. The route shell also enforces this invariant.
-  const token = isGuestAccount ? storedToken ?? bootstrapToken : null;
+  // account session has ended or switched users.
+  const activeBootstrapToken = bootstrapOwnerId === user?.id ? bootstrapToken : null;
+  const token = isGuestAccount ? storedToken ?? activeBootstrapToken : null;
   const isStaffAccount = !isLoading && isAuthenticated && !isGuestAccount;
   const needsLogin = !token && !isLoading && !isAuthenticated;
+
+  useEffect(() => {
+    setBootstrapToken(null);
+    setBootstrapOwnerId(user?.id);
+  }, [user?.id]);
 
   useEffect(() => {
     if (token || !isLoading) {
@@ -72,7 +79,12 @@ export function usePortalSessionBootstrap(): PortalSessionBootstrap {
     void GuestPortalDashboardService.createSession()
       .then((session) => {
         if (cancelled) return;
-        setPortalToken(session.token, session.expires_at);
+        if (user?.id != null) {
+          setPortalToken(session.token, session.expires_at, user.id);
+        } else {
+          setPortalToken(session.token, session.expires_at);
+        }
+        setBootstrapOwnerId(user?.id);
         setBootstrapToken(session.token);
       })
       .catch(() => {
@@ -84,7 +96,7 @@ export function usePortalSessionBootstrap(): PortalSessionBootstrap {
     return () => {
       cancelled = true;
     };
-  }, [bootstrapAttempt, isGuestAccount, isLoading, token]);
+  }, [bootstrapAttempt, isGuestAccount, isLoading, token, user?.id]);
 
   const retry = useCallback(() => {
     setBootstrapError(null);

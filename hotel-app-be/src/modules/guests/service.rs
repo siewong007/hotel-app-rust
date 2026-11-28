@@ -6,12 +6,14 @@ use crate::core::auth::AuthService;
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
 use crate::models::*;
+use crate::modules::auth::models::USERNAME_PATTERN;
 use crate::modules::bookings::auto_checkin;
 use crate::services::audit::AuditLog;
 use crate::utils::pagination::normalize_pagination;
 use crate::utils::sanitization::Sanitizer;
 use regex::Regex;
 use rust_decimal::Decimal;
+use std::sync::LazyLock;
 
 pub async fn list_guests(
     pool: &DbPool,
@@ -588,6 +590,15 @@ pub async fn upgrade_guest_to_user(
         ));
     }
 
+    let username = input.username.trim();
+    if username.is_empty() || username.len() > 50 || !USERNAME_PATTERN.is_match(username) {
+        return Err(ApiError::BadRequest(
+            "Username must be 1-50 characters containing only letters, numbers, dots, underscores, or hyphens"
+                .to_string(),
+        ));
+    }
+    AuthService::validate_password(&input.password).map_err(ApiError::BadRequest)?;
+
     let password_hash = AuthService::hash_password(&input.password)
         .await
         .map_err(|_| ApiError::Internal("Password hashing failed".to_string()))?;
@@ -597,13 +608,28 @@ pub async fn upgrade_guest_to_user(
     let new_user_id = GuestRepository::upgrade_guest_to_user(
         pool,
         input.guest_id,
-        &input.username,
+        username,
         &password_hash,
         "guest",
     )
     .await?;
 
     crate::modules::promotions::service::issue_welcome_deluxe_voucher(pool, input.guest_id).await?;
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "guest_upgraded_to_user",
+            resource_type: "guest",
+            resource_id: Some(input.guest_id),
+            details: Some(serde_json::json!({
+                "new_user_id": new_user_id,
+                "username": username,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
 
     Ok(new_user_id)
 }
@@ -623,6 +649,7 @@ pub async fn transfer_guest_portal_account(
 
     let transfer =
         GuestRepository::transfer_portal_account(pool, target_guest_id, username).await?;
+    AuthService::invalidate_session_cache_for_user(pool, transfer.user_id).await;
     crate::modules::promotions::service::issue_welcome_deluxe_voucher(pool, target_guest_id)
         .await?;
     let _ = AuditLog::log_event(
@@ -915,8 +942,13 @@ fn has_paid_tourism_tax(signal: &GuestTourismTaxSignal) -> bool {
     signal.tourism_tax_amount > Decimal::ZERO && signal.net_paid_amount >= signal.tourism_tax_amount
 }
 
-fn email_regex() -> Regex {
-    Regex::new(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$").unwrap()
+static EMAIL_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
+        .expect("valid email validation regex")
+});
+
+fn email_regex() -> &'static Regex {
+    &EMAIL_REGEX
 }
 
 async fn duplicate_candidates(

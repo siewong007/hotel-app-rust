@@ -10,6 +10,7 @@ import { BED_SIZE } from '../interiors/roomProps';
 import { ROOM_VIEWS, type RoomView } from '../interiors/roomViews';
 import { SHOW_PRICES, WEB_RATES, type RoomCode } from '../config/site';
 import { copy, count, fill, roomName } from '../content';
+import { esc } from '../utils/html';
 
 const DUR = 0.85;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -33,9 +34,9 @@ export function roomFactsHtml(l: RoomLayout): string {
     [c.extraBed, l.extraBed ? fill(c.extraBedYes, { charge: l.extraBedCharge }) : c.extraBedNo],
   ];
   if (SHOW_PRICES) facts.push([c.from, fill(c.rate, { rate: WEB_RATES[l.code] })]);
-  return `<dl class="cfg-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`
-    + (l.window ? '' : `<p class="cfg-note">${c.noWindow}</p>`)
-    + (l.sizeFlag ? `<p class="cfg-flag">* ${c.sizeFlag}.</p>` : '');
+  return `<dl class="cfg-facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`
+    + (l.window ? '' : `<p class="cfg-note">${esc(c.noWindow)}</p>`)
+    + (l.sizeFlag ? `<p class="cfg-flag">* ${esc(c.sizeFlag)}.</p>` : '');
 }
 
 export class Configurator {

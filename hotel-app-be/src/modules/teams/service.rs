@@ -6,19 +6,20 @@ use super::validation;
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
 use crate::models::AuditEvent;
-use crate::repositories::audit::AuditRepository;
+use crate::services::audit::AuditLog;
 
 /// Fail-closed audit write.
 ///
 /// Teams change who can do what, so an untraceable membership or role change
 /// is exactly the event the trail exists to record. `AuditLog::log_event`
 /// deliberately swallows its error to keep unrelated operations alive; this
-/// domain opts out of that.
+/// domain opts out of that while still capturing request metadata and scrubbing
+/// sensitive keys via `AuditLog::log_event_tx`.
 async fn audit(
     tx: &mut crate::core::db::DbTransaction<'_>,
     event: AuditEvent<'_>,
 ) -> Result<(), ApiError> {
-    AuditRepository::insert_event_tx(tx, event, chrono::Utc::now())
+    AuditLog::log_event_tx(tx, event)
         .await
         .map_err(|e| ApiError::Database(format!("Audit write failed, change rejected: {e}")))
 }
@@ -275,6 +276,9 @@ pub async fn remove_member(
     team_id: i64,
     member_user_id: i64,
 ) -> Result<(), ApiError> {
+    if TeamRepository::find(pool, team_id).await?.is_none() {
+        return Err(ApiError::NotFound("Team not found".to_string()));
+    }
     ensure_can_manage_membership(pool, actor_user_id, team_id).await?;
 
     let role_ids = TeamRepository::role_ids(pool, team_id).await?;

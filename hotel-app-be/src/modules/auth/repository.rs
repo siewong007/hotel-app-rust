@@ -657,6 +657,7 @@ impl AuthRepository {
         .await
         .map_err(ApiError::from)?;
 
+        let mut quarantined_user_id: Option<i64> = None;
         if let Some(user) = email_match {
             ensure_active_google_guest(&user)?;
             match user.google_subject.as_deref() {
@@ -673,133 +674,217 @@ impl AuthRepository {
                 None => {}
             }
 
-            sqlx::query("SAVEPOINT google_subject_link")
+            let was_verified = user.is_verified;
+            let has_bound_activity = if !was_verified {
+                sqlx::query_scalar::<_, bool>(
+                    "SELECT ( \
+                         EXISTS (SELECT 1 FROM bookings WHERE guest_id = (SELECT guest_id FROM users WHERE id = $1)) \
+                         OR EXISTS (SELECT 1 FROM ekyc_verifications WHERE guest_id = (SELECT guest_id FROM users WHERE id = $1)) \
+                     )",
+                )
+                .bind(user.id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(ApiError::from)?
+            } else {
+                false
+            };
+
+            if !was_verified && has_bound_activity {
+                let reclaimed_email = format!("reclaimed-{}@reclaimed.invalid", user.id);
+                sqlx::query(
+                    "UPDATE users \
+                     SET email = $2, \
+                         is_active = false, \
+                         email_verification_token = NULL, \
+                         email_token_expires_at = NULL, \
+                         updated_at = CURRENT_TIMESTAMP \
+                     WHERE id = $1",
+                )
+                .bind(user.id)
+                .bind(&reclaimed_email)
                 .execute(&mut *tx)
                 .await
                 .map_err(ApiError::from)?;
-            // If an unverified password account previously held this email
-            // (pre-account-takeover setup), strip its password/2FA/passkey/challenge
-            // and unbooked PII state, and revoke prior sessions before linking
-            // the verified Google subject.
-            let was_verified = user.is_verified;
-            let display_name = google_display_name(identity);
-            let linked = sqlx::query_as::<_, User>(
-                "UPDATE users \
-                 SET google_subject = $1, \
-                     is_verified = true, \
-                     password_hash = CASE WHEN $3 THEN password_hash ELSE NULL END, \
-                     two_factor_enabled = CASE WHEN $3 THEN two_factor_enabled ELSE false END, \
-                     two_factor_secret = CASE WHEN $3 THEN two_factor_secret ELSE NULL END, \
-                     two_factor_recovery_codes = CASE WHEN $3 THEN two_factor_recovery_codes ELSE NULL END, \
-                     full_name = CASE WHEN $3 THEN full_name ELSE $4 END, \
-                     phone = CASE WHEN $3 THEN phone ELSE NULL END, \
-                     email_verification_token = CASE WHEN $3 THEN email_verification_token ELSE NULL END, \
-                     email_token_expires_at = CASE WHEN $3 THEN email_token_expires_at ELSE NULL END, \
-                     updated_at = CURRENT_TIMESTAMP \
-                 WHERE id = $2 AND google_subject IS NULL \
-                 RETURNING id, username, email, google_subject, full_name, phone, is_active, is_verified, user_type, two_factor_enabled, two_factor_secret, two_factor_recovery_codes, created_at, updated_at",
-            )
-            .bind(&identity.subject)
-            .bind(user.id)
-            .bind(was_verified)
-            .bind(&display_name)
-            .fetch_one(&mut *tx)
-            .await;
-
-            let linked = match linked {
-                Ok(linked_user) => {
-                    sqlx::query("RELEASE SAVEPOINT google_subject_link")
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(ApiError::from)?;
-                    if !was_verified {
-                        sqlx::query(
-                            "UPDATE refresh_tokens SET is_revoked = true, revoked_at = CURRENT_TIMESTAMP \
-                             WHERE user_id = $1 AND revoked_at IS NULL",
-                        )
-                        .bind(linked_user.id)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(ApiError::from)?;
-                        sqlx::query(
-                            "DELETE FROM guest_portal_sessions \
-                             WHERE guest_id = (SELECT guest_id FROM users WHERE id = $1)",
-                        )
-                        .bind(linked_user.id)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(ApiError::from)?;
-                        sqlx::query(
-                            "UPDATE passkeys SET is_active = false WHERE user_id = $1 AND is_active = true",
-                        )
-                        .bind(linked_user.id)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(ApiError::from)?;
-                        sqlx::query("DELETE FROM passkey_challenges WHERE user_id = $1")
-                            .bind(linked_user.id)
-                            .execute(&mut *tx)
-                            .await
-                            .map_err(ApiError::from)?;
-                        sqlx::query("DELETE FROM two_factor_challenges WHERE user_id = $1")
-                            .bind(linked_user.id)
-                            .execute(&mut *tx)
-                            .await
-                            .map_err(ApiError::from)?;
-                        sqlx::query(
-                            "UPDATE guests \
-                             SET phone = NULL, \
-                                 address_line_1 = NULL, \
-                                 first_name = COALESCE($2, first_name), \
-                                 last_name = COALESCE($3, last_name), \
-                                 updated_at = CURRENT_TIMESTAMP \
-                             WHERE id = (SELECT guest_id FROM users WHERE id = $1) \
-                               AND NOT EXISTS (SELECT 1 FROM bookings WHERE guest_id = guests.id)",
-                        )
-                        .bind(linked_user.id)
-                        .bind(identity.given_name.as_deref())
-                        .bind(identity.family_name.as_deref())
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(ApiError::from)?;
-                    }
-                    linked_user
-                }
-                Err(error) if is_google_subject_unique_violation(&error) => {
-                    sqlx::query("ROLLBACK TO SAVEPOINT google_subject_link")
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(ApiError::from)?;
-                    sqlx::query("RELEASE SAVEPOINT google_subject_link")
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(ApiError::from)?;
-                    let winner = sqlx::query_as::<_, User>(
-                        "SELECT id, username, email, google_subject, full_name, phone, is_active, is_verified, user_type, two_factor_enabled, two_factor_secret, two_factor_recovery_codes, created_at, updated_at FROM users WHERE google_subject = $1 AND deleted_at IS NULL FOR UPDATE",
-                    )
-                    .bind(&identity.subject)
-                    .fetch_optional(&mut *tx)
+                sqlx::query(
+                    "UPDATE refresh_tokens SET is_revoked = true, revoked_at = CURRENT_TIMESTAMP \
+                     WHERE user_id = $1 AND revoked_at IS NULL",
+                )
+                .bind(user.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(ApiError::from)?;
+                sqlx::query(
+                    "DELETE FROM guest_portal_sessions \
+                     WHERE guest_id = (SELECT guest_id FROM users WHERE id = $1)",
+                )
+                .bind(user.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(ApiError::from)?;
+                sqlx::query(
+                    "UPDATE passkeys SET is_active = false WHERE user_id = $1 AND is_active = true",
+                )
+                .bind(user.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(ApiError::from)?;
+                sqlx::query("DELETE FROM passkey_challenges WHERE user_id = $1")
+                    .bind(user.id)
+                    .execute(&mut *tx)
                     .await
-                    .map_err(ApiError::from)?
-                    .ok_or_else(|| {
-                        ApiError::Conflict(
-                            "This Google account is already linked to another guest account."
-                                .to_string(),
-                        )
-                    })?;
-                    ensure_active_google_guest(&winner)?;
-                    tx.commit().await.map_err(ApiError::from)?;
-                    return Ok(existing_google_user(winner));
-                }
-                Err(error) => return Err(ApiError::from(error)),
-            };
+                    .map_err(ApiError::from)?;
+                sqlx::query("DELETE FROM two_factor_challenges WHERE user_id = $1")
+                    .bind(user.id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(ApiError::from)?;
+                quarantined_user_id = Some(user.id);
+            } else {
+                sqlx::query("SAVEPOINT google_subject_link")
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(ApiError::from)?;
+                // If an unverified password account previously held this email
+                // (pre-account-takeover setup with no bookings or eKYC), strip
+                // its password/2FA/passkey/challenge/PII state and revoke prior
+                // sessions before linking the verified Google subject.
+                let display_name = google_display_name(identity);
+                let linked = sqlx::query_as::<_, User>(
+                    "UPDATE users \
+                     SET google_subject = $1, \
+                         is_verified = true, \
+                         password_hash = CASE WHEN $3 THEN password_hash ELSE NULL END, \
+                         two_factor_enabled = CASE WHEN $3 THEN two_factor_enabled ELSE false END, \
+                         two_factor_secret = CASE WHEN $3 THEN two_factor_secret ELSE NULL END, \
+                         two_factor_recovery_codes = CASE WHEN $3 THEN two_factor_recovery_codes ELSE NULL END, \
+                         full_name = CASE WHEN $3 THEN full_name ELSE $4 END, \
+                         phone = CASE WHEN $3 THEN phone ELSE NULL END, \
+                         email_verification_token = CASE WHEN $3 THEN email_verification_token ELSE NULL END, \
+                         email_token_expires_at = CASE WHEN $3 THEN email_token_expires_at ELSE NULL END, \
+                         updated_at = CURRENT_TIMESTAMP \
+                     WHERE id = $2 AND google_subject IS NULL \
+                     RETURNING id, username, email, google_subject, full_name, phone, is_active, is_verified, user_type, two_factor_enabled, two_factor_secret, two_factor_recovery_codes, created_at, updated_at",
+                )
+                .bind(&identity.subject)
+                .bind(user.id)
+                .bind(was_verified)
+                .bind(&display_name)
+                .fetch_one(&mut *tx)
+                .await;
 
-            tx.commit().await.map_err(ApiError::from)?;
-            if !was_verified {
-                crate::core::auth::AuthService::invalidate_session_cache_for_user(pool, linked.id)
+                let linked = match linked {
+                    Ok(linked_user) => {
+                        sqlx::query("RELEASE SAVEPOINT google_subject_link")
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(ApiError::from)?;
+                        if !was_verified {
+                            sqlx::query(
+                                "UPDATE refresh_tokens SET is_revoked = true, revoked_at = CURRENT_TIMESTAMP \
+                                 WHERE user_id = $1 AND revoked_at IS NULL",
+                            )
+                            .bind(linked_user.id)
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(ApiError::from)?;
+                            sqlx::query(
+                                "DELETE FROM guest_portal_sessions \
+                                 WHERE guest_id = (SELECT guest_id FROM users WHERE id = $1)",
+                            )
+                            .bind(linked_user.id)
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(ApiError::from)?;
+                            sqlx::query(
+                                "UPDATE passkeys SET is_active = false WHERE user_id = $1 AND is_active = true",
+                            )
+                            .bind(linked_user.id)
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(ApiError::from)?;
+                            sqlx::query("DELETE FROM passkey_challenges WHERE user_id = $1")
+                                .bind(linked_user.id)
+                                .execute(&mut *tx)
+                                .await
+                                .map_err(ApiError::from)?;
+                            sqlx::query("DELETE FROM two_factor_challenges WHERE user_id = $1")
+                                .bind(linked_user.id)
+                                .execute(&mut *tx)
+                                .await
+                                .map_err(ApiError::from)?;
+                            sqlx::query(
+                                "UPDATE guests \
+                                 SET phone = NULL, \
+                                     alt_phone = NULL, \
+                                     title = NULL, \
+                                     date_of_birth = NULL, \
+                                     nationality = NULL, \
+                                     ic_number = NULL, \
+                                     address_line_1 = NULL, \
+                                     address_line_2 = NULL, \
+                                     city = NULL, \
+                                     state = NULL, \
+                                     postal_code = NULL, \
+                                     country = NULL, \
+                                     id_type = NULL, \
+                                     id_number = NULL, \
+                                     id_expiry = NULL, \
+                                     id_country = NULL, \
+                                     first_name = COALESCE($2, first_name), \
+                                     last_name = COALESCE($3, last_name), \
+                                     updated_at = CURRENT_TIMESTAMP \
+                                 WHERE id = (SELECT guest_id FROM users WHERE id = $1) \
+                                   AND NOT EXISTS (SELECT 1 FROM bookings WHERE guest_id = guests.id) \
+                                   AND NOT EXISTS (SELECT 1 FROM ekyc_verifications WHERE guest_id = guests.id)",
+                            )
+                            .bind(linked_user.id)
+                            .bind(identity.given_name.as_deref())
+                            .bind(identity.family_name.as_deref())
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(ApiError::from)?;
+                        }
+                        linked_user
+                    }
+                    Err(error) if is_google_subject_unique_violation(&error) => {
+                        sqlx::query("ROLLBACK TO SAVEPOINT google_subject_link")
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(ApiError::from)?;
+                        sqlx::query("RELEASE SAVEPOINT google_subject_link")
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(ApiError::from)?;
+                        let winner = sqlx::query_as::<_, User>(
+                            "SELECT id, username, email, google_subject, full_name, phone, is_active, is_verified, user_type, two_factor_enabled, two_factor_secret, two_factor_recovery_codes, created_at, updated_at FROM users WHERE google_subject = $1 AND deleted_at IS NULL FOR UPDATE",
+                        )
+                        .bind(&identity.subject)
+                        .fetch_optional(&mut *tx)
+                        .await
+                        .map_err(ApiError::from)?
+                        .ok_or_else(|| {
+                            ApiError::Conflict(
+                                "This Google account is already linked to another guest account."
+                                    .to_string(),
+                            )
+                        })?;
+                        ensure_active_google_guest(&winner)?;
+                        tx.commit().await.map_err(ApiError::from)?;
+                        return Ok(existing_google_user(winner));
+                    }
+                    Err(error) => return Err(ApiError::from(error)),
+                };
+
+                tx.commit().await.map_err(ApiError::from)?;
+                if !was_verified {
+                    crate::core::auth::AuthService::invalidate_session_cache_for_user(
+                        pool, linked.id,
+                    )
                     .await;
+                }
+                return Ok(existing_google_user(linked));
             }
-            return Ok(existing_google_user(linked));
         }
 
         let email_is_already_reserved =
@@ -1005,6 +1090,10 @@ impl AuthRepository {
         .await?;
 
         tx.commit().await.map_err(ApiError::from)?;
+        if let Some(quarantined_id) = quarantined_user_id {
+            crate::core::auth::AuthService::invalidate_session_cache_for_user(pool, quarantined_id)
+                .await;
+        }
         Ok(GoogleGuestResolution {
             user,
             created: true,

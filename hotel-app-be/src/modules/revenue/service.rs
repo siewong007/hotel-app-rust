@@ -139,9 +139,10 @@ impl RevenueService {
         for mut inv in open {
             let days = (today - inv.anchor).num_days();
             let (key, label) = age_bucket(days);
-            let bucket = buckets.iter_mut().find(|b| b.key == key).unwrap();
-            bucket.total += inv.debtor.balance;
-            bucket.count += 1;
+            if let Some(bucket) = buckets.iter_mut().find(|b| b.key == key) {
+                bucket.total += inv.debtor.balance;
+                bucket.count += 1;
+            }
             total += inv.debtor.balance;
             inv.debtor.bucket = label;
             inv.debtor.bucket_key = key;

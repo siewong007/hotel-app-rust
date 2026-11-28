@@ -5,18 +5,26 @@ import { ApiNotificationSeverity } from '../../../../utils/apiNotifications';
 import { useTranslation } from '../../../../i18n';
 import { PASSWORD_MIN_LENGTH, validatePassword } from '../../../../utils/validation';
 
+import type { PasswordUpdate } from '../../../../types';
+
 const EMPTY_FORM = {
   current_password: '',
   new_password: '',
   confirm_password: '',
+  totp_code: '',
 };
 
 interface SecurityTabProps {
-  onUpdatePassword: (data: { current_password: string; new_password: string }) => Promise<void>;
+  twoFactorEnabled?: boolean;
+  onUpdatePassword: (data: PasswordUpdate) => Promise<void>;
   notify: (message: string, severity: ApiNotificationSeverity) => void;
 }
 
-const SecurityTab: React.FC<SecurityTabProps> = ({ onUpdatePassword, notify }) => {
+const SecurityTab: React.FC<SecurityTabProps> = ({
+  twoFactorEnabled = false,
+  onUpdatePassword,
+  notify,
+}) => {
   const { t } = useTranslation('auth');
   const [passwordData, setPasswordData] = useState(EMPTY_FORM);
   const [showNewPasswordFields, setShowNewPasswordFields] = useState(false);
@@ -52,11 +60,16 @@ const SecurityTab: React.FC<SecurityTabProps> = ({ onUpdatePassword, notify }) =
       notify(passwordError, 'warning');
       return;
     }
+    if (twoFactorEnabled && passwordData.totp_code.length !== 6) {
+      notify(t('twoFactor.totpIncomplete'), 'warning');
+      return;
+    }
 
     try {
       await onUpdatePassword({
         current_password: passwordData.current_password,
         new_password: passwordData.new_password,
+        ...(twoFactorEnabled ? { totp_code: passwordData.totp_code } : {}),
       });
       reset();
     } catch {
@@ -135,6 +148,29 @@ const SecurityTab: React.FC<SecurityTabProps> = ({ onUpdatePassword, notify }) =
                   }
                 />
               </Grid>
+              {twoFactorEnabled && (
+                <Grid size={12}>
+                  <TextField
+                    fullWidth
+                    label={t('twoFactor.totpLabel')}
+                    value={passwordData.totp_code}
+                    onChange={e =>
+                      setPasswordData({
+                        ...passwordData,
+                        totp_code: e.target.value.replace(/\D/g, '').slice(0, 6),
+                      })
+                    }
+                    helperText={t('twoFactor.totpHelp')}
+                    slotProps={{
+                      htmlInput: {
+                        maxLength: 6,
+                        inputMode: 'numeric',
+                        autoComplete: 'one-time-code',
+                      },
+                    }}
+                  />
+                </Grid>
+              )}
             </>
           )}
         </Grid>
@@ -158,7 +194,11 @@ const SecurityTab: React.FC<SecurityTabProps> = ({ onUpdatePassword, notify }) =
               variant="contained"
               startIcon={<LockIcon />}
               onClick={handleSubmit}
-              disabled={!passwordData.new_password || !passwordData.confirm_password}
+              disabled={
+                !passwordData.new_password ||
+                !passwordData.confirm_password ||
+                (twoFactorEnabled && passwordData.totp_code.length !== 6)
+              }
             >
               {t('security.updatePassword')}
             </Button>

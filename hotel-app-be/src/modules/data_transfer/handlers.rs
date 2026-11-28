@@ -45,7 +45,7 @@ pub async fn export_booking_data_handler(
         scope.label(),
         chrono::Utc::now().format("%Y%m%dT%H%M%SZ")
     );
-    Ok(Response::builder()
+    Response::builder()
         .status(axum::http::StatusCode::OK)
         .header("Content-Type", content_type)
         .header("Cache-Control", "private, no-store")
@@ -55,7 +55,7 @@ pub async fn export_booking_data_handler(
             format!("attachment; filename=\"{filename}\""),
         )
         .body(body)
-        .unwrap())
+        .map_err(|e| ApiError::Internal(format!("Failed to build export response: {e}")))
 }
 
 /// Preview record counts for the entities the requested scope would emit.

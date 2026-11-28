@@ -289,6 +289,7 @@ pub struct PasswordUpdateInput {
         message = "New password must be between 8 and 128 characters"
     ))]
     pub new_password: String,
+    pub totp_code: Option<String>,
 }
 
 /// Input for creating a new user (admin)

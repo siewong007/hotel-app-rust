@@ -181,4 +181,53 @@ class OfflineOpsCoordinatorTest {
         assertEquals(1, store.mutations.size)
         assertEquals(7L, store.mutations.single().targetId)
     }
+
+    @Test
+    fun `isolates transient failure per target while preserving same-target fifo order`() = runTest {
+        val store = MemoryHotelLocalStore()
+        store.enqueueMutation(
+            StoredPendingMutation(
+                id = "room5-first",
+                kind = PendingMutationKind.ROOM_END_CLEANING.name,
+                targetId = 5L,
+                payloadJson = "{}",
+                createdAtMs = 1L,
+            ),
+        )
+        store.enqueueMutation(
+            StoredPendingMutation(
+                id = "hk12-ok",
+                kind = PendingMutationKind.HOUSEKEEPING_TASK_UPDATE.name,
+                targetId = 12L,
+                payloadJson = """{"status":"completed"}""",
+                createdAtMs = 2L,
+            ),
+        )
+        store.enqueueMutation(
+            StoredPendingMutation(
+                id = "room5-second",
+                kind = PendingMutationKind.ROOM_END_CLEANING.name,
+                targetId = 5L,
+                payloadJson = "{}",
+                createdAtMs = 3L,
+            ),
+        )
+
+        val coordinator = OfflineOpsCoordinator(store)
+        val hkRepo = FakeHousekeepingRepository()
+        val roomsRepo = FakeRoomsRepository().apply {
+            endCleaningResult = Result.failure(GenericApiException("Temporary error", statusCode = 503))
+        }
+        val maintRepo = FakeMaintenanceRepository()
+
+        val result = coordinator.replayPending(hkRepo, roomsRepo, maintRepo)
+
+        assertTrue(result is SyncReplayResult.RetryNeeded)
+        assertEquals(listOf(5L), roomsRepo.endCleaningCalls)
+        assertEquals(1, hkRepo.updatedTasks.size)
+        assertEquals(12L, hkRepo.updatedTasks.single().first)
+        assertEquals(listOf("room5-first", "room5-second"), store.mutations.map { it.id })
+        assertEquals(1, store.mutations[0].attempts)
+        assertEquals(0, store.mutations[1].attempts)
+    }
 }

@@ -356,6 +356,7 @@ mod tests {
         assert_eq!(host_of("example.test"), "example.test");
     }
 
+    #[allow(unsafe_code)]
     #[test]
     fn absolute_url_joins_public_base() {
         unsafe {

@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearAll,
+  clearNotificationHistory,
   markAllRead,
   recordNotification,
   useNotifications,
@@ -113,5 +114,24 @@ describe('notificationStore user scoping', () => {
     expect(user.result.current.items.map((item) => item.message)).toEqual(['Current']);
     const history = JSON.parse(localStorage.getItem('notificationHistory') ?? '{}');
     expect(history['user:retention-user']).toHaveLength(1);
+  });
+
+  it('clears all in-memory and persisted histories when clearNotificationHistory runs', () => {
+    const u1 = renderHook(() => useNotifications('logout-u1'));
+    const u2 = renderHook(() => useNotifications('logout-u2'));
+
+    act(() => {
+      recordNotification({ message: 'User 1 alert', severity: 'warning' }, 'logout-u1');
+      recordNotification({ message: 'User 2 alert', severity: 'info' }, 'logout-u2');
+    });
+
+    expect(u1.result.current.items).toHaveLength(1);
+    expect(u2.result.current.items).toHaveLength(1);
+
+    act(() => clearNotificationHistory());
+
+    expect(u1.result.current.items).toEqual([]);
+    expect(u2.result.current.items).toEqual([]);
+    expect(localStorage.getItem('notificationHistory')).toBeNull();
   });
 });

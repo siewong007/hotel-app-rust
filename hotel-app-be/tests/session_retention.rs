@@ -6,6 +6,8 @@
 //! only rows this file wrote can qualify, and a concurrently running test's
 //! freshly expired or revoked session is never deleted under it.
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::AuthService;
 use hotel_app_be::modules::auth::session_retention::{RetentionPolicy, enforce_session_cap, purge};
 use sqlx::{PgPool, postgres::PgPoolOptions};

@@ -333,7 +333,7 @@ describe('SecuritySection', () => {
     expect(container.ownerDocument.querySelector('img[src*="chart.googleapis"]')).toBeNull();
   });
 
-  it('requires a fresh code before replacing the recovery codes', async () => {
+  it('requires current password and a fresh code before replacing the recovery codes', async () => {
     mocks.getTwoFactorStatus.mockResolvedValue({ enabled: true, backup_codes_remaining: 8 });
     mocks.regenerateBackupCodes.mockResolvedValue({ backup_codes: ['CCCC-3333'] });
 
@@ -345,10 +345,15 @@ describe('SecuritySection', () => {
     expect(generate.hasAttribute('disabled')).toBe(true);
 
     fireEvent.change(screen.getByLabelText('6-digit code'), { target: { value: '654321' } });
+    expect(generate.hasAttribute('disabled')).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'guest-secret' } });
+    expect(generate.hasAttribute('disabled')).toBe(false);
+
     fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
 
     await waitFor(() =>
-      expect(mocks.regenerateBackupCodes).toHaveBeenCalledWith('654321', {
+      expect(mocks.regenerateBackupCodes).toHaveBeenCalledWith('654321', 'guest-secret', {
         suppressApiNotification: true,
       }),
     );

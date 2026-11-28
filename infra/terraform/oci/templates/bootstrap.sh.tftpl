@@ -185,16 +185,14 @@ install -d -m 0755 /opt/saliminn/initdb
 install -m 0644 /opt/hotel-app/hotel-app-be/database/postgres/migrations/0001_v1_baseline.sql /opt/saliminn/initdb/01-schema.sql
 install -m 0644 /opt/hotel-app/hotel-app-be/database/postgres/seed.sql /opt/saliminn/initdb/02-seed.sql
 install -m 0644 /opt/hotel-app/deploy/db-least-privilege.sql /opt/saliminn/db-least-privilege.sql
+install -m 0644 /opt/hotel-app/deploy/db-least-privilege.sql /opt/saliminn/initdb/db-least-privilege.template
 cat > /opt/saliminn/initdb/03-least-privilege.sh <<'INITSH'
 #!/usr/bin/env bash
 set -euo pipefail
-psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-  -v hotel_app_password="$HOTEL_APP_PASSWORD" \
-  -f /opt/saliminn-db-least-privilege.sql
+psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -f /docker-entrypoint-initdb.d/db-least-privilege.template
 INITSH
 chmod 0755 /opt/saliminn/initdb/03-least-privilege.sh
-install -m 0644 /opt/hotel-app/deploy/db-least-privilege.sql /opt/saliminn/initdb/00-db-least-privilege.sql || true
-sed -i 's|/opt/saliminn-db-least-privilege.sql|/docker-entrypoint-initdb.d/00-db-least-privilege.sql|' /opt/saliminn/initdb/03-least-privilege.sh
 
 docker build -t saliminn-backend:bootstrap -f /opt/hotel-app/hotel-app-be/Dockerfile /opt/hotel-app/hotel-app-be
 docker build -t saliminn-frontend:bootstrap --build-arg VITE_API_URL="$API_URL" -f /opt/hotel-app/hotel-web-fe/Dockerfile /opt/hotel-app/hotel-web-fe
@@ -227,5 +225,45 @@ EOF
 
 systemctl daemon-reload
 systemctl enable --now hotel-app-compose.service
+
+for _ in $(seq 1 60); do
+  if /usr/bin/docker compose --env-file /etc/hotel-app/runtime.env $COMPOSE_FILE_ARGS \
+    exec -T postgres pg_isready -U hotel_admin -d hotel_management >/dev/null 2>&1; then
+    break
+  fi
+  sleep 2
+done
+
+# Provision hotel_app grants and password strictly over psql stdin so secrets never appear in argv.
+python3 <<'PY'
+from pathlib import Path
+import shlex
+import subprocess
+
+env = {}
+for line in Path('/etc/hotel-app/runtime.env').read_text(encoding='utf-8').splitlines():
+    if '=' in line and not line.lstrip().startswith('#'):
+        key, raw_val = line.split('=', 1)
+        parsed = shlex.split(raw_val)
+        env[key] = parsed[0] if parsed else ''
+
+pw = env['HOTEL_APP_PASSWORD']
+sql_stdin = (
+    Path('/opt/saliminn/db-least-privilege.sql').read_text(encoding='utf-8')
+    + f"\n\\password hotel_app\n{pw}\n{pw}\n"
+)
+subprocess.run(
+    [
+        '/usr/bin/docker', 'compose',
+        '--env-file', '/etc/hotel-app/runtime.env',
+        '-f', '/opt/hotel-app/deploy/docker-compose.prod.yml',
+        'exec', '-T', 'postgres',
+        'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', 'hotel_admin', '-d', 'hotel_management',
+    ],
+    input=sql_stdin,
+    text=True,
+    check=True,
+)
+PY
 
 echo "Hotel app bootstrap completed"

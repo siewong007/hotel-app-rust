@@ -76,6 +76,8 @@
 //! `tests/` as of 2026-07-27; every other id in this file was re-checked the
 //! same way and is unchanged.
 
+#![allow(clippy::unwrap_used)]
+
 use axum::Json;
 use axum::extract::{Extension, Path, State};
 use chrono::NaiveDate;

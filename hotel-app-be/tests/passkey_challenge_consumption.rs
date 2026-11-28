@@ -10,6 +10,8 @@
 //! In its own file so fixture ids cannot collide with other suites; this file
 //! uses the 994_9xx block.
 
+#![allow(clippy::unwrap_used)]
+
 use chrono::{Duration, Utc};
 use hotel_app_be::modules::passkey::repository::PasskeyRepository;
 use sqlx::{PgPool, postgres::PgPoolOptions};

@@ -83,6 +83,42 @@ fn is_allowed_desktop_host(host: &str) -> bool {
     host_only.eq_ignore_ascii_case("localhost") || host_only == "127.0.0.1" || host_only == "[::1]"
 }
 
+const DESKTOP_WEBSOCKET_ROUTES: &[&str] = &[
+    "/api/updates/socket",
+    "/api/admin/loyalty/socket",
+    "/api/guest-portal/me/loyalty/socket",
+    "/api/guest-portal/me/support/socket",
+    "/api/guest-portal/me/availability",
+];
+
+fn is_valid_desktop_websocket_upgrade(request: &Request) -> bool {
+    if request.method() != Method::GET {
+        return false;
+    }
+    if !DESKTOP_WEBSOCKET_ROUTES.contains(&request.uri().path()) {
+        return false;
+    }
+    let upgrade_ok = request
+        .headers()
+        .get(axum::http::header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("websocket"));
+    let connection_ok = request
+        .headers()
+        .get(axum::http::header::CONNECTION)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .any(|token| token.trim().eq_ignore_ascii_case("upgrade"))
+        });
+    let ws_key_ok = request
+        .headers()
+        .get(axum::http::header::SEC_WEBSOCKET_KEY)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| !v.trim().is_empty());
+    upgrade_ok && connection_ok && ws_key_ok
+}
+
 pub async fn enforce_desktop_local_guard_with(
     desktop_mode: bool,
     expected_token: Option<&str>,
@@ -107,15 +143,10 @@ pub async fn enforce_desktop_local_guard_with(
     }
 
     let path = request.uri().path();
-    let is_websocket_upgrade = request
-        .headers()
-        .get(axum::http::header::UPGRADE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.trim().eq_ignore_ascii_case("websocket"));
     let skips_token = path == "/health"
         || path == "/uploads"
         || path.starts_with("/uploads/")
-        || is_websocket_upgrade;
+        || is_valid_desktop_websocket_upgrade(&request);
 
     if !skips_token && let Some(expected) = expected_token.map(str::trim).filter(|t| !t.is_empty())
     {

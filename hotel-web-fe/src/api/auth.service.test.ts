@@ -524,9 +524,11 @@ describe('AuthService', () => {
       const codes = { backup_codes: ['a', 'b'] };
       post.mockReturnValue(mockJsonResponse(codes));
 
-      const result = await AuthService.regenerateBackupCodes('123456');
+      const result = await AuthService.regenerateBackupCodes('123456', 'secret-pass');
 
-      expect(post).toHaveBeenCalledWith('auth/2fa/regenerate-backup-codes', { json: { code: '123456' } });
+      expect(post).toHaveBeenCalledWith('auth/2fa/regenerate-backup-codes', {
+        json: { code: '123456', password: 'secret-pass' },
+      });
       expect(result).toEqual(codes);
     });
   });

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   passkeys: { data: [] as unknown[] },
   sessions: { data: [] as unknown[] },
   twoFactorStatus: { data: { enabled: false, backup_codes_remaining: 0 } },
+  updatePasswordMutateAsync: vi.fn(),
   addPasskeyMutateAsync: vi.fn(),
   deletePasskeyMutateAsync: vi.fn(),
   updateProfileMutateAsync: vi.fn(),
@@ -47,7 +48,10 @@ vi.mock('../hooks/useProfileQueries', () => ({
     ...emptyMutation,
     mutateAsync: mocks.updateProfileMutateAsync,
   }),
-  useUpdatePasswordMutation: () => emptyMutation,
+  useUpdatePasswordMutation: () => ({
+    ...emptyMutation,
+    mutateAsync: mocks.updatePasswordMutateAsync,
+  }),
   useDeletePasskeyMutation: () => ({
     ...emptyMutation,
     mutateAsync: mocks.deletePasskeyMutateAsync,
@@ -96,6 +100,7 @@ describe('UserProfilePage', () => {
     mocks.passkeys = { data: [] };
     mocks.sessions = { data: [] };
     mocks.twoFactorStatus = { data: { enabled: false, backup_codes_remaining: 0 } };
+    mocks.updatePasswordMutateAsync.mockReset().mockResolvedValue(undefined);
     mocks.addPasskeyMutateAsync.mockReset().mockResolvedValue(undefined);
     mocks.deletePasskeyMutateAsync.mockReset().mockResolvedValue(undefined);
     mocks.updateProfileMutateAsync.mockReset().mockResolvedValue(profile);
@@ -222,6 +227,55 @@ describe('UserProfilePage', () => {
       expect(mocks.deletePasskeyMutateAsync).toHaveBeenCalledWith({
         id: 'pk-1',
         stepUp: { password: 'Secret123!', totpCode: undefined },
+      }),
+    );
+  });
+
+  it('requires and forwards a TOTP code for password changes when 2FA is enabled', async () => {
+    mocks.twoFactorStatus = { data: { enabled: true, backup_codes_remaining: 4 } };
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'OldSecret1!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByLabelText('6-digit code')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('New Password'), { target: { value: 'NewSecret1!' } });
+    fireEvent.change(screen.getByLabelText('Confirm New Password'), { target: { value: 'NewSecret1!' } });
+
+    const submit = screen.getByRole('button', { name: 'Update Password' });
+    expect(submit.hasAttribute('disabled')).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('6-digit code'), { target: { value: '654321' } });
+    expect(submit.hasAttribute('disabled')).toBe(false);
+
+    fireEvent.click(submit);
+
+    await waitFor(() =>
+      expect(mocks.updatePasswordMutateAsync).toHaveBeenCalledWith({
+        current_password: 'OldSecret1!',
+        new_password: 'NewSecret1!',
+        totp_code: '654321',
+      }),
+    );
+  });
+
+  it('omits totp_code on password changes when 2FA is disabled', async () => {
+    mocks.twoFactorStatus = { data: { enabled: false, backup_codes_remaining: 0 } };
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'OldSecret1!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(screen.queryByLabelText('6-digit code')).toBeNull();
+    fireEvent.change(screen.getByLabelText('New Password'), { target: { value: 'NewSecret1!' } });
+    fireEvent.change(screen.getByLabelText('Confirm New Password'), { target: { value: 'NewSecret1!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update Password' }));
+
+    await waitFor(() =>
+      expect(mocks.updatePasswordMutateAsync).toHaveBeenCalledWith({
+        current_password: 'OldSecret1!',
+        new_password: 'NewSecret1!',
       }),
     );
   });

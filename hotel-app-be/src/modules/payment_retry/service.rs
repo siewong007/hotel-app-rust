@@ -91,12 +91,26 @@ pub async fn issue_capability(
     Ok((capability, token))
 }
 
+/// Maximum time past `expires_at` that an already-consumed capability remains
+/// resolvable so a mid-flight payment (PayPal capture or bank-transfer receipt
+/// upload while the payment is still pending) can finish without stranding the
+/// guest, while preventing indefinite post-expiry replay.
+const CONSUMED_EXPIRY_GRACE_HOURS: i64 = 2;
+
+fn payment_is_terminal_status(status: &str) -> bool {
+    matches!(
+        status,
+        "completed" | "failed" | "void" | "rejected" | "refunded"
+    )
+}
+
 /// Resolve a presented token to its capability row.
 ///
 /// Every failure -- malformed, unknown, expired -- returns the same generic
 /// error, so the endpoint cannot be used to probe which tokens ever existed.
-/// A consumed row is returned rather than rejected: the caller needs it to make
-/// a duplicate submission resolve to the payment that already exists.
+/// A consumed row is returned rather than rejected within a bounded grace
+/// window while its replacement payment is still open, so an in-flight capture
+/// or receipt upload can finish without granting perpetual post-expiry access.
 pub async fn resolve_capability(
     pool: &DbPool,
     presented: &str,
@@ -109,11 +123,33 @@ pub async fn resolve_capability(
         .await?
         .ok_or_else(unavailable)?;
 
-    // A consumed row is deliberately still returned: a duplicate submission has
-    // to resolve to the payment it already produced. An unconsumed one must
-    // still be live.
-    if !capability.is_consumed() && !capability.is_spendable_at(Utc::now()) {
-        return Err(unavailable());
+    let now = Utc::now();
+    if !capability.is_consumed() {
+        if !capability.is_spendable_at(now) {
+            return Err(unavailable());
+        }
+        return Ok(capability);
+    }
+
+    if now > capability.expires_at {
+        let within_grace =
+            now <= capability.expires_at + chrono::Duration::hours(CONSUMED_EXPIRY_GRACE_HOURS);
+        if !within_grace {
+            return Err(unavailable());
+        }
+        let replacement_open = match capability.replacement_payment_id {
+            Some(payment_id) => {
+                crate::modules::payments::repository::PaymentRepository::get_payment_for_review(
+                    pool, payment_id,
+                )
+                .await?
+                .is_some_and(|payment| !payment_is_terminal_status(&payment.status))
+            }
+            None => false,
+        };
+        if !replacement_open {
+            return Err(unavailable());
+        }
     }
     Ok(capability)
 }

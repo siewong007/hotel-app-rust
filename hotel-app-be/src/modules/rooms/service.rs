@@ -93,7 +93,7 @@ pub async fn upload_room_type_image_handler(
     Path(id): Path<i64>,
     multipart: Multipart,
 ) -> Result<Json<RoomType>, ApiError> {
-    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+    let user_id = require_permission_helper(&pool, &headers, "rooms:manage").await?;
     // Fail fast on a missing type — a 404 here never touches the filesystem.
     rq::fetch_room_type_by_id(&pool, id).await?;
     let bytes = image_upload_bytes(multipart).await?;
@@ -299,6 +299,9 @@ pub async fn update_room_handler(
     Path(room_id): Path<i64>,
     Json(input): Json<RoomUpdateInput>,
 ) -> Result<Json<Room>, ApiError> {
+    if input.price_per_night.is_some() {
+        check_permission(&pool, user_id, "rooms:manage").await?;
+    }
     // Check if room exists and get current values with JOIN to room_types
     let existing = rq::fetch_existing_room_for_update(&pool, room_id)
         .await?
@@ -330,7 +333,8 @@ pub async fn update_room_handler(
     let room_number = input.room_number.as_ref().unwrap_or(&existing.room_number);
     let custom_price = input
         .price_per_night
-        .map(|p| rust_decimal::Decimal::from_f64_retain(p).unwrap_or_default());
+        .map(|p| parse_positive_price("price_per_night", p))
+        .transpose()?;
     let notes = if input.notes.is_some() {
         input.notes.clone()
     } else {
@@ -417,9 +421,11 @@ pub async fn create_room_handler(
         return Err(ApiError::BadRequest("Invalid room type".to_string()));
     }
 
+    let _ = parse_positive_price("price_per_night", input.price_per_night)?;
     let custom_price_decimal = input
         .custom_price
-        .map(|p| Decimal::from_f64_retain(p).unwrap_or_default());
+        .map(|p| parse_positive_price("custom_price", p))
+        .transpose()?;
 
     let room_id = rq::insert_room(
         &pool,
@@ -530,15 +536,17 @@ pub async fn create_room_type_handler(
     let user_id = require_permission_helper(&pool, &headers, "rooms:write").await?;
 
     // Convert f64 prices to Decimal for proper binding to DECIMAL columns
-    let base_price_decimal = Decimal::from_f64_retain(input.base_price).unwrap_or(Decimal::ZERO);
+    let base_price_decimal = parse_positive_price("base_price", input.base_price)?;
     let weekday_rate_decimal = input
         .weekday_rate
-        .map(|v| Decimal::from_f64_retain(v).unwrap_or(Decimal::ZERO));
+        .map(|v| parse_positive_price("weekday_rate", v))
+        .transpose()?;
     let weekend_rate_decimal = input
         .weekend_rate
-        .map(|v| Decimal::from_f64_retain(v).unwrap_or(Decimal::ZERO));
+        .map(|v| parse_positive_price("weekend_rate", v))
+        .transpose()?;
     let extra_bed_charge_decimal =
-        Decimal::from_f64_retain(input.extra_bed_charge.unwrap_or(0.0)).unwrap_or(Decimal::ZERO);
+        parse_non_negative_price("extra_bed_charge", input.extra_bed_charge.unwrap_or(0.0))?;
 
     let room_type_id = rq::insert_room_type(
         &pool,
@@ -634,13 +642,39 @@ pub(crate) fn validate_room_type_images(images: &[String]) -> Result<Vec<String>
     Ok(validated)
 }
 
+fn parse_positive_price(field: &str, value: f64) -> Result<Decimal, ApiError> {
+    if !value.is_finite() || value <= 0.0 {
+        return Err(ApiError::BadRequest(format!(
+            "{field} must be a finite positive amount"
+        )));
+    }
+    let decimal = Decimal::from_f64_retain(value)
+        .ok_or_else(|| ApiError::BadRequest(format!("Invalid {field} amount")))?;
+    if decimal <= Decimal::ZERO {
+        return Err(ApiError::BadRequest(format!(
+            "{field} must be greater than zero"
+        )));
+    }
+    Ok(decimal)
+}
+
+fn parse_non_negative_price(field: &str, value: f64) -> Result<Decimal, ApiError> {
+    if !value.is_finite() || value < 0.0 {
+        return Err(ApiError::BadRequest(format!(
+            "{field} must be a finite non-negative amount"
+        )));
+    }
+    Decimal::from_f64_retain(value)
+        .ok_or_else(|| ApiError::BadRequest(format!("Invalid {field} amount")))
+}
+
 pub async fn update_room_type_handler(
     State(pool): State<DbPool>,
     Path(id): Path<i64>,
     headers: HeaderMap,
     Json(input): Json<RoomTypeUpdateInput>,
 ) -> Result<Json<RoomType>, ApiError> {
-    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+    let user_id = require_permission_helper(&pool, &headers, "rooms:manage").await?;
     let validated_images = input
         .images
         .as_deref()
@@ -650,16 +684,20 @@ pub async fn update_room_type_handler(
     // Convert f64 prices to Decimal for proper binding to DECIMAL columns
     let base_price_decimal = input
         .base_price
-        .map(|v| Decimal::from_f64_retain(v).unwrap_or(Decimal::ZERO));
+        .map(|v| parse_positive_price("base_price", v))
+        .transpose()?;
     let weekday_rate_decimal = input
         .weekday_rate
-        .map(|v| Decimal::from_f64_retain(v).unwrap_or(Decimal::ZERO));
+        .map(|v| parse_positive_price("weekday_rate", v))
+        .transpose()?;
     let weekend_rate_decimal = input
         .weekend_rate
-        .map(|v| Decimal::from_f64_retain(v).unwrap_or(Decimal::ZERO));
+        .map(|v| parse_positive_price("weekend_rate", v))
+        .transpose()?;
     let extra_bed_charge_decimal = input
         .extra_bed_charge
-        .map(|v| Decimal::from_f64_retain(v).unwrap_or(Decimal::ZERO));
+        .map(|v| parse_non_negative_price("extra_bed_charge", v))
+        .transpose()?;
 
     // Snapshot the current list so files dropped by this update can be
     // removed from disk afterwards.

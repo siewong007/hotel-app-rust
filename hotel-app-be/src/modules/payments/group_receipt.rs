@@ -122,7 +122,7 @@ async fn load_group_receipt_inputs(
 
     let booking_ids: Vec<i64> = sqlx::query_scalar(
         "SELECT id FROM bookings WHERE booking_group_id = $1 \
-         AND COALESCE(status, '') <> 'voided' ORDER BY id",
+         AND COALESCE(status, '') NOT IN ('voided', 'comp_void') ORDER BY id",
     )
     .bind(group_id)
     .fetch_all(pool)

@@ -298,10 +298,19 @@ pub async fn guest_support_socket_handler(
             retry_after,
         ));
     }
+    let ws_guard = crate::modules::realtime::hub::try_acquire_ws_slot(
+        crate::modules::realtime::hub::WS_SCOPE_GUEST,
+        guest_id,
+    )?;
     let session_token = token.to_string();
     Ok(websocket
+        .max_message_size(crate::modules::realtime::hub::WS_MAX_MESSAGE_BYTES)
+        .max_frame_size(crate::modules::realtime::hub::WS_MAX_FRAME_BYTES)
         .protocols(["hotel-guest-support"])
-        .on_upgrade(move |socket| serve_socket(socket, hub, pool, guest_id, session_token)))
+        .on_upgrade(move |socket| async move {
+            let _guard = ws_guard;
+            serve_socket(socket, hub, pool, guest_id, session_token).await;
+        }))
 }
 
 #[cfg(test)]

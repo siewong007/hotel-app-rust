@@ -150,7 +150,8 @@ const LoginPage: React.FC = () => {
     // Route by the authenticated account's actual type. Guest and staff share
     // this form; a guest must still land on the guest portal, and staff on
     // the admin workspace.
-    const account = storage.getItem<{ user_type?: 'admin' | 'guest' }>('user')?.user_type;
+    const storedUser = storage.getItem<{ id?: string | number; user_type?: 'admin' | 'guest' }>('user');
+    const account = storedUser?.user_type;
 
     if (account === 'guest') {
       // Pre-warm the portal session so the landing page's guest links open
@@ -162,7 +163,7 @@ const LoginPage: React.FC = () => {
       void GuestPortalDashboardService.createSession()
         .then((portalSession) => {
           queryClient.removeQueries({ queryKey: ['promotions', 'portal'] });
-          setPortalToken(portalSession.token, portalSession.expires_at);
+          setPortalToken(portalSession.token, portalSession.expires_at, storedUser?.id);
         })
         .catch(() => {
           // usePortalSessionBootstrap re-creates the session on portal entry.

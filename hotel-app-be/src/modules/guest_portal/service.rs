@@ -334,7 +334,37 @@ pub async fn submit_precheckin_update(
 ) -> Result<GuestPortalBookingResponse, ApiError> {
     let booking = require_valid_token(pool, token).await?;
 
+    if !matches!(
+        booking.status.as_str(),
+        "pending" | "pending_payment" | "pending_confirmation" | "confirmed"
+    ) {
+        return Err(ApiError::BadRequest(format!(
+            "Pre-check-in cannot be modified for a booking in '{}' status",
+            booking.status
+        )));
+    }
+    if GuestPortalRepository::guest_has_active_account(pool, booking.guest_id).await? {
+        return Err(ApiError::Forbidden(
+            "Sign in to your guest account to update pre-check-in details for this booking."
+                .to_string(),
+        ));
+    }
+
     sanitize_precheckin_request(&mut request)?;
+
+    let existing_guest = GuestPortalRepository::find_guest(pool, booking.guest_id).await?;
+    if existing_guest
+        .email
+        .as_deref()
+        .is_some_and(|email| !email.trim().is_empty())
+    {
+        request.guest_update.email = None;
+    }
+    if GuestPortalRepository::guest_has_locked_ekyc_identity(pool, booking.guest_id).await? {
+        request.guest_update.ic_number = None;
+    }
+    // Internal revenue market codes cannot be set via unauthenticated portal links.
+    request.market_code = None;
 
     GuestPortalRepository::update_guest_precheckin(pool, booking.guest_id, &request.guest_update)
         .await?;
@@ -412,6 +442,12 @@ pub async fn claim_booking_account(
     consent_context: &ConsentContext,
 ) -> Result<GuestPortalClaimAccountResponse, ApiError> {
     let booking = require_valid_token(pool, token).await?;
+    if matches!(booking.status.as_str(), "voided" | "comp_void" | "no_show") {
+        return Err(ApiError::BadRequest(
+            "This booking is cancelled or no-show and cannot be used to claim an account."
+                .to_string(),
+        ));
+    }
     let guest = GuestPortalRepository::find_guest(pool, booking.guest_id).await?;
 
     // The token proves possession of the booking link; these prove the holder
@@ -425,11 +461,40 @@ pub async fn claim_booking_account(
         return Err(verify_booking_failure());
     }
 
+    if GuestPortalRepository::guest_has_active_account(pool, booking.guest_id).await? {
+        return Err(ApiError::Conflict(
+            "An account already exists for this booking. Please sign in, or use \
+             'forgot password' if you cannot get in."
+                .to_string(),
+        ));
+    }
+
     request.email = request
         .email
         .take()
         .map(|email| Sanitizer::sanitize_email(&email))
         .filter(|email| !email.is_empty());
+    if let Some(existing_email) = guest
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+    {
+        match request.email.as_deref() {
+            Some(supplied_email) if !existing_email.eq_ignore_ascii_case(supplied_email) => {
+                return Err(ApiError::BadRequest(
+                    "Supplied email does not match the email on this booking".to_string(),
+                ));
+            }
+            None => {
+                let sanitized = Sanitizer::sanitize_email(existing_email);
+                if !sanitized.is_empty() {
+                    request.email = Some(sanitized);
+                }
+            }
+            Some(_) => {}
+        }
+    }
     request.username = request.username.trim().to_string();
     request
         .validate()
@@ -467,6 +532,28 @@ pub async fn claim_booking_account(
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     AuthRepository::lock_guest_for_claim(&mut tx, booking.guest_id).await?;
+
+    let linked_active_user: bool = sqlx::query_scalar(
+        "SELECT EXISTS ( \
+            SELECT 1 FROM user_guests ug \
+            JOIN users u ON u.id = ug.user_id \
+            WHERE ug.guest_id = $1 \
+              AND u.deleted_at IS NULL \
+              AND u.is_active = true \
+              AND (u.password_hash IS NOT NULL OR u.google_subject IS NOT NULL) \
+         )",
+    )
+    .bind(booking.guest_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(ApiError::from)?;
+    if linked_active_user {
+        return Err(ApiError::Conflict(
+            "An account already exists for this booking. Please sign in, or use \
+             'forgot password' if you cannot get in."
+                .to_string(),
+        ));
+    }
 
     let existing = AuthRepository::find_guest_account(&mut tx, booking.guest_id).await?;
     let existing_user_id = match existing {
@@ -602,8 +689,11 @@ fn normalize_guest_email(request: &mut PreCheckInUpdateRequest) -> Result<(), Ap
         ));
     }
 
-    let email_regex = Regex::new(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$").unwrap();
-    if email_regex.is_match(trimmed) {
+    static EMAIL_REGEX: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
+            .expect("valid email validation regex")
+    });
+    if EMAIL_REGEX.is_match(trimmed) {
         request.guest_update.email = Some(Sanitizer::sanitize_email(trimmed));
     } else {
         request.guest_update.email = None;

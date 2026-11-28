@@ -170,6 +170,15 @@ export function clearAll(userId?: NotificationOwnerId): void {
   setState(scopeKey, { items: [], unreadCount: 0 });
 }
 
+/** Remove all stored and in-memory notification histories across accounts on logout. */
+export function clearNotificationHistory(): void {
+  states.clear();
+  storage.removeItem(STORAGE_KEY);
+  for (const scopeListeners of listeners.values()) {
+    scopeListeners.forEach((listener) => listener());
+  }
+}
+
 function subscribe(scopeKey: string, listener: () => void): () => void {
   const scopeListeners = listeners.get(scopeKey) ?? new Set<() => void>();
   scopeListeners.add(listener);

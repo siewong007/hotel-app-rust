@@ -866,6 +866,8 @@ object NetworkFactory {
             redactHeader("Authorization")
             redactHeader("Cookie")
             redactHeader("Set-Cookie")
+            redactHeader("Sec-WebSocket-Protocol")
+            redactHeader("X-Step-Up")
         }
 
     fun createProbeClient(): OkHttpClient {

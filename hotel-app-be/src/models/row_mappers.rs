@@ -81,10 +81,10 @@ pub fn row_to_booking_with_details(row: &DbRow) -> BookingWithDetails {
         room_type_code: row.try_get("room_type_code").ok(),
         check_in_date: row
             .try_get("check_in_date")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN)),
         check_out_date: row
             .try_get("check_out_date")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN)),
         adults: row.try_get("adults").ok(),
         children: row.try_get("children").ok(),
         room_rate: get_decimal(row, "room_rate"),
@@ -156,10 +156,10 @@ pub fn row_to_booking(row: &DbRow) -> Booking {
         room_id: row.try_get("room_id").unwrap_or_default(),
         check_in_date: row
             .try_get("check_in_date")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN)),
         check_out_date: row
             .try_get("check_out_date")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN)),
         room_rate: get_decimal(row, "room_rate"),
         subtotal: get_decimal(row, "subtotal"),
         tax_amount: get_opt_decimal(row, "tax_amount"),
@@ -270,7 +270,7 @@ pub fn row_to_invoice(row: &DbRow) -> Invoice {
         invoice_date: row.try_get("invoice_date").ok(),
         issue_date: row
             .try_get("issue_date")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN)),
         due_date: row.try_get("due_date").ok(),
         check_in_date: row.try_get("check_in_date").ok(),
         check_out_date: row.try_get("check_out_date").ok(),
@@ -336,7 +336,7 @@ pub fn row_to_room_rate(row: &DbRow) -> RoomRate {
         price: get_decimal(row, "price"),
         effective_from: row
             .try_get("effective_from")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN)),
         effective_to: row.try_get("effective_to").ok(),
         created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
     }
@@ -354,7 +354,7 @@ pub fn row_to_room_rate_with_details(row: &DbRow) -> RoomRateWithDetails {
         price: get_decimal(row, "price"),
         effective_from: row
             .try_get("effective_from")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN)),
         effective_to: row.try_get("effective_to").ok(),
     }
 }

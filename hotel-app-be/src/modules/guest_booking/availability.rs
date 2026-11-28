@@ -91,11 +91,8 @@ pub async fn serve_socket(
                 }
             }
             message = socket.recv() => {
-                match message {
-                    Some(Ok(Message::Ping(payload)))
-                        if socket.send(Message::Pong(payload.clone())).await.is_err() => break,
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                    _ => {}
+                if !crate::modules::realtime::hub::handle_push_only_ws_message(&mut socket, message).await {
+                    break;
                 }
             }
         }

@@ -34,7 +34,7 @@ use crate::services::audit::AuditLog;
 const CHANNEL_EMAIL: &str = "email";
 
 fn normalize_page(page: Option<i64>, page_size: Option<i64>) -> (i64, i64) {
-    let page = page.unwrap_or(1).max(1);
+    let page = page.unwrap_or(1).clamp(1, 100_000);
     let page_size = page_size.unwrap_or(20).clamp(1, 100);
     (page, page_size)
 }
@@ -221,6 +221,11 @@ pub async fn test_send_campaign(
     user_agent: Option<String>,
 ) -> Result<(), ApiError> {
     let recipient = validation::validate_email(&input.recipient_email)?;
+    if Repo::is_email_suppressed(pool, &recipient).await? {
+        return Err(ApiError::Conflict(
+            "Recipient email is on the suppression list".to_string(),
+        ));
+    }
     let campaign = require_campaign(pool, id).await?;
     let transport = Transport::from_env()?.ok_or_else(|| {
         ApiError::Conflict(
@@ -408,6 +413,7 @@ pub async fn list_delivery_feed(
     }
 
     let (page, page_size) = normalize_page(page, page_size);
+    let page = page.clamp(1, 100_000);
     let kinds: Vec<&'static str> = match tier.as_str() {
         "transactional" => validation::TRANSACTIONAL_KINDS.to_vec(),
         "marketing" => validation::MARKETING_KINDS.to_vec(),
@@ -419,7 +425,7 @@ pub async fn list_delivery_feed(
         &kinds,
         status.as_deref(),
         page_size,
-        (page - 1) * page_size,
+        (page - 1).saturating_mul(page_size),
     )
     .await?;
 
@@ -775,16 +781,17 @@ fn validate_changes(input: &PreferenceUpdateInput) -> Result<Vec<(String, bool)>
             "No subscription changes provided".to_string(),
         ));
     }
-    input
-        .subscriptions
-        .iter()
-        .map(|change| {
-            Ok((
-                validation::validate_topic(&change.topic)?,
-                change.subscribed,
-            ))
-        })
-        .collect()
+    if input.subscriptions.len() > 20 {
+        return Err(ApiError::BadRequest(
+            "Too many subscription changes in one request".to_string(),
+        ));
+    }
+    let mut deduped = std::collections::BTreeMap::new();
+    for change in &input.subscriptions {
+        let topic = validation::validate_topic(&change.topic)?;
+        deduped.insert(topic, change.subscribed);
+    }
+    Ok(deduped.into_iter().collect())
 }
 
 pub async fn update_my_preferences(

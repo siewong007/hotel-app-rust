@@ -502,6 +502,19 @@ impl GuestService for GuestGrpc {
             .await
             .map_err(to_status)?;
         let req = request.into_inner();
+        let touches_sensitive = req.update_mask.as_ref().is_some_and(|m| {
+            m.paths.iter().any(|p| {
+                matches!(
+                    p.as_str(),
+                    "date_of_birth" | "id_type" | "id_number" | "id_expiry" | "id_country"
+                )
+            })
+        });
+        if touches_sensitive {
+            check_permission(&self.pool, auth.user_id, "guests:reveal")
+                .await
+                .map_err(to_status)?;
+        }
         self.idem
             .run(
                 auth.user_id,

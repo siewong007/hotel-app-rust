@@ -17,6 +17,8 @@
 //! All tests share the process-global serial lock because the housekeeping
 //! board and room-status surfaces read every active room.
 
+#![allow(clippy::unwrap_used)]
+
 use chrono::{Duration, Utc};
 use hotel_app_be::{AuthService, Claims};
 use jsonwebtoken::{EncodingKey, Header, encode};

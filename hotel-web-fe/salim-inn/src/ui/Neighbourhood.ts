@@ -13,10 +13,9 @@ import * as THREE from 'three';
 import { groupsWith, openingText, walkLabel, type Dish, type Place, type PlaceGroup } from '../data/neighbourhood';
 import { RING_MINUTES } from '../world/WalkRings';
 import { copy, count, fill } from '../content';
+import { esc } from '../utils/html';
 
 interface Placed { place: Place; world: THREE.Vector3 | null; walk: string }
-
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 // 24 px line icons for the category markers, drawn, not fetched
 const ICONS: Record<PlaceGroup, string> = {
@@ -80,8 +79,8 @@ export class Neighbourhood {
 
     // ---------------------------------------------------------------- chapter 2 copy: chips + card
     hosts.ch2.innerHTML = `
-      <div class="nb-chips" role="group" aria-label="${c.chipsLabel}">
-        ${this.groups.map((g) => `<button type="button" class="nb-chip" data-group="${g.key}" aria-expanded="false" aria-controls="nb-card">${icon(ICONS[g.key])}${esc(g.label)} <span>${count([c.placeOne, c.placeMany], g.places.length)}</span></button>`).join('')}
+      <div class="nb-chips" role="group" aria-label="${esc(c.chipsLabel)}">
+        ${this.groups.map((g) => `<button type="button" class="nb-chip" data-group="${esc(g.key)}" aria-expanded="false" aria-controls="nb-card">${icon(ICONS[g.key])}${esc(g.label)} <span>${esc(count([c.placeOne, c.placeMany], g.places.length))}</span></button>`).join('')}
       </div>
       <div class="nb-card" id="nb-card" role="region" aria-live="polite" aria-labelledby="nb-card-title" tabindex="0" data-lenis-prevent hidden></div>`;
     this.card = hosts.ch2.querySelector('.nb-card')!;
@@ -96,9 +95,9 @@ export class Neighbourhood {
     // ---------------------------------------------------------------- chapter 7 copy: getting here + walking times
     const walkers = this.placed.filter((x) => x.walk);
     hosts.ch7.innerHTML = `
-      ${walkers.length ? `<p class="nb-sub">${c.walkLabel}</p><ul class="nb-walk">${walkers.map((x) => `<li><strong>${esc(x.place.name)}</strong> <span>${x.walk}</span>${x.place.verified ? '' : ` <em class="nb-badge">${c.unverified}</em>`}</li>`).join('')}</ul>` : ''}
-      <p class="nb-sub">${c.gettingHere}</p>
-      <ul class="nb-getting"><li>${c.airport}</li><li>${c.city}</li></ul>`;
+      ${walkers.length ? `<p class="nb-sub">${esc(c.walkLabel)}</p><ul class="nb-walk">${walkers.map((x) => `<li><strong>${esc(x.place.name)}</strong> <span>${esc(x.walk)}</span>${x.place.verified ? '' : ` <em class="nb-badge">${esc(c.unverified)}</em>`}</li>`).join('')}</ul>` : ''}
+      <p class="nb-sub">${esc(c.gettingHere)}</p>
+      <ul class="nb-getting"><li>${esc(c.airport)}</li><li>${esc(c.city)}</li></ul>`;
 
     // ---------------------------------------------------------------- floating layer (pointer-only)
     this.layer = document.createElement('div');
@@ -128,7 +127,7 @@ export class Neighbourhood {
       if (!x.world) continue;
       const el = document.createElement('div');
       el.className = 'nb-label';
-      el.innerHTML = `<strong>${esc(x.place.name)}</strong><span>${x.walk}</span>`;
+      el.innerHTML = `<strong>${esc(x.place.name)}</strong><span>${esc(x.walk)}</span>`;
       this.layer.appendChild(el);
       this.placeLabels.push({ el, world: x.world });
     }
@@ -152,7 +151,7 @@ export class Neighbourhood {
     this.card.hidden = !g;
     this.copyStale = true;
     if (!g) return;
-    const badge = (verified: boolean) => (verified ? '' : ` <em class="nb-badge">${c.unverified}</em>`);
+    const badge = (verified: boolean) => (verified ? '' : ` <em class="nb-badge">${esc(c.unverified)}</em>`);
     const hoursOf = (p: Place) => (p.opening ? openingText(p.opening, c, copy.booking.dateLocale) : p.hours);
     // the must-try dishes lead the food card (they are its draw), then its places
     const dishes = g.key === 'food' && this.menu.length ? `
@@ -165,7 +164,7 @@ export class Neighbourhood {
       <li>
         <strong>${esc(p.name)}</strong>${badge(p.verified)}
         ${p.kind ? `<span>${esc(c.kinds[p.kind])}</span>` : p.detail ? `<span>${esc(p.detail)}</span>` : ''}
-        ${[walk, hoursOf(p) ? `${c.open} ${esc(hoursOf(p)!)}` : '', p.phone ? `<a href="tel:${telOf(p.phone)}">${c.call} ${esc(p.phone)}</a>` : ''].filter(Boolean).map((t) => `<span class="nb-meta">${t}</span>`).join('')}
+        ${[walk ? esc(walk) : '', hoursOf(p) ? `${esc(c.open)} ${esc(hoursOf(p)!)}` : '', p.phone ? `<a href="tel:${esc(telOf(p.phone))}">${esc(c.call)} ${esc(p.phone)}</a>` : ''].filter(Boolean).map((t) => `<span class="nb-meta">${t}</span>`).join('')}
       </li>`).join('')}</ul>`;
     this.fitCard();
   }

@@ -78,13 +78,19 @@ describe('usePortalSession', () => {
     expect(queryClient.getQueryData(portalVoucherKey)).toBeUndefined();
   });
 
-  it('reads live storage token during logout when token is stored after hook mount', () => {
+  it('reacts to portal token updates and clears token on logout', () => {
     const queryClient = createQueryClient();
     const { result } = renderHook(() => usePortalSession(), {
       wrapper: createQueryClientWrapper(queryClient),
     });
+    expect(result.current.token).toBeNull();
 
-    setPortalToken('late-guest-token', '2999-01-01T00:00:00Z');
+    act(() => {
+      setPortalToken('late-guest-token', '2999-01-01T00:00:00Z');
+    });
+    expect(result.current.token).toBe('late-guest-token');
+    expect(result.current.isAuthenticated).toBe(true);
+
     const sessionScope = portalSessionScope('late-guest-token');
     const portalCatalogKey = queryKeys.promotions.portalCatalog(sessionScope, {
       page: 1,
@@ -95,6 +101,7 @@ describe('usePortalSession', () => {
     act(() => result.current.logout());
 
     expect(getPortalToken()).toBeNull();
+    expect(result.current.token).toBeNull();
     expect(queryClient.getQueryData(portalCatalogKey)).toBeUndefined();
   });
 });

@@ -3568,3 +3568,95 @@ async fn postgres_v1_patch_0037_applies_and_backfills_paid_invoices() {
     pool.close().await;
     databases.cleanup().await;
 }
+
+const PATCH_0038: &str =
+    include_str!("../database/postgres/patches/0038_audit_partition_and_transfer_fixes.sql");
+
+#[tokio::test]
+async fn postgres_v1_patch_0038_applies_and_fixes_booking_groups_and_utc_partitions() {
+    let Some(database_url) = database_url_or_skip() else {
+        return;
+    };
+    let mut databases = DisposableDatabases::connect(&database_url).await;
+    let database = databases.create("patch_0038").await;
+    let pool = install_v1(&database).await;
+
+    let first_run = run_patches(&database, None).await;
+    assert_runner_succeeded(&first_run);
+    let revisions = revision_snapshot(&pool).await;
+    assert!(
+        revisions.iter().any(|(version, name, _, _)| {
+            *version == 38 && name == "audit-partition-and-transfer-fixes"
+        }),
+        "patch 0038 must record its revision: {revisions:?}"
+    );
+
+    let second_run = run_patches(&database, None).await;
+    assert_runner_succeeded(&second_run);
+    assert_eq!(revision_snapshot(&pool).await, revisions);
+    sqlx::raw_sql(sqlx::AssertSqlSafe(&*psql_script_for_sqlx(PATCH_0038)))
+        .execute(&pool)
+        .await
+        .expect("re-running patch 0038 body directly must be a no-op");
+
+    // 1. booking_groups must be allowed in transfer_import_ddl while audit_logs triggers_off remains blocked.
+    sqlx::query(
+        "SELECT public.transfer_import_ddl('public', 'booking_groups', 'triggers_off', NULL)",
+    )
+    .execute(&pool)
+    .await
+    .expect("transfer_import_ddl must permit public.booking_groups");
+    sqlx::query(
+        "SELECT public.transfer_import_ddl('public', 'booking_groups', 'triggers_on', NULL)",
+    )
+    .execute(&pool)
+    .await
+    .expect("transfer_import_ddl must re-enable triggers on public.booking_groups");
+    let audit_err = sqlx::query(
+        "SELECT public.transfer_import_ddl('public', 'audit_logs', 'triggers_off', NULL)",
+    )
+    .execute(&pool)
+    .await
+    .expect_err("transfer_import_ddl must still refuse disabling triggers on public.audit_logs");
+    assert_eq!(
+        audit_err
+            .as_database_error()
+            .and_then(|d| d.code())
+            .as_deref(),
+        Some("42501")
+    );
+
+    // 2. Partition creation under Asia/Kuala_Lumpur must align strictly to UTC month boundaries without overlapping.
+    let mut conn = pool.acquire().await.expect("acquire connection");
+    sqlx::query("SET TimeZone = 'Asia/Kuala_Lumpur'")
+        .execute(&mut *conn)
+        .await
+        .expect("set non-UTC timezone");
+    sqlx::query("SELECT public.maintain_audit_partition(DATE '2098-06-01')")
+        .execute(&mut *conn)
+        .await
+        .expect("create 2098-06 partition under Asia/Kuala_Lumpur");
+    sqlx::query("SELECT public.maintain_audit_partition(DATE '2098-07-01')")
+        .execute(&mut *conn)
+        .await
+        .expect("create adjacent 2098-07 partition without overlap under Asia/Kuala_Lumpur");
+    sqlx::query("SET TimeZone = 'UTC'")
+        .execute(&mut *conn)
+        .await
+        .expect("reset timezone");
+    let bound: String = sqlx::query_scalar(
+        "SELECT pg_catalog.pg_get_expr(relpartbound, oid, true) \
+         FROM pg_catalog.pg_class WHERE relname = 'audit_logs_2098_07' AND relnamespace = 'public'::regnamespace",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("read 2098-07 partition bound");
+    assert!(
+        bound.contains("2098-07-01 00:00:00+00"),
+        "expected UTC-aligned partition bound, got: {bound}"
+    );
+    drop(conn);
+
+    pool.close().await;
+    databases.cleanup().await;
+}

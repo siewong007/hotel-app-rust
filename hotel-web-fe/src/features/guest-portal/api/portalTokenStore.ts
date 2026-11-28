@@ -13,8 +13,23 @@
 
 const GUEST_PORTAL_TOKEN_KEY = 'guestPortalToken';
 const GUEST_PORTAL_TOKEN_EXPIRES_KEY = 'guestPortalTokenExpiresAt';
+const GUEST_PORTAL_TOKEN_OWNER_KEY = 'guestPortalTokenOwnerId';
 /** Lets the guest shell react when the short-lived portal session is renewed. */
 export const PORTAL_TOKEN_CHANGE_EVENT = 'guest-portal:token-changed';
+
+function normalizeOwnerId(ownerUserId?: string | number | null): string | null {
+  if (ownerUserId == null) return null;
+  const trimmed = String(ownerUserId).trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function getPortalTokenOwner(): string | null {
+  try {
+    return window.sessionStorage.getItem(GUEST_PORTAL_TOKEN_OWNER_KEY);
+  } catch {
+    return null;
+  }
+}
 
 function notifyPortalTokenChange(): void {
   if (typeof window !== 'undefined') {
@@ -44,18 +59,36 @@ export function isPortalTokenExpired(expiresAt = getPortalTokenExpiresAt()): boo
   return Number.isNaN(timestamp) || timestamp <= Date.now();
 }
 
-export function getValidPortalToken(): string | null {
+export function getValidPortalToken(expectedOwnerUserId?: string | number | null): string | null {
   const token = getPortalToken();
   if (!token) return null;
-  if (!isPortalTokenExpired()) return token;
-  clearPortalToken();
-  return null;
+  if (isPortalTokenExpired()) {
+    clearPortalToken();
+    return null;
+  }
+  const expectedOwner = normalizeOwnerId(expectedOwnerUserId);
+  const storedOwner = getPortalTokenOwner();
+  if (expectedOwner && storedOwner !== expectedOwner) {
+    clearPortalToken();
+    return null;
+  }
+  return token;
 }
 
-export function setPortalToken(token: string, expiresAt: string): void {
+export function setPortalToken(
+  token: string,
+  expiresAt: string,
+  ownerUserId?: string | number | null,
+): void {
   try {
     window.sessionStorage.setItem(GUEST_PORTAL_TOKEN_KEY, token);
     window.sessionStorage.setItem(GUEST_PORTAL_TOKEN_EXPIRES_KEY, expiresAt);
+    const normalizedOwner = normalizeOwnerId(ownerUserId);
+    if (normalizedOwner) {
+      window.sessionStorage.setItem(GUEST_PORTAL_TOKEN_OWNER_KEY, normalizedOwner);
+    } else {
+      window.sessionStorage.removeItem(GUEST_PORTAL_TOKEN_OWNER_KEY);
+    }
     notifyPortalTokenChange();
   } catch {
     // sessionStorage unavailable (e.g. private browsing edge cases) — the
@@ -67,6 +100,7 @@ export function clearPortalToken(): void {
   try {
     window.sessionStorage.removeItem(GUEST_PORTAL_TOKEN_KEY);
     window.sessionStorage.removeItem(GUEST_PORTAL_TOKEN_EXPIRES_KEY);
+    window.sessionStorage.removeItem(GUEST_PORTAL_TOKEN_OWNER_KEY);
     notifyPortalTokenChange();
   } catch {
     // no-op

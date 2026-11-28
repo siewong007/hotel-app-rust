@@ -420,10 +420,19 @@ impl RoomService for RoomGrpc {
         request: Request<pb::UpdateRoomRequest>,
     ) -> Result<Response<pb::UpdateRoomResponse>, Status> {
         let auth = authenticate(&self.pool, request.metadata()).await?;
-        check_permission(&self.pool, auth.user_id, "rooms:update")
+        let req = request.into_inner();
+        let updates_price = req
+            .update_mask
+            .as_ref()
+            .is_some_and(|m| m.paths.iter().any(|p| p == "price_per_night"));
+        let required_perm = if updates_price {
+            "rooms:manage"
+        } else {
+            "rooms:update"
+        };
+        check_permission(&self.pool, auth.user_id, required_perm)
             .await
             .map_err(to_status)?;
-        let req = request.into_inner();
         self.idem
             .run(
                 auth.user_id,
@@ -1371,7 +1380,7 @@ impl RoomTypeService for RoomTypeGrpc {
         request: Request<pb::UpdateRoomTypeRequest>,
     ) -> Result<Response<pb::UpdateRoomTypeResponse>, Status> {
         let auth = authenticate(&self.pool, request.metadata()).await?;
-        check_permission(&self.pool, auth.user_id, "rooms:update")
+        check_permission(&self.pool, auth.user_id, "rooms:manage")
             .await
             .map_err(to_status)?;
         let req = request.into_inner();

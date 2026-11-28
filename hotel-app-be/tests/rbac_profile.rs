@@ -11,6 +11,8 @@
 //! `housekeeping:*` permissions (see `database/postgres/seed.sql`), per the
 //! task's preference for reusing system permissions over inserting new ones.
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::AuthService;
 use hotel_app_be::core::error::ApiError;
 use hotel_app_be::core::middleware;
@@ -663,6 +665,7 @@ async fn postgres_password_change_rejects_wrong_current_and_login_works_with_new
         PasswordUpdateInput {
             current_password: "totally-wrong-password".to_string(),
             new_password: new_password.to_string(),
+            totp_code: None,
         },
     )
     .await;
@@ -688,6 +691,7 @@ async fn postgres_password_change_rejects_wrong_current_and_login_works_with_new
         PasswordUpdateInput {
             current_password: old_password.to_string(),
             new_password: new_password.to_string(),
+            totp_code: None,
         },
     )
     .await
@@ -1309,7 +1313,10 @@ async fn postgres_two_factor_setup_enable_regenerate_and_recovery_code_disable()
     let regen = two_factor_service::regenerate_backup_codes(
         &pool,
         user_id,
-        RegenerateBackupCodesRequest { code: regen_code },
+        RegenerateBackupCodesRequest {
+            code: regen_code,
+            password: Some(password.to_string()),
+        },
     )
     .await
     .expect("regenerate_backup_codes must succeed with a valid live TOTP code");
@@ -2742,4 +2749,202 @@ async fn postgres_staff_email_change_requires_step_up_preserves_verified_and_rev
     assert_eq!(revoked_flag.as_deref(), Some("true"));
 
     cleanup_rbac_fixture(&pool, &[user_id, other_user], &[]).await;
+}
+
+#[tokio::test]
+async fn postgres_update_password_enforces_totp_when_two_factor_enabled() {
+    let Some(pool) = setup_pg_pool().await else {
+        return;
+    };
+    ensure_test_app_config();
+
+    let user_id = 920_098;
+    let username = "rbac920_user_pw_stepup".to_string();
+    let email = "rbac920-pw-stepup@hotel.local".to_string();
+    let old_password = "S3cure!Passw0rd-Old";
+    let new_password = "S3cure!Passw0rd-New";
+
+    cleanup_rbac_fixture(&pool, &[user_id], &[]).await;
+    upsert_test_user(&pool, user_id, &username, &email, old_password).await;
+
+    let (secret, _) = AuthService::generate_totp_secret(&username, "Hotel App Test")
+        .expect("generating TOTP secret must succeed");
+    let hashed_codes: Vec<String> = AuthService::generate_backup_codes()
+        .iter()
+        .map(|code| AuthService::hash_recovery_code(code))
+        .collect();
+    sqlx::query(
+        "UPDATE users \
+         SET two_factor_enabled = true, two_factor_secret = $2, two_factor_recovery_codes = $3 \
+         WHERE id = $1",
+    )
+    .bind(user_id)
+    .bind(&secret)
+    .bind(&hashed_codes)
+    .execute(&pool)
+    .await
+    .expect("seeding 2FA must succeed");
+
+    let initial_hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .expect("fetch initial password hash");
+
+    let missing_totp = profile_service::update_password(
+        &pool,
+        user_id,
+        PasswordUpdateInput {
+            current_password: old_password.to_string(),
+            new_password: new_password.to_string(),
+            totp_code: None,
+        },
+    )
+    .await;
+    assert!(
+        matches!(missing_totp, Err(ApiError::Unauthorized(_))),
+        "2FA-enabled password change without TOTP must be rejected: {missing_totp:?}"
+    );
+
+    let live_code = build_totp(&secret).generate_current().to_string();
+    let wrong_code = if live_code == "000000" {
+        "111111".to_string()
+    } else {
+        "000000".to_string()
+    };
+    let bad_totp = profile_service::update_password(
+        &pool,
+        user_id,
+        PasswordUpdateInput {
+            current_password: old_password.to_string(),
+            new_password: new_password.to_string(),
+            totp_code: Some(wrong_code),
+        },
+    )
+    .await;
+    assert!(
+        matches!(bad_totp, Err(ApiError::Unauthorized(_))),
+        "2FA-enabled password change with wrong TOTP must be rejected: {bad_totp:?}"
+    );
+
+    let unchanged_hash: String =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .expect("fetch unchanged password hash");
+    assert_eq!(unchanged_hash, initial_hash);
+
+    profile_service::update_password(
+        &pool,
+        user_id,
+        PasswordUpdateInput {
+            current_password: old_password.to_string(),
+            new_password: new_password.to_string(),
+            totp_code: Some(live_code),
+        },
+    )
+    .await
+    .expect("valid current_password + live TOTP must update password");
+
+    let updated_hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .expect("fetch updated password hash");
+    assert_ne!(updated_hash, initial_hash);
+
+    cleanup_rbac_fixture(&pool, &[user_id], &[]).await;
+}
+
+#[tokio::test]
+async fn postgres_regenerate_backup_codes_requires_valid_password_before_consuming_totp() {
+    let Some(pool) = setup_pg_pool().await else {
+        return;
+    };
+    ensure_test_app_config();
+
+    let user_id = 920_099;
+    let username = "rbac920_user_regen_pw".to_string();
+    let email = "rbac920-regen-pw@hotel.local".to_string();
+    let password = "S3cure!Passw0rd-Regen";
+
+    cleanup_rbac_fixture(&pool, &[user_id], &[]).await;
+    upsert_test_user(&pool, user_id, &username, &email, password).await;
+
+    let (secret, _) = AuthService::generate_totp_secret(&username, "Hotel App Test")
+        .expect("generating TOTP secret must succeed");
+    let hashed_codes: Vec<String> = AuthService::generate_backup_codes()
+        .iter()
+        .map(|code| AuthService::hash_recovery_code(code))
+        .collect();
+    sqlx::query(
+        "UPDATE users \
+         SET two_factor_enabled = true, two_factor_secret = $2, two_factor_recovery_codes = $3 \
+         WHERE id = $1",
+    )
+    .bind(user_id)
+    .bind(&secret)
+    .bind(&hashed_codes)
+    .execute(&pool)
+    .await
+    .expect("seeding 2FA must succeed");
+
+    let live_code = build_totp(&secret).generate_current().to_string();
+
+    let missing_pw = two_factor_service::regenerate_backup_codes(
+        &pool,
+        user_id,
+        RegenerateBackupCodesRequest {
+            code: live_code.clone(),
+            password: None,
+        },
+    )
+    .await;
+    assert!(
+        matches!(missing_pw, Err(ApiError::Forbidden(_))),
+        "regenerate_backup_codes without password must return Forbidden: {missing_pw:?}"
+    );
+
+    let wrong_pw = two_factor_service::regenerate_backup_codes(
+        &pool,
+        user_id,
+        RegenerateBackupCodesRequest {
+            code: live_code.clone(),
+            password: Some("WrongPassword!999".to_string()),
+        },
+    )
+    .await;
+    assert!(
+        matches!(wrong_pw, Err(ApiError::Forbidden(_))),
+        "regenerate_backup_codes with wrong password must return Forbidden: {wrong_pw:?}"
+    );
+
+    let totp_bucket_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM rate_limit_buckets WHERE bucket LIKE $1")
+            .bind(format!("totp_used:{user_id}:%"))
+            .fetch_one(&pool)
+            .await
+            .expect("count totp replay buckets");
+    assert_eq!(
+        totp_bucket_count, 0,
+        "password check must reject before burning the TOTP replay bucket"
+    );
+
+    let regenerated = two_factor_service::regenerate_backup_codes(
+        &pool,
+        user_id,
+        RegenerateBackupCodesRequest {
+            code: live_code,
+            password: Some(password.to_string()),
+        },
+    )
+    .await
+    .expect("valid password + untouched TOTP must regenerate backup codes");
+    assert_eq!(
+        regenerated["backup_codes"].as_array().map(Vec::len),
+        Some(10)
+    );
+
+    cleanup_rbac_fixture(&pool, &[user_id], &[]).await;
 }

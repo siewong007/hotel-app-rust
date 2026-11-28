@@ -206,16 +206,21 @@ impl PasskeyRepository {
         pool: &DbPool,
         passkey_id: uuid::Uuid,
         counter: i64,
-    ) -> Result<(), ApiError> {
-        sqlx::query(
-            "UPDATE passkeys SET last_used_at = CURRENT_TIMESTAMP, counter = $1 WHERE id = $2",
+    ) -> Result<bool, ApiError> {
+        let rows = sqlx::query(
+            "UPDATE passkeys \
+             SET last_used_at = CURRENT_TIMESTAMP, counter = $1 \
+             WHERE id = $2 \
+               AND is_active = true \
+               AND (($1 = 0 AND counter = 0) OR $1 > counter)",
         )
         .bind(counter)
         .bind(passkey_id)
         .execute(pool)
         .await
-        .map(|_| ())
-        .map_err(ApiError::from)
+        .map_err(ApiError::from)?
+        .rows_affected();
+        Ok(rows == 1)
     }
     /// Deactivate every passkey for a user. Password resets call this: a
     /// passkey satisfies 2FA on its own and survives every password change,

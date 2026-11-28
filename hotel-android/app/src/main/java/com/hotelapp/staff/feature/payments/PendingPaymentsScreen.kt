@@ -1,7 +1,6 @@
 package com.hotelapp.staff.feature.payments
 
 import android.content.Intent
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +56,8 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hotelapp.staff.core.ui.DecodedImageState
+import com.hotelapp.staff.core.ui.rememberDecodedImageBitmap
 import com.hotelapp.staff.core.auth.StaffSession
 import com.hotelapp.staff.core.config.ServerConfigStore
 import com.hotelapp.staff.core.design.ConfirmActionDialog
@@ -376,12 +376,19 @@ fun PendingPaymentsScreen(
                             val file = state.receiptFile!!
                             val mime = file.contentType.substringBefore(';').trim().lowercase()
                             if (mime.startsWith("image/")) {
-                                val bitmap = remember(file) {
-                                    BitmapFactory.decodeByteArray(file.bytes, 0, file.bytes.size)?.asImageBitmap()
-                                }
-                                if (bitmap != null) {
-                                    Image(
-                                        bitmap = bitmap,
+                                val imageState by rememberDecodedImageBitmap(
+                                    bytes = file.bytes,
+                                    cacheKey = file,
+                                )
+                                when (val decoded = imageState) {
+                                    DecodedImageState.Loading -> Box(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(color = colors.primaryMain)
+                                    }
+                                    is DecodedImageState.Ready -> Image(
+                                        bitmap = decoded.bitmap,
                                         contentDescription = "Uploaded payment receipt",
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
@@ -389,8 +396,7 @@ fun PendingPaymentsScreen(
                                             .heightIn(max = 380.dp)
                                             .clip(RoundedCornerShape(12.dp)),
                                     )
-                                } else {
-                                    InlineAlertBanner(
+                                    DecodedImageState.Failed -> InlineAlertBanner(
                                         message = "Unable to decode receipt image.",
                                         tone = colors.danger,
                                     )

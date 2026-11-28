@@ -135,7 +135,7 @@ export default defineConfig(({ mode, command }) => {
       // broader ES2020 target.
       target: isTauri ? ['es2021', 'chrome105', 'safari13'] : ['es2020', 'safari13'],
       // Source maps help debug Tauri debug builds; off for production web bundles
-      sourcemap: isTauri ? 'inline' : false,
+      sourcemap: isTauri && (command === 'serve' || env.VITE_DEBUG_SOURCEMAP === 'true') ? 'inline' : false,
       // Mark @tauri-apps/api/* as external in all builds. The desktop runtime code
       // accesses window.__TAURI_INTERNALS__ directly instead of importing the npm
       // package, so these externals are only a safety net against accidental imports.

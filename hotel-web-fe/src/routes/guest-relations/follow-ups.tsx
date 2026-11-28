@@ -17,7 +17,7 @@ const GuestRelationsFollowUpsPage = lazyRoute(
 
 function FollowUpsRoute() {
   return (
-    <ProtectedRoute routeId="guest-relations-follow-ups">
+    <ProtectedRoute routeId="guest-relations-follow-ups" requiresPolicy>
       <AnimatedRoute animationType="slide">
         <ComponentErrorBoundary>
           <Suspense fallback={<LogoLoader variant="page" />}>

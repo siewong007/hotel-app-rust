@@ -168,20 +168,21 @@ pub async fn update_password(
         .map_err(|error| ApiError::BadRequest(error.to_string()))?;
     AuthService::validate_password(&input.new_password).map_err(ApiError::BadRequest)?;
 
-    let current_hash = UserRepository::get_password_hash(pool, user_id)
+    if UserRepository::get_password_hash(pool, user_id)
         .await?
-        .ok_or_else(|| {
-            ApiError::BadRequest("Password login is not enabled for this account".to_string())
-        })?;
-    let valid = AuthService::verify_password(&input.current_password, &current_hash)
-        .await
-        .map_err(|_| ApiError::Internal("Password verification failed".to_string()))?;
-
-    if !valid {
-        return Err(ApiError::Unauthorized(
-            "Current password is incorrect".to_string(),
+        .is_none()
+    {
+        return Err(ApiError::BadRequest(
+            "Password login is not enabled for this account".to_string(),
         ));
     }
+    crate::modules::auth::service::ensure_step_up(
+        pool,
+        user_id,
+        Some(&input.current_password),
+        input.totp_code.as_deref(),
+    )
+    .await?;
 
     let new_hash = AuthService::hash_password(&input.new_password)
         .await

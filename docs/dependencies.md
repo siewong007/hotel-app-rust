@@ -70,11 +70,10 @@ rejects requests without a User-Agent and returns nothing useful).
 | rust_decimal | Money | Never floats |
 | validator 0.21 | Request validation | Derives on request models |
 | ammonia | HTML sanitization | Campaign/email HTML |
-| sha2 + hmac + constant_time_eq + data-encoding + hex + base64 | Crypto/encoding | Webhook signatures, fingerprints, tokens |
+| sha2 + hmac + constant_time_eq + hex + base64 | Crypto/encoding | Webhook signatures, fingerprints, tokens |
 | uuid, chrono, rand 0.10 | Primitives | `v7` UUIDs where ordering matters |
 | simplelog + log | Logging | |
 | dirs 7 | Data dirs | |
-| qrcode + image | TOTP QR images | |
 | clap 4 | Helper binaries | `hash_password`, `fix_password`, and the `seed` demo-dataset binary |
 
 Deliberately absent: an ORM (repositories hold explicit SQL), a dedicated
@@ -113,4 +112,5 @@ Version catalog: `hotel-android/gradle/libs.versions.toml` (`agp 8.13.2`, `kotli
 
 - **TLS trust store (`reqwest 0.13`)**: `rustls` uses `aws-lc` + platform cert verifier (honoring enterprise TLS-inspection CAs, paired with `ca-certificates` in containers); `lettre` uses `tokio1-rustls-tls` with zero OpenSSL runtime dependencies.
 - **`sqlx 0.9`**: Runtime-checked queries wrap template-built dynamic SQL in `AssertSqlSafe` (literals + `param!` placeholders only; values stay `.bind()`ed); DB TLS runs via `tls-rustls-ring-webpki`.
+- **Removed unused dependencies (`2026-11`)**: Dropped unused backend crates `image`, `qrcode`, `data-encoding`, and `tokio-test` (keeping `sqlx` `derive` without `macros` and `axum` without `macros`), and removed unused `@tauri-apps/api` from `hotel-web-fe`.
 - **Frontend toolchain pins**: `@mui/lab`, `react-to-print`, `eslint-plugin-react-compiler` (folded into `eslint-plugin-react-hooks` v7), and `lazy_static` (replaced by `std::sync::LazyLock`) were removed in `2026-09`.

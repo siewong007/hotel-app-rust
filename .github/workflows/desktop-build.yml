@@ -217,6 +217,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           VITE_DESKTOP_UPDATER_ENABLED: "true"
         run: |
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY must be set for tagged releases" >&2
+            exit 1
+          fi
           if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then unset APPLE_SIGNING_IDENTITY; fi
           bun run build
 
@@ -388,7 +392,12 @@ jobs:
           # Arms the SystemHealthPage update card in the FE bundle — same
           # VITE_* forwarding path as the macOS step above.
           VITE_DESKTOP_UPDATER_ENABLED: "true"
-        run: timeout --signal=TERM --kill-after=30 3600 bun scripts/tauri-build.mjs --bundles deb,appimage,rpm
+        run: |
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "TAURI_SIGNING_PRIVATE_KEY must be set for tagged releases" >&2
+            exit 1
+          fi
+          timeout --signal=TERM --kill-after=30 3600 bun scripts/tauri-build.mjs --bundles deb,appimage,rpm
 
       - name: Package portable archive
         run: bun run package:portable
@@ -715,12 +724,20 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           VITE_DESKTOP_UPDATER_ENABLED: "true"
         run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and [string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) {
+            Write-Error "TAURI_SIGNING_PRIVATE_KEY must be set for tagged releases"
+            exit 1
+          }
           $bundles = 'nsis'
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $bundles = 'nsis,msi' }
           $buildArgs = @('--bundles', $bundles)
           $thumbprint = if ($env:WINDOWS_CERT_THUMBPRINT) { $env:WINDOWS_CERT_THUMBPRINT } else { $env:WINDOWS_CERT_THUMBPRINT_SECRET }
           if ($thumbprint) {
-            $timestampUrl = if ($env:WINDOWS_SIGN_TIMESTAMP_URL) { $env:WINDOWS_SIGN_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
+            $timestampUrl = if ($env:WINDOWS_SIGN_TIMESTAMP_URL) { $env:WINDOWS_SIGN_TIMESTAMP_URL } else { 'https://timestamp.digicert.com' }
+            if (-not $timestampUrl.StartsWith('https://')) {
+              Write-Error "WINDOWS_SIGN_TIMESTAMP_URL must use https:// (got: $timestampUrl)"
+              exit 1
+            }
             $config = @{
               bundle = @{
                 windows = @{

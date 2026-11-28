@@ -16,7 +16,7 @@ import {
 } from '@mui/material';
 import { LogoLoader } from '../../../components';
 import { useAuth } from '../../../auth/AuthContext';
-import type { UserProfileUpdate, UserSessionInfo } from '../../../types';
+import type { PasswordUpdate, UserProfileUpdate, UserSessionInfo } from '../../../types';
 import { ApiNotificationSeverity, emitApiNotification } from '../../../utils/apiNotifications';
 import TwoFactorSetup from '../../auth/components/TwoFactorSetup';
 import { useTwoFactorStatus } from '../../auth/hooks/useTwoFactorQueries';
@@ -150,10 +150,7 @@ const UserProfilePage: React.FC = () => {
     }
   };
 
-  const handleUpdatePassword = async (data: {
-    current_password: string;
-    new_password: string;
-  }) => {
+  const handleUpdatePassword = async (data: PasswordUpdate) => {
     try {
       await updatePassword.mutateAsync(data);
       notify(t('security.passwordUpdated'), 'success');
@@ -161,10 +158,10 @@ const UserProfilePage: React.FC = () => {
       // transition cleanly to /login instead of trapping the user in a revoked session.
       void logout({ redirectTo: '/login' });
     } catch (error) {
-      // The backend returns 401 when the current password is wrong; the
-      // generic coded-error message would misread that as a sign-in prompt.
+      // When 2FA is disabled the only possible 401 here is a wrong current
+      // password; with 2FA enabled it may be the TOTP code, so show the detail.
       const isWrongCurrentPassword =
-        error instanceof HTTPError && error.response.status === 401;
+        !twoFactorEnabled && error instanceof HTTPError && error.response.status === 401;
       notify(
         isWrongCurrentPassword
           ? t('security.currentPasswordIncorrect')
@@ -388,7 +385,11 @@ const UserProfilePage: React.FC = () => {
             {t('profile.tabs.security')}
           </Typography>
           <Stack spacing={{ xs: 2, md: 3 }}>
-            <SecurityTab onUpdatePassword={handleUpdatePassword} notify={notify} />
+            <SecurityTab
+              twoFactorEnabled={twoFactorEnabled}
+              onUpdatePassword={handleUpdatePassword}
+              notify={notify}
+            />
             <TwoFactorSetup />
             <PasskeysTab
               passkeys={passkeysQuery.data ?? []}

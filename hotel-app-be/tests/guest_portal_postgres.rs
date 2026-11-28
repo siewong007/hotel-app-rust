@@ -405,7 +405,7 @@ mod postgres_tests {
             guest_name: format!("Token Guest {suffix}"),
             username: format!("claim{suffix}"),
             password: "Sup3rSecret!pass".to_string(),
-            email: Some(format!("claim-{suffix}@hotel.test")),
+            email: Some(format!("token-guest-{suffix}@hotel.test")),
             consents: registration_consents(),
             marketing_opt_in: false,
         }
@@ -829,6 +829,297 @@ mod postgres_tests {
             .execute(&pool)
             .await
             .ok();
+        delete_claimed_users(&pool, guest_id).await;
+        cleanup_booking(&pool, guest_id, room_type_id, room_id, booking_id).await;
+    }
+
+    #[tokio::test]
+    async fn postgres_precheckin_update_enforces_status_account_and_locked_fields() {
+        let Some(pool) = pool().await else {
+            return;
+        };
+        let suffix = unique_suffix();
+        let (guest_id, room_type_id, room_id, booking_id) = seed_booking(&pool, suffix).await;
+        let token = issue_token(&pool, booking_id).await;
+
+        sqlx::query("UPDATE guests SET email = $2, ic_number = $3 WHERE id = $1")
+            .bind(guest_id)
+            .bind(format!("locked-{suffix}@hotel.test"))
+            .bind("ORIG-IC-1")
+            .execute(&pool)
+            .await
+            .expect("seed guest email/ic");
+        sqlx::query("UPDATE bookings SET status = 'confirmed' WHERE id = $1")
+            .bind(booking_id)
+            .execute(&pool)
+            .await
+            .expect("confirm booking");
+
+        let ekyc_user_id = EkycRepository::provision_guest_user(
+            &pool,
+            guest_id,
+            &format!("Locked Precheckin {suffix}"),
+        )
+        .await
+        .expect("provision ekyc anchor");
+        sqlx::query(
+            "INSERT INTO ekyc_verifications ( \
+                user_id, guest_id, full_name, date_of_birth, nationality, phone, email, \
+                current_address, id_type, id_number, id_issuing_country, id_issue_date, \
+                id_expiry_date, id_front_image_path, selfie_image_path, status, \
+                submitted_at, updated_at) \
+             VALUES ($1, $2, 'Locked Precheckin', DATE '1990-01-01', 'MY', '0123456789', \
+                'locked@hotel.test', '1 Test St', 'ic', 'ORIG-IC-1', 'MY', \
+                DATE '2020-01-01', DATE '2030-01-01', '/tmp/f.jpg', '/tmp/s.jpg', 'approved', \
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+        )
+        .bind(ekyc_user_id)
+        .bind(guest_id)
+        .execute(&pool)
+        .await
+        .expect("insert approved ekyc");
+
+        guest_portal_service::submit_precheckin_update(
+            &pool,
+            &token,
+            hotel_app_be::modules::bookings::models::PreCheckInUpdateRequest {
+                guest_update: GuestUpdateInput {
+                    address_line1: Some("42 Safe Street".to_string()),
+                    email: Some("attacker@evil.test".to_string()),
+                    ic_number: Some("FORGED-99".to_string()),
+                    ..Default::default()
+                },
+                market_code: Some("INTERNAL_VIP".to_string()),
+                special_requests: Some("Quiet room".to_string()),
+            },
+        )
+        .await
+        .expect("safe fields should update while sensitive fields stay locked");
+
+        let (email, ic_number, addr): (Option<String>, Option<String>, Option<String>) =
+            sqlx::query_as("SELECT email, ic_number, address_line_1 FROM guests WHERE id = $1")
+                .bind(guest_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            email.as_deref(),
+            Some(format!("locked-{suffix}@hotel.test").as_str())
+        );
+        assert_eq!(ic_number.as_deref(), Some("ORIG-IC-1"));
+        assert_eq!(addr.as_deref(), Some("42 Safe Street"));
+
+        let market_code: Option<String> =
+            sqlx::query_scalar("SELECT market_code FROM bookings WHERE id = $1")
+                .bind(booking_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_ne!(market_code.as_deref(), Some("INTERNAL_VIP"));
+
+        // Post-arrival status must reject pre-check-in updates.
+        sqlx::query("UPDATE bookings SET status = 'checked_in' WHERE id = $1")
+            .bind(booking_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let checked_in_err = guest_portal_service::submit_precheckin_update(
+            &pool,
+            &token,
+            hotel_app_be::modules::bookings::models::PreCheckInUpdateRequest {
+                guest_update: GuestUpdateInput::default(),
+                market_code: None,
+                special_requests: Some("late".to_string()),
+            },
+        )
+        .await;
+        assert!(
+            matches!(checked_in_err, Err(ApiError::BadRequest(_))),
+            "post-arrival pre-check-in update must be rejected: {checked_in_err:?}"
+        );
+
+        // Active guest portal account must block anonymous token-only updates.
+        sqlx::query("UPDATE bookings SET status = 'confirmed' WHERE id = $1")
+            .bind(booking_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE users SET is_active = true, is_verified = true, password_hash = 'hash' WHERE id = $1",
+        )
+        .bind(ekyc_user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let active_err = guest_portal_service::submit_precheckin_update(
+            &pool,
+            &token,
+            hotel_app_be::modules::bookings::models::PreCheckInUpdateRequest {
+                guest_update: GuestUpdateInput::default(),
+                market_code: None,
+                special_requests: Some("bypass".to_string()),
+            },
+        )
+        .await;
+        assert!(
+            matches!(active_err, Err(ApiError::Forbidden(_))),
+            "token-only pre-check-in must fail when guest has active account: {active_err:?}"
+        );
+
+        sqlx::query("DELETE FROM ekyc_verifications WHERE guest_id = $1")
+            .bind(guest_id)
+            .execute(&pool)
+            .await
+            .ok();
+        delete_claimed_users(&pool, guest_id).await;
+        cleanup_booking(&pool, guest_id, room_type_id, room_id, booking_id).await;
+    }
+
+    #[tokio::test]
+    async fn postgres_claim_booking_account_refuses_terminal_and_already_claimed() {
+        let Some(pool) = pool().await else {
+            return;
+        };
+        let suffix = unique_suffix();
+        let tag = fixture_tag(suffix);
+        let (guest_id, room_type_id, room_id, booking_id) = seed_booking(&pool, suffix).await;
+        let token = issue_token(&pool, booking_id).await;
+        let consent_ctx = ConsentContext {
+            ip_address: None,
+            user_agent: None,
+        };
+
+        sqlx::query("UPDATE bookings SET status = 'voided' WHERE id = $1")
+            .bind(booking_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let voided_err = guest_portal_service::claim_booking_account(
+            &pool,
+            &token,
+            claim_request(suffix, &tag),
+            &consent_ctx,
+        )
+        .await;
+        assert!(
+            matches!(voided_err, Err(ApiError::BadRequest(_))),
+            "terminal booking must reject account claim: {voided_err:?}"
+        );
+
+        // Confirm booking, link guest via user_guests to another user, and verify claim fails.
+        sqlx::query("UPDATE bookings SET status = 'confirmed' WHERE id = $1")
+            .bind(booking_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let other_user_id: i64 = sqlx::query_scalar(
+            "INSERT INTO users (username, email, password_hash, full_name, user_type, is_active, is_verified) \
+             VALUES ($1, $2, 'hash', 'Existing Linked Guest', 'guest', true, true) RETURNING id",
+        )
+        .bind(format!("linked_{suffix}"))
+        .bind(format!("linked-{suffix}@hotel.test"))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO user_guests (user_id, guest_id, relationship_type, can_book_for, can_view_bookings, can_modify) \
+             VALUES ($1, $2, 'self', true, true, true)",
+        )
+        .bind(other_user_id)
+        .bind(guest_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let linked_err = guest_portal_service::claim_booking_account(
+            &pool,
+            &token,
+            claim_request(suffix, &tag),
+            &consent_ctx,
+        )
+        .await;
+        assert!(
+            linked_err.is_err(),
+            "already-claimed guest via user_guests must reject new account claim: {linked_err:?}"
+        );
+
+        sqlx::query("DELETE FROM user_guests WHERE user_id = $1 OR guest_id = $2")
+            .bind(other_user_id)
+            .bind(guest_id)
+            .execute(&pool)
+            .await
+            .ok();
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(other_user_id)
+            .execute(&pool)
+            .await
+            .ok();
+        delete_claimed_users(&pool, guest_id).await;
+        cleanup_booking(&pool, guest_id, room_type_id, room_id, booking_id).await;
+    }
+
+    #[tokio::test]
+    async fn postgres_claim_booking_account_enforces_booking_email() {
+        let Some(pool) = pool().await else {
+            return;
+        };
+        let suffix = unique_suffix();
+        let tag = fixture_tag(suffix);
+        let (guest_id, room_type_id, room_id, booking_id) = seed_booking(&pool, suffix).await;
+        let token = issue_token(&pool, booking_id).await;
+        let consent_ctx = ConsentContext {
+            ip_address: None,
+            user_agent: None,
+        };
+
+        // 1. Conflicting email must be rejected when booking guest already has an email.
+        let mut conflicting_req = claim_request(suffix, &tag);
+        conflicting_req.email = Some(format!("attacker-{suffix}@evil.example"));
+        let conflict_err = guest_portal_service::claim_booking_account(
+            &pool,
+            &token,
+            conflicting_req,
+            &consent_ctx,
+        )
+        .await;
+        assert!(
+            matches!(conflict_err, Err(ApiError::BadRequest(_))),
+            "claim with differing email against non-empty booking email must fail: {conflict_err:?}"
+        );
+
+        // 2. Omitting email (`None`) inherits booking's email and requires verification.
+        let mut omitted_req = claim_request(suffix, &tag);
+        omitted_req.email = None;
+        let claimed =
+            guest_portal_service::claim_booking_account(&pool, &token, omitted_req, &consent_ctx)
+                .await
+                .expect("claim inheriting booking email must succeed");
+        assert!(
+            claimed.email_verification_required,
+            "inherited booking email still requires email verification before password login"
+        );
+        let (stored_email, is_verified): (String, bool) =
+            sqlx::query_as("SELECT email, is_verified FROM users WHERE guest_id = $1")
+                .bind(guest_id)
+                .fetch_one(&pool)
+                .await
+                .expect("fetch claimed user");
+        assert_eq!(stored_email, format!("token-guest-{suffix}@hotel.test"));
+        assert!(!is_verified);
+
+        // 3. Second claim for an already-claimed guest (matching booking details)
+        //    must return Conflict before email validation runs.
+        let mut second_req = claim_request(suffix, &tag);
+        second_req.username = format!("claim2{suffix}");
+        second_req.email = Some(format!("another-{suffix}@evil.example"));
+        let second_err =
+            guest_portal_service::claim_booking_account(&pool, &token, second_req, &consent_ctx)
+                .await;
+        assert!(
+            matches!(second_err, Err(ApiError::Conflict(_))),
+            "already-claimed guest must fail with Conflict before email validation: {second_err:?}"
+        );
+
         delete_claimed_users(&pool, guest_id).await;
         cleanup_booking(&pool, guest_id, room_type_id, room_id, booking_id).await;
     }

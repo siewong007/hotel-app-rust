@@ -39,7 +39,7 @@ class WidgetRefreshWorker(
         val auth = container.sessionManager.authState.value
         if (auth !is AuthState.Authenticated) {
             return if (container.authRepository.hasStoredSession()) {
-                Result.retry()
+                retryOrFail()
             } else {
                 clearWidget(applicationContext, container.localStore, container.serverConfigStore.config.value.hotelName)
                 Result.success()
@@ -102,12 +102,16 @@ class WidgetRefreshWorker(
         return if (snapshotSaved || container.sessionManager.authState.value !is AuthState.Authenticated) {
             Result.success()
         } else {
-            Result.retry()
+            retryOrFail()
         }
     }
 
+    private fun retryOrFail(): Result =
+        if (runAttemptCount >= MAX_WORKER_ATTEMPTS) Result.failure() else Result.retry()
+
     companion object {
         private const val UNIQUE_PERIODIC_WORK = "hotel_ops_widget_refresh"
+        private const val MAX_WORKER_ATTEMPTS = 5
 
         fun schedulePeriodic(context: Context) {
             val constraints = Constraints.Builder()

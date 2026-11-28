@@ -157,7 +157,7 @@ export const RootLayout: React.FC = () => {
 
   if (!isAuthenticated) {
     return (
-      <ErrorBoundary title={tErr('boundary.auth')}>
+      <ErrorBoundary title={tErr('boundary.auth')} detailMessage={t('errorBoundary.detail')}>
         <OfflineBanner />
         <Suspense fallback={<LoadingFallback />}>
           <Outlet />

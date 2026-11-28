@@ -27,7 +27,7 @@ class SyncPendingMutationsWorker(
         }
         if (container.sessionManager.authState.value !is AuthState.Authenticated) {
             return if (container.authRepository.hasStoredSession()) {
-                Result.retry()
+                retryOrFail()
             } else {
                 Result.success()
             }
@@ -41,12 +41,16 @@ class SyncPendingMutationsWorker(
             )
         ) {
             is SyncReplayResult.Completed -> Result.success()
-            is SyncReplayResult.RetryNeeded -> Result.retry()
+            is SyncReplayResult.RetryNeeded -> retryOrFail()
         }
     }
 
+    private fun retryOrFail(): Result =
+        if (runAttemptCount >= MAX_WORKER_ATTEMPTS) Result.failure() else Result.retry()
+
     companion object {
         private const val UNIQUE_WORK_NAME = "hotel_sync_pending_mutations"
+        private const val MAX_WORKER_ATTEMPTS = 5
 
         fun schedule(context: Context, replace: Boolean = false) {
             val constraints = Constraints.Builder()

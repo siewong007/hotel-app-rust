@@ -1928,6 +1928,70 @@ pub async fn enforce_import_permissions(
         crate::core::middleware::check_permission(pool, user_id, "data_transfer:restore").await?;
         let claims = crate::core::middleware::extract_claims(headers).await?;
         super::step_up::require_step_up(headers, &claims)?;
+
+        // Restore expands selected tables to all dependent child tables and clears them before
+        // inserting, so a caller whose staged file only lists a parent table (e.g. `public.rooms`)
+        // would otherwise wipe sensitive child tables without holding the corresponding rights.
+        let path = staged_upload_path(request.upload_id);
+        let passphrase = request.passphrase.clone();
+        if path.exists() {
+            let file_keys = tokio::task::spawn_blocking(move || {
+                parse_staged_file(&path, passphrase.as_deref())
+                    .map(|file| file.tables.into_keys().collect::<HashSet<String>>())
+            })
+            .await
+            .ok()
+            .and_then(Result::ok);
+            if let Some(file_keys) = file_keys {
+                let mut selected: HashSet<String> = if request.tables.is_empty() {
+                    file_keys
+                        .into_iter()
+                        .filter(|key| {
+                            !is_never_imported_key(key)
+                                && is_transferable_key(key, classification.tier)
+                        })
+                        .collect()
+                } else {
+                    request
+                        .tables
+                        .iter()
+                        .filter(|key| {
+                            file_keys.contains(key.as_str())
+                                && !is_never_imported_key(key)
+                                && is_transferable_key(key, classification.tier)
+                        })
+                        .cloned()
+                        .collect()
+                };
+                if !selected.is_empty() {
+                    let descriptors = DataTransferRepository::transfer_tables(pool).await?;
+                    let dependencies: HashMap<String, HashSet<String>> = descriptors
+                        .iter()
+                        .map(|descriptor| (descriptor.table.key(), descriptor.dependencies.clone()))
+                        .collect();
+                    expand_full_overwrite_tables(&mut selected, &dependencies, classification.tier);
+                    if !classification.sensitive
+                        && selected.iter().any(|key| table_is_sensitive(key))
+                    {
+                        crate::core::middleware::check_permission(
+                            pool,
+                            user_id,
+                            "data_transfer:import_sensitive",
+                        )
+                        .await?;
+                    }
+                    if !classification.touches_system_settings
+                        && selected
+                            .iter()
+                            .any(|key| key.rsplit('.').next() == Some("system_settings"))
+                        && !crate::core::middleware::is_super_admin(pool, user_id).await?
+                    {
+                        crate::core::middleware::check_permission(pool, user_id, "settings:manage")
+                            .await?;
+                    }
+                }
+            }
+        }
     }
     Ok(classification.tier)
 }

@@ -6,6 +6,8 @@
 //! functions end-to-end against PostgreSQL, the same way
 //! `tests/booking_service.rs` exercises `services::bookings`.
 
+#![allow(clippy::unwrap_used)]
+
 use chrono::{Duration, Utc};
 use hotel_app_be::{AuthService, Claims};
 use jsonwebtoken::{EncodingKey, Header, encode, errors::ErrorKind};

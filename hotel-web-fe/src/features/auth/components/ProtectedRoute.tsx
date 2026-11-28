@@ -38,6 +38,15 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     if (routeId === 'online-inventory' && (hasPermission('rooms:update') || hasPermission('rooms:manage'))) {
       return <>{children}</>;
     }
+    if (routeId === 'guest-relations-follow-ups') {
+      const parentPolicy = getRoutePolicy('guest-relations');
+      if (parentPolicy) {
+        return policyAdmits(parentPolicy, { hasPermission, hasRole }) ? <>{children}</> : <Navigate to="/403" replace />;
+      }
+      if (hasPermission('guests:read') || hasPermission('guests:manage')) {
+        return <>{children}</>;
+      }
+    }
     return <Navigate to="/403" replace />;
   }
 

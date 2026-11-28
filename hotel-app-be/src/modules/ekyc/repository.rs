@@ -597,6 +597,7 @@ impl EkycRepository {
         sort_direction: &str,
         page_size: i64,
         offset: i64,
+        can_reveal_sensitive: bool,
     ) -> Result<(i64, Vec<EkycApplicationSummaryRow>), ApiError> {
         let count_query = list_query("COUNT(*) AS count", "", "");
         let data_query = list_query(
@@ -615,7 +616,7 @@ impl EkycRepository {
             "#
             ),
             &format!("ORDER BY {sort_column} {sort_direction}, e.id DESC"),
-            "LIMIT $14 OFFSET $15",
+            "LIMIT $15 OFFSET $16",
         );
 
         let exact_search = normalized_search(params.search.as_deref());
@@ -631,6 +632,7 @@ impl EkycRepository {
             params,
             &exact_search,
             &like_search,
+            can_reveal_sensitive,
         )
         .fetch_one(pool)
         .await
@@ -644,6 +646,7 @@ impl EkycRepository {
             params,
             &exact_search,
             &like_search,
+            can_reveal_sensitive,
         )
         .bind(page_size)
         .bind(offset)
@@ -1039,7 +1042,7 @@ fn list_query(select_clause: &str, order_clause: &str, page_clause: &str) -> Str
               OR LOWER(COALESCE(e.full_name, '')) LIKE LOWER($13) ESCAPE '\'
               OR LOWER(COALESCE(e.email, '')) LIKE LOWER($13) ESCAPE '\'
               OR COALESCE(e.phone, '') LIKE $13 ESCAPE '\'
-              OR COALESCE(e.id_number, '') = $12
+              OR ($14 AND COALESCE(e.id_number, '') = $12)
               OR CAST(e.user_id AS TEXT) = $12
           )
         {order_clause}
@@ -1060,6 +1063,7 @@ fn bind_count_filters<'q>(
     params: &'q EkycListQuery,
     exact_search: &'q Option<String>,
     like_search: &'q Option<String>,
+    can_reveal_sensitive: bool,
 ) -> sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments> {
     query
         .bind(
@@ -1110,6 +1114,7 @@ fn bind_count_filters<'q>(
         .bind(params.manual_review_required)
         .bind(exact_search.as_ref())
         .bind(like_search.as_ref())
+        .bind(can_reveal_sensitive)
 }
 
 fn bind_data_filters<'q>(
@@ -1122,6 +1127,7 @@ fn bind_data_filters<'q>(
     params: &'q EkycListQuery,
     exact_search: &'q Option<String>,
     like_search: &'q Option<String>,
+    can_reveal_sensitive: bool,
 ) -> sqlx::query::QueryAs<'q, sqlx::Postgres, EkycApplicationSummaryRow, sqlx::postgres::PgArguments>
 {
     query
@@ -1173,6 +1179,7 @@ fn bind_data_filters<'q>(
         .bind(params.manual_review_required)
         .bind(exact_search.as_ref())
         .bind(like_search.as_ref())
+        .bind(can_reveal_sensitive)
 }
 
 #[cfg(test)]

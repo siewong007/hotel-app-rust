@@ -209,14 +209,16 @@ impl TeamRepository {
         Ok(result.rows_affected() > 0)
     }
 
-    /// True when the user currently leads this team (an expired membership
-    /// does not lead anything).
+    /// True when the user currently leads this team and the team is active
+    /// (an expired membership or inactive/deleted team does not lead anything).
     pub async fn is_lead(pool: &DbPool, team_id: i64, user_id: i64) -> Result<bool, ApiError> {
         sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS ( \
-                SELECT 1 FROM team_members \
-                WHERE team_id = $1 AND user_id = $2 AND is_lead \
-                  AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) \
+                SELECT 1 FROM team_members tm \
+                JOIN teams t ON t.id = tm.team_id \
+                WHERE tm.team_id = $1 AND tm.user_id = $2 AND tm.is_lead \
+                  AND t.is_active = true AND t.deleted_at IS NULL \
+                  AND (tm.expires_at IS NULL OR tm.expires_at > CURRENT_TIMESTAMP) \
              )",
         )
         .bind(team_id)

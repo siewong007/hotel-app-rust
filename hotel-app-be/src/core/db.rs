@@ -11,13 +11,17 @@ pub type DbTransaction<'c> = sqlx::Transaction<'c, DbDatabase>;
 const TIMEZONE_CACHE_TTL: Duration = Duration::from_secs(30);
 static TIMEZONE_CACHE: LazyLock<RwLock<Option<(Instant, String)>>> =
     LazyLock::new(|| RwLock::new(None));
+static TIMEZONE_CHANGED_AT: LazyLock<RwLock<Option<Instant>>> = LazyLock::new(|| RwLock::new(None));
 
-/// Clear the process-local cached hotel timezone so newly opened pool
-/// connections re-read `system_settings.timezone`. Called on timezone setting
-/// mutations and cross-replica `cache_bus` notifications.
+/// Clear the process-local cached hotel timezone so newly opened and existing
+/// pooled connections converge onto the updated `system_settings.timezone`.
+/// Called on timezone setting mutations and cross-replica `cache_bus` notifications.
 pub fn clear_timezone_cache() {
     if let Ok(mut guard) = TIMEZONE_CACHE.write() {
         *guard = None;
+    }
+    if let Ok(mut guard) = TIMEZONE_CHANGED_AT.write() {
+        *guard = Some(Instant::now());
     }
 }
 
@@ -62,6 +66,19 @@ pub async fn create_pool(config: &DatabaseConfig) -> Result<DbPool, sqlx::Error>
         .idle_timeout(Duration::from_secs(config.idle_timeout_secs))
         .max_lifetime(Duration::from_secs(config.max_lifetime_secs))
         .test_before_acquire(false)
+        .before_acquire(|_conn, meta| {
+            Box::pin(async move {
+                // Recycle any pooled connection created before the latest
+                // timezone mutation so stale session `TimeZone` values never leak
+                // across requests after settings changes.
+                let predates_change = TIMEZONE_CHANGED_AT
+                    .read()
+                    .ok()
+                    .and_then(|guard| *guard)
+                    .is_some_and(|changed_at| meta.age > changed_at.elapsed());
+                Ok(!predates_change)
+            })
+        })
         .after_connect(|conn, _meta| {
             Box::pin(async move {
                 let tz = match cached_timezone() {

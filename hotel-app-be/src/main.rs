@@ -1,3 +1,5 @@
+#![deny(unsafe_code)]
+
 //! Hotel Management Backend API
 //!
 //! A comprehensive hotel management system built with Axum.
@@ -330,95 +332,99 @@ async fn main() {
     // `night_audit_auto_enabled` setting is turned on; runs for the process
     // lifetime and never blocks startup. Multiplexed over ONE dedicated
     // non-pooled advisory-lock connection so request pool capacity stays intact.
+    let mut leader_tasks = vec![
+        core::leader::LeaderTask::new(
+            "night_audit",
+            core::leader::LOCK_NIGHT_AUDIT,
+            |p| async move { modules::night_audit::scheduler::run(p).await },
+        ),
+        core::leader::LeaderTask::new("receipts", core::leader::LOCK_RECEIPTS, |p| async move {
+            modules::payments::receipt_scheduler::run(p).await
+        }),
+        // Releases stale unpaid ONLINE holds after `unpaid_hold_release_hours`
+        // (ships at 24; 0 switches it off). Front-desk holds are never touched.
+        // The same loop holds rooms for today's arrivals once a day at
+        // `new_reservation_visible_time` (`rooms::arrival_holds`).
+        core::leader::LeaderTask::new(
+            "unpaid_hold",
+            core::leader::LOCK_UNPAID_HOLD,
+            |p| async move { modules::bookings::unpaid_hold_scheduler::run(p).await },
+        ),
+        // Start the communications scheduler: due-campaign fan-out into the
+        // outbox and the daily birthday-voucher job (opt-in via settings).
+        core::leader::LeaderTask::new(
+            "comms_scheduler",
+            core::leader::LOCK_COMMS_SCHED,
+            |p| async move { modules::communications::scheduler::run(p).await },
+        ),
+        // Housekeeping loop:
+        // * prune stale rate-limit buckets every 10 minutes
+        // * hourly session retention + expired auth challenges + 30d idempotency key + staged upload cleanup
+        core::leader::LeaderTask::new(
+            "maintenance",
+            core::leader::LOCK_MAINTENANCE,
+            |p| async move {
+                const PRUNE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(600);
+                let mut last_hourly_sweep: Option<std::time::Instant> = None;
+                loop {
+                    if let Err(e) = sqlx::query(
+                    "DELETE FROM rate_limit_buckets WHERE window_start < CURRENT_TIMESTAMP - interval '2 hours'",
+                )
+                .execute(&p)
+                .await
+                {
+                    log::warn!("rate-limit bucket prune failed: {e}");
+                }
+                    if last_hourly_sweep.is_none_or(|at| {
+                        at.elapsed() >= modules::auth::session_retention::PURGE_INTERVAL
+                    }) {
+                        modules::auth::session_retention::run_once(&p).await;
+                        for (label, stmt) in [
+                            ("passkey challenges", "SELECT cleanup_expired_challenges()"),
+                            (
+                                "two-factor challenges",
+                                "DELETE FROM two_factor_challenges WHERE expires_at < CURRENT_TIMESTAMP",
+                            ),
+                            (
+                                "ekyc idempotency keys",
+                                "DELETE FROM ekyc_idempotency_keys WHERE created_at < CURRENT_TIMESTAMP - interval '30 days'",
+                            ),
+                            (
+                                "support action idempotency keys",
+                                "DELETE FROM support_action_idempotency_keys WHERE created_at < CURRENT_TIMESTAMP - interval '30 days'",
+                            ),
+                            (
+                                "support guest request idempotency keys",
+                                "DELETE FROM support_guest_request_idempotency_keys WHERE created_at < CURRENT_TIMESTAMP - interval '30 days'",
+                            ),
+                        ] {
+                            if let Err(e) = sqlx::query(stmt).execute(&p).await {
+                                log::warn!("hourly cleanup ({label}) failed: {e}");
+                            }
+                        }
+                        modules::data_transfer::jobs::sweep_staged_uploads(
+                            &modules::data_transfer::jobs::staged_upload_dir(),
+                        );
+                        last_hourly_sweep = Some(std::time::Instant::now());
+                    }
+                    tokio::time::sleep(PRUNE_INTERVAL).await;
+                }
+            },
+        ),
+    ];
+    if modules::communications::transport::SmtpConfig::from_env().is_some() {
+        // Start the durable email delivery worker only when SMTP_* env vars
+        // are configured so idle installations do not poll the worker advisory lock.
+        leader_tasks.push(core::leader::LeaderTask::new(
+            "comms_worker",
+            core::leader::LOCK_COMMS_WORKER,
+            |p| async move { modules::communications::worker::run(p).await },
+        ));
+    }
     core::leader::spawn_exclusive_multiplexed(
         config.database.url.clone(),
         pool.clone(),
-        vec![
-            core::leader::LeaderTask::new(
-                "night_audit",
-                core::leader::LOCK_NIGHT_AUDIT,
-                |p| async move { modules::night_audit::scheduler::run(p).await },
-            ),
-            core::leader::LeaderTask::new(
-                "receipts",
-                core::leader::LOCK_RECEIPTS,
-                |p| async move { modules::payments::receipt_scheduler::run(p).await },
-            ),
-            // Releases stale unpaid ONLINE holds after `unpaid_hold_release_hours`
-            // (ships at 24; 0 switches it off). Front-desk holds are never touched.
-            // The same loop holds rooms for today's arrivals once a day at
-            // `new_reservation_visible_time` (`rooms::arrival_holds`).
-            core::leader::LeaderTask::new(
-                "unpaid_hold",
-                core::leader::LOCK_UNPAID_HOLD,
-                |p| async move { modules::bookings::unpaid_hold_scheduler::run(p).await },
-            ),
-            // Start the durable email delivery worker. Inert when SMTP_* env vars are
-            // absent; otherwise leases due outbox rows and sends with retry/backoff.
-            core::leader::LeaderTask::new(
-                "comms_worker",
-                core::leader::LOCK_COMMS_WORKER,
-                |p| async move { modules::communications::worker::run(p).await },
-            ),
-            // Start the communications scheduler: due-campaign fan-out into the
-            // outbox and the daily birthday-voucher job (opt-in via settings).
-            core::leader::LeaderTask::new(
-                "comms_scheduler",
-                core::leader::LOCK_COMMS_SCHED,
-                |p| async move { modules::communications::scheduler::run(p).await },
-            ),
-            // Housekeeping loop:
-            // * prune stale rate-limit buckets every 10 minutes
-            // * hourly session retention + expired auth challenges + 30d idempotency key cleanup
-            core::leader::LeaderTask::new(
-                "maintenance",
-                core::leader::LOCK_MAINTENANCE,
-                |p| async move {
-                    const PRUNE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(600);
-                    let mut last_hourly_sweep: Option<std::time::Instant> = None;
-                    loop {
-                        if let Err(e) = sqlx::query(
-                            "DELETE FROM rate_limit_buckets WHERE window_start < CURRENT_TIMESTAMP - interval '2 hours'",
-                        )
-                        .execute(&p)
-                        .await
-                        {
-                            log::warn!("rate-limit bucket prune failed: {e}");
-                        }
-                        if last_hourly_sweep.is_none_or(|at| {
-                            at.elapsed() >= modules::auth::session_retention::PURGE_INTERVAL
-                        }) {
-                            modules::auth::session_retention::run_once(&p).await;
-                            for (label, stmt) in [
-                                ("passkey challenges", "SELECT cleanup_expired_challenges()"),
-                                (
-                                    "two-factor challenges",
-                                    "DELETE FROM two_factor_challenges WHERE expires_at < CURRENT_TIMESTAMP",
-                                ),
-                                (
-                                    "ekyc idempotency keys",
-                                    "DELETE FROM ekyc_idempotency_keys WHERE created_at < CURRENT_TIMESTAMP - interval '30 days'",
-                                ),
-                                (
-                                    "support action idempotency keys",
-                                    "DELETE FROM support_action_idempotency_keys WHERE created_at < CURRENT_TIMESTAMP - interval '30 days'",
-                                ),
-                                (
-                                    "support guest request idempotency keys",
-                                    "DELETE FROM support_guest_request_idempotency_keys WHERE created_at < CURRENT_TIMESTAMP - interval '30 days'",
-                                ),
-                            ] {
-                                if let Err(e) = sqlx::query(stmt).execute(&p).await {
-                                    log::warn!("hourly cleanup ({label}) failed: {e}");
-                                }
-                            }
-                            last_hourly_sweep = Some(std::time::Instant::now());
-                        }
-                        tokio::time::sleep(PRUNE_INTERVAL).await;
-                    }
-                },
-            ),
-        ],
+        leader_tasks,
     );
 
     // Drop staged backup uploads abandoned for >24h — crashed uploads and
@@ -476,13 +482,17 @@ async fn main() {
         });
 
     // Serve with graceful shutdown
-    axum::serve(
+    if let Err(err) = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await
-    .unwrap();
+    {
+        log::error!("HTTP server exited with error: {err}");
+        eprintln!("HTTP server exited with error: {err}");
+        std::process::exit(1);
+    }
 
     log::info!("Server shutdown complete");
     println!("Server shutdown complete");

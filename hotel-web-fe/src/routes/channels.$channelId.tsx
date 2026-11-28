@@ -15,7 +15,7 @@ const ChannelDetailPage = lazyRoute(
 function ChannelDetailRoute() {
   const { channelId } = Route.useParams();
   return (
-    <ProtectedRoute routeId="channels">
+    <ProtectedRoute routeId="channels" requiresPolicy>
       <AnimatedRoute animationType="fade">
         <ComponentErrorBoundary>
           <Suspense fallback={<CircularProgress sx={{ m: 8 }} />}>

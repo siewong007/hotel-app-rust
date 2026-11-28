@@ -3,6 +3,8 @@
 //! Pure unit tests run without a database; PostgreSQL workflow tests use
 //! `DATABASE_URL` when it is available.
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::modules::bookings::helpers as booking;
 
 // The PostgreSQL workflow tests share a single database and exercise DDL on the

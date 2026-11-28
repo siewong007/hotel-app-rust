@@ -57,10 +57,23 @@ async fn me(
 
 async fn enroll(
     State(pool): State<DbPool>,
+    limiters: Option<Extension<crate::core::rate_limiter::RateLimiters>>,
     headers: HeaderMap,
 ) -> Result<JsonResponse<models::LoyaltyEnrollmentResponse>, ApiError> {
     let user_id = require_auth(&headers).await?;
     require_guest_user(&pool, user_id).await?;
+    if let Some(Extension(limiters)) = limiters {
+        let (allowed, retry_after) = limiters
+            .guest_portal_booking_create
+            .check_with_retry(format!("loyalty:user:{user_id}"))
+            .await;
+        if !allowed {
+            return Err(ApiError::TooManyRequestsRetryAfter(
+                format!("Too many loyalty requests. Please try again in {retry_after} seconds."),
+                retry_after,
+            ));
+        }
+    }
     handlers::enroll_handler(State(pool), Extension(user_id)).await
 }
 
@@ -85,12 +98,25 @@ async fn guest_rewards(
 
 async fn redeem_reward(
     State(pool): State<DbPool>,
+    limiters: Option<Extension<crate::core::rate_limiter::RateLimiters>>,
     headers: HeaderMap,
     path: Path<i64>,
     Json(input): Json<models::RedeemRewardInput>,
 ) -> Result<JsonResponse<models::LoyaltyRedemption>, ApiError> {
     let user_id = require_auth(&headers).await?;
     require_guest_user(&pool, user_id).await?;
+    if let Some(Extension(limiters)) = limiters {
+        let (allowed, retry_after) = limiters
+            .guest_portal_booking_create
+            .check_with_retry(format!("loyalty:user:{user_id}"))
+            .await;
+        if !allowed {
+            return Err(ApiError::TooManyRequestsRetryAfter(
+                format!("Too many redemption attempts. Please try again in {retry_after} seconds."),
+                retry_after,
+            ));
+        }
+    }
     handlers::redeem_reward_handler(State(pool), Extension(user_id), path, Json(input)).await
 }
 
@@ -146,10 +172,12 @@ async fn gift_points(
 async fn loyalty_socket(
     State(pool): State<DbPool>,
     Extension(hub): Extension<crate::modules::loyalty::hub::LoyaltyHub>,
+    limiters: Option<Extension<crate::core::rate_limiter::RateLimiters>>,
     headers: HeaderMap,
     websocket: axum::extract::WebSocketUpgrade,
 ) -> Result<axum::response::Response, ApiError> {
-    handlers::loyalty_socket_handler(State(pool), Extension(hub), headers, websocket).await
+    handlers::loyalty_socket_handler(State(pool), Extension(hub), limiters, headers, websocket)
+        .await
 }
 
 async fn guest_loyalty_socket(

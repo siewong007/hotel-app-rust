@@ -502,11 +502,46 @@ pub async fn stop_backend_sidecar() -> Result<(), String> {
     BACKEND_STOP_REQUESTED.store(true, Ordering::SeqCst);
     BACKEND_GENERATION.fetch_add(1, Ordering::SeqCst);
 
-    let mut process = BACKEND_PROCESS.lock().await;
-    if let Some((_, child)) = process.take() {
-        child
-            .kill()
-            .map_err(|e| format!("Failed to kill backend process: {}", e))?;
+    let taken = {
+        let mut process = BACKEND_PROCESS.lock().await;
+        process.take()
+    };
+    if let Some((_, child)) = taken {
+        #[cfg(unix)]
+        let terminated_gracefully = {
+            let pid_str = child.pid().to_string();
+            let term_sent = std::process::Command::new("kill")
+                .args(["-TERM", &pid_str])
+                .status()
+                .is_ok_and(|s| s.success());
+            if term_sent {
+                let mut exited = false;
+                for _ in 0..30 {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    let alive = std::process::Command::new("kill")
+                        .args(["-0", &pid_str])
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .status()
+                        .is_ok_and(|s| s.success());
+                    if !alive {
+                        exited = true;
+                        break;
+                    }
+                }
+                exited
+            } else {
+                false
+            }
+        };
+        #[cfg(not(unix))]
+        let terminated_gracefully = false;
+
+        if !terminated_gracefully {
+            child
+                .kill()
+                .map_err(|e| format!("Failed to kill backend process: {}", e))?;
+        }
         log::info!("Backend sidecar stopped");
     }
     *DESKTOP_INSTANCE_NONCE.write().await = None;

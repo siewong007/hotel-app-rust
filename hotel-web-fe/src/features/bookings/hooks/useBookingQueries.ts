@@ -87,20 +87,26 @@ export function useBookingStats(enabled = true) {
   });
 }
 
+const NUMERIC_ID_PATTERN = /^\d+$/;
+
 export function useBooking(id?: string | number | null, enabled = true) {
+  const normalizedId = id == null ? '' : String(id).trim();
+  const isValidId = NUMERIC_ID_PATTERN.test(normalizedId);
   return useQuery({
-    queryKey: queryKeys.bookings.detail(id ?? ''),
-    queryFn: () => BookingsService.getBookingById(String(id)),
-    enabled: enabled && id != null && id !== '',
+    queryKey: queryKeys.bookings.detail(normalizedId),
+    queryFn: () => BookingsService.getBookingById(normalizedId),
+    enabled: enabled && isValidId,
     staleTime: queryStaleTime.short,
   });
 }
 
 export function useBookingTimeline(id?: string | number | null, enabled = true) {
+  const normalizedId = id == null ? '' : String(id).trim();
+  const isValidId = NUMERIC_ID_PATTERN.test(normalizedId);
   return useQuery({
-    queryKey: queryKeys.bookings.timeline(id ?? ''),
-    queryFn: () => BookingsService.getBookingTimeline(id as string | number),
-    enabled: enabled && id != null && id !== '',
+    queryKey: queryKeys.bookings.timeline(normalizedId),
+    queryFn: () => BookingsService.getBookingTimeline(normalizedId),
+    enabled: enabled && isValidId,
     staleTime: queryStaleTime.short,
   });
 }

@@ -5,12 +5,34 @@ let leavingDocument = false;
  * Back does not return to the page being left. A module of its own so tests can
  * observe it: jsdom's `location.replace` is unforgeable and cannot be spied on.
  */
+function sanitizeDocumentHref(href: string): string {
+  const trimmed = href.trim();
+  if (!trimmed) return '/';
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return '/';
+    return trimmed;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const parsed = new URL(trimmed, window.location.origin);
+      if (
+        (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+        parsed.origin === window.location.origin
+      ) {
+        return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      }
+    } catch {
+      return '/';
+    }
+  }
+  return '/';
+}
+
 export function replaceDocumentLocation(href: string): void {
   // Flag first: Safari aborts this page's in-flight module loads the moment the
   // navigation starts, and lazyRoute must not answer that with a reload.
   leavingDocument = true;
-  const safeHref = href.startsWith('/') ? href.replace(/^\/+/, '/') : href;
-  window.location.replace(safeHref);
+  window.location.replace(sanitizeDocumentHref(href));
 }
 
 /** True once replaceDocumentLocation has sent this page elsewhere. */

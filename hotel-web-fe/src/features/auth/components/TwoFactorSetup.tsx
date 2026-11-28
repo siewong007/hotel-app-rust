@@ -72,6 +72,7 @@ const TwoFactorSetup: React.FC<TwoFactorSetupProps> = ({ onSetupComplete }) => {
   const [showDisableDialog, setShowDisableDialog] = useState(false);
   const [showRegenerateDialog, setShowRegenerateDialog] = useState(false);
   const [newBackupCodes, setNewBackupCodes] = useState<string[]>([]);
+  const [regeneratePassword, setRegeneratePassword] = useState('');
   const [regenerateCode, setRegenerateCode] = useState('');
   const loading =
     setupMutation.isPending ||
@@ -161,21 +162,36 @@ const TwoFactorSetup: React.FC<TwoFactorSetupProps> = ({ onSetupComplete }) => {
     }
   };
 
+  const closeRegenerate = () => {
+    setShowRegenerateDialog(false);
+    setRegeneratePassword('');
+    setRegenerateCode('');
+    regenerateMutation.reset();
+  };
+
   const handleRegenerateCodes = async () => {
+    if (!regeneratePassword) {
+      showSnackbar(t('security.enterCurrentPassword'), 'warning');
+      return;
+    }
     if (!regenerateCode.trim()) {
       showSnackbar(t('twoFactorSetup.enterCurrentCode'), 'warning');
       return;
     }
 
     try {
-      const data = await regenerateMutation.mutateAsync(regenerateCode);
+      const data = await regenerateMutation.mutateAsync({
+        code: regenerateCode,
+        password: regeneratePassword,
+      });
       setNewBackupCodes(data.backup_codes);
-      setShowRegenerateDialog(false);
-      setRegenerateCode('');
+      closeRegenerate();
       showSnackbar(t('twoFactorSetup.regenerated'), 'success');
     } catch (error) {
       console.error('Failed to regenerate backup codes:', error);
       showSnackbar(errorMessage(error, t('twoFactorSetup.regenerateFailed')), 'error');
+    } finally {
+      regenerateMutation.reset();
     }
   };
 
@@ -500,12 +516,22 @@ const TwoFactorSetup: React.FC<TwoFactorSetupProps> = ({ onSetupComplete }) => {
         </DialogActions>
       </Dialog>
       {/* Regenerate Backup Codes Dialog */}
-      <Dialog open={showRegenerateDialog} onClose={() => setShowRegenerateDialog(false)} maxWidth="sm" fullWidth fullScreen={fullScreen}>
+      <Dialog open={showRegenerateDialog} onClose={closeRegenerate} maxWidth="sm" fullWidth fullScreen={fullScreen}>
         <DialogTitle>{t('twoFactorSetup.regenerateDialogTitle')}</DialogTitle>
         <DialogContent>
           <Typography sx={{ mb: 2 }}>
             {t('twoFactorSetup.regenerateConfirm')}
           </Typography>
+          <TextField
+            fullWidth
+            autoFocus
+            type="password"
+            autoComplete="current-password"
+            label={t('security.currentPassword')}
+            value={regeneratePassword}
+            onChange={(e) => setRegeneratePassword(e.target.value)}
+            sx={{ mb: 2 }}
+          />
           <TextField
             fullWidth
             label={t('twoFactorSetup.regenerateCodeLabel')}
@@ -514,12 +540,11 @@ const TwoFactorSetup: React.FC<TwoFactorSetupProps> = ({ onSetupComplete }) => {
             // could be the last one), so this is the numeric keypad.
             onChange={(e) => setRegenerateCode(sanitizeTotpCode(e.target.value))}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && isCompleteTotpCode(regenerateCode) && !loading) {
+              if (e.key === 'Enter' && regeneratePassword && isCompleteTotpCode(regenerateCode) && !loading) {
                 e.preventDefault();
                 void handleRegenerateCodes();
               }
             }}
-            autoFocus
             placeholder="000000"
             sx={{ mb: 2 }}
             slotProps={{
@@ -568,11 +593,11 @@ const TwoFactorSetup: React.FC<TwoFactorSetupProps> = ({ onSetupComplete }) => {
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setShowRegenerateDialog(false)}>{t('common:actions.cancel')}</Button>
+          <Button onClick={closeRegenerate}>{t('common:actions.cancel')}</Button>
           <Button
             onClick={handleRegenerateCodes}
             variant="contained"
-            disabled={!isCompleteTotpCode(regenerateCode) || loading}
+            disabled={!regeneratePassword || !isCompleteTotpCode(regenerateCode) || loading}
           >
             {newBackupCodes.length > 0 ? t('common:actions.close') : t('twoFactorSetup.generateNewCodes')}
           </Button>

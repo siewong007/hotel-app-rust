@@ -230,10 +230,8 @@ pub(crate) async fn ensure_not_locked(
     user_agent: Option<&str>,
 ) -> Result<(), ApiError> {
     let (is_locked, locked_until, _) = AuthRepository::login_lock_state(pool, user_id).await?;
-    if is_locked.unwrap_or(false)
-        && let Some(until) = locked_until
-    {
-        let now = Utc::now();
+    let now = Utc::now();
+    if let Some(until) = locked_until {
         if now < until {
             let remaining_mins = (until - now).num_minutes() + 1;
             let _ = AuditLog::log_login_failure(
@@ -250,6 +248,16 @@ pub(crate) async fn ensure_not_locked(
             )));
         }
         let _ = AuthRepository::unlock_user(pool, user_id).await;
+    } else if is_locked.unwrap_or(false) {
+        let _ = AuditLog::log_login_failure(
+            pool,
+            username,
+            "Account locked",
+            ip_address.map(str::to_string),
+            user_agent.map(str::to_string),
+        )
+        .await;
+        return Err(ApiError::Unauthorized("Account is locked".to_string()));
     }
     Ok(())
 }
@@ -851,28 +859,38 @@ pub async fn refresh_token(
     }
 
     let (is_locked, locked_until, _) = AuthRepository::login_lock_state(pool, user.id).await?;
-    if is_locked.unwrap_or(false) {
-        if let Some(until) = locked_until {
-            let now = Utc::now();
-            if now < until {
-                let remaining_mins = (until - now).num_minutes() + 1;
-                let _ = AuthService::revoke_refresh_token(pool, &req.refresh_token).await;
-                return Err(ApiError::TooManyRequests(format!(
-                    "Account is locked due to too many failed attempts. Try again in {} minute(s).",
-                    remaining_mins
-                )));
-            }
-        } else {
+    let now = Utc::now();
+    if let Some(until) = locked_until {
+        if now < until {
+            let remaining_mins = (until - now).num_minutes() + 1;
             let _ = AuthService::revoke_refresh_token(pool, &req.refresh_token).await;
-            return Err(ApiError::Unauthorized("Account is locked".to_string()));
+            return Err(ApiError::TooManyRequests(format!(
+                "Account is locked due to too many failed attempts. Try again in {} minute(s).",
+                remaining_mins
+            )));
         }
-
         let _ = AuthRepository::unlock_user(pool, user.id).await;
+    } else if is_locked.unwrap_or(false) {
+        let _ = AuthService::revoke_refresh_token(pool, &req.refresh_token).await;
+        return Err(ApiError::Unauthorized("Account is locked".to_string()));
+    }
+
+    if !crate::core::config::get().skip_email_verification && !user.is_verified {
+        return Err(ApiError::Unauthorized(
+            "Please verify your email address before continuing.".to_string(),
+        ));
     }
 
     let roles = AuthService::get_user_roles(pool, user.id)
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
+    if matches!(
+        two_factor_policy(pool, &user, &roles).await?,
+        TwoFactorPolicy::Expired
+    ) {
+        let _ = AuthService::revoke_refresh_token(pool, &req.refresh_token).await;
+        return Err(ApiError::TwoFactorEnrollmentRequired);
+    }
     let new_refresh_token = AuthService::generate_refresh_token();
 
     let rotated = AuthService::rotate_refresh_token(
@@ -936,6 +954,9 @@ pub async fn logout(
     // Only a sign-out that actually ended a live session is recorded, so a
     // replayed or stale cookie does not write a misleading entry.
     if let Some((user_id, session_id)) = revoked {
+        let _ =
+            AuthService::revoke_guest_portal_sessions_if_no_active_sessions(pool, user_id).await;
+
         let _ = AuditLog::log_event(
             pool,
             AuditEvent {

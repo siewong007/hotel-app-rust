@@ -793,13 +793,21 @@ function RecoveryCodesCard({
   const { t } = useTranslation('guestPortal');
   const regenerate = useRegenerateBackupCodes({ suppressApiNotification: true });
   const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
 
+  const closeDialog = () => {
+    setOpen(false);
+    setPassword('');
+    setCode('');
+    regenerate.reset();
+  };
+
   const handleRegenerate = async () => {
+    if (!password || code.length !== TOTP_CODE_LENGTH) return;
     try {
-      const result = await regenerate.mutateAsync(code.trim());
-      setOpen(false);
-      setCode('');
+      const result = await regenerate.mutateAsync({ code: code.trim(), password });
+      closeDialog();
       onCodesIssued(result.backup_codes);
       notify(t('dashboard.security.recovery.issued'), 'success');
     } catch (error) {
@@ -860,12 +868,22 @@ function RecoveryCodesCard({
         </Stack>
       )}
 
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="xs" fullWidth>
+      <Dialog open={open} onClose={closeDialog} maxWidth="xs" fullWidth>
         <DialogTitle>{t('dashboard.security.recovery.dialogTitle')}</DialogTitle>
         <DialogContent>
           <Typography sx={{ mb: 2 }}>
             {t('dashboard.security.recovery.dialogBody')}
           </Typography>
+          <TextField
+            fullWidth
+            autoFocus
+            type="password"
+            autoComplete="current-password"
+            label={t('auth:security.currentPassword')}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            sx={{ mb: 2 }}
+          />
           <TextField
             fullWidth
             label={t('dashboard.security.recovery.codeLabel')}
@@ -877,10 +895,10 @@ function RecoveryCodesCard({
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)}>{t('common:actions.cancel')}</Button>
+          <Button onClick={closeDialog}>{t('common:actions.cancel')}</Button>
           <Button
             variant="contained"
-            disabled={code.length !== TOTP_CODE_LENGTH || regenerate.isPending}
+            disabled={!password || code.length !== TOTP_CODE_LENGTH || regenerate.isPending}
             onClick={() => void handleRegenerate()}
           >
             {regenerate.isPending

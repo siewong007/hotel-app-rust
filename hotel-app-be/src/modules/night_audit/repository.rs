@@ -67,9 +67,9 @@ pub async fn preview(pool: &DbPool, audit_date: NaiveDate) -> Result<NightAuditP
         let check_out_str: String = row.get("check_out_date");
 
         let check_in = NaiveDate::parse_from_str(&check_in_str, "%Y-%m-%d")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap());
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN));
         let check_out = NaiveDate::parse_from_str(&check_out_str, "%Y-%m-%d")
-            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap());
+            .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(NaiveDate::MIN));
 
         let payment_method: Option<String> = row.get("payment_method");
         let source: Option<String> = row.get("source");
@@ -1232,10 +1232,11 @@ pub async fn generate_journal_sections(
         JOIN rooms r ON b.room_id = r.id
         WHERE (
             p.status = 'completed'
+            OR (p.status = 'refunded' AND COALESCE(LOWER(TRIM(p.payment_type)), '') != 'refund')
             OR (p.status = 'void' AND p.void_reversal_date IS NOT NULL)
         )
         AND COALESCE(LOWER(TRIM(p.payment_type)), '') != 'refund'
-        AND b.status != 'voided'
+        AND (b.status != 'voided' OR p.void_reversal_date IS NOT NULL OR p.status = 'refunded')
         AND p.created_at >= ($1::date::timestamp AT TIME ZONE $2)
         AND p.created_at < (($1::date + 1)::timestamp AT TIME ZONE $2)
         ORDER BY r.room_number
@@ -1311,12 +1312,13 @@ pub async fn generate_journal_sections(
         FROM payments p
         JOIN bookings b ON p.booking_id = b.id
         JOIN rooms r ON b.room_id = r.id
-        WHERE (
-            COALESCE(LOWER(TRIM(p.payment_type)), '') = 'refund'
-            OR COALESCE(LOWER(TRIM(p.status)), '') = 'refunded'
-        )
+        WHERE COALESCE(LOWER(TRIM(p.payment_type)), '') = 'refund'
         AND (p.status <> 'void' OR p.void_reversal_date IS NOT NULL)
-        AND b.status != 'voided'
+        AND (
+            b.status != 'voided'
+            OR p.void_reversal_date IS NOT NULL
+            OR COALESCE(p.notes, '') LIKE 'Room charge refunded%'
+        )
         AND p.created_at >= ($1::date::timestamp AT TIME ZONE $2)
         AND p.created_at < (($1::date + 1)::timestamp AT TIME ZONE $2)
         ORDER BY r.room_number
@@ -1372,7 +1374,6 @@ pub async fn generate_journal_sections(
         JOIN rooms r ON b.room_id = r.id
         WHERE p.status = 'void'
         AND p.void_reversal_date = $1
-        AND b.status != 'voided'
         ORDER BY r.room_number, p.id
     "#;
 

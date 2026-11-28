@@ -209,17 +209,17 @@ pub async fn recompute_payment_status_tx(
     .await
 }
 
-pub async fn calculate_payment_summary(
-    pool: &DbPool,
+pub async fn calculate_payment_summary_conn(
+    conn: &mut sqlx::PgConnection,
     booking_id: i64,
 ) -> Result<PaymentSummary, ApiError> {
-    let stay = PaymentRepository::payment_booking_stay(pool, booking_id).await?;
-    let pricing = PaymentRepository::room_pricing(pool, stay.room_id).await?;
+    let stay = PaymentRepository::payment_booking_stay(&mut *conn, booking_id).await?;
+    let pricing = PaymentRepository::room_pricing(&mut *conn, stay.room_id).await?;
     // Quote the booking's billable total (room + tourism tax + extra bed) —
     // the same amount `record_payment` caps collection at and the checkout
     // guard enforces — not a base_price*nights recomputation that ignores
     // the booking's stored total/discount/ancillary charges.
-    let summary = PaymentRepository::workflow_summary_row(pool, booking_id)
+    let summary = PaymentRepository::workflow_summary_row(&mut *conn, booking_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("Booking not found".to_string()))?;
 
@@ -237,13 +237,33 @@ pub async fn calculate_payment_summary(
     })
 }
 
+pub async fn calculate_payment_summary(
+    pool: &DbPool,
+    booking_id: i64,
+) -> Result<PaymentSummary, ApiError> {
+    let mut conn = pool.acquire().await.map_err(ApiError::from)?;
+    calculate_payment_summary_conn(&mut conn, booking_id).await
+}
+
+async fn ensure_booking_accepts_payment_tx(
+    tx: &mut crate::core::db::DbTransaction<'_>,
+    booking_id: i64,
+) -> Result<(), ApiError> {
+    let status = PaymentRepository::booking_status_for_payment_tx(tx, booking_id).await?;
+    if matches!(status.as_str(), "voided" | "comp_void" | "no_show") {
+        return Err(ApiError::BadRequest(format!(
+            "Cannot record a payment on a booking in '{status}' status"
+        )));
+    }
+    Ok(())
+}
+
 pub async fn create_payment(
     pool: &DbPool,
     user_id: i64,
     mut request: PaymentRequest,
 ) -> Result<Payment, ApiError> {
     request.idempotency_key = normalized_idempotency_key(&request.idempotency_key)?.to_string();
-    let summary = calculate_payment_summary(pool, request.booking_id).await?;
     let payment_gateway = match &request.payment_method {
         PaymentMethod::Card => Some("card_processor"),
         PaymentMethod::Duitnow => Some("duitnow"),
@@ -253,6 +273,9 @@ pub async fn create_payment(
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     PaymentRepository::lock_booking_for_payment_tx(&mut tx, request.booking_id).await?;
+    ensure_booking_accepts_payment_tx(&mut tx, request.booking_id).await?;
+    let today = crate::core::db::hotel_today(&mut *tx).await?;
+    PaymentRepository::ensure_business_date_open_tx(&mut tx, today).await?;
     refuse_single_room_of_group_tx(&mut tx, request.booking_id).await?;
     super::settlement_lock::enforce_payment(
         &mut *tx,
@@ -261,6 +284,7 @@ pub async fn create_payment(
         &request.payment_method.to_string(),
     )
     .await?;
+    let summary = calculate_payment_summary_conn(&mut tx, request.booking_id).await?;
     let completed_payment = PaymentRepository::create_completed_payment_tx(
         &mut tx,
         user_id,
@@ -349,6 +373,7 @@ pub async fn record_payment(
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     PaymentRepository::lock_booking_for_payment_tx(&mut tx, request.booking_id).await?;
+    ensure_booking_accepts_payment_tx(&mut tx, request.booking_id).await?;
     if payment_type == "booking" {
         refuse_single_room_of_group_tx(&mut tx, request.booking_id).await?;
     }
@@ -469,21 +494,14 @@ pub async fn record_payment(
             let parsed_date = chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|_| {
                 ApiError::BadRequest(format!("Invalid payment_date '{d}'. Expected YYYY-MM-DD"))
             })?;
-            let closed: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM night_audit_runs WHERE audit_date >= $1 AND status = 'completed')",
-            )
-            .bind(parsed_date)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(ApiError::from)?;
-            if closed {
-                return Err(ApiError::BadRequest(format!(
-                    "Night audit has already closed {parsed_date}; cannot record a payment into a closed business day"
-                )));
-            }
+            PaymentRepository::ensure_business_date_open_tx(&mut tx, parsed_date).await?;
             Some(format!("{parsed_date} 12:00:00"))
         }
-        None => None,
+        None => {
+            let today = crate::core::db::hotel_today(&mut *tx).await?;
+            PaymentRepository::ensure_business_date_open_tx(&mut tx, today).await?;
+            None
+        }
     };
 
     let recorded_payment = PaymentRepository::record_payment(
@@ -2072,13 +2090,44 @@ pub async fn capture_paypal_payment(
         ));
     }
 
-    if review.status == "pending"
-        && !PaymentRepository::mark_payment_processing(pool, payment_id).await?
-    {
+    let mut proc_tx = pool.begin().await.map_err(ApiError::from)?;
+    PaymentRepository::lock_booking_for_payment_tx(&mut proc_tx, booking.id).await?;
+    let live_booking_status =
+        PaymentRepository::booking_status_for_payment_tx(&mut proc_tx, booking.id).await?;
+    if matches!(
+        live_booking_status.as_str(),
+        "voided" | "comp_void" | "no_show"
+    ) {
+        return Err(ApiError::Conflict(format!(
+            "Booking is no longer payable (status: '{live_booking_status}')."
+        )));
+    }
+    let live_payment_status =
+        PaymentRepository::lock_payment_status_tx(&mut proc_tx, payment_id, booking.id)
+            .await?
+            .ok_or_else(|| ApiError::NotFound("Payment not found.".to_string()))?;
+    if live_payment_status == "completed" {
+        proc_tx.commit().await.map_err(ApiError::from)?;
+        return Ok(PaymentActionResponse {
+            payment_id,
+            status: "completed".to_string(),
+            booking_status: Some("confirmed".to_string()),
+        });
+    }
+    if live_payment_status == "pending" {
+        sqlx::query(
+            "UPDATE payments SET status = 'processing' WHERE id = $1 AND status = 'pending'",
+        )
+        .bind(payment_id)
+        .execute(&mut *proc_tx)
+        .await
+        .map_err(ApiError::from)?;
+    } else if live_payment_status != "processing" {
         return Err(ApiError::BadRequest(
             "This PayPal payment is no longer available for capture.".to_string(),
         ));
     }
+    proc_tx.commit().await.map_err(ApiError::from)?;
 
     let outcome = super::paypal_client::capture_order(order_id).await?;
     if outcome.status != "COMPLETED" {
@@ -2968,6 +3017,14 @@ async fn complete_and_confirm_tx(
     // not an assumed one.
     let previous_booking_status =
         PaymentRepository::booking_status_for_payment_tx(tx, booking_id).await?;
+    if matches!(
+        previous_booking_status.as_str(),
+        "voided" | "comp_void" | "no_show"
+    ) {
+        return Err(ApiError::Conflict(format!(
+            "Cannot complete payment for a booking in '{previous_booking_status}' status."
+        )));
+    }
     let status = PaymentRepository::lock_payment_status_tx(tx, payment_id, booking_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("Payment not found.".to_string()))?;
@@ -3664,6 +3721,7 @@ pub async fn load_payment_receipt(
     Ok((bytes, content_type, extension))
 }
 
+#[allow(unsafe_code)]
 #[cfg(test)]
 mod receipt_request_mail_tests {
     use super::receipt_request_mail;
@@ -4159,6 +4217,7 @@ pub async fn record_group_desk_payment(
     // takes them in.
     for (booking_id, _, _, _, _) in &payable {
         PaymentRepository::lock_booking_for_payment_tx(&mut tx, *booking_id).await?;
+        ensure_booking_accepts_payment_tx(&mut tx, *booking_id).await?;
         if let Some((payment_method, status)) =
             PaymentRepository::in_flight_booking_payment_tx(&mut tx, *booking_id).await?
         {
@@ -4169,6 +4228,8 @@ pub async fn record_group_desk_payment(
         }
         super::settlement_lock::enforce_payment(&mut *tx, *booking_id, "booking", method).await?;
     }
+    let today = crate::core::db::hotel_today(&mut *tx).await?;
+    PaymentRepository::ensure_business_date_open_tx(&mut tx, today).await?;
     let transaction_reference = transaction_reference
         .map(str::trim)
         .filter(|value| !value.is_empty());
@@ -4620,7 +4681,19 @@ pub async fn capture_group_paypal_payment(
     }
     let mut claim_ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
     claim_ids.sort_unstable();
+    let mut booking_ids: Vec<i64> = rows.iter().map(|r| r.1).collect();
+    booking_ids.sort_unstable();
+    booking_ids.dedup();
     let mut proc_tx = pool.begin().await.map_err(ApiError::from)?;
+    for bk_id in &booking_ids {
+        PaymentRepository::lock_booking_for_payment_tx(&mut proc_tx, *bk_id).await?;
+        let status = PaymentRepository::booking_status_for_payment_tx(&mut proc_tx, *bk_id).await?;
+        if matches!(status.as_str(), "voided" | "comp_void" | "no_show") {
+            return Err(ApiError::Conflict(format!(
+                "Booking is no longer payable (status: '{status}')."
+            )));
+        }
+    }
     let claimed = sqlx::query(
         "UPDATE payments SET status = 'processing' \
          WHERE id = ANY($1) AND status = 'pending'",

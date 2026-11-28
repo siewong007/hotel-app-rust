@@ -42,6 +42,11 @@ variable "ssh_ingress_cidrs" {
   description = "CIDRs permitted to connect to SSH. Keep this restricted."
   type        = set(string)
   default     = []
+
+  validation {
+    condition     = alltrue([for cidr in var.ssh_ingress_cidrs : cidr != "0.0.0.0/0" && cidr != "::/0"])
+    error_message = "ssh_ingress_cidrs must not allow unrestricted SSH from 0.0.0.0/0 or ::/0."
+  }
 }
 
 variable "web_ingress_cidrs" {

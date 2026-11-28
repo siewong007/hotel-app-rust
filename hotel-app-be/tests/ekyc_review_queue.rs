@@ -207,10 +207,17 @@ async fn review_queue_orders_by_arrival_and_counts_each_applicant_once() {
     // Already past: cannot make a review urgent.
     seed_booking(&pool, BOOKING_PAST, GUEST_NONE, -30).await;
 
-    let (total, rows) =
-        EkycRepository::list_admin(&pool, &query_for(tag), "next_arrival_date", "ASC", 50, 0)
-            .await
-            .expect("list the review queue");
+    let (total, rows) = EkycRepository::list_admin(
+        &pool,
+        &query_for(tag),
+        "next_arrival_date",
+        "ASC",
+        50,
+        0,
+        false,
+    )
+    .await
+    .expect("list the review queue");
 
     assert_eq!(
         total, 3,

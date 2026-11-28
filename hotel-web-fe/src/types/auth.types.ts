@@ -70,6 +70,7 @@ export interface PasskeyDeleteInput {
 export interface PasswordUpdate {
   current_password: string;
   new_password: string;
+  totp_code?: string;
 }
 
 export interface PasskeyInfo {

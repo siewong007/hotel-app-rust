@@ -1,6 +1,9 @@
 //! PostgreSQL coverage for multi-room booking groups (`booking_groups` +
 //! `bookings.booking_group_id`). Opt-in through `DATABASE_URL`; every test
 //! runs inside a transaction that is rolled back, so no rows are left behind.
+
+#![allow(clippy::unwrap_used)]
+
 mod postgres_tests {
     use chrono::{NaiveDate, Utc};
     use hotel_app_be::modules::booking_groups::models::NewBookingGroup;
@@ -827,7 +830,8 @@ mod postgres_tests {
         let Some(pool) = pool().await else { return };
         let suffix = unique_suffix();
         let mut tx = pool.begin().await.unwrap();
-        let cases: [(&[(&str, &str)], &str, &str); 6] = [
+        type GroupStatusCase<'a> = (&'a [(&'a str, &'a str)], &'a str, &'a str);
+        let cases: [GroupStatusCase<'_>; 6] = [
             (
                 &[("confirmed", "paid"), ("confirmed", "paid")],
                 "paid",

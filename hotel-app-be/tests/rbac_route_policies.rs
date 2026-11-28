@@ -10,6 +10,8 @@
 //! policy rows this file creates are named `test-route-926-*`. The only seeded
 //! row it changes is `rbac`, in a single test that restores it.
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::core::error::ApiError;
 use hotel_app_be::models::{RouteAccessPolicy, RouteAccessPolicyInput};
 use hotel_app_be::modules::rbac::repository::RbacRepository;

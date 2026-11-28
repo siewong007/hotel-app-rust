@@ -18,6 +18,8 @@
 //! Fixtures use the fixed `931_4xx` block and are removed before and after.
 //! Skips without `DATABASE_URL`.
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::AuthService;
 use hotel_app_be::core::error::ApiError;
 use hotel_app_be::core::rbac_cache;

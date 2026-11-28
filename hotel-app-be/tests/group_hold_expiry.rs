@@ -1,6 +1,9 @@
 //! The unpaid-hold sweep never releases a group room before the hold deadline
 //! the guest was shown (`booking_groups.hold_expires_at`).
 //! Opt-in through `DATABASE_URL`; rows are hard-deleted afterwards.
+
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::modules::bookings::{group_hold_is_engaged, stale_unpaid_hold_ids};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 

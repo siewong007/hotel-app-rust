@@ -2,6 +2,9 @@
 //! per-room rules: check-in and cancel are all-or-nothing in one transaction,
 //! checkout is refused for the whole group while any room has a balance.
 //! Opt-in through `DATABASE_URL`; rows are hard-deleted after each test.
+
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::modules::bookings::group_actions::{GroupAction, run_group_action};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::sync::atomic::{AtomicU64, Ordering};

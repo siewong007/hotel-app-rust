@@ -248,6 +248,22 @@ pub async fn convert_complimentary_to_credits_handler(
         ));
     }
 
+    let is_ad_hoc_waiver: bool = sqlx::query_scalar(
+        "SELECT EXISTS( \
+             SELECT 1 FROM booking_modifications \
+             WHERE booking_id = $1 AND modification_type = 'mark_complimentary' \
+         ) AND COALESCE((SELECT source FROM bookings WHERE id = $1), '') <> 'complimentary_credits'",
+    )
+    .bind(booking_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| ApiError::Database(e.to_string()))?;
+    if is_ad_hoc_waiver {
+        return Err(ApiError::BadRequest(
+            "Ad-hoc complimentary fee waivers cannot be converted into night credits".to_string(),
+        ));
+    }
+
     // Only allow conversion for voided bookings
     if status != "voided" {
         return Err(ApiError::BadRequest(format!(
@@ -426,7 +442,7 @@ pub async fn update_complimentary_handler(
 
     // Lock the row inside the transaction before validating flags, status, or pricing.
     let booking_row = sqlx::query(
-        "SELECT id, status, is_complimentary, check_in_date, check_out_date, room_rate, total_amount \
+        "SELECT id, status, is_complimentary, check_in_date, check_out_date, room_rate, total_amount, source \
          FROM bookings WHERE id = $1 FOR UPDATE",
     )
     .bind(booking_id)
@@ -441,6 +457,12 @@ pub async fn update_complimentary_handler(
         .flatten()
         .unwrap_or_default();
     let is_complimentary: Option<bool> = booking_row.get(2);
+    let source: Option<String> = booking_row.try_get(7).ok().flatten();
+    if source.as_deref() == Some("complimentary_credits") {
+        return Err(ApiError::BadRequest(
+            "Bookings redeemed with complimentary credits cannot be edited here; void the booking to return credits".to_string(),
+        ));
+    }
     if is_complimentary != Some(true) {
         return Err(ApiError::BadRequest(
             "Booking is not marked as complimentary".to_string(),
@@ -597,7 +619,7 @@ pub async fn remove_complimentary_handler(
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     // Lock booking row and validate current state atomically.
     let booking_row = sqlx::query(
-        "SELECT id, guest_id, is_complimentary, original_total_amount, complimentary_nights, status FROM bookings WHERE id = $1 FOR UPDATE"
+        "SELECT id, guest_id, is_complimentary, original_total_amount, complimentary_nights, status, source FROM bookings WHERE id = $1 FOR UPDATE"
     )
     .bind(booking_id)
     .fetch_optional(&mut *tx)
@@ -610,6 +632,13 @@ pub async fn remove_complimentary_handler(
     let original_total: Option<Decimal> = booking_row.get_opt_decimal(3);
     let complimentary_nights: Option<i32> = booking_row.get(4);
     let status: String = booking_row.get(5);
+    let source: Option<String> = booking_row.try_get(6).ok().flatten();
+
+    if source.as_deref() == Some("complimentary_credits") {
+        return Err(ApiError::BadRequest(
+            "Bookings redeemed with complimentary credits cannot have complimentary status removed; void the booking instead".to_string(),
+        ));
+    }
 
     if is_complimentary != Some(true) {
         return Err(ApiError::BadRequest(

@@ -77,11 +77,10 @@ pub async fn serve_guest_socket(
                 }
                 Err(broadcast::error::RecvError::Closed) => break,
             },
-            message = socket.recv() => match message {
-                Some(Ok(Message::Ping(payload)))
-                    if socket.send(Message::Pong(payload.clone())).await.is_err() => break,
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                _ => {}
+            message = socket.recv() => {
+                if !crate::modules::realtime::hub::handle_push_only_ws_message(&mut socket, message).await {
+                    break;
+                }
             }
         }
     }
@@ -93,6 +92,7 @@ pub async fn serve_socket(
     pool: crate::core::db::DbPool,
     user_id: i64,
     session_id: String,
+    token_exp: i64,
 ) {
     let mut events = hub.subscribe();
     let mut session_check = tokio::time::interval(std::time::Duration::from_secs(30));
@@ -100,6 +100,10 @@ pub async fn serve_socket(
     loop {
         tokio::select! {
             _ = session_check.tick() => {
+                if chrono::Utc::now().timestamp() >= token_exp {
+                    let _ = socket.send(Message::Close(None)).await;
+                    break;
+                }
                 match crate::core::auth::AuthService::is_session_active(&pool, user_id, &session_id).await {
                     Ok(true) => {
                         if crate::core::middleware::check_any_permission(
@@ -134,10 +138,10 @@ pub async fn serve_socket(
                 }
                 Err(broadcast::error::RecvError::Closed) => break,
             },
-            message = socket.recv() => match message {
-                Some(Ok(Message::Ping(payload))) if socket.send(Message::Pong(payload.clone())).await.is_err() => break,
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                _ => {}
+            message = socket.recv() => {
+                if !crate::modules::realtime::hub::handle_push_only_ws_message(&mut socket, message).await {
+                    break;
+                }
             }
         }
     }

@@ -118,7 +118,7 @@ pub async fn cancel_pending_booking_by_guest(
     }
     let locked: Option<(String, Option<i64>, bool, Decimal)> = sqlx::query_as(
         "SELECT status, booking_group_id, COALESCE(is_complimentary, false), \
-         total_amount + CASE WHEN COALESCE(is_tourist, false) THEN COALESCE(tourism_tax_amount, 0) ELSE 0 END + COALESCE(extra_bed_charge, 0) \
+         total_amount + COALESCE(tourism_tax_amount, 0) + COALESCE(extra_bed_charge, 0) \
          FROM bookings WHERE id = $1 FOR UPDATE",
     )
     .bind(booking_id)
@@ -214,14 +214,19 @@ async fn void_booking_by_guest_tx(
     let change_reason = reason.unwrap_or("Booking cancelled by guest");
     booking_repo::void_booking_ledgers_tx(tx, booking.id, Some(user_id), change_reason).await?;
     // Credits spent on this room go back to the guest, as on a staff void.
-    booking_repo::restore_complimentary_credits_tx(tx, booking).await?;
+    let nights_credited = booking_repo::restore_complimentary_credits_tx(tx, booking).await?;
     payments::recompute_payment_status_tx(tx, booking.id).await?;
+    let history_status = if nights_credited > 0 {
+        "comp_void"
+    } else {
+        "voided"
+    };
 
     booking_repo::record_booking_history_tx(
         tx,
         booking.id,
         Some(&booking.status),
-        "voided",
+        history_status,
         Some(user_id),
         Some(change_reason),
         serde_json::json!({
@@ -229,6 +234,7 @@ async fn void_booking_by_guest_tx(
             "guest_id": booking.guest_id,
             "check_in_date": booking.check_in_date.to_string(),
             "check_out_date": booking.check_out_date.to_string(),
+            "complimentary_nights_restored": nights_credited,
         }),
     )
     .await?;
@@ -257,8 +263,8 @@ pub async fn cancel_pending_group_by_guest(
     }
     let locked_rows: Vec<(i64, String, bool, Decimal)> = sqlx::query_as(
         "SELECT id, status, COALESCE(is_complimentary, false), \
-         total_amount + CASE WHEN COALESCE(is_tourist, false) THEN COALESCE(tourism_tax_amount, 0) ELSE 0 END + COALESCE(extra_bed_charge, 0) \
-         FROM bookings WHERE booking_group_id = $1 AND status <> 'voided' ORDER BY id FOR UPDATE",
+         total_amount + COALESCE(tourism_tax_amount, 0) + COALESCE(extra_bed_charge, 0) \
+         FROM bookings WHERE booking_group_id = $1 AND status NOT IN ('voided', 'comp_void') ORDER BY id FOR UPDATE",
     )
     .bind(group_id)
     .fetch_all(&mut *tx)
@@ -518,11 +524,16 @@ async fn perform_release(
         .await?;
     }
 
+    let history_status = if nights_credited > 0 {
+        "comp_void"
+    } else {
+        "voided"
+    };
     booking_repo::record_booking_history_tx(
         &mut tx,
         booking_id,
         Some(&booking.status),
-        "voided",
+        history_status,
         actor,
         Some(reason),
         serde_json::json!({
@@ -880,12 +891,17 @@ pub(crate) async fn void_booking_in_tx(
         booking_repo::void_booking_ledgers_tx(tx, booking_id, Some(user_id), change_reason).await?;
     let nights_credited = booking_repo::restore_complimentary_credits_tx(tx, booking).await?;
     payments::recompute_payment_status_tx(tx, booking_id).await?;
+    let history_status = if nights_credited > 0 {
+        "comp_void"
+    } else {
+        "voided"
+    };
 
     booking_repo::record_booking_history_tx(
         tx,
         booking_id,
         Some(&booking.status),
-        "voided",
+        history_status,
         Some(user_id),
         Some(change_reason),
         serde_json::json!({
@@ -893,6 +909,7 @@ pub(crate) async fn void_booking_in_tx(
             "guest_id": booking.guest_id,
             "check_in_date": booking.check_in_date.to_string(),
             "check_out_date": booking.check_out_date.to_string(),
+            "complimentary_nights_restored": nights_credited,
         }),
     )
     .await?;

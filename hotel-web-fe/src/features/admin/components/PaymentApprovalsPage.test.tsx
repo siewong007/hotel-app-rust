@@ -206,4 +206,34 @@ describe('PaymentApprovalsPage payment actions', () => {
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
     await expectNoAxeViolations(container);
   });
+
+  it('sandboxes the receipt preview iframe and suppresses referrers', async () => {
+    mocks.pendingItems = [
+      pendingPayment('bank_transfer', {
+        receipt_requested: true,
+        receipt_uploaded: true,
+        receipt_file_available: true,
+      }),
+    ];
+    const { PaymentApprovalsService } = await import('../../../api');
+    vi.mocked(PaymentApprovalsService.downloadReceipt).mockResolvedValue(
+      new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
+    );
+    const origCreateObjectUrl = URL.createObjectURL;
+    const origRevokeObjectUrl = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:receipt-preview');
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      render(<PaymentApprovalsPage />);
+
+      fireEvent.click(screen.getByRole('button', { name: /view/i }));
+      const iframe = await screen.findByTitle(/receipt/i);
+      expect(iframe.getAttribute('sandbox')).toBe('allow-same-origin');
+      expect(iframe.getAttribute('referrerpolicy')).toBe('no-referrer');
+    } finally {
+      URL.createObjectURL = origCreateObjectUrl;
+      URL.revokeObjectURL = origRevokeObjectUrl;
+    }
+  });
 });

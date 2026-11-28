@@ -316,12 +316,18 @@ export class BookingsService {
   }
 
   static async getBookingById(bookingId: string): Promise<BookingWithDetails> {
+    const normalizedId = String(bookingId).trim();
+    if (!/^\d+$/.test(normalizedId)) {
+      throw new APIError('Invalid booking ID', 400);
+    }
     try {
       // GET /bookings/{id} already returns the joined detail row
       // (row_to_booking_with_details) — the previous `Booking` annotation was
       // under-typed. enhanceBookingDetails adds the same computed fields the
       // list endpoints get via getBookingsPage/getBookingsWithDetails.
-      const booking = await api.get(`bookings/${bookingId}`).json<BookingWithDetails>();
+      const booking = await api
+        .get(`bookings/${encodeURIComponent(normalizedId)}`)
+        .json<BookingWithDetails>();
       return enhanceBookingDetails(booking);
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
@@ -329,8 +335,14 @@ export class BookingsService {
   }
 
   static async getBookingTimeline(bookingId: string | number): Promise<BookingTimelineEntry[]> {
+    const normalizedId = String(bookingId).trim();
+    if (!/^\d+$/.test(normalizedId)) {
+      throw new APIError('Invalid booking ID', 400);
+    }
     try {
-      return await api.get(`bookings/${bookingId}/timeline`).json<BookingTimelineEntry[]>();
+      return await api
+        .get(`bookings/${encodeURIComponent(normalizedId)}/timeline`)
+        .json<BookingTimelineEntry[]>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
     }

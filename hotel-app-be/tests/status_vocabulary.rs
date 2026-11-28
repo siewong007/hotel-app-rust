@@ -1,5 +1,7 @@
 //! Regression tests for the persisted status vocabulary.
 
+#![allow(clippy::unwrap_used)]
+
 const POSTGRES_SCHEMA: &str = include_str!("../database/postgres/migrations/0001_v1_baseline.sql");
 const POSTGRES_SEED: &str = include_str!("../database/postgres/seed.sql");
 

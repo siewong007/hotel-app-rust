@@ -99,14 +99,34 @@ impl LoyaltyRepository {
     }
 
     pub async fn tier_by_id(pool: &DbPool, tier_id: i64) -> Result<Option<LoyaltyTier>, ApiError> {
+        Self::tier_by_id_tx(pool, tier_id).await
+    }
+
+    pub async fn tier_by_id_tx<'e, E>(
+        executor: E,
+        tier_id: i64,
+    ) -> Result<Option<LoyaltyTier>, ApiError>
+    where
+        E: sqlx::PgExecutor<'e>,
+    {
         let row = sqlx::query(
             "SELECT id, code, name, sort_order, min_points, min_nights, min_spend, benefits, is_active FROM loyalty_tiers WHERE id = $1",
         )
-            .bind(tier_id)
-            .fetch_optional(pool)
-            .await
-            .map_err(ApiError::from)?;
+        .bind(tier_id)
+        .fetch_optional(executor)
+        .await
+        .map_err(ApiError::from)?;
         Ok(row.as_ref().map(row_to_tier))
+    }
+
+    pub async fn list_tiers(pool: &DbPool) -> Result<Vec<LoyaltyTier>, ApiError> {
+        let rows = sqlx::query(
+            "SELECT id, code, name, sort_order, min_points, min_nights, min_spend, benefits, is_active FROM loyalty_tiers ORDER BY sort_order ASC, id ASC",
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(ApiError::from)?;
+        Ok(rows.iter().map(row_to_tier).collect())
     }
 
     pub async fn best_tier_for_metric_tx<'e, E>(

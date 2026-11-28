@@ -30,6 +30,8 @@
 //! `calculate_payment_summary` end-to-end against a live booking so the
 //! decode paths can never silently regress again.
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::core::error::ApiError;
 use hotel_app_be::modules::guests::models::display_guest_name;
 use hotel_app_be::modules::payments::service as payments;

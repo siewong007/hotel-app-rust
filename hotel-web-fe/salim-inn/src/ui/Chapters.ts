@@ -5,6 +5,7 @@ import { CHAPTERS, type ChapterDef } from '../experience/Timeline';
 import { SITE, WEB_RATES } from '../config/site';
 import { regCardHtml } from './BookingPanel';
 import { filmViewport } from '../experience/viewport';
+import { esc } from '../utils/html';
 
 const minRate = Math.min(...Object.values(WEB_RATES));
 
@@ -30,9 +31,9 @@ export class Chapters {
       inner.className = 'chapter__copy';
       // chapter 5 prints the registration card (its twin heads the booking panel)
       inner.innerHTML = `
-        <p class="eyebrow line">${chapter.eyebrow}</p>
-        <${tag} class="line" id="chapter-${def.id}-title">${chapter.title}</${tag}>
-        ${def.id === 5 ? regCardHtml('line') : `<p class="chapter__body line">${chapter.body}</p>`}`;
+        <p class="eyebrow line">${esc(chapter.eyebrow)}</p>
+        <${tag} class="line" id="chapter-${def.id}-title">${esc(chapter.title)}</${tag}>
+        ${def.id === 5 ? regCardHtml('line') : `<p class="chapter__body line">${esc(chapter.body)}</p>`}`;
       if (def.id === 2) inner.insertAdjacentHTML('beforeend', '<div class="nb line" id="nb-ch2"></div>');
       if (def.id === 6) inner.insertAdjacentHTML('beforeend', '<div class="configurator line" id="configurator"></div>');
       if (def.id === 7) inner.insertAdjacentHTML('beforeend', '<div class="nb line" id="nb-ch7"></div>');
@@ -52,7 +53,7 @@ export class Chapters {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'chapter-dot';
-      b.innerHTML = `<span class="chapter-dot__label">${String(def.id).padStart(2, '0')} · ${label}</span><span class="chapter-dot__pip"></span>`;
+      b.innerHTML = `<span class="chapter-dot__label">${String(def.id).padStart(2, '0')} · ${esc(label)}</span><span class="chapter-dot__pip"></span>`;
       b.setAttribute('aria-label', fill(copy.chapterNav.aria, { id: def.id, label }));
       b.addEventListener('click', () => this.onJump?.(def.p0 + (def.p1 - def.p0) * (def.id === 1 ? 0 : 0.02)));
       li.appendChild(b);

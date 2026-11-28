@@ -4,6 +4,8 @@
 //! Requires DATABASE_URL like the other PG suites; each test returns early
 //! without it so a no-DB run still exits 0.
 
+#![allow(clippy::unwrap_used)]
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -34,9 +36,9 @@ async fn postgres_limiter_shares_bucket_across_instances() {
     let a = RateLimiter::postgres("test_shared", RateLimitConfig::new(2, 60), pool.clone());
     let b = RateLimiter::postgres("test_shared", RateLimitConfig::new(2, 60), pool.clone());
     let ip = "203.0.113.9".parse().unwrap();
-    assert_eq!(a.check_with_retry(ip).await.0, true);
-    assert_eq!(b.check_with_retry(ip).await.0, true);
-    assert_eq!(a.check_with_retry(ip).await.0, false);
+    assert!(a.check_with_retry(ip).await.0);
+    assert!(b.check_with_retry(ip).await.0);
+    assert!(!a.check_with_retry(ip).await.0);
 }
 
 #[tokio::test]
@@ -45,10 +47,10 @@ async fn postgres_limiter_reports_bounded_retry_after() {
     clear_bucket_prefix(&pool, "test_retry").await;
     let limiter = RateLimiter::postgres("test_retry", RateLimitConfig::new(1, 60), pool.clone());
     let ip = "203.0.113.10".parse().unwrap();
-    assert_eq!(limiter.check_with_retry(ip).await.0, true);
+    assert!(limiter.check_with_retry(ip).await.0);
     let (allowed, retry_after) = limiter.check_with_retry(ip).await;
     assert!(!allowed);
-    assert!(retry_after >= 1 && retry_after <= 60);
+    assert!((1..=60).contains(&retry_after));
 }
 
 #[tokio::test]
@@ -61,10 +63,10 @@ async fn postgres_limiter_namespaces_categories() {
     let auth = RateLimiter::postgres("test_ns_auth", RateLimitConfig::new(1, 60), pool.clone());
     let webhook =
         RateLimiter::postgres("test_ns_webhook", RateLimitConfig::new(1, 60), pool.clone());
-    assert_eq!(auth.check_with_retry(ip).await.0, true);
-    assert_eq!(webhook.check_with_retry(ip).await.0, true);
-    assert_eq!(auth.check_with_retry(ip).await.0, false);
-    assert_eq!(webhook.check_with_retry(ip).await.0, false);
+    assert!(auth.check_with_retry(ip).await.0);
+    assert!(webhook.check_with_retry(ip).await.0);
+    assert!(!auth.check_with_retry(ip).await.0);
+    assert!(!webhook.check_with_retry(ip).await.0);
 }
 
 /// The production `RateLimiters` construction itself is exercised so a

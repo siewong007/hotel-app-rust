@@ -1,6 +1,9 @@
 //! Fixed-voucher re-split when a multi-room booking's rooms change
 //! (`booking_groups::voucher_resplit` + guest add-room).
 //! Opt-in through `DATABASE_URL`; fixtures are deleted afterwards.
+
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::core::error::ApiError;
 use hotel_app_be::modules::booking_groups::repository::BookingGroupRepository;
 use hotel_app_be::modules::booking_groups::voucher_resplit::{ShareRelease, release_room_share_tx};

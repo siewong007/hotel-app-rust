@@ -12,8 +12,7 @@
 import { MODES, type AtmosphereController, type AtmosphereState, type Mode, type Sky } from '../atmosphere';
 import { sibuTime } from '../atmosphere/solar';
 import { copy, fill } from '../content';
-
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+import { esc } from '../utils/html';
 
 // 24 px line icons in the brand's gold; drawn, not fetched
 const CLOUD = 'M7.5 18.5h9a3.75 3.75 0 0 0 .6-7.45A5.6 5.6 0 0 0 6.4 11.6 3.45 3.45 0 0 0 7.5 18.5z';

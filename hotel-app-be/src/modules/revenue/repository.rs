@@ -324,7 +324,9 @@ impl RevenueRepository {
                    AND b.status NOT IN ('voided', 'comp_void', 'no_show')) AS booked,
                 (SELECT COALESCE(SUM(p.amount), 0)
                  FROM payments p
-                 WHERE p.status = 'completed'
+                 JOIN bookings b ON b.id = p.booking_id
+                 WHERE p.status IN ('completed', 'refunded')
+                   AND (b.status NOT IN ('voided', 'comp_void') OR p.status = 'refunded')
                    AND COALESCE(p.payment_type, 'booking') NOT IN ('deposit', 'refund', 'deposit_forfeited')
                    AND p.created_at >= ($1::date::timestamp AT TIME ZONE current_setting('TimeZone'))
                    AND p.created_at < (($2::date + 1)::timestamp AT TIME ZONE current_setting('TimeZone'))) AS collected,

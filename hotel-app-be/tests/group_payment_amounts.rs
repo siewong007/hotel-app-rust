@@ -4,6 +4,9 @@
 //! `paid`, never `partial`; and an overdue receipt request on one room
 //! rejects the whole claim, so a group is never left part-claimed.
 //! Opt-in through `DATABASE_URL`; rows are hard-deleted before asserting.
+
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::modules::booking_groups::repository::BookingGroupRepository;
 use hotel_app_be::modules::payments::service as payments;
 use rust_decimal::Decimal;

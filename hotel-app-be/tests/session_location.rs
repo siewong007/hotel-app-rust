@@ -9,6 +9,8 @@
 //! In its own file rather than in `auth_session.rs` so its fixtures cannot
 //! collide with that file's; ids here are in an otherwise unused block.
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::AuthService;
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 

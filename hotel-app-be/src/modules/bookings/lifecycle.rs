@@ -874,18 +874,10 @@ fn checkout_balance_due(total_amount: Decimal, total_paid: Decimal) -> Decimal {
     }
 }
 
-fn booking_has_company_billing(
-    booking: &Booking,
-    input: &BookingUpdateInput,
-    final_company_id: Option<i64>,
-) -> bool {
-    final_company_id.is_some()
-        || input
-            .company_name
-            .as_deref()
-            .or(booking.company_name.as_deref())
-            .map(|name| !name.trim().is_empty())
-            .unwrap_or(false)
+fn booking_has_company_billing(effective_company_name: Option<&str>) -> bool {
+    effective_company_name
+        .map(str::trim)
+        .is_some_and(|name| !name.is_empty())
 }
 
 /// Online bookings still awaiting payment whose hold has outlived `hold_hours`.
@@ -983,9 +975,9 @@ pub(crate) async fn ensure_checkout_balance_resolved<'e, E>(
     executor: E,
     booking_id: i64,
     existing_booking: &Booking,
-    input: &BookingUpdateInput,
     new_status: &str,
     billable_total: Decimal,
+    has_company_billing: bool,
 ) -> Result<(), ApiError>
 where
     E: sqlx::Executor<'e, Database = crate::core::db::DbDatabase>,
@@ -1011,10 +1003,9 @@ where
         .map(|summary| summary.net_room_paid())
         .unwrap_or(Decimal::ZERO);
     let balance_due = checkout_balance_due(billable_total, total_paid);
-    let final_company_id = input.company_id.or(existing_booking.company_id);
 
     if balance_due > Decimal::ZERO
-        && !booking_has_company_billing(existing_booking, input, final_company_id)
+        && !booking_has_company_billing(has_company_billing.then_some("company"))
     {
         return Err(ApiError::BadRequest(format!(
             "Collect full payment before checkout. Balance due: {}",
@@ -1092,7 +1083,7 @@ pub async fn get_booking_stats_handler(
     let stats_row = sqlx::query(sqlx::AssertSqlSafe(format!(
         r#"
         SELECT
-            COUNT(*) FILTER (WHERE status != 'voided') AS total,
+            COUNT(*) FILTER (WHERE status NOT IN ('voided', 'comp_void', 'no_show')) AS total,
             COUNT(*) FILTER (WHERE status = 'checked_in') AS checked_in,
             COUNT(*) FILTER (WHERE status = 'confirmed') AS confirmed,
             COUNT(*) FILTER (
@@ -1100,14 +1091,14 @@ pub async fn get_booking_stats_handler(
                   AND check_in_date::date = $1
             ) AS today_check_ins,
             COUNT(*) FILTER (
-                WHERE status IN ('checked_in', 'auto_checked_in', 'checked_out', 'completed')
+                WHERE status IN ('checked_in', 'auto_checked_in', 'late_checkout', 'checked_out', 'completed')
                   AND check_out_date::date = $1
             ) AS today_check_outs,
             COUNT(*) FILTER (WHERE status IN ({ROOM_HOLDING_RESERVATION_STATUSES_SQL})) AS pending,
             COUNT(*) FILTER (
-                WHERE status IN ({ROOM_HOLDING_RESERVATION_STATUSES_SQL}, 'checked_in', 'auto_checked_in')
+                WHERE status IN ({ROOM_HOLDING_RESERVATION_STATUSES_SQL}, 'checked_in', 'auto_checked_in', 'late_checkout')
             ) AS active,
-            COALESCE(SUM(total_amount) FILTER (WHERE status != 'voided'), 0) AS total_revenue
+            COALESCE(SUM(total_amount) FILTER (WHERE status NOT IN ('voided', 'comp_void', 'no_show')), 0) AS total_revenue
         FROM bookings
         "#
     )))
@@ -1129,7 +1120,7 @@ pub async fn get_booking_stats_handler(
         window_bookings AS (
             SELECT created_at, total_amount
             FROM bookings
-            WHERE status != 'voided'
+            WHERE status NOT IN ('voided', 'comp_void', 'no_show')
               AND created_at >= ($1::date::timestamp AT TIME ZONE current_setting('TimeZone'))
               AND created_at < (($2::date + 1)::timestamp AT TIME ZONE current_setting('TimeZone'))
         )
@@ -1229,6 +1220,11 @@ pub(crate) async fn create_booking_tx(
     if check_out < check_in {
         return Err(ApiError::BadRequest(
             "Check-out date must be on or after check-in date".to_string(),
+        ));
+    }
+    if (check_out - check_in).num_days() > 365 {
+        return Err(ApiError::BadRequest(
+            "Booking stay cannot exceed 365 nights".to_string(),
         ));
     }
 
@@ -1765,23 +1761,41 @@ pub async fn update_booking_handler(
             "Use 'voided' for booking status or 'comp_void' for complimentary voids; 'cancelled' is no longer accepted.".to_string(),
         ));
     }
+    if matches!(
+        existing_booking.status.as_str(),
+        "voided" | "comp_void" | "no_show"
+    ) {
+        return Err(ApiError::BadRequest(format!(
+            "Bookings in status '{}' cannot be modified or transitioned via update; use reactivate instead.",
+            existing_booking.status
+        )));
+    }
     if new_status != existing_booking.status {
         if matches!(
             existing_booking.status.as_str(),
-            "voided" | "comp_void" | "no_show"
-        ) {
+            "checked_out" | "completed"
+        ) && !matches!(new_status.as_str(), "checked_out" | "completed")
+        {
             return Err(ApiError::BadRequest(format!(
-                "Bookings in status '{}' cannot be transitioned via update; use reactivate instead.",
+                "Checked-out bookings in status '{}' cannot be reopened via update.",
                 existing_booking.status
             )));
+        }
+        if matches!(new_status.as_str(), "checked_in" | "auto_checked_in")
+            && !matches!(
+                existing_booking.status.as_str(),
+                "checked_in" | "auto_checked_in"
+            )
+        {
+            return Err(ApiError::BadRequest(
+                "Check-in must be performed through the dedicated check-in endpoint.".to_string(),
+            ));
         }
         if matches!(
             existing_booking.status.as_str(),
             "pending" | "pending_payment" | "pending_confirmation"
-        ) && matches!(
-            new_status.as_str(),
-            "checked_in" | "auto_checked_in" | "checked_out" | "completed"
-        ) {
+        ) && matches!(new_status.as_str(), "checked_out" | "completed")
+        {
             return Err(ApiError::BadRequest(format!(
                 "Cannot move booking directly from '{}' to '{}'; confirm payment and check in first.",
                 existing_booking.status, new_status
@@ -1813,6 +1827,11 @@ pub async fn update_booking_handler(
     if (input.check_in_date.is_some() || input.check_out_date.is_some()) && check_out < check_in {
         return Err(ApiError::BadRequest(
             "Check-out date must be on or after check-in date".to_string(),
+        ));
+    }
+    if (check_out - check_in).num_days() > 365 {
+        return Err(ApiError::BadRequest(
+            "Booking stay cannot exceed 365 nights".to_string(),
         ));
     }
 
@@ -1949,57 +1968,76 @@ pub async fn update_booking_handler(
         daily_rates_json = Some(serde_json::Value::Object(new_dr));
     }
 
-    let (mut new_room_rate, mut new_subtotal, mut new_total_amount) =
-        if let Some(ref dr) = daily_rates_json {
-            // Daily rates available (caller-supplied or rebuilt) - sum them for subtotal
-            if let Some(obj) = dr.as_object() {
-                let mut sum = Decimal::ZERO;
-                for v in obj.values() {
-                    let rate = v
-                        .as_f64()
-                        .and_then(Decimal::from_f64_retain)
-                        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<Decimal>().ok()))
-                        .ok_or_else(|| {
-                            ApiError::BadRequest("Invalid nightly rate in daily_rates".to_string())
-                        })?;
-                    if rate < Decimal::ZERO {
-                        return Err(ApiError::BadRequest(
-                            "Nightly rate in daily_rates cannot be negative".to_string(),
-                        ));
-                    }
-                    sum += rate;
-                }
-                let subtotal = sum;
-                let existing_discount = existing_booking.discount_amount.unwrap_or(Decimal::ZERO);
-                let total_amount = (subtotal - existing_discount).max(Decimal::ZERO);
-                let room_rate = if let Some(rate_override) = input.room_rate_override {
-                    Decimal::from_f64_retain(rate_override).unwrap_or(existing_booking.room_rate)
-                } else {
-                    existing_booking.room_rate
-                };
-                (Some(room_rate), Some(subtotal), Some(total_amount))
-            } else {
-                (None, None, None)
+    let (mut new_room_rate, mut new_subtotal, mut new_total_amount) = if let Some(ref dr) =
+        daily_rates_json
+    {
+        // Daily rates available (caller-supplied or rebuilt) - sum them for subtotal
+        let obj = dr.as_object().ok_or_else(|| {
+            ApiError::BadRequest(
+                "daily_rates must be a JSON object mapping YYYY-MM-DD to price".to_string(),
+            )
+        })?;
+        let mut expected_dates = std::collections::HashSet::new();
+        let mut d = check_in;
+        while d < check_out {
+            expected_dates.insert(d.format("%Y-%m-%d").to_string());
+            d = d.succ_opt().unwrap_or(check_out);
+        }
+        if check_in == check_out {
+            expected_dates.insert(check_in.format("%Y-%m-%d").to_string());
+        }
+        if obj.len() != expected_dates.len() || !expected_dates.iter().all(|k| obj.contains_key(k))
+        {
+            return Err(ApiError::BadRequest(
+                "daily_rates keys must exactly cover every stay night".to_string(),
+            ));
+        }
+        let mut sum = Decimal::ZERO;
+        for (date_key, v) in obj {
+            let rate = v
+                .as_f64()
+                .and_then(Decimal::from_f64_retain)
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<Decimal>().ok()))
+                .ok_or_else(|| {
+                    ApiError::BadRequest(format!(
+                        "Invalid nightly rate for {date_key} in daily_rates"
+                    ))
+                })?;
+            if rate < Decimal::ZERO {
+                return Err(ApiError::BadRequest(format!(
+                    "Nightly rate for {date_key} cannot be negative"
+                )));
             }
-        } else if let Some(rate_override) = input.room_rate_override {
-            let nights = std::cmp::max((check_out - check_in).num_days() as i32, 1);
-            let room_rate =
-                Decimal::from_f64_retain(rate_override).unwrap_or(existing_booking.room_rate);
-            let subtotal = room_rate * Decimal::from(nights);
-            let existing_discount = existing_booking.discount_amount.unwrap_or(Decimal::ZERO);
-            let total_amount = (subtotal - existing_discount).max(Decimal::ZERO);
-            (Some(room_rate), Some(subtotal), Some(total_amount))
-        } else if input.check_out_date.is_some() || input.check_in_date.is_some() {
-            // Dates changed without explicit rate override - recalculate using existing room rate
-            let nights = std::cmp::max((check_out - check_in).num_days() as i32, 1);
-            let room_rate = existing_booking.room_rate;
-            let subtotal = room_rate * Decimal::from(nights);
-            let existing_discount = existing_booking.discount_amount.unwrap_or(Decimal::ZERO);
-            let total_amount = (subtotal - existing_discount).max(Decimal::ZERO);
-            (None, Some(subtotal), Some(total_amount))
+            sum += rate;
+        }
+        let subtotal = sum;
+        let existing_discount = existing_booking.discount_amount.unwrap_or(Decimal::ZERO);
+        let total_amount = (subtotal - existing_discount).max(Decimal::ZERO);
+        let room_rate = if let Some(rate_override) = input.room_rate_override {
+            Decimal::from_f64_retain(rate_override).unwrap_or(existing_booking.room_rate)
         } else {
-            (None, None, None)
+            existing_booking.room_rate
         };
+        (Some(room_rate), Some(subtotal), Some(total_amount))
+    } else if let Some(rate_override) = input.room_rate_override {
+        let nights = std::cmp::max((check_out - check_in).num_days() as i32, 1);
+        let room_rate =
+            Decimal::from_f64_retain(rate_override).unwrap_or(existing_booking.room_rate);
+        let subtotal = room_rate * Decimal::from(nights);
+        let existing_discount = existing_booking.discount_amount.unwrap_or(Decimal::ZERO);
+        let total_amount = (subtotal - existing_discount).max(Decimal::ZERO);
+        (Some(room_rate), Some(subtotal), Some(total_amount))
+    } else if input.check_out_date.is_some() || input.check_in_date.is_some() {
+        // Dates changed without explicit rate override - recalculate using existing room rate
+        let nights = std::cmp::max((check_out - check_in).num_days() as i32, 1);
+        let room_rate = existing_booking.room_rate;
+        let subtotal = room_rate * Decimal::from(nights);
+        let existing_discount = existing_booking.discount_amount.unwrap_or(Decimal::ZERO);
+        let total_amount = (subtotal - existing_discount).max(Decimal::ZERO);
+        (None, Some(subtotal), Some(total_amount))
+    } else {
+        (None, None, None)
+    };
 
     // Channel re-resolution: when the amendment changes what was charged or
     // how it was sourced (dates, room, channel, rate plan, explicit prices,
@@ -2131,9 +2169,10 @@ pub async fn update_booking_handler(
             }
             if rates_map.len() == quote.nights.len() {
                 let billable = std::cmp::max((check_out - check_in).num_days() as i32, 1);
+                let existing_discount = existing_booking.discount_amount.unwrap_or(Decimal::ZERO);
                 new_room_rate = Some((selling / Decimal::from(billable)).round_dp(2));
                 new_subtotal = Some(selling);
-                new_total_amount = Some(selling);
+                new_total_amount = Some((selling - existing_discount).max(Decimal::ZERO));
                 daily_rates_json = Some(serde_json::Value::Object(rates_map));
             }
         }
@@ -2230,13 +2269,73 @@ pub async fn update_booking_handler(
         }
     }
 
+    let is_checkout_transition = matches!(new_status.as_str(), "checked_out" | "completed")
+        && !matches!(
+            existing_booking.status.as_str(),
+            "checked_out" | "completed"
+        );
+    if is_checkout_transition
+        && (input.deposit_paid == Some(true) || input.deposit_amount.is_some_and(|a| a > 0.0))
+    {
+        return Err(ApiError::BadRequest(
+            "Cannot collect a keycard deposit while checking out; settle the deposit separately."
+                .to_string(),
+        ));
+    }
+
+    let (effective_company_id, effective_company_name): (Option<i64>, Option<String>) =
+        if clear_company {
+            (None, None)
+        } else {
+            let resolved_id = input.company_id.or(existing_booking.company_id);
+            let requested_name = input
+                .company_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let existing_name = existing_booking
+                .company_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let resolved_name = if let Some(cid) = input.company_id {
+                if let Some(name) = requested_name {
+                    Some(name)
+                } else {
+                    let db_name: Option<String> =
+                        sqlx::query_scalar("SELECT company_name FROM companies WHERE id = $1")
+                            .bind(cid)
+                            .fetch_optional(&mut *tx)
+                            .await
+                            .map_err(|e| ApiError::Database(e.to_string()))?;
+                    let canonical = db_name
+                        .map(|n| n.trim().to_string())
+                        .filter(|n| !n.is_empty())
+                        .ok_or_else(|| {
+                            ApiError::BadRequest(
+                                "Selected company account does not exist or has no company name"
+                                    .to_string(),
+                            )
+                        })?;
+                    Some(canonical)
+                }
+            } else {
+                requested_name.or(existing_name)
+            };
+            (resolved_id, resolved_name)
+        };
+    let effective_has_company_billing =
+        booking_has_company_billing(effective_company_name.as_deref());
+
     ensure_checkout_balance_resolved(
         &mut *tx,
         booking_id,
         &existing_booking,
-        &input,
         &new_status,
         billable_total,
+        effective_has_company_billing,
     )
     .await?;
 
@@ -2265,7 +2364,7 @@ pub async fn update_booking_handler(
         }
     }
 
-    let booking: Booking = {
+    let mut booking: Booking = {
         let rate_override_decimal = input.room_rate_override.and_then(Decimal::from_f64_retain);
         sqlx::query_as(
             r#"UPDATE bookings SET
@@ -2319,8 +2418,8 @@ pub async fn update_booking_handler(
         // verbatim from the request.
         .bind(Option::<bool>::None)
         .bind(Option::<Decimal>::None)
-        .bind(input.company_id)
-        .bind(&input.company_name)
+        .bind(effective_company_id)
+        .bind(&effective_company_name)
         .bind(&input.payment_note)
         .bind(&input.remarks)
         .bind(&input.source)
@@ -2373,25 +2472,11 @@ pub async fn update_booking_handler(
     reconcile_booking_deposit_tx(&mut tx, booking_id, &input, user_id).await?;
 
     let old_status = existing_booking.status.as_str();
-    let updated_status = booking.status.as_str();
+    let initial_updated_status = booking.status.clone();
 
-    if old_status != updated_status {
-        record_booking_history_tx(
-            &mut tx,
-            booking_id,
-            Some(old_status),
-            updated_status,
-            Some(user_id),
-            input.remarks.as_deref().or(input.payment_note.as_deref()),
-            serde_json::json!({
-                "room_id": booking.room_id,
-                "payment_status": &booking.payment_status,
-                "balance_affecting_total": booking.total_amount.to_string(),
-            }),
-        )
-        .await?;
-
-        match updated_status {
+    if old_status != initial_updated_status.as_str() {
+        let mut nights_credited = 0;
+        match initial_updated_status.as_str() {
             "voided" => {
                 // Void all linked payments/ledgers, restore credits, and refresh
                 // group totals inside the same transaction (voucher resplit
@@ -2404,7 +2489,10 @@ pub async fn update_booking_handler(
                     input.remarks.as_deref().unwrap_or("Booking voided"),
                 )
                 .await?;
-                let _ = restore_complimentary_credits_tx(&mut tx, &booking).await?;
+                nights_credited = restore_complimentary_credits_tx(&mut tx, &booking).await?;
+                if nights_credited > 0 {
+                    booking.status = "comp_void".to_string();
+                }
                 crate::modules::payments::service::recompute_payment_status_tx(&mut tx, booking_id)
                     .await?;
                 if let Some(group_id) = locked_group_id {
@@ -2438,7 +2526,24 @@ pub async fn update_booking_handler(
             }
             _ => {}
         }
+
+        record_booking_history_tx(
+            &mut tx,
+            booking_id,
+            Some(old_status),
+            booking.status.as_str(),
+            Some(user_id),
+            input.remarks.as_deref().or(input.payment_note.as_deref()),
+            serde_json::json!({
+                "room_id": booking.room_id,
+                "payment_status": &booking.payment_status,
+                "balance_affecting_total": booking.total_amount.to_string(),
+                "complimentary_nights_restored": nights_credited,
+            }),
+        )
+        .await?;
     }
+    let updated_status = booking.status.as_str();
 
     // Sync customer_ledgers.amount when the booking total changes.
     //
@@ -2613,7 +2718,7 @@ pub async fn update_booking_handler(
 
     if old_status != updated_status {
         match updated_status {
-            "voided" => {
+            "voided" | "comp_void" => {
                 if let Err(e) =
                     reconcile_room_status_after_booking_release(&pool, new_room_id, booking_id)
                         .await
@@ -2636,6 +2741,19 @@ pub async fn update_booking_handler(
                 {
                     log::warn!(
                         "Failed to reverse loyalty points for voided booking {}: {}",
+                        booking_id,
+                        e
+                    );
+                }
+            }
+            "no_show" => {
+                if let Err(e) =
+                    reconcile_room_status_after_booking_release(&pool, new_room_id, booking_id)
+                        .await
+                {
+                    log::warn!(
+                        "Failed to reconcile room {} after no_show booking {}: {}",
+                        new_room_id,
                         booking_id,
                         e
                     );
@@ -3094,21 +3212,27 @@ pub async fn void_booking_payments_tx(
     tx: &mut DbTransaction<'_>,
     booking_id: i64,
 ) -> Result<(), ApiError> {
+    let today = crate::core::db::hotel_today(&mut **tx).await?;
     let void_payments_query = r#"
         UPDATE payments p
         SET status = 'void',
             voided_at = CURRENT_TIMESTAMP,
             void_reason = COALESCE(NULLIF(p.void_reason, ''), 'Booking voided'),
             void_reversal_date = CASE
-                WHEN EXISTS (
+                WHEN p.status = 'completed' AND EXISTS (
                     SELECT 1 FROM night_audit_runs nar
                     WHERE nar.status = 'completed'
-                      AND nar.audit_date >= p.created_at::date
+                      AND nar.audit_date >= (
+                          p.created_at AT TIME ZONE COALESCE(
+                              NULLIF(TRIM((SELECT value FROM system_settings WHERE key = 'timezone')), ''),
+                              'UTC'
+                          )
+                      )::date
                 )
                 THEN GREATEST(
-                    CURRENT_DATE,
+                    $2::date,
                     (
-                        SELECT COALESCE(MAX(nar.audit_date), CURRENT_DATE) + 1
+                        SELECT COALESCE(MAX(nar.audit_date), $2::date) + 1
                         FROM night_audit_runs nar
                         WHERE nar.status = 'completed'
                     )
@@ -3121,6 +3245,7 @@ pub async fn void_booking_payments_tx(
 
     sqlx::query(void_payments_query)
         .bind(booking_id)
+        .bind(today)
         .execute(&mut **tx)
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
@@ -3143,6 +3268,23 @@ pub async fn refund_completed_booking_payments_tx(
     booking_id: i64,
     user_id: i64,
 ) -> Result<(), ApiError> {
+    let has_completed_room_payment: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM payments \
+         WHERE booking_id = $1 AND status = 'completed' \
+           AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage'))",
+    )
+    .bind(booking_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|e| ApiError::Database(e.to_string()))?;
+    if has_completed_room_payment {
+        let today = crate::core::db::hotel_today(&mut **tx).await?;
+        crate::modules::payments::repository::PaymentRepository::ensure_business_date_open_tx(
+            tx, today,
+        )
+        .await?;
+    }
+
     sqlx::query(
         r#"
         INSERT INTO payments (
@@ -3154,7 +3296,7 @@ pub async fn refund_completed_booking_payments_tx(
         FROM payments
         WHERE booking_id = $1
           AND status = 'completed'
-          AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited')
+          AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
         "#,
     )
     .bind(booking_id)
@@ -3169,7 +3311,7 @@ pub async fn refund_completed_booking_payments_tx(
         SET status = 'refunded'
         WHERE booking_id = $1
           AND status = 'completed'
-          AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited')
+          AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
         "#,
     )
     .bind(booking_id)
@@ -3272,6 +3414,19 @@ pub async fn restore_complimentary_credits_tx(
 ) -> Result<i32, ApiError> {
     let mut nights_credited = 0;
     if booking.is_complimentary == Some(true) {
+        let is_ad_hoc_waiver: bool = sqlx::query_scalar(
+            "SELECT EXISTS( \
+                 SELECT 1 FROM booking_modifications \
+                 WHERE booking_id = $1 AND modification_type = 'mark_complimentary' \
+             ) AND COALESCE((SELECT source FROM bookings WHERE id = $1), '') <> 'complimentary_credits'",
+        )
+        .bind(booking.id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+        if is_ad_hoc_waiver {
+            return Ok(0);
+        }
         let stay_nights = (booking.check_out_date - booking.check_in_date)
             .num_days()
             .max(0) as i32;
@@ -3296,6 +3451,19 @@ pub async fn restore_complimentary_credits_tx(
             .flatten();
 
         if let Some(room_type_id) = room_type_id {
+            let claimed = sqlx::query(
+                "UPDATE bookings SET status = 'comp_void', updated_at = CURRENT_TIMESTAMP \
+                 WHERE id = $1 AND status = 'voided' AND is_complimentary = true",
+            )
+            .bind(booking.id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?
+            .rows_affected();
+            if claimed != 1 {
+                return Ok(0);
+            }
+
             let credit_query = r#"
                 INSERT INTO guest_complimentary_credits (guest_id, room_type_id, nights_available, notes, created_at, updated_at)
                 VALUES ($1, $2, $3, 'Refunded from voided complimentary booking', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
@@ -3446,9 +3614,12 @@ pub async fn apply_guest_update_tx(
         if trimmed.is_empty() {
             updates.push("email = NULL".to_string());
         } else {
-            let email_regex =
-                regex::Regex::new(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$").unwrap();
-            if email_regex.is_match(trimmed) {
+            static EMAIL_REGEX: std::sync::LazyLock<regex::Regex> =
+                std::sync::LazyLock::new(|| {
+                    regex::Regex::new(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
+                        .expect("valid email validation regex")
+                });
+            if EMAIL_REGEX.is_match(trimmed) {
                 updates.push(format!("email = ${}", params.len() + 1));
                 params.push(trimmed.to_string());
             }
@@ -3571,12 +3742,13 @@ pub async fn reconcile_booking_deposit_tx(
         _ => return Ok(false),
     };
 
-    sqlx::query("SELECT id FROM bookings WHERE id = $1 FOR UPDATE")
-        .bind(booking_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(|e| ApiError::Database(e.to_string()))?
-        .ok_or_else(|| ApiError::NotFound("Booking not found".to_string()))?;
+    let booking_status: String =
+        sqlx::query_scalar("SELECT status FROM bookings WHERE id = $1 FOR UPDATE")
+            .bind(booking_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?
+            .ok_or_else(|| ApiError::NotFound("Booking not found".to_string()))?;
 
     let recorded: Decimal = sqlx::query_scalar::<_, Option<Decimal>>(
         "SELECT SUM(amount) FROM payments \
@@ -3599,6 +3771,16 @@ pub async fn reconcile_booking_deposit_tx(
             let delta = requested - recorded;
             let inserted = delta > Decimal::ZERO;
             if inserted {
+                if matches!(booking_status.as_str(), "voided" | "comp_void" | "no_show") {
+                    return Err(ApiError::BadRequest(format!(
+                        "Cannot record a deposit on a booking in '{booking_status}' status"
+                    )));
+                }
+                let today = crate::core::db::hotel_today(&mut **tx).await?;
+                crate::modules::payments::repository::PaymentRepository::ensure_business_date_open_tx(
+                    tx, today,
+                )
+                .await?;
                 // The assertion attests money physically collected at the
                 // desk; record it as a real deposit payment so the refund
                 // ceiling can draw on it. The tender on the row is the
@@ -3853,6 +4035,40 @@ pub async fn record_checkin_payment_tx(
         ));
     }
 
+    crate::modules::payments::repository::PaymentRepository::lock_booking_for_payment_tx(
+        tx, booking_id,
+    )
+    .await?;
+    let booking_status =
+        crate::modules::payments::repository::PaymentRepository::booking_status_for_payment_tx(
+            tx, booking_id,
+        )
+        .await?;
+    if matches!(booking_status.as_str(), "voided" | "comp_void" | "no_show") {
+        return Err(ApiError::BadRequest(format!(
+            "Cannot record a payment on a booking in '{booking_status}' status"
+        )));
+    }
+    let today = crate::core::db::hotel_today(&mut **tx).await?;
+    crate::modules::payments::repository::PaymentRepository::ensure_business_date_open_tx(
+        tx, today,
+    )
+    .await?;
+    if pay_type == "booking"
+        && let Some(summary) =
+            crate::modules::payments::repository::PaymentRepository::workflow_summary_row(
+                &mut **tx, booking_id,
+            )
+            .await?
+    {
+        let balance = summary.billable_total() - summary.net_room_paid();
+        if pay_amount > balance + Decimal::new(5, 3) {
+            return Err(ApiError::BadRequest(format!(
+                "Payment amount cannot exceed the outstanding booking total of {balance}"
+            )));
+        }
+    }
+
     // Settlement lock: an online booking's room charge only takes its
     // channel's tender; deposits and extras stay open.
     crate::modules::payments::settlement_lock::enforce_payment(
@@ -3929,7 +4145,7 @@ pub async fn record_online_checkin_payment_tx(
                        AND b.total_amount + COALESCE(b.tourism_tax_amount, 0) + COALESCE(b.extra_bed_charge, 0) \
                          - COALESCE((SELECT SUM(p.amount) FROM payments p \
                             WHERE p.booking_id = b.id AND p.status = 'completed' \
-                              AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited')), 0) > 0)",
+                              AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0) > 0)",
                 )
                 .bind(booking.id)
                 .fetch_one(&mut **tx)
@@ -3951,6 +4167,11 @@ pub async fn record_online_checkin_payment_tx(
     let Some(amount) = online_checkin_autopost_amount_tx(tx, booking.id).await? else {
         return Ok(false);
     };
+    let today = crate::core::db::hotel_today(&mut **tx).await?;
+    crate::modules::payments::repository::PaymentRepository::ensure_business_date_open_tx(
+        tx, today,
+    )
+    .await?;
     let notes = if amount.held_back > Decimal::ZERO {
         format!(
             "Auto-recorded at check-in for online reservation (channel amount; {} added after booking left for the desk)",
@@ -4073,7 +4294,7 @@ pub async fn online_checkin_autopost_amount_tx(
                 b.total_amount + COALESCE(b.tourism_tax_amount, 0) + COALESCE(b.extra_bed_charge, 0) \
                   - COALESCE((SELECT SUM(p.amount) FROM payments p \
                      WHERE p.booking_id = b.id AND p.status = 'completed' \
-                       AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited')), 0) AS outstanding \
+                       AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0) AS outstanding \
          FROM bookings b WHERE b.id = $1",
     )
     .bind(booking_id)
@@ -4213,18 +4434,23 @@ pub async fn confirm_reactivated_booking_and_reserve_room(
 ) -> Result<Booking, ApiError> {
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
 
-    let dates: Option<(NaiveDate, NaiveDate, String)> = sqlx::query_as(
-        "SELECT check_in_date, check_out_date, COALESCE(status, '') FROM bookings WHERE id = $1 FOR UPDATE",
+    let dates: Option<(NaiveDate, NaiveDate, String, bool)> = sqlx::query_as(
+        "SELECT check_in_date, check_out_date, COALESCE(status, ''), COALESCE(is_complimentary, false) FROM bookings WHERE id = $1 FOR UPDATE",
     )
     .bind(booking_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|e| ApiError::Database(e.to_string()))?;
-    let (check_in, check_out, locked_status) =
+    let (check_in, check_out, locked_status, is_complimentary) =
         dates.ok_or_else(|| ApiError::NotFound("Booking not found".to_string()))?;
     if locked_status != "voided" {
         return Err(ApiError::BadRequest(
             "Booking is no longer voided and cannot be reactivated".to_string(),
+        ));
+    }
+    if is_complimentary {
+        return Err(ApiError::BadRequest(
+            "Complimentary bookings cannot be reactivated; create a new booking from the guest's credits instead.".to_string(),
         ));
     }
 
@@ -4259,13 +4485,26 @@ pub async fn confirm_reactivated_booking_and_reserve_room(
         UPDATE bookings b
         SET status = CASE
                 WHEN (
-                    SELECT bh.previous_status
-                    FROM booking_history bh
-                    WHERE bh.booking_id = b.id
-                      AND bh.new_status = 'voided'
-                    ORDER BY bh.created_at DESC
-                    LIMIT 1
-                ) IN ('pending_payment', 'pending', 'pending_confirmation')
+                    (
+                        SELECT bh.previous_status
+                        FROM booking_history bh
+                        WHERE bh.booking_id = b.id
+                          AND bh.new_status = 'voided'
+                        ORDER BY bh.created_at DESC
+                        LIMIT 1
+                    ) IN ('pending_payment', 'pending', 'pending_confirmation')
+                    OR (
+                        NOT COALESCE(b.is_complimentary, false)
+                        AND EXISTS (
+                            SELECT 1 FROM payments p
+                            WHERE p.booking_id = b.id
+                              AND (
+                                  p.status = 'refunded'
+                                  OR (p.payment_type = 'refund' AND COALESCE(p.notes, '') LIKE 'Room charge refunded%')
+                              )
+                        )
+                    )
+                )
                 AND NOT EXISTS (
                     SELECT 1 FROM payments p
                     WHERE p.booking_id = b.id

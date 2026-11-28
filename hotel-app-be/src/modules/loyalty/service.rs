@@ -119,14 +119,56 @@ pub async fn rewards(
         return Ok(rewards);
     };
 
+    let tier_orders: std::collections::HashMap<i64, i32> = LoyaltyRepository::list_tiers(pool)
+        .await?
+        .into_iter()
+        .map(|tier| (tier.id, tier.sort_order))
+        .collect();
+    let member_sort = tier_orders.get(&member.tier_id).copied();
+
     Ok(rewards
         .into_iter()
         .filter(|reward| {
-            reward
-                .minimum_tier_id
-                .is_none_or(|tier_id| tier_id <= member.tier_id)
+            reward.minimum_tier_id.is_none_or(|tier_id| {
+                matches!(
+                    (tier_orders.get(&tier_id).copied(), member_sort),
+                    (Some(required_order), Some(current_order)) if required_order <= current_order
+                )
+            })
         })
         .collect())
+}
+
+async fn ensure_member_meets_tier<'e, E>(
+    executor: E,
+    minimum_tier_id: Option<i64>,
+    member_tier_id: i64,
+) -> Result<(), ApiError>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    let Some(required_tier_id) = minimum_tier_id else {
+        return Ok(());
+    };
+    if required_tier_id == member_tier_id {
+        return Ok(());
+    }
+    let (required_order, member_order): (Option<i32>, Option<i32>) = sqlx::query_as(
+        "SELECT \
+            (SELECT sort_order FROM loyalty_tiers WHERE id = $1), \
+            (SELECT sort_order FROM loyalty_tiers WHERE id = $2)",
+    )
+    .bind(required_tier_id)
+    .bind(member_tier_id)
+    .fetch_one(executor)
+    .await
+    .map_err(ApiError::from)?;
+    match (required_order, member_order) {
+        (Some(required), Some(current)) if required <= current => Ok(()),
+        _ => Err(ApiError::BadRequest(
+            "This reward requires a higher loyalty tier.".to_string(),
+        )),
+    }
 }
 
 pub async fn redeem_reward(
@@ -168,14 +210,7 @@ pub async fn redeem_reward_for_guest(
     // against the database's CURRENT_DATE rather than the server UTC date.
     let today = hotel_today(pool).await.map_err(ApiError::from)?;
     validate_reward_redeemable(&reward, today)?;
-    if reward
-        .minimum_tier_id
-        .is_some_and(|tier_id| tier_id > member.tier_id)
-    {
-        return Err(ApiError::BadRequest(
-            "This reward requires a higher loyalty tier.".to_string(),
-        ));
-    }
+    ensure_member_meets_tier(pool, reward.minimum_tier_id, member.tier_id).await?;
     if member.available_points < reward.points_cost {
         return Err(ApiError::BadRequest(format!(
             "Insufficient points. Required: {}, available: {}.",
@@ -225,14 +260,12 @@ pub async fn redeem_reward_for_guest(
         .await?
         .ok_or_else(|| ApiError::NotFound("Reward not found.".to_string()))?;
     validate_reward_redeemable(&locked_reward, today)?;
-    if locked_reward
-        .minimum_tier_id
-        .is_some_and(|tier_id| tier_id > locked_member.tier_id)
-    {
-        return Err(ApiError::BadRequest(
-            "This reward requires a higher loyalty tier.".to_string(),
-        ));
-    }
+    ensure_member_meets_tier(
+        &mut *tx,
+        locked_reward.minimum_tier_id,
+        locked_member.tier_id,
+    )
+    .await?;
     if locked_member.available_points < locked_reward.points_cost {
         return Err(ApiError::BadRequest(format!(
             "Insufficient points. Required: {}, available: {}.",
@@ -354,9 +387,15 @@ pub async fn manual_adjustment(
     }
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     let member = LoyaltyRepository::lock_member_account_tx(&mut tx, member_id).await?;
+    let projected_balance = i64::from(member.available_points) + i64::from(input.points_delta);
+    if projected_balance < i64::from(i32::MIN) || projected_balance > i64::from(i32::MAX) {
+        return Err(ApiError::BadRequest(
+            "Adjustment would overflow loyalty points balance.".to_string(),
+        ));
+    }
     if input.points_delta < 0
         && !input.allow_negative_balance.unwrap_or(false)
-        && member.available_points + input.points_delta < 0
+        && projected_balance < 0
     {
         return Err(ApiError::BadRequest(
             "Negative adjustment cannot exceed available balance.".to_string(),
@@ -387,6 +426,24 @@ pub async fn manual_adjustment(
     )
     .await?;
     tx.commit().await.map_err(ApiError::from)?;
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(actor_user_id),
+            action: "loyalty.manual_adjustment",
+            resource_type: "loyalty_member",
+            resource_id: Some(member_id),
+            details: Some(serde_json::json!({
+                "transaction_id": transaction.id,
+                "points_delta": input.points_delta,
+                "balance_after": transaction.balance_after,
+                "allow_negative_balance": input.allow_negative_balance.unwrap_or(false),
+                "reason": input.reason,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
     Ok(transaction)
 }
 
@@ -527,7 +584,25 @@ pub async fn approve_redemption(
             "Only pending redemptions can be approved.".to_string(),
         ));
     }
-    LoyaltyRepository::approve_redemption(pool, redemption_id, actor_user_id).await
+    let approved =
+        LoyaltyRepository::approve_redemption(pool, redemption_id, actor_user_id).await?;
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(actor_user_id),
+            action: "loyalty.redemption_approved",
+            resource_type: "loyalty_redemption",
+            resource_id: Some(redemption_id),
+            details: Some(serde_json::json!({
+                "member_id": approved.member_id,
+                "reward_id": approved.reward_id,
+                "points_spent": approved.points_spent,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+    Ok(approved)
 }
 
 pub async fn reject_redemption(
@@ -582,9 +657,27 @@ pub async fn reject_redemption(
     .await?;
     tx.commit().await.map_err(ApiError::from)?;
 
-    LoyaltyRepository::find_redemption(pool, redemption_id)
+    let rejected = LoyaltyRepository::find_redemption(pool, redemption_id)
         .await?
-        .ok_or_else(|| ApiError::NotFound("Redemption not found.".to_string()))
+        .ok_or_else(|| ApiError::NotFound("Redemption not found.".to_string()))?;
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(actor_user_id),
+            action: "loyalty.redemption_rejected",
+            resource_type: "loyalty_redemption",
+            resource_id: Some(redemption_id),
+            details: Some(serde_json::json!({
+                "member_id": rejected.member_id,
+                "reward_id": rejected.reward_id,
+                "points_refunded": rejected.points_spent,
+                "reason": input.reason,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+    Ok(rejected)
 }
 
 pub async fn award_eligible_booking_points(

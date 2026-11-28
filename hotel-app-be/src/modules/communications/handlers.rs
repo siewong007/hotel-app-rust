@@ -119,11 +119,24 @@ pub async fn preview_campaign_handler(
 pub async fn test_send_campaign_handler(
     State(pool): State<DbPool>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    limiters: Option<Extension<RateLimiters>>,
     headers: HeaderMap,
     Path(id): Path<i64>,
     Json(input): Json<TestSendInput>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let actor_id = require_permission_helper(&pool, &headers, "communications:send").await?;
+    if let Some(Extension(limiters)) = limiters {
+        let (allowed, retry_after) = limiters
+            .admin_write
+            .check_with_retry(format!("user:{actor_id}"))
+            .await;
+        if !allowed {
+            return Err(ApiError::TooManyRequestsRetryAfter(
+                format!("Too many test email requests. Please try again in {retry_after} seconds."),
+                retry_after,
+            ));
+        }
+    }
     service::test_send_campaign(
         &pool,
         actor_id,
@@ -376,11 +389,36 @@ pub async fn get_my_preferences_handler(
 
 pub async fn update_my_preferences_handler(
     State(pool): State<DbPool>,
+    limiters: Option<Extension<RateLimiters>>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(input): Json<PreferenceUpdateInput>,
 ) -> Result<Json<PreferencesResponse>, ApiError> {
     let guest_id = guest_portal::require_guest_session(&headers, &pool).await?;
+    if let Some(Extension(limiters)) = limiters {
+        let (ip_allowed, ip_retry_after) = limiters
+            .guest_portal_support_mutation_ip
+            .check_with_retry(crate::routes::extract_client_ip(&headers, peer_addr))
+            .await;
+        if !ip_allowed {
+            return Err(ApiError::TooManyRequestsRetryAfter(
+                format!(
+                    "Too many preference updates from this connection. Please try again in {ip_retry_after} seconds."
+                ),
+                ip_retry_after,
+            ));
+        }
+        let (allowed, retry_after) = limiters
+            .guest_portal_support_mutation
+            .check_with_retry(format!("guest_prefs:{guest_id}"))
+            .await;
+        if !allowed {
+            return Err(ApiError::TooManyRequestsRetryAfter(
+                format!("Too many preference updates. Please try again in {retry_after} seconds."),
+                retry_after,
+            ));
+        }
+    }
     Ok(Json(
         service::update_my_preferences(
             &pool,

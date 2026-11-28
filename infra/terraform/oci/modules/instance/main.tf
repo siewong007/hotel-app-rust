@@ -164,7 +164,8 @@ resource "oci_core_instance" "this" {
     user_data           = base64encode(var.cloud_init)
   }
 
-  preserve_boot_volume = false
+  preserve_boot_volume                = false
+  is_pv_encryption_in_transit_enabled = true
 
   instance_options {
     are_legacy_imds_endpoints_disabled = true

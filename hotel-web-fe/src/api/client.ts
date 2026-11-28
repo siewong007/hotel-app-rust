@@ -17,6 +17,7 @@ import {
 } from '../utils/apiNotifications';
 import { queryClient } from './queryClient';
 import { domainForApiPath, invalidateDomain } from './queryInvalidation';
+import { clearNotificationHistory } from '../utils/notificationStore';
 import { t } from '../i18n';
 
 // API Error class for better error handling
@@ -204,12 +205,13 @@ function isGuestPortalRequest(url: string): boolean {
   return pathname.includes('/guest-portal/');
 }
 
-function clearStoredAuth(): void {
+export function clearStoredAuth(): void {
   authGeneration += 1;
   clearAccessToken();
   clearPortalToken();
   clearBookingAccessToken();
   clearCheckoutResume();
+  clearNotificationHistory();
   storage.removeItem('user');
   storage.removeItem('roles');
   storage.removeItem('permissions');

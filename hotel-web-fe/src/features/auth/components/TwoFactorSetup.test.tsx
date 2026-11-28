@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   setup: vi.fn(),
   enable: vi.fn(),
   disable: vi.fn(),
+  regenerate: vi.fn(),
 }));
 vi.mock('../../../api/auth.service', () => ({
   AuthService: {
@@ -14,6 +15,7 @@ vi.mock('../../../api/auth.service', () => ({
     setupTwoFactor: (...args: unknown[]) => mocks.setup(...args),
     enableTwoFactor: (...args: unknown[]) => mocks.enable(...args),
     disableTwoFactor: (...args: unknown[]) => mocks.disable(...args),
+    regenerateBackupCodes: (...args: unknown[]) => mocks.regenerate(...args),
   },
 }));
 import TwoFactorSetup from './TwoFactorSetup';
@@ -91,6 +93,34 @@ describe('TwoFactorSetup password verification', () => {
     await waitFor(() =>
       expect(mocks.disable).toHaveBeenCalledWith('123456', 'secret-pass', undefined),
     );
+    await waitFor(() => expect(client.getMutationCache().getAll()).toHaveLength(0));
+  });
+
+  it('requires both current password and 2FA code to regenerate backup codes', async () => {
+    mocks.status.mockResolvedValue({ enabled: true, backup_codes_remaining: 5 });
+    mocks.regenerate.mockResolvedValue({ backup_codes: ['NEW-1111', 'NEW-2222'] });
+    const client = renderSetup();
+
+    const openRegenerate = await screen.findByRole('button', { name: 'Generate New Codes' });
+    fireEvent.click(openRegenerate);
+
+    const dialogConfirm = screen.getAllByRole('button', { name: 'Generate New Codes' }).at(-1)!;
+    expect(dialogConfirm.hasAttribute('disabled')).toBe(true);
+
+    const passwordInput = screen.getByLabelText('Current Password') as HTMLInputElement;
+    const codeInput = screen.getByLabelText(/Enter your current 2FA code/);
+
+    fireEvent.change(codeInput, { target: { value: '654321' } });
+    expect(dialogConfirm.hasAttribute('disabled')).toBe(true);
+
+    fireEvent.change(passwordInput, { target: { value: 'secret-pass' } });
+    expect(dialogConfirm.hasAttribute('disabled')).toBe(false);
+
+    fireEvent.click(dialogConfirm);
+    await waitFor(() =>
+      expect(mocks.regenerate).toHaveBeenCalledWith('654321', 'secret-pass', undefined),
+    );
+    expect(await screen.findByText('NEW-1111')).toBeTruthy();
     await waitFor(() => expect(client.getMutationCache().getAll()).toHaveLength(0));
   });
 });

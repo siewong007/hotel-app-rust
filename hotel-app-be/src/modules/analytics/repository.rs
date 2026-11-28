@@ -360,7 +360,7 @@ pub async fn personalized_report(
             SELECT COUNT(DISTINCT b.room_id)
             FROM bookings b
             INNER JOIN guests g ON b.guest_id = g.id
-            WHERE b.status NOT IN ('voided')
+            WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')
               AND b.check_in_date <= CURRENT_DATE
               AND b.check_out_date > CURRENT_DATE
             "#,
@@ -392,7 +392,7 @@ pub async fn personalized_report(
                 r#"
                 SELECT COUNT(*)::BIGINT as total_bookings, COALESCE(SUM(total_amount), 0) as total_revenue
                 FROM bookings
-                WHERE status NOT IN ('voided')
+                WHERE status NOT IN ('voided', 'comp_void', 'no_show')
                   AND check_in_date >= $1
                 "#,
             )
@@ -405,7 +405,7 @@ pub async fn personalized_report(
                 SELECT COUNT(*)::BIGINT as total_bookings, COALESCE(SUM(b.total_amount), 0) as total_revenue
                 FROM bookings b
                 INNER JOIN guests g ON b.guest_id = g.id
-                WHERE b.status NOT IN ('voided')
+                WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')
                   AND b.check_in_date >= $1
                   AND (
                       b.created_by = $2
@@ -443,7 +443,7 @@ pub async fn personalized_report(
             INNER JOIN guests g ON b.guest_id = g.id
             INNER JOIN rooms r ON b.room_id = r.id
             LEFT JOIN room_types rt ON r.room_type_id = rt.id
-            WHERE b.status NOT IN ('voided')
+            WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')
               AND b.check_in_date >= $1
             ORDER BY b.created_at DESC
             LIMIT 5
@@ -468,7 +468,7 @@ pub async fn personalized_report(
             INNER JOIN guests g ON b.guest_id = g.id
             INNER JOIN rooms r ON b.room_id = r.id
             LEFT JOIN room_types rt ON r.room_type_id = rt.id
-            WHERE b.status NOT IN ('voided')
+            WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')
               AND b.check_in_date >= $1
               AND (
                   b.created_by = $2
@@ -556,6 +556,11 @@ pub async fn generate_report(
     if end_date < start_date {
         return Err(ApiError::BadRequest(
             "end_date cannot be before start_date".to_string(),
+        ));
+    }
+    if (end_date - start_date).num_days() > 366 {
+        return Err(ApiError::BadRequest(
+            "Date range cannot exceed 366 days".to_string(),
         ));
     }
 
@@ -728,9 +733,14 @@ async fn generate_journal_by_type(
         let room: String = row.get("room");
         let date: NaiveDate = row.get("date");
 
+        let date_rfc3339 = date
+            .and_time(chrono::NaiveTime::from_hms_opt(8, 0, 0).unwrap_or(chrono::NaiveTime::MIN))
+            .and_utc()
+            .to_rfc3339();
+
         // Debit entry (Room Charge)
         transactions.push(serde_json::json!({
-            "date": date.and_hms_opt(8, 0, 0).unwrap().and_utc().to_rfc3339(),
+            "date": date_rfc3339,
             "folio": folio.clone().unwrap_or_default(),
             "account_code": "100",
             "description": "[Room Charge]",
@@ -743,7 +753,7 @@ async fn generate_journal_by_type(
         // Credit entry (Service Tax)
         let service_tax = amount * tax_rate;
         transactions.push(serde_json::json!({
-            "date": date.and_hms_opt(8, 0, 0).unwrap().and_utc().to_rfc3339(),
+            "date": date_rfc3339,
             "folio": folio.unwrap_or_default(),
             "account_code": "105",
             "description": "[Service Tax]",
@@ -1555,7 +1565,7 @@ async fn generate_daily_operations_report(
         r#"
         SELECT COUNT(DISTINCT room_id)::bigint FROM bookings
         WHERE check_in_date <= $1 AND check_out_date > $1
-        AND status NOT IN ('voided')
+        AND status NOT IN ('voided', 'comp_void', 'no_show')
         "#,
     )
     .bind(date)
@@ -1797,7 +1807,7 @@ async fn generate_revenue_report(
         r#"
         SELECT SUM(total_amount) AS total_revenue FROM bookings
         WHERE check_in_date >= $1 AND check_in_date <= $2
-        AND status NOT IN ('voided')
+        AND status NOT IN ('voided', 'comp_void', 'no_show')
         "#,
     )
     .bind(start_date)
@@ -1817,7 +1827,7 @@ async fn generate_revenue_report(
         JOIN rooms r ON b.room_id = r.id
         JOIN room_types rt ON r.room_type_id = rt.id
         WHERE b.check_in_date >= $1 AND b.check_in_date <= $2
-        AND b.status NOT IN ('voided')
+        AND b.status NOT IN ('voided', 'comp_void', 'no_show')
         GROUP BY rt.name
         ORDER BY SUM(b.total_amount) DESC
         "#,
@@ -1834,7 +1844,7 @@ async fn generate_revenue_report(
         SELECT source, COUNT(*) AS bookings, SUM(total_amount) AS revenue
         FROM bookings
         WHERE check_in_date >= $1 AND check_in_date <= $2
-        AND status NOT IN ('voided')
+        AND status NOT IN ('voided', 'comp_void', 'no_show')
         GROUP BY source
         ORDER BY SUM(total_amount) DESC
         "#,
@@ -1851,7 +1861,7 @@ async fn generate_revenue_report(
         SELECT payment_status, COUNT(*) AS bookings, SUM(total_amount) AS revenue
         FROM bookings
         WHERE check_in_date >= $1 AND check_in_date <= $2
-        AND status NOT IN ('voided')
+        AND status NOT IN ('voided', 'comp_void', 'no_show')
         GROUP BY payment_status
         ORDER BY SUM(total_amount) DESC
         "#,
@@ -1868,7 +1878,7 @@ async fn generate_revenue_report(
         SELECT check_in_date, COUNT(*) AS bookings, SUM(total_amount) AS revenue
         FROM bookings
         WHERE check_in_date >= $1 AND check_in_date <= $2
-        AND status NOT IN ('voided')
+        AND status NOT IN ('voided', 'comp_void', 'no_show')
         GROUP BY check_in_date
         ORDER BY check_in_date
         "#,
@@ -1962,7 +1972,7 @@ async fn generate_payment_status_report(
             FROM bookings b
             {joins}
             WHERE b.check_in_date >= $1 AND b.check_in_date <= $2
-              AND b.status NOT IN ('voided')
+              AND b.status NOT IN ('voided', 'comp_void', 'no_show')
         )
         SELECT payment_status,
                COUNT(*) AS bookings,
@@ -2026,7 +2036,7 @@ async fn generate_payment_status_report(
             LEFT JOIN bk_charge ON bk_charge.booking_id = b.id
             LEFT JOIN bk_pay ON bk_pay.booking_id = b.id
             WHERE b.check_out_date < CURRENT_DATE
-              AND b.status NOT IN ('voided')
+              AND b.status NOT IN ('voided', 'comp_void', 'no_show')
               AND ({status_sql}) IN ('unpaid', 'unpaid_deposit', 'partial')
             ORDER BY b.check_out_date DESC
             LIMIT 50
@@ -2276,7 +2286,7 @@ async fn generate_guest_statistics_report(
         SELECT AVG(check_out_date - check_in_date)::float
         FROM bookings
         WHERE check_in_date >= $1 AND check_in_date <= $2
-        AND status NOT IN ('voided')
+        AND status NOT IN ('voided', 'comp_void', 'no_show')
         "#,
     )
     .bind(start_date)
@@ -2292,7 +2302,7 @@ async fn generate_guest_statistics_report(
         FROM bookings b
         JOIN guests g ON b.guest_id = g.id
         WHERE b.check_in_date >= $1 AND b.check_in_date <= $2
-        AND b.status NOT IN ('voided')
+        AND b.status NOT IN ('voided', 'comp_void', 'no_show')
         AND g.nationality IS NOT NULL
         GROUP BY g.nationality
         ORDER BY COUNT(*) DESC
@@ -2322,7 +2332,7 @@ async fn generate_guest_statistics_report(
         FROM bookings b
         JOIN guests g ON b.guest_id = g.id
         WHERE b.check_in_date >= $1 AND b.check_in_date <= $2
-        AND b.status NOT IN ('voided')
+        AND b.status NOT IN ('voided', 'comp_void', 'no_show')
         GROUP BY g.id, g.nick_name
         ORDER BY COUNT(*) DESC
         LIMIT 10
@@ -2379,7 +2389,7 @@ async fn generate_room_performance_report(
         JOIN rooms r ON b.room_id = r.id
         JOIN room_types rt ON r.room_type_id = rt.id
         WHERE b.check_in_date >= $1 AND b.check_in_date <= $2
-        AND b.status NOT IN ('voided')
+        AND b.status NOT IN ('voided', 'comp_void', 'no_show')
         GROUP BY r.room_number, rt.name
         ORDER BY SUM(b.total_amount) DESC
         "#,
@@ -2399,7 +2409,7 @@ async fn generate_room_performance_report(
         JOIN room_types rt ON r.room_type_id = rt.id
         LEFT JOIN bookings b ON b.room_id = r.id
             AND b.check_in_date >= $1 AND b.check_in_date <= $2
-            AND b.status NOT IN ('voided')
+            AND b.status NOT IN ('voided', 'comp_void', 'no_show')
         WHERE r.is_active = true
         GROUP BY rt.name
         ORDER BY SUM(b.total_amount) DESC NULLS LAST
@@ -2419,7 +2429,7 @@ async fn generate_room_performance_report(
         JOIN room_types rt ON r.room_type_id = rt.id
         LEFT JOIN bookings b ON b.room_id = r.id
             AND b.check_in_date >= $1 AND b.check_in_date <= $2
-            AND b.status NOT IN ('voided')
+            AND b.status NOT IN ('voided', 'comp_void', 'no_show')
         WHERE r.is_active = true
         GROUP BY r.room_number, rt.name
         HAVING COUNT(b.id) < 2
@@ -2496,6 +2506,7 @@ async fn generate_company_ledger_statement(
             WHERE status NOT IN ('void')
             GROUP BY company_name
             ORDER BY company_name
+            LIMIT 1000
             "#
         )
         .fetch_all(pool)
@@ -2585,11 +2596,18 @@ async fn generate_company_ledger_statement(
             b.check_out_date
         FROM customer_ledgers
         LEFT JOIN bookings b ON b.id = customer_ledgers.booking_id
-        WHERE customer_ledgers.company_name = $1 AND customer_ledgers.status NOT IN ('void')
+        WHERE customer_ledgers.company_name = $1
+          AND customer_ledgers.status NOT IN ('void')
+          AND COALESCE(
+              customer_ledgers.invoice_date,
+              (customer_ledgers.created_at AT TIME ZONE current_setting('TimeZone'))::date
+          ) <= $2
         ORDER BY customer_ledgers.created_at DESC
+        LIMIT 5000
         "#,
     )
     .bind(company)
+    .bind(end_date)
     .fetch_all(pool)
     .await
     .map_err(|e| ApiError::Database(e.to_string()))?;

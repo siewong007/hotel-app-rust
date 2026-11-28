@@ -50,7 +50,7 @@ WITH inventory AS (
         SELECT string_agg(option, ',' ORDER BY option COLLATE "C") AS options
         FROM unnest(relation.reloptions) AS option_row(option)
     ) AS relation_option_row ON true
-    WHERE schema_row.nspname = 'public'
+    WHERE schema_row.nspname IN ('public', 'app')
       AND relation.relkind IN ('r', 'p', 'v')
 
     UNION ALL
@@ -85,7 +85,7 @@ WITH inventory AS (
     LEFT JOIN pg_attrdef AS default_row
         ON default_row.adrelid = attribute_row.attrelid
        AND default_row.adnum = attribute_row.attnum
-    WHERE schema_row.nspname = 'public'
+    WHERE schema_row.nspname IN ('public', 'app')
       AND relation.relkind IN ('r', 'p', 'v')
       AND attribute_row.attnum > 0
       AND NOT attribute_row.attisdropped
@@ -99,8 +99,8 @@ WITH inventory AS (
     FROM pg_constraint AS constraint_row
     JOIN pg_class AS relation ON relation.oid = constraint_row.conrelid
     JOIN pg_namespace AS schema_row ON schema_row.oid = relation.relnamespace
-    WHERE schema_row.nspname = 'public'
-      AND constraint_row.contype IN ('p', 'u', 'f', 'c')
+    WHERE schema_row.nspname IN ('public', 'app')
+      AND constraint_row.contype IN ('p', 'u', 'f', 'c', 'x')
 
     UNION ALL
 
@@ -112,7 +112,19 @@ WITH inventory AS (
     JOIN pg_class AS index_relation ON index_relation.oid = index_row.indexrelid
     JOIN pg_class AS table_relation ON table_relation.oid = index_row.indrelid
     JOIN pg_namespace AS schema_row ON schema_row.oid = table_relation.relnamespace
-    WHERE schema_row.nspname = 'public'
+    WHERE schema_row.nspname IN ('public', 'app')
+
+    UNION ALL
+
+    SELECT
+        'trigger',
+        format('%I.%I.%I', schema_row.nspname, relation.relname, trigger_row.tgname),
+        pg_get_triggerdef(trigger_row.oid, false) || ';enabled=' || trigger_row.tgenabled::text
+    FROM pg_trigger AS trigger_row
+    JOIN pg_class AS relation ON relation.oid = trigger_row.tgrelid
+    JOIN pg_namespace AS schema_row ON schema_row.oid = relation.relnamespace
+    WHERE schema_row.nspname IN ('public', 'app')
+      AND NOT trigger_row.tgisinternal
 
     UNION ALL
 
@@ -127,7 +139,7 @@ WITH inventory AS (
         pg_get_functiondef(function_row.oid)
     FROM pg_proc AS function_row
     JOIN pg_namespace AS schema_row ON schema_row.oid = function_row.pronamespace
-    WHERE schema_row.nspname = 'public'
+    WHERE schema_row.nspname IN ('public', 'app')
       AND function_row.prokind IN ('f', 'w')
 )
 SELECT

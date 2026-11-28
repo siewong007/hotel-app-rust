@@ -250,10 +250,14 @@ export class AuthService {
 
   static async regenerateBackupCodes(
     code: string,
+    password?: string,
     options?: ApiRequestOptions
   ): Promise<{ backup_codes: string[] }> {
     return await api
-      .post('auth/2fa/regenerate-backup-codes', { json: { code }, ...apiRequestOptions(options) })
+      .post('auth/2fa/regenerate-backup-codes', {
+        json: { code, ...(password ? { password } : {}) },
+        ...apiRequestOptions(options),
+      })
       .json();
   }
 }

@@ -7,13 +7,58 @@ pub mod commands;
 pub mod logging;
 pub mod postgres;
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, Manager};
+
+static INSTANCE_LOCK: OnceLock<std::fs::File> = OnceLock::new();
+
+fn acquire_instance_lock() {
+    let data_dir = get_data_directory();
+    if let Err(e) = std::fs::create_dir_all(&data_dir) {
+        log::error!(
+            "Failed to prepare instance lock directory {:?}: {}",
+            data_dir,
+            e
+        );
+        return;
+    }
+    let lock_path = data_dir.join(".desktop.lock");
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+    {
+        Ok(file) => file,
+        Err(e) => {
+            log::error!("Failed to open instance lock {:?}: {}", lock_path, e);
+            return;
+        }
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = INSTANCE_LOCK.set(file);
+        }
+        Err(std::fs::TryLockError::WouldBlock) => {
+            log::warn!(
+                "Another Hotel Management Desktop instance is already running (lock: {:?}); exiting.",
+                lock_path
+            );
+            std::process::exit(0);
+        }
+        Err(e) => {
+            log::error!("Failed to acquire instance lock {:?}: {}", lock_path, e);
+        }
+    }
+}
 
 /// Initialize and run the Tauri application
 pub fn run() {
     logging::init_logging();
     log::info!("Starting Hotel Management Desktop Application");
+    acquire_instance_lock();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())

@@ -184,7 +184,7 @@ impl BookingGroupRepository {
         let statuses: Vec<String> = sqlx::query_scalar(
             r#"
             SELECT COALESCE(payment_status, 'unpaid') FROM bookings
-            WHERE booking_group_id = $1 AND status <> 'voided'
+            WHERE booking_group_id = $1 AND status NOT IN ('voided', 'comp_void')
             ORDER BY id
             "#,
         )
@@ -221,7 +221,7 @@ impl BookingGroupRepository {
                        COALESCE(SUM(total_amount), 0) AS total_amount,
                        MIN(check_in_date) AS check_in_date,
                        MAX(check_out_date) AS check_out_date
-                FROM bookings WHERE booking_group_id = $1 AND status <> 'voided'
+                FROM bookings WHERE booking_group_id = $1 AND status NOT IN ('voided', 'comp_void')
             ) s
             WHERE g.id = $1
             RETURNING {}

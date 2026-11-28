@@ -2700,7 +2700,14 @@ async fn randomize_seed_passwords(app_handle: &AppHandle) -> Result<(), Postgres
         per_account.insert(username.clone(), password);
     }
     sql_updates.push_str("COMMIT;\n");
-    run_psql_scalar_sql(app_handle, "psql randomize seed passwords", &sql_updates).await?;
+    run_psql_stdin_sql_in_database(
+        app_handle,
+        POSTGRES_DB,
+        "psql randomize seed passwords",
+        &sql_updates,
+        None,
+    )
+    .await?;
 
     let account_lines = per_account
         .iter()
@@ -2806,8 +2813,14 @@ SELECT COUNT(*) FROM updated;
         }
     };
 
-    let output =
-        run_psql_scalar_sql(app_handle, "psql repair bootstrap password hashes", &sql).await?;
+    let output = run_psql_stdin_sql_in_database(
+        app_handle,
+        POSTGRES_DB,
+        "psql repair bootstrap password hashes",
+        &sql,
+        None,
+    )
+    .await?;
     let updated_count = trimmed_lossy(&output.stdout);
 
     if updated_count != "0" && updated_count != "<empty>" {

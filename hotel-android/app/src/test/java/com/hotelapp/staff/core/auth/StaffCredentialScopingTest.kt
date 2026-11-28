@@ -31,10 +31,24 @@ class StaffCredentialScopingTest {
     }
 
     @Test
-    fun `extractUsernameForOrigin allows legacy unscoped credential IDs`() {
-        val extracted = StaffCredentialHelper.extractUsernameForOrigin("alice", "https://hotel-b.example.com")
+    fun `extractUsernameForOrigin allows legacy unscoped credential IDs on default server origin`() {
+        val extracted = StaffCredentialHelper.extractUsernameForOrigin(
+            rawId = "alice",
+            expectedServerOrigin = "HTTPS://DEFAULT.HOTEL.EXAMPLE.COM:443/",
+            defaultServerOrigin = "https://default.hotel.example.com",
+        )
         assertTrue(extracted.isSuccess)
         assertEquals("alice", extracted.getOrNull())
+    }
+
+    @Test
+    fun `extractUsernameForOrigin rejects legacy unscoped credential IDs on custom server origin`() {
+        val extracted = StaffCredentialHelper.extractUsernameForOrigin(
+            rawId = "alice",
+            expectedServerOrigin = "https://hotel-b.example.com",
+            defaultServerOrigin = "https://default.hotel.example.com",
+        )
+        assertTrue(extracted.isFailure)
     }
 
     @Test

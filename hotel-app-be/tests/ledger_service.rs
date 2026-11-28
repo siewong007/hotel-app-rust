@@ -32,6 +32,8 @@
 //! constraint) -- a stale doc anchor, not exercised by these tests since
 //! they don't call `void_ledger` itself.
 
+#![allow(clippy::unwrap_used)]
+
 fn pg_serial_lock() -> std::sync::Arc<tokio::sync::Mutex<()>> {
     static LOCK: std::sync::OnceLock<std::sync::Arc<tokio::sync::Mutex<()>>> =
         std::sync::OnceLock::new();

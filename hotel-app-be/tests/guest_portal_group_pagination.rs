@@ -1,6 +1,9 @@
 //! "My bookings" pages by unit (a multi-room booking or a single booking), so
 //! a group's rooms are never split across pages.
 //! Opt-in through `DATABASE_URL`; rows are hard-deleted afterwards.
+
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::modules::guest_portal::session_repository::GuestPortalSessionRepository;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 

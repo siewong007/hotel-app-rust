@@ -5,6 +5,8 @@
 //! portal booking insert can only be proven by executing them against a real
 //! database. Opt-in through `DATABASE_URL`, matching the other PostgreSQL tests.
 
+#![allow(clippy::unwrap_used)]
+
 mod postgres_tests {
     use chrono::NaiveDate;
     use hotel_app_be::modules::guest_booking::models::BookingInsert;

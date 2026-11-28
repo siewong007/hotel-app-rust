@@ -519,9 +519,13 @@ pub async fn list_admin_applications(
     user_agent: Option<String>,
 ) -> Result<EkycAdminListResponse, ApiError> {
     check_permission(pool, actor_id, "ekyc:read").await?;
-    let page = params.page.unwrap_or(1).max(1);
+    let can_reveal_sensitive =
+        AuthService::check_permission(pool, actor_id, "ekyc:reveal_sensitive")
+            .await
+            .unwrap_or(false);
+    let page = params.page.unwrap_or(1).clamp(1, 100_000);
     let page_size = params.page_size.unwrap_or(25).clamp(1, 100);
-    let offset = (page - 1) * page_size;
+    let offset = (page - 1).saturating_mul(page_size);
     let sort_column = validation::sort_column(params.sort_by.as_deref());
     let sort_direction = validation::sort_direction(params.sort_order.as_deref());
 
@@ -532,6 +536,7 @@ pub async fn list_admin_applications(
         sort_direction,
         page_size,
         offset,
+        can_reveal_sensitive,
     )
     .await?;
     let metrics = admin_dashboard(pool).await?;
@@ -613,7 +618,7 @@ pub async fn list_ekyc(pool: &DbPool) -> Result<Vec<EkycApplicationSummary>, Api
         page_size: Some(100),
     };
     let (_total, rows) =
-        EkycRepository::list_admin(pool, &params, "e.submitted_at", "DESC", 100, 0).await?;
+        EkycRepository::list_admin(pool, &params, "e.submitted_at", "DESC", 100, 0, false).await?;
     Ok(rows.into_iter().map(summary_from_row).collect())
 }
 
@@ -946,8 +951,20 @@ pub async fn export_admin_applications_csv(
     user_agent: Option<String>,
 ) -> Result<String, ApiError> {
     check_permission(pool, actor_id, "ekyc:export").await?;
-    let (_total, rows) =
-        EkycRepository::list_admin(pool, &params, "e.submitted_at", "DESC", 10_000, 0).await?;
+    let can_reveal_sensitive =
+        AuthService::check_permission(pool, actor_id, "ekyc:reveal_sensitive")
+            .await
+            .unwrap_or(false);
+    let (_total, rows) = EkycRepository::list_admin(
+        pool,
+        &params,
+        "e.submitted_at",
+        "DESC",
+        10_000,
+        0,
+        can_reveal_sensitive,
+    )
+    .await?;
     EkycRepository::insert_access_event(
         pool,
         None,
@@ -1141,8 +1158,8 @@ async fn detail_from_record(
         device_fingerprint: record.device_fingerprint,
         geolocation: record.geolocation,
         submission_metadata: record.submission_metadata,
-        ocr_data: record.ocr_data,
-        user_entered_data: record.user_entered_data,
+        ocr_data: mask_ekyc_json_value(record.ocr_data),
+        user_entered_data: mask_ekyc_json_value(record.user_entered_data),
         provider_raw_response,
         provider_raw_response_available,
         verification_notes: record.verification_notes,
@@ -1159,4 +1176,107 @@ async fn detail_from_record(
         history,
         notes,
     })
+}
+
+fn mask_ekyc_json_value(value: Option<serde_json::Value>) -> Option<serde_json::Value> {
+    value.map(mask_ekyc_json_inner)
+}
+
+fn mask_ekyc_json_inner(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let masked = map
+                .into_iter()
+                .map(|(k, v)| {
+                    let lower = k.to_ascii_lowercase();
+                    let next_v = match v {
+                        serde_json::Value::String(_)
+                            if matches!(lower.as_str(), "date_of_birth" | "dob" | "birth_date") =>
+                        {
+                            serde_json::Value::String("****-**-**".to_string())
+                        }
+                        serde_json::Value::String(ref s)
+                            if matches!(lower.as_str(), "email" | "email_address") =>
+                        {
+                            serde_json::Value::String(validation::mask_email(s))
+                        }
+                        serde_json::Value::String(ref s)
+                            if matches!(
+                                lower.as_str(),
+                                "phone" | "phone_number" | "mobile" | "alt_phone"
+                            ) =>
+                        {
+                            serde_json::Value::String(validation::mask_phone(s))
+                        }
+                        serde_json::Value::String(ref s)
+                            if matches!(
+                                lower.as_str(),
+                                "current_address"
+                                    | "address"
+                                    | "residential_address"
+                                    | "address_line_1"
+                            ) =>
+                        {
+                            serde_json::Value::String(validation::mask_address(s))
+                        }
+                        serde_json::Value::String(ref s)
+                            if matches!(
+                                lower.as_str(),
+                                "id_number"
+                                    | "ic_number"
+                                    | "passport_number"
+                                    | "document_number"
+                                    | "national_id"
+                            ) =>
+                        {
+                            serde_json::Value::String(validation::mask_identifier(s))
+                        }
+                        other => mask_ekyc_json_inner(other),
+                    };
+                    (k, next_v)
+                })
+                .collect();
+            serde_json::Value::Object(masked)
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(mask_ekyc_json_inner).collect())
+        }
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod mask_tests {
+    use super::mask_ekyc_json_value;
+    use serde_json::json;
+
+    #[test]
+    fn masks_sensitive_ocr_and_user_entered_fields_recursively() {
+        let masked = mask_ekyc_json_value(Some(json!({
+            "full_name": "Alice Tan",
+            "date_of_birth": "1992-05-14",
+            "email": "alice.tan@example.com",
+            "phone": "+60123456789",
+            "current_address": "12 Jalan Bukit Bintang",
+            "id_number": "920514145522",
+            "nested": {
+                "passport_number": "A9876543",
+                "birth_date": "1992-05-14",
+                "alt_phone": "+60198887777"
+            },
+            "confidence": 0.98
+        })))
+        .expect("masked JSON must remain present");
+
+        assert_eq!(masked["full_name"], "Alice Tan");
+        assert_eq!(masked["confidence"], 0.98);
+        assert_eq!(masked["date_of_birth"], "****-**-**");
+        assert_ne!(masked["email"], "alice.tan@example.com");
+        assert_ne!(masked["phone"], "+60123456789");
+        assert_ne!(masked["current_address"], "12 Jalan Bukit Bintang");
+        assert_ne!(masked["id_number"], "920514145522");
+        assert_eq!(masked["nested"]["birth_date"], "****-**-**");
+        assert_ne!(masked["nested"]["passport_number"], "A9876543");
+        assert_ne!(masked["nested"]["alt_phone"], "+60198887777");
+    }
 }

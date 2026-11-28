@@ -127,17 +127,26 @@ pub async fn release_room_share_tx(
     let capped_percentage = kind
         .as_ref()
         .is_some_and(|k| k.discount_type == "percentage" && k.max_discount_amount.is_some());
+    let uncapped_percentage = kind
+        .as_ref()
+        .is_some_and(|k| k.discount_type == "percentage" && k.max_discount_amount.is_none());
     let fixed = kind
         .as_ref()
         .is_some_and(|k| k.discount_type != "percentage");
-    if share <= Decimal::ZERO || status == "voided" || (!fixed && !capped_percentage) {
+    if share <= Decimal::ZERO
+        || status == "voided"
+        || (!fixed && !capped_percentage && !uncapped_percentage)
+    {
         return Ok(ShareRelease::Nothing);
     }
     if share_is_frozen(&status, &payment_status, has_payment) {
+        if uncapped_percentage {
+            return Ok(ShareRelease::Nothing);
+        }
         audit_tx(tx, actor_user_id, group_id, booking_id, share, &[], share).await?;
         return Ok(ShareRelease::Dropped { share });
     }
-    let kind = kind.expect("fixed or capped percentage requires voucher kind");
+    let kind = kind.expect("fixed or percentage voucher requires voucher kind");
     let remaining = load_remaining_rooms_tx(
         tx,
         group_id,
@@ -167,14 +176,12 @@ pub async fn release_room_share_tx(
             .map_err(ApiError::from)?;
         shift_allocations_tx(tx, booking_id, -share).await?;
         let mut moves = Vec::new();
-        if capped_percentage {
-            for room in &remaining {
-                if !room.frozen && room.old_share > Decimal::ZERO {
-                    let delta = -room.old_share;
-                    adjust_room_voucher_share_tx(tx, room.id, delta).await?;
-                    shift_allocations_tx(tx, room.id, delta).await?;
-                    moves.push((room.id, delta));
-                }
+        for room in &remaining {
+            if !room.frozen && room.old_share > Decimal::ZERO {
+                let delta = -room.old_share;
+                adjust_room_voucher_share_tx(tx, room.id, delta).await?;
+                shift_allocations_tx(tx, room.id, delta).await?;
+                moves.push((room.id, delta));
             }
         }
         audit_tx(
@@ -188,6 +195,10 @@ pub async fn release_room_share_tx(
         )
         .await?;
         return Ok(ShareRelease::Dropped { share });
+    }
+
+    if uncapped_percentage {
+        return Ok(ShareRelease::Nothing);
     }
 
     if capped_percentage {
@@ -551,6 +562,16 @@ pub async fn return_unpaid_single_room_voucher_tx(
     booking_id: i64,
     reason: &str,
 ) -> Result<bool, ApiError> {
+    let in_group: bool =
+        sqlx::query_scalar("SELECT booking_group_id IS NOT NULL FROM bookings WHERE id = $1")
+            .bind(booking_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(ApiError::from)?
+            .unwrap_or(false);
+    if in_group {
+        return Ok(false);
+    }
     let paid: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM payments p WHERE p.booking_id = $1 AND p.status = 'completed' \
          AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage'))",
@@ -562,11 +583,11 @@ pub async fn return_unpaid_single_room_voucher_tx(
     if paid {
         return Ok(false);
     }
-    let voucher_ids: Vec<i64> = sqlx::query_scalar(
+    let reversed_rows: Vec<(i64, Decimal)> = sqlx::query_as(
         "UPDATE voucher_redemptions SET status = 'reversed', reversed_at = CURRENT_TIMESTAMP, \
          reversal_reason = $2, updated_at = CURRENT_TIMESTAMP \
          WHERE booking_id = $1 AND status = 'applied' \
-         RETURNING voucher_id",
+         RETURNING voucher_id, COALESCE(discount_amount, 0)",
     )
     .bind(booking_id)
     .bind(reason)
@@ -574,7 +595,9 @@ pub async fn return_unpaid_single_room_voucher_tx(
     .await
     .map_err(ApiError::from)?;
     let mut restored_any = false;
-    for voucher_id in voucher_ids {
+    let mut total_reversed = Decimal::ZERO;
+    for (voucher_id, discount_amount) in reversed_rows {
+        total_reversed += discount_amount;
         let restored = sqlx::query(
             "UPDATE vouchers SET status = 'available', redeemed_at = NULL, updated_at = CURRENT_TIMESTAMP \
              WHERE id = $1 AND status = 'redeemed' \
@@ -588,6 +611,24 @@ pub async fn return_unpaid_single_room_voucher_tx(
         if restored > 0 {
             restored_any = true;
         }
+    }
+    if total_reversed > Decimal::ZERO {
+        sqlx::query("SELECT id FROM bookings WHERE id = $1 FOR UPDATE")
+            .bind(booking_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(ApiError::from)?;
+        sqlx::query(
+            "UPDATE bookings SET total_amount = total_amount + $2, \
+             discount_amount = GREATEST(COALESCE(discount_amount, 0) - $2, 0), \
+             updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+        )
+        .bind(booking_id)
+        .bind(total_reversed)
+        .execute(&mut **tx)
+        .await
+        .map_err(ApiError::from)?;
+        shift_allocations_tx(tx, booking_id, -total_reversed).await?;
     }
     Ok(restored_any)
 }

@@ -10,6 +10,8 @@
 //! PostgreSQL database, skipping when `DATABASE_URL` is unset. Fixtures use
 //! the fixed `928_xxx` block.
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::AuthService;
 use hotel_app_be::models::LoginRequest;
 use hotel_app_be::modules::auth::repository::AuthRepository;

@@ -50,6 +50,11 @@ struct RawCondition {
     value: Option<JsonValue>,
 }
 
+const MAX_GROUPS: usize = 10;
+const MAX_CONDITIONS_PER_GROUP: usize = 20;
+const MAX_TOTAL_CONDITIONS: usize = 50;
+const MAX_IN_VALUES: usize = 100;
+
 fn invalid(message: &str) -> ApiError {
     ApiError::BadRequest(message.to_string())
 }
@@ -60,8 +65,28 @@ pub fn parse_rules(rules: &JsonValue) -> Result<(), ApiError> {
     if parsed.groups.is_empty() {
         return Err(invalid("Segment needs at least one rule group"));
     }
+    if parsed.groups.len() > MAX_GROUPS {
+        return Err(invalid(&format!(
+            "Segment cannot have more than {MAX_GROUPS} rule groups"
+        )));
+    }
     if parsed.groups.iter().any(|g| g.conditions.is_empty()) {
         return Err(invalid("Rule groups need at least one condition"));
+    }
+    if parsed
+        .groups
+        .iter()
+        .any(|g| g.conditions.len() > MAX_CONDITIONS_PER_GROUP)
+    {
+        return Err(invalid(&format!(
+            "Each rule group can have at most {MAX_CONDITIONS_PER_GROUP} conditions"
+        )));
+    }
+    let total_conditions: usize = parsed.groups.iter().map(|g| g.conditions.len()).sum();
+    if total_conditions > MAX_TOTAL_CONDITIONS {
+        return Err(invalid(&format!(
+            "Segment cannot have more than {MAX_TOTAL_CONDITIONS} conditions total"
+        )));
     }
     Ok(())
 }
@@ -198,6 +223,11 @@ fn text_list(value: &Option<JsonValue>, field: &str) -> Result<Vec<String>, ApiE
         .as_ref()
         .and_then(JsonValue::as_array)
         .ok_or_else(|| invalid(&format!("Field {field} needs a non-empty string array")))?;
+    if items.len() > MAX_IN_VALUES {
+        return Err(invalid(&format!(
+            "Field {field} list can contain at most {MAX_IN_VALUES} items"
+        )));
+    }
     let mut out = Vec::with_capacity(items.len());
     for item in items {
         out.push(
@@ -220,6 +250,11 @@ fn int_list(value: &Option<JsonValue>, field: &str) -> Result<Vec<i64>, ApiError
         .as_ref()
         .and_then(JsonValue::as_array)
         .ok_or_else(|| invalid(&format!("Field {field} needs a non-empty integer array")))?;
+    if items.len() > MAX_IN_VALUES {
+        return Err(invalid(&format!(
+            "Field {field} list can contain at most {MAX_IN_VALUES} items"
+        )));
+    }
     let mut out = Vec::with_capacity(items.len());
     for item in items {
         out.push(

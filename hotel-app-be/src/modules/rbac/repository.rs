@@ -589,6 +589,63 @@ impl RbacRepository {
             .map_err(|e| ApiError::Database(e.to_string()))
     }
 
+    /// Effective active non-expired role ids paired with the target's grant
+    /// horizon: `None` if any active direct or team grant is permanent
+    /// (`expires_at IS NULL`) or no active roles exist, or `Some(max_expires_at)`
+    /// when every active grant carries a finite expiry.
+    pub async fn effective_role_horizon(
+        pool: &DbPool,
+        user_id: i64,
+    ) -> Result<(Vec<i64>, Option<chrono::DateTime<chrono::Utc>>), ApiError> {
+        let query = "\
+            SELECT ur.role_id, ur.expires_at \
+            FROM user_roles ur \
+            WHERE ur.user_id = $1 \
+              AND (ur.expires_at IS NULL OR ur.expires_at > CURRENT_TIMESTAMP) \
+            UNION ALL \
+            SELECT tr.role_id, tm.expires_at \
+            FROM team_roles tr \
+            INNER JOIN team_members tm ON tm.team_id = tr.team_id \
+            INNER JOIN teams t ON t.id = tm.team_id \
+            WHERE tm.user_id = $1 \
+              AND t.is_active \
+              AND t.deleted_at IS NULL \
+              AND (tm.expires_at IS NULL OR tm.expires_at > CURRENT_TIMESTAMP)";
+
+        let rows: Vec<(i64, Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as(query)
+            .bind(user_id)
+            .fetch_all(pool)
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?;
+
+        let mut role_ids = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut has_permanent = false;
+        let mut max_expires: Option<chrono::DateTime<chrono::Utc>> = None;
+
+        for (role_id, expires_at) in rows {
+            if seen.insert(role_id) {
+                role_ids.push(role_id);
+            }
+            match expires_at {
+                None => has_permanent = true,
+                Some(ts) => {
+                    max_expires = Some(match max_expires {
+                        Some(current) => current.max(ts),
+                        None => ts,
+                    });
+                }
+            }
+        }
+
+        let horizon = if has_permanent || role_ids.is_empty() {
+            None
+        } else {
+            max_expires
+        };
+        Ok((role_ids, horizon))
+    }
+
     /// Make `permission_ids` the role's exact permission set, writing only the
     /// difference: dropped permissions are deleted, new ones are granted by
     /// `granted_by`, and kept ones retain their original grant. (Deleting and

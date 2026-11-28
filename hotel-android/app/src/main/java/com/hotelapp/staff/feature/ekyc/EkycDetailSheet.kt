@@ -1,6 +1,5 @@
 package com.hotelapp.staff.feature.ekyc
 
-import android.graphics.BitmapFactory
 import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -53,6 +51,8 @@ import com.hotelapp.staff.core.design.FilterChipRow
 import com.hotelapp.staff.core.design.FilterOption
 import com.hotelapp.staff.core.design.HotelLogoLoader
 import com.hotelapp.staff.core.design.HotelModalSheetContainer
+import com.hotelapp.staff.core.ui.DecodedImageState
+import com.hotelapp.staff.core.ui.rememberDecodedImageBitmap
 import com.hotelapp.staff.core.design.HotelOutlinedButton
 import com.hotelapp.staff.core.design.HotelPrimaryButton
 import com.hotelapp.staff.core.design.HotelTheme
@@ -520,12 +520,19 @@ fun EkycDetailSheet(
                         }
                         documentError != null -> InlineAlertBanner(message = documentError, tone = colors.danger)
                         activeDocumentBytes != null -> {
-                            val bitmap = remember(activeDocumentKind, activeDocumentBytes) {
-                                BitmapFactory.decodeByteArray(activeDocumentBytes, 0, activeDocumentBytes.size)?.asImageBitmap()
-                            }
-                            if (bitmap != null) {
-                                Image(
-                                    bitmap = bitmap,
+                            val imageState by rememberDecodedImageBitmap(
+                                bytes = activeDocumentBytes,
+                                cacheKey = activeDocumentKind,
+                            )
+                            when (val decoded = imageState) {
+                                DecodedImageState.Loading -> Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(color = colors.primaryMain)
+                                }
+                                is DecodedImageState.Ready -> Image(
+                                    bitmap = decoded.bitmap,
                                     contentDescription = StatusFormatter.humanize(activeDocumentKind),
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier
@@ -533,8 +540,10 @@ fun EkycDetailSheet(
                                         .heightIn(max = 380.dp)
                                         .clip(RoundedCornerShape(12.dp)),
                                 )
-                            } else {
-                                InlineAlertBanner(message = "Unable to decode document image.", tone = colors.danger)
+                                DecodedImageState.Failed -> InlineAlertBanner(
+                                    message = "Unable to decode document image.",
+                                    tone = colors.danger,
+                                )
                             }
                         }
                     }

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, refreshAccessToken, trackPendingLogout, APIError, readErrorData } from '../api/client';
+import { api, clearStoredAuth as clearClientStoredAuth, refreshAccessToken, trackPendingLogout, APIError, readErrorData } from '../api/client';
 import { SKIP_API_NOTIFICATION_HEADER } from '../utils/apiNotifications';
 import { HTTPError } from 'ky';
 import { errorMessage } from '../utils';
@@ -12,7 +12,7 @@ import { disableGoogleAutoSelect } from '../features/auth/components/GoogleSignI
 import { setAccessToken, clearAccessToken } from './tokenStore';
 import { clearPortalToken } from '../features/guest-portal/api/portalTokenStore';
 import { clearBookingAccessToken } from '../features/guest-portal/api/bookingAccessTokenStore';
-import { clearCheckoutResume } from '../features/guest-portal/booking/checkoutResume';
+import { clearNotificationHistory } from '../utils/notificationStore';
 import type { RouteAccessPolicy, UserProfile } from '../types';
 import { normalizeAuthUser, type AuthUserShape } from './authUser';
 import { holdsPermission, normalizeAccessValue } from '../navigation/routeAccess';
@@ -278,17 +278,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   });
 
   const clearStoredAuth = useCallback(() => {
-    clearAccessToken();
-    clearPortalToken();
-    clearBookingAccessToken();
-    clearCheckoutResume();
-    storage.removeItem('user');
-    storage.removeItem('roles');
-    storage.removeItem('permissions');
-    storage.removeItem('routePolicies');
-    storage.removeItem('cmdRecents');
-    storage.removeItem('ekycAdminFilters');
-    storage.removeItem('helpRecentSearches');
+    clearClientStoredAuth();
   }, []);
 
   const resetAuthState = useCallback(() => {
@@ -316,7 +306,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       // browser sends it automatically. If there's no valid cookie, we're logged out.
       const refreshed = await refreshAccessToken();
       if (!refreshed) {
-        setAuthState(prev => ({ ...prev, isLoading: false }));
+        clearStoredAuth();
+        queryClient.clear();
+        resetAuthState();
         return;
       }
 
@@ -361,7 +353,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
 
     initializeAuth();
-  }, []);
+  }, [clearStoredAuth, queryClient, resetAuthState]);
 
   // Listen for unauthorized events from API interceptor
   useEffect(() => {
@@ -450,10 +442,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     // token was set by the backend as an HttpOnly cookie and is invisible here.
     setAccessToken(access_token);
 
-    // IMPORTANT: Set the token above BEFORE calling checkPasskeys so the API
-    // client can authenticate. Non-sensitive profile data is cached in storage.
-    // Command-palette results can contain internal record details and must
-    // never carry over from the previously signed-in account.
+    // Clear any prior user's portal/booking tokens and notifications so a
+    // different account signing in on a shared tab cannot inherit stale state.
+    clearPortalToken();
+    clearBookingAccessToken();
+    clearNotificationHistory();
     storage.removeItem('cmdRecents');
     storage.removeItem('ekycAdminFilters');
     storage.removeItem('helpRecentSearches');

@@ -10,6 +10,7 @@ import androidx.credentials.PasswordCredential
 import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.hotelapp.staff.BuildConfig
 import com.hotelapp.staff.data.dto.PasskeyAllowCredentialDto
 import com.hotelapp.staff.data.dto.PasskeyLoginFinishRequestDto
 import com.hotelapp.staff.data.dto.PasskeySecondFactorFinishRequestDto
@@ -211,10 +212,26 @@ class StaffCredentialHelper(context: Context) {
             return "$normalizedOrigin|$cleanUser"
         }
 
-        fun extractUsernameForOrigin(rawId: String, expectedServerOrigin: String): Result<String> {
+        fun extractUsernameForOrigin(
+            rawId: String,
+            expectedServerOrigin: String,
+            defaultServerOrigin: String = BuildConfig.DEFAULT_SERVER_URL,
+        ): Result<String> {
             val trimmed = rawId.trim()
             val separatorIndex = trimmed.lastIndexOf('|')
             if (separatorIndex < 0) {
+                val expectedOrigin = SessionManager.normalizeOrigin(expectedServerOrigin.trim())
+                val defaultOrigin = SessionManager.normalizeOrigin(defaultServerOrigin.trim())
+                if (
+                    expectedOrigin == null ||
+                    defaultOrigin == null ||
+                    expectedOrigin != defaultOrigin ||
+                    trimmed.isEmpty()
+                ) {
+                    return Result.failure(
+                        IllegalStateException("Saved credential belongs to a different hotel server."),
+                    )
+                }
                 return Result.success(trimmed)
             }
             val credentialOrigin = trimmed.substring(0, separatorIndex)

@@ -5,6 +5,7 @@
 //! one for the minutes a restore can take.
 
 use std::net::SocketAddr;
+use std::sync::{Arc, LazyLock};
 
 use super::handlers;
 use crate::core::db::DbPool;
@@ -22,11 +23,17 @@ use axum::{
     response::{Json, Response},
     routing::{delete, get, post},
 };
+use futures_core::Stream;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 /// Backup uploads cap at 256 MB — above that, split the export first. The
 /// limit also bounds what preview/execute ever stage on disk.
 const MAX_UPLOAD_BODY_BYTES: usize = 256 * 1024 * 1024;
+
+/// Cap concurrent heavy export/preview snapshot reads so simultaneous
+/// full-database transfers cannot exhaust PostgreSQL connections or memory.
+static EXPORT_SEMAPHORE: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(2)));
 
 pub fn routes() -> Router<DbPool> {
     Router::new()
@@ -57,6 +64,7 @@ pub fn routes() -> Router<DbPool> {
 /// file and request mode are known.
 async fn export_data(
     State(pool): State<DbPool>,
+    Extension(limiters): Extension<RateLimiters>,
     headers: HeaderMap,
     Query(query): Query<models::ExportScopeQuery>,
 ) -> Result<Response, ApiError> {
@@ -77,8 +85,39 @@ async fn export_data(
     if query.scope.includes_protected() {
         crate::core::middleware::ensure_super_admin(&pool, user_id).await?;
     }
+    let (allowed, retry_after) = limiters
+        .admin_write
+        .check_with_retry(user_id.to_string())
+        .await;
+    if !allowed {
+        return Err(ApiError::TooManyRequestsRetryAfter(
+            format!("Too many requests. Please try again in {retry_after} seconds."),
+            retry_after,
+        ));
+    }
+    let permit = EXPORT_SEMAPHORE.clone().try_acquire_owned().map_err(|_| {
+        ApiError::TooManyRequests(
+            "Another export is already in progress. Please try again shortly.".to_string(),
+        )
+    })?;
     let passphrase = backup_passphrase(&headers)?;
-    handlers::export_booking_data_handler(State(pool), user_id, query.scope, passphrase).await
+    let response =
+        handlers::export_booking_data_handler(State(pool), user_id, query.scope, passphrase)
+            .await?;
+    let (parts, body) = response.into_parts();
+    let mut data_stream = Box::pin(body.into_data_stream());
+    let stream: futures_core::stream::BoxStream<
+        'static,
+        Result<axum::body::Bytes, std::io::Error>,
+    > = Box::pin(async_stream::try_stream! {
+        let _permit = permit;
+        while let Some(chunk) =
+            std::future::poll_fn(|cx| data_stream.as_mut().poll_next(cx)).await
+        {
+            yield chunk.map_err(std::io::Error::other)?;
+        }
+    });
+    Ok(Response::from_parts(parts, Body::from_stream(stream)))
 }
 
 /// Header carrying the passphrase a `system` export is encrypted under.
@@ -108,6 +147,7 @@ fn backup_passphrase(headers: &HeaderMap) -> Result<Option<String>, ApiError> {
 
 async fn preview_export_counts(
     State(pool): State<DbPool>,
+    Extension(limiters): Extension<RateLimiters>,
     headers: HeaderMap,
     Query(query): Query<models::ExportScopeQuery>,
 ) -> Result<Json<models::ExportPreview>, ApiError> {
@@ -126,6 +166,21 @@ async fn preview_export_counts(
     if query.scope.includes_protected() {
         crate::core::middleware::ensure_super_admin(&pool, user_id).await?;
     }
+    let (allowed, retry_after) = limiters
+        .admin_write
+        .check_with_retry(user_id.to_string())
+        .await;
+    if !allowed {
+        return Err(ApiError::TooManyRequestsRetryAfter(
+            format!("Too many requests. Please try again in {retry_after} seconds."),
+            retry_after,
+        ));
+    }
+    let _permit = EXPORT_SEMAPHORE.clone().try_acquire_owned().map_err(|_| {
+        ApiError::TooManyRequests(
+            "Another export is already in progress. Please try again shortly.".to_string(),
+        )
+    })?;
     handlers::preview_export_counts_handler(State(pool), query.scope).await
 }
 

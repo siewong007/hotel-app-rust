@@ -148,6 +148,7 @@ pub const SENSITIVE_TABLES: &[&str] = &[
     "invoices",
     "customer_ledgers",
     "customer_ledger_payments",
+    "vouchers",
     "voucher_redemptions",
     "voucher_redemption_allocations",
     // loyalty accounts and movement history
@@ -1025,7 +1026,17 @@ mod tests {
 
     #[test]
     fn ddl_capability_allowlist_matches_transfer_tables() {
-        let sql = include_str!("../../../database/postgres/patches/0025_booking_groups.sql");
+        let patches_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("database/postgres/patches");
+        let manifest = std::fs::read_to_string(patches_dir.join("manifest.tsv"))
+            .expect("patch manifest must be readable");
+        let sql = manifest
+            .lines()
+            .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+            .filter_map(|line| line.split('\t').nth(4))
+            .filter_map(|file| std::fs::read_to_string(patches_dir.join(file)).ok())
+            .rfind(|src| src.contains("CREATE OR REPLACE FUNCTION public.transfer_import_ddl"))
+            .expect("manifest must contain a patch defining transfer_import_ddl");
         let allowlist = sql
             .split_once("p_schema || '.' || p_table = ANY(ARRAY[")
             .expect("DDL capability table allowlist must be present")

@@ -166,6 +166,7 @@ class OfflineOpsCoordinator(
         val startGeneration = generationProvider()
         var processed = 0
         var needsRetry = false
+        val blockedTargets = mutableSetOf<Pair<PendingMutationKind, Long>>()
 
         for (item in pending) {
             val currentScope = principalProvider()
@@ -190,6 +191,11 @@ class OfflineOpsCoordinator(
             val kind = runCatching { PendingMutationKind.valueOf(item.kind) }.getOrNull()
             if (kind == null) {
                 localStore.deleteMutation(item.id)
+                continue
+            }
+            val targetKey = kind to item.targetId
+            if (targetKey in blockedTargets) {
+                needsRetry = true
                 continue
             }
 
@@ -241,8 +247,8 @@ class OfflineOpsCoordinator(
                     _lastSyncError.value = "Removed an offline action after $MAX_RETRY_ATTEMPTS failed attempts: $errMessage"
                 } else {
                     localStore.recordMutationFailure(item.id, errMessage)
+                    blockedTargets.add(targetKey)
                     needsRetry = true
-                    break
                 }
             }
         }

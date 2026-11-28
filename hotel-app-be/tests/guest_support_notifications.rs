@@ -5,6 +5,8 @@
 //! Repeating the same request does not insert another row. A staff reply does
 //! not ring the bell, and nothing is queued to the guest's email.
 
+#![allow(clippy::unwrap_used)]
+
 use chrono::NaiveDate;
 use hotel_app_be::modules::support::hub::SupportHub;
 use hotel_app_be::modules::support::models::{

@@ -7,6 +7,8 @@
 //! Skips when `DATABASE_URL` is unset. Each test owns a private 993_Nxx id
 //! band so the suite can run in parallel.
 
+#![allow(clippy::unwrap_used)]
+
 mod postgres_tests {
     use chrono::{Duration, NaiveDate, Utc};
     use hotel_app_be::core::error::ApiError;

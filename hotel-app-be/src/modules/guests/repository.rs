@@ -1349,16 +1349,39 @@ impl GuestRepository {
             ));
         }
 
-        // Portal bearer sessions are scoped to the guest profile rather than
-        // the login user. Revoke the old profile's sessions before assigning
-        // the login so a transfer cannot leave the previous owner signed in.
+        // Portal bearer sessions and linked user sessions/tokens belong to the
+        // previous identity binding. Revoke all active sessions/tokens and
+        // replace the guest link atomically so a transfer cannot leave stale
+        // access to either the old guest profile or the portal login user.
         if let Some(previous_guest_id) = previous_guest_id {
             sqlx::query("DELETE FROM guest_portal_sessions WHERE guest_id = $1")
                 .bind(previous_guest_id)
                 .execute(&mut *tx)
                 .await
                 .map_err(ApiError::from)?;
+            sqlx::query("DELETE FROM user_guests WHERE user_id = $1 AND guest_id = $2")
+                .bind(user_id)
+                .bind(previous_guest_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(ApiError::from)?;
         }
+
+        sqlx::query(
+            "UPDATE refresh_tokens SET is_revoked = true, revoked_at = CURRENT_TIMESTAMP WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::from)?;
+
+        sqlx::query(
+            "UPDATE user_sessions SET is_active = false WHERE user_id = $1 AND is_active = true",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::from)?;
 
         sqlx::query("UPDATE users SET guest_id = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2")
             .bind(target_guest_id)
@@ -1366,6 +1389,22 @@ impl GuestRepository {
             .execute(&mut *tx)
             .await
             .map_err(ApiError::from)?;
+
+        sqlx::query(
+            "INSERT INTO user_guests (user_id, guest_id, relationship_type, can_book_for, can_view_bookings, can_modify) \
+             VALUES ($1, $2, 'self', true, true, true) \
+             ON CONFLICT (user_id, guest_id) DO UPDATE SET \
+                 relationship_type = 'self', \
+                 can_book_for = true, \
+                 can_view_bookings = true, \
+                 can_modify = true, \
+                 updated_at = CURRENT_TIMESTAMP",
+        )
+        .bind(user_id)
+        .bind(target_guest_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(ApiError::from)?;
 
         tx.commit().await.map_err(ApiError::from)?;
 

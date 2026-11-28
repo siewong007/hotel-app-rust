@@ -6,6 +6,8 @@
 //! mutating payment/cancellation surfaces. Session rows hold sha256(token) —
 //! the fixture writes the hash in SQL so no hashing dep is needed in tests.
 
+#![allow(clippy::unwrap_used)]
+
 use axum::{
     Router,
     body::{Body, to_bytes},

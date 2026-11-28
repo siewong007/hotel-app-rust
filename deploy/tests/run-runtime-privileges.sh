@@ -75,6 +75,11 @@ psql "$runtime_database_url" -X -v ON_ERROR_STOP=1 \
 
 cd "$repo_root/hotel-app-be"
 DATABASE_URL="$runtime_database_url" cargo test --all-features --test data_transfer_import
+# These 3 tests use non-runtime test-harness privileges intentionally denied to `hotel_app`
+# (`CREATE TABLE public.*` in the first two; `LOCK TABLE audit_logs IN ACCESS EXCLUSIVE MODE`
+# in the third, which PostgreSQL blocks when UPDATE/DELETE/TRUNCATE are revoked). All three
+# run under the administrative `cargo test --all-features` suite.
 DATABASE_URL="$runtime_database_url" cargo test --all-features --test data_transfer_backup_v1 -- \
   --skip cancelled_import_admission_releases_slot_and_rolls_back_its_writes \
-  --skip bytea_and_friends_round_trip_through_pipeline_primitives
+  --skip bytea_and_friends_round_trip_through_pipeline_primitives \
+  --skip distinct_imports_conflict_until_failed_job_releases_admission

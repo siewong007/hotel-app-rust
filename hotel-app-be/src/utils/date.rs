@@ -45,13 +45,13 @@ pub fn parse_datetime_flexible(value: &str) -> Result<NaiveDateTime, String> {
         if let Some(date_part) = normalized.split('T').next()
             && let Ok(date) = NaiveDate::parse_from_str(date_part, "%Y-%m-%d")
         {
-            return Ok(date.and_hms_opt(12, 0, 0).unwrap());
+            return Ok(date.and_time(NaiveTime::from_hms_opt(12, 0, 0).unwrap_or(NaiveTime::MIN)));
         }
         return Err(format!("Invalid timestamp format: {}", value));
     }
 
     NaiveDate::parse_from_str(value, "%Y-%m-%d")
-        .map(|d| d.and_time(NaiveTime::from_hms_opt(12, 0, 0).unwrap()))
+        .map(|d| d.and_time(NaiveTime::from_hms_opt(12, 0, 0).unwrap_or(NaiveTime::MIN)))
         .map_err(|e| format!("Invalid timestamp format: {}", e))
 }
 

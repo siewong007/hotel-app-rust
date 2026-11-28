@@ -3,7 +3,13 @@ import { AuthService, type ApiRequestOptions } from '../../../api/auth.service';
 import { UsersService } from '../../../api/users.service';
 import { queryKeys } from '../../../api/queryKeys';
 import type { PasskeyStepUp } from '../../../auth/AuthContext';
-import type { PasskeyInfo, UserProfile, UserProfileUpdate, UserSessionInfo } from '../../../types';
+import type {
+  PasskeyInfo,
+  PasswordUpdate,
+  UserProfile,
+  UserProfileUpdate,
+  UserSessionInfo,
+} from '../../../types';
 
 export function useProfileQuery(enabled = true) {
   return useQuery<UserProfile>({
@@ -43,8 +49,7 @@ export function useUpdateProfileMutation() {
 export function useUpdatePasswordMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: { current_password: string; new_password: string }) =>
-      UsersService.updatePassword(data),
+    mutationFn: (data: PasswordUpdate) => UsersService.updatePassword(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.profile.passkeys() });
       queryClient.invalidateQueries({ queryKey: queryKeys.profile.sessions() });

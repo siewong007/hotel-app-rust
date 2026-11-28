@@ -77,12 +77,12 @@ fn row_to_booking_summary(row: &sqlx::postgres::PgRow) -> GuestPortalBookingSumm
     GuestPortalBookingSummary {
         id: row.try_get("id").unwrap_or_default(),
         booking_number: row.try_get("booking_number").unwrap_or_default(),
-        check_in_date: row
-            .try_get("check_in_date")
-            .unwrap_or_else(|_| chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
-        check_out_date: row
-            .try_get("check_out_date")
-            .unwrap_or_else(|_| chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()),
+        check_in_date: row.try_get("check_in_date").unwrap_or_else(|_| {
+            chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(chrono::NaiveDate::MIN)
+        }),
+        check_out_date: row.try_get("check_out_date").unwrap_or_else(|_| {
+            chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap_or(chrono::NaiveDate::MIN)
+        }),
         status: row.try_get("status").unwrap_or_default(),
         total_amount: row_mappers::get_decimal(row, "total_amount"),
         amount_due: row_mappers::get_decimal(row, "amount_due"),
@@ -206,7 +206,8 @@ impl GuestPortalSessionRepository {
                          AND ( \
                              u.deleted_at IS NOT NULL \
                              OR u.is_active = false \
-                             OR (COALESCE(u.is_locked, false) = true AND (u.locked_until IS NULL OR u.locked_until > {now_sql})) \
+                             OR u.locked_until > {now_sql} \
+                             OR (COALESCE(u.is_locked, false) = true AND u.locked_until IS NULL) \
                          ) \
                    ) \
                    OR EXISTS ( \
@@ -214,7 +215,7 @@ impl GuestPortalSessionRepository {
                        WHERE u.guest_id = s.guest_id AND u.user_type::text = 'guest' \
                          AND u.deleted_at IS NULL \
                          AND u.is_active = true \
-                         AND (COALESCE(u.is_locked, false) = false OR (u.locked_until IS NOT NULL AND u.locked_until <= {now_sql})) \
+                         AND ((COALESCE(u.is_locked, false) = false AND u.locked_until IS NULL) OR u.locked_until <= {now_sql}) \
                    ) \
                ) \
              LIMIT 1",
@@ -262,7 +263,8 @@ impl GuestPortalSessionRepository {
                             AND ( \
                                 u.deleted_at IS NOT NULL \
                                 OR u.is_active = false \
-                                OR (COALESCE(u.is_locked, false) = true AND (u.locked_until IS NULL OR u.locked_until > {now_sql})) \
+                                OR u.locked_until > {now_sql} \
+                                OR (COALESCE(u.is_locked, false) = true AND u.locked_until IS NULL) \
                             ) \
                       ) \
                       OR EXISTS ( \
@@ -270,7 +272,7 @@ impl GuestPortalSessionRepository {
                           WHERE u.guest_id = s.guest_id AND u.user_type::text = 'guest' \
                             AND u.deleted_at IS NULL \
                             AND u.is_active = true \
-                            AND (COALESCE(u.is_locked, false) = false OR (u.locked_until IS NOT NULL AND u.locked_until <= {now_sql})) \
+                            AND ((COALESCE(u.is_locked, false) = false AND u.locked_until IS NULL) OR u.locked_until <= {now_sql}) \
                       ) \
                   ) \
              )",

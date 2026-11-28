@@ -9,17 +9,18 @@
 //! existing behavior.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use prost::Message;
 use sha2::{Digest, Sha256};
-use tokio::sync::Notify;
+use tokio::sync::watch;
 use tonic::{Response, Status};
 
 const TTL: Duration = Duration::from_secs(60 * 60);
 const MAX_ENTRIES: usize = 10_000;
 const MAX_REQUEST_ID_BYTES: usize = 128;
+const INFLIGHT_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 
 type CacheKey = (i64, String, [u8; 32]);
 type Fingerprint = [u8; 32];
@@ -33,13 +34,13 @@ struct CacheEntry {
 #[derive(Default)]
 struct CacheState {
     entries: HashMap<CacheKey, CacheEntry>,
-    inflight: HashMap<CacheKey, Arc<Notify>>,
+    inflight: HashMap<CacheKey, watch::Receiver<bool>>,
 }
 
 struct InFlightGuard<'a> {
     state: &'a Mutex<CacheState>,
     key: Option<CacheKey>,
-    notify: Arc<Notify>,
+    done_tx: watch::Sender<bool>,
 }
 
 impl<'a> InFlightGuard<'a> {
@@ -50,7 +51,7 @@ impl<'a> InFlightGuard<'a> {
             state.inflight.remove(&key);
             IdempotencyCache::insert_entry(&mut state.entries, key, bytes, fingerprint);
         }
-        self.notify.notify_waiters();
+        let _ = self.done_tx.send(true);
     }
 }
 
@@ -60,7 +61,7 @@ impl Drop for InFlightGuard<'_> {
             if let Ok(mut state) = self.state.lock() {
                 state.inflight.remove(&key);
             }
-            self.notify.notify_waiters();
+            let _ = self.done_tx.send(true);
         }
     }
 }
@@ -125,23 +126,33 @@ impl IdempotencyCache {
                     state.entries.remove(&key);
                 }
 
-                if let Some(notify) = state.inflight.get(&key) {
-                    Err(Arc::clone(notify))
+                if let Some(rx) = state.inflight.get(&key) {
+                    Err(rx.clone())
                 } else {
-                    let notify = Arc::new(Notify::new());
-                    state.inflight.insert(key.clone(), Arc::clone(&notify));
+                    let (done_tx, done_rx) = watch::channel(false);
+                    state.inflight.insert(key.clone(), done_rx);
                     Ok(InFlightGuard {
                         state: &self.state,
                         key: Some(key.clone()),
-                        notify,
+                        done_tx,
                     })
                 }
             };
 
             match waiter {
                 Ok(guard) => break guard,
-                Err(notify) => {
-                    notify.notified().await;
+                Err(mut rx) => {
+                    match tokio::time::timeout(INFLIGHT_WAIT_TIMEOUT, rx.wait_for(|done| *done))
+                        .await
+                    {
+                        Ok(Ok(_)) => {}
+                        Ok(Err(_)) => {}
+                        Err(_) => {
+                            return Err(Status::deadline_exceeded(
+                                "timed out waiting for in-flight duplicate request",
+                            ));
+                        }
+                    }
                 }
             }
         };
@@ -191,6 +202,7 @@ impl IdempotencyCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Clone, PartialEq, Message)]
@@ -325,5 +337,34 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    }
+
+    #[tokio::test]
+    async fn inflight_waiter_wakes_and_recovers_after_leader_error() {
+        let cache = Arc::new(IdempotencyCache::default());
+        let req = TestReq {
+            value: "retry-after-fail".into(),
+        };
+
+        let c1 = Arc::clone(&cache);
+        let req1 = req.clone();
+        let leader = tokio::spawn(async move {
+            c1.run(1, "Op", "k-err", &req1, || async {
+                tokio::time::sleep(Duration::from_millis(30)).await;
+                Err::<Response<TestRes>, _>(Status::unavailable("transient"))
+            })
+            .await
+        });
+
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let follower = cache
+            .run(1, "Op", "k-err", &req, || async {
+                Ok(Response::new(TestRes { count: 42 }))
+            })
+            .await
+            .expect("follower must wake promptly after leader fails and run its own attempt");
+
+        assert!(leader.await.unwrap().is_err());
+        assert_eq!(follower.into_inner().count, 42);
     }
 }

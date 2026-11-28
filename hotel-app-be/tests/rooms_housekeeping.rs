@@ -18,6 +18,8 @@
 //! could race and have the sync silently "correct" the other test's room out
 //! from under it. Serializing avoids that without weakening either test.
 
+#![allow(clippy::unwrap_used)]
+
 use chrono::{Duration, Utc};
 use hotel_app_be::{AuthService, Claims};
 use jsonwebtoken::{EncodingKey, Header, encode};

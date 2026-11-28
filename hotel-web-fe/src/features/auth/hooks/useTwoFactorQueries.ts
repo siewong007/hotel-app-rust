@@ -46,7 +46,9 @@ export function useDisableTwoFactor(options?: ApiRequestOptions) {
 export function useRegenerateBackupCodes(options?: ApiRequestOptions) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (code: string) => AuthService.regenerateBackupCodes(code, options),
+    gcTime: 0,
+    mutationFn: ({ code, password }: { code: string; password?: string }) =>
+      AuthService.regenerateBackupCodes(code, password, options),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.twoFactor.all });
     },

@@ -165,7 +165,7 @@ fn parse_time(raw: &str) -> NaiveTime {
     let raw = raw.trim();
     NaiveTime::parse_from_str(raw, "%H:%M")
         .or_else(|_| NaiveTime::parse_from_str(raw, "%H:%M:%S"))
-        .unwrap_or_else(|_| NaiveTime::from_hms_opt(23, 0, 0).unwrap())
+        .unwrap_or_else(|_| NaiveTime::from_hms_opt(23, 0, 0).unwrap_or(NaiveTime::MIN))
 }
 
 /// "Now" in the hotel's configured timezone. Read from the database so it uses

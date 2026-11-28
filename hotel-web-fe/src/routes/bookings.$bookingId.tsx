@@ -16,7 +16,7 @@ const BookingDetailPage = lazyRoute(
 function BookingDetailRoute() {
   const { bookingId } = Route.useParams();
   return (
-    <ProtectedRoute routeId="bookings">
+    <ProtectedRoute routeId="bookings" requiresPolicy>
       <AnimatedRoute animationType="fade">
         <ComponentErrorBoundary>
           <Suspense fallback={<LogoLoader variant="page" />}>

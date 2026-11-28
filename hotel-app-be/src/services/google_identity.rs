@@ -5,12 +5,9 @@ use jsonwebtoken::{
     jwk::{AlgorithmParameters, Jwk, JwkSet, KeyAlgorithm, PublicKeyUse},
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use std::{
-    collections::hash_map::DefaultHasher,
-    hash::{Hash, Hasher},
-    sync::{Mutex, OnceLock},
-};
 use validator::ValidateEmail;
 
 const GOOGLE_JWKS_URL: &str = "https://www.googleapis.com/oauth2/v3/certs";
@@ -54,6 +51,8 @@ struct GoogleClaims {
     issuer: String,
     #[serde(rename = "aud")]
     audience: GoogleAudience,
+    #[serde(default)]
+    azp: Option<String>,
     #[serde(rename = "exp")]
     expiry: u64,
     #[serde(rename = "sub")]
@@ -145,9 +144,14 @@ fn validate_claims(claims: &GoogleClaims, client_id: &str) -> Result<GoogleIdent
     let now = jsonwebtoken::get_current_timestamp();
     let email = Sanitizer::sanitize_email(&claims.email);
     let subject = claims.subject.as_str();
+    let azp_valid = match &claims.audience {
+        GoogleAudience::Single(_) => true,
+        GoogleAudience::Multiple(_) => claims.azp.as_deref() == Some(client_id),
+    };
 
     if !GOOGLE_ISSUERS.contains(&claims.issuer.as_str())
         || !claims.audience.contains(client_id)
+        || !azp_valid
         || claims.expiry <= now
         || !claims.email_verified
         || email.is_empty()
@@ -432,10 +436,17 @@ pub fn google_username(email: &str, subject: &str) -> String {
 }
 
 pub fn google_identity_fingerprint(email: &str, subject: &str) -> String {
-    let mut hasher = DefaultHasher::new();
-    email.hash(&mut hasher);
-    subject.hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
+    let mut hasher = Sha256::new();
+    hasher.update(b"hotel-app-google-id-v1:");
+    hasher.update((email.len() as u64).to_be_bytes());
+    hasher.update(email.as_bytes());
+    hasher.update((subject.len() as u64).to_be_bytes());
+    hasher.update(subject.as_bytes());
+    let digest = hasher.finalize();
+    format!(
+        "{:016x}",
+        u64::from_be_bytes(digest[..8].try_into().unwrap_or([0; 8]))
+    )
 }
 
 #[cfg(test)]
@@ -459,6 +470,7 @@ mod tests {
         GoogleClaims {
             issuer: issuer.to_string(),
             audience: GoogleAudience::Single(audience.to_string()),
+            azp: None,
             expiry,
             email_verified,
             email: "aisha.rahman@example.com".to_string(),
@@ -546,6 +558,26 @@ mod tests {
             validate_claims(&claims, CLIENT_ID).unwrap().subject,
             "10987654321"
         );
+    }
+
+    #[test]
+    fn multi_audience_requires_matching_azp() {
+        let mut missing_azp = claims("accounts.google.com", CLIENT_ID, future_expiry(), true);
+        missing_azp.audience =
+            GoogleAudience::Multiple(vec![CLIENT_ID.to_string(), "other-client".to_string()]);
+        assert!(validate_claims(&missing_azp, CLIENT_ID).is_err());
+
+        let mut wrong_azp = claims("accounts.google.com", CLIENT_ID, future_expiry(), true);
+        wrong_azp.audience =
+            GoogleAudience::Multiple(vec![CLIENT_ID.to_string(), "other-client".to_string()]);
+        wrong_azp.azp = Some("other-client".to_string());
+        assert!(validate_claims(&wrong_azp, CLIENT_ID).is_err());
+
+        let mut valid_azp = claims("accounts.google.com", CLIENT_ID, future_expiry(), true);
+        valid_azp.audience =
+            GoogleAudience::Multiple(vec![CLIENT_ID.to_string(), "other-client".to_string()]);
+        valid_azp.azp = Some(CLIENT_ID.to_string());
+        assert!(validate_claims(&valid_azp, CLIENT_ID).is_ok());
     }
 
     #[test]

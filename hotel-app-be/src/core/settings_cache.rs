@@ -37,7 +37,7 @@ impl SettingsCache {
     }
 
     fn get(&self, key: &str) -> Option<Option<String>> {
-        let map = self.entries.lock().unwrap();
+        let map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         let entry = map.get(key)?;
         if entry.loaded_at.elapsed() < self.ttl {
             Some(entry.value.clone())
@@ -47,7 +47,7 @@ impl SettingsCache {
     }
 
     fn store(&self, key: &str, value: Option<String>) {
-        let mut map = self.entries.lock().unwrap();
+        let mut map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         map.insert(
             key.to_string(),
             CachedSetting {
@@ -144,7 +144,11 @@ pub async fn invalidate_key(pool: &DbPool, key: &str) {
 /// replica converges; the cache-bus listener calls this on remote
 /// notifications, and tests use it to reset fixtures locally.
 pub fn clear_key(key: &str) {
-    CACHE.entries.lock().unwrap().remove(key);
+    CACHE
+        .entries
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(key);
 }
 
 /// Drop every cached key locally and on every replica, via NOTIFY. Bulk
@@ -158,5 +162,9 @@ pub async fn invalidate_all(pool: &DbPool) {
 /// Local-process clear of the whole cache. Callers broadcast via
 /// [`invalidate_all`]; the listener calls this on a `settings:*` payload.
 pub fn clear_all() {
-    CACHE.entries.lock().unwrap().clear();
+    CACHE
+        .entries
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
 }

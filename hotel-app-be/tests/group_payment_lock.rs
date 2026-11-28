@@ -6,6 +6,9 @@
 //! together. Cancelling an unpaid group gives its voucher back; a paid cancel
 //! keeps the voucher.
 //! Opt-in through `DATABASE_URL`; rows are hard-deleted before asserting.
+
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::modules::bookings::group_actions::{
     GroupAction, reactivate_group, run_group_action,
 };
@@ -500,9 +503,11 @@ async fn cancelling_a_paid_group_refunds_room_charges_and_the_group_can_return()
         vec!["refunded".to_string(), "refunded".to_string()]
     );
     assert_eq!(refunds, 2);
+    // Refunded room charges leave no live completed payment, so reactivation
+    // returns the rooms to `pending_payment` rather than confirming unpaid stays.
     assert_eq!(
         restored,
-        vec!["confirmed".to_string(), "confirmed".to_string()]
+        vec!["pending_payment".to_string(), "pending_payment".to_string()]
     );
 }
 

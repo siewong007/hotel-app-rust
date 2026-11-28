@@ -2,6 +2,9 @@
 //! routed into the per-room staff review: one cancellation request per room,
 //! filed in one call, nothing voided, and the desk bell rung once.
 //! Opt-in through `DATABASE_URL`; rows are hard-deleted after each test.
+
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::modules::guest_portal::service::cancel_my_booking_group;
 use hotel_app_be::modules::support::hub::SupportHub;
 use sqlx::{PgPool, postgres::PgPoolOptions};

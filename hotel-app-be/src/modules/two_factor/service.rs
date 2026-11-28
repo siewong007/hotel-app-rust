@@ -156,6 +156,36 @@ pub async fn enable_2fa(
     }))
 }
 
+async fn verify_2fa_password_if_present(
+    pool: &DbPool,
+    user_id: i64,
+    password: Option<&str>,
+    action_label: &str,
+) -> Result<(), ApiError> {
+    let Some(hash) = AuthRepository::password_hash(pool, user_id).await? else {
+        return Ok(());
+    };
+    let supplied = password.filter(|value| !value.is_empty()).ok_or_else(|| {
+        ApiError::Forbidden(format!(
+            "Confirm your current account password to {action_label}."
+        ))
+    })?;
+    let valid_password = AuthService::verify_password(supplied, &hash)
+        .await
+        .map_err(|error| {
+            log::error!(
+                "2FA {action_label} password verification failed for user {user_id}: {error}"
+            );
+            ApiError::Internal("Password verification failed".to_string())
+        })?;
+    if !valid_password {
+        return Err(ApiError::Forbidden(
+            "Current password is incorrect.".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 pub async fn disable_2fa(
     pool: &DbPool,
     user_id: i64,
@@ -173,32 +203,7 @@ pub async fn disable_2fa(
 
     // Verify account password BEFORE verifying/consuming TOTP or recovery codes
     // so a wrong password never spends a single-use second-factor code.
-    if let Some(hash) = AuthRepository::password_hash(pool, user_id).await? {
-        let supplied = req
-            .password
-            .as_deref()
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| {
-                ApiError::Forbidden(
-                    "Confirm your current account password to disable 2FA.".to_string(),
-                )
-            })?;
-        let valid_password = AuthService::verify_password(supplied, &hash)
-            .await
-            .map_err(|error| {
-                log::error!(
-                    "2FA disable password verification failed for user {}: {}",
-                    user_id,
-                    error
-                );
-                ApiError::Internal("Password verification failed".to_string())
-            })?;
-        if !valid_password {
-            return Err(ApiError::Forbidden(
-                "Current password is incorrect.".to_string(),
-            ));
-        }
-    }
+    verify_2fa_password_if_present(pool, user_id, req.password.as_deref(), "disable 2FA").await?;
 
     let stored = user
         .two_factor_secret
@@ -322,6 +327,15 @@ pub async fn regenerate_backup_codes(
             "2FA is not enabled for this account".to_string(),
         ));
     }
+
+    // Verify password BEFORE consuming the single-use TOTP window.
+    verify_2fa_password_if_present(
+        pool,
+        user_id,
+        req.password.as_deref(),
+        "regenerate 2FA backup codes",
+    )
+    .await?;
 
     let stored_secret = user
         .two_factor_secret

@@ -14,6 +14,8 @@
 //!
 //! Skipped without `DATABASE_URL`.
 
+#![allow(clippy::unwrap_used)]
+
 use hotel_app_be::core::auth::AuthService;
 use hotel_app_be::services::account_emails;
 use sqlx::PgPool;

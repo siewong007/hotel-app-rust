@@ -11,10 +11,10 @@ export TARGET_DATABASE_URL
 
 .PHONY: help setup-all setup-be setup-fe setup-desktop install-hooks \
         dev-be dev-fe dev-desktop \
-        build build-all build-be build-fe build-desktop \
+        build build-all build-be build-fe build-desktop build-android \
         typecheck check-be check-fe check-desktop check-all \
-        lint lint-be lint-fe lint-desktop lint-all \
-        test test-be test-be-pg test-be-unit test-fe test-all \
+        lint lint-be lint-fe lint-desktop lint-android lint-all \
+        test test-be test-be-pg test-be-unit test-fe test-android test-all \
         docker-up docker-down docker-logs \
         db-baseline db-seed db-setup db-patch require-database-url db-reset db-pg19-tune db-pg19-tune-rollback db-pg19-benchmark \
         db-schema-drift require-schema-drift-urls \
@@ -66,6 +66,9 @@ build-fe: ## Build frontend production
 build-desktop: ## Build desktop production
 	cd hotel-desktop && $(BUN) run build
 
+build-android: ## Build Android debug APK
+	cd hotel-android && ./gradlew assembleDebug --console=plain
+
 build-all: build-be build-fe ## Build backend and frontend production artifacts
 
 build: build-all ## Alias for build-all
@@ -95,6 +98,9 @@ lint-fe: ## Lint frontend
 
 lint-desktop: ## Lint desktop
 	cd hotel-desktop/src-tauri && cargo clippy -- -D warnings
+
+lint-android: ## Lint Android app
+	cd hotel-android && ./gradlew lintDebug --console=plain
 
 lint-all: fmt-check lint-be lint-fe lint-desktop ## Lint all projects (includes the rustfmt check CI runs)
 
@@ -135,6 +141,9 @@ test-be-unit: ## Run database-free backend library tests only
 test-fe: ## Run frontend tests
 	cd hotel-web-fe && $(BUN) run test -- --run
 
+test-android: ## Run Android unit tests
+	cd hotel-android && ./gradlew testDebugUnitTest --console=plain
+
 test-all: require-database-url ## Run backend and frontend tests (requires scratch DATABASE_URL)
 	$(MAKE) test-be test-fe
 
@@ -162,8 +171,8 @@ require-schema-drift-urls:
 	@test "$$BASELINE_DATABASE_URL" != "$$TARGET_DATABASE_URL" || { printf '%s\n' 'baseline and target database URLs must be distinct' >&2; exit 1; }
 
 db-baseline: require-database-url ## Canonical: create schema + system bootstrap on an empty DB (requires DATABASE_URL)
-	psql "$$DATABASE_URL" -f hotel-app-be/database/postgres/migrations/0001_v1_baseline.sql
-	psql "$$DATABASE_URL" -f hotel-app-be/database/postgres/seed.sql
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -f hotel-app-be/database/postgres/migrations/0001_v1_baseline.sql
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -f hotel-app-be/database/postgres/seed.sql
 	$(MAKE) db-patch
 
 db-seed: require-database-url ## Canonical: populate comprehensive deterministic staging data (requires DATABASE_URL)
@@ -178,29 +187,29 @@ db-patch: require-database-url ## Apply verified V1 compatibility patches (requi
 db-schema-drift: require-schema-drift-urls ## Compare target schema with a current-baseline database (read-only)
 	hotel-app-be/database/postgres/report-schema-drift.sh
 
-db-reset: ## Reset and re-create PostgreSQL database structure only (no staging data)
-	psql "$$DATABASE_URL" -c "DROP SCHEMA IF EXISTS public, app CASCADE; CREATE SCHEMA public;"
+db-reset: require-database-url ## Reset and re-create PostgreSQL database structure only (no staging data)
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -c "DROP SCHEMA IF EXISTS public, app CASCADE; CREATE SCHEMA public;"
 	$(MAKE) db-baseline
 
-db-pg19-tune: ## Apply opt-in PostgreSQL 19 Beta 2/3 physical/planner tuning (values benchmarked on beta2 only)
-	psql "$$DATABASE_URL" -f hotel-app-be/database/postgres/optimization/pg19_beta2.sql
-	psql "$$DATABASE_URL" -c "ALTER SYSTEM SET autovacuum_max_parallel_workers = 4;"
-	psql "$$DATABASE_URL" -c "SELECT pg_reload_conf();"
+db-pg19-tune: require-database-url ## Apply opt-in PostgreSQL 19 Beta 2/3 physical/planner tuning (values benchmarked on beta2 only)
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -f hotel-app-be/database/postgres/optimization/pg19_beta2.sql
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -c "ALTER SYSTEM SET autovacuum_max_parallel_workers = 4;"
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -c "SELECT pg_reload_conf();"
 
-db-pg19-tune-rollback: ## Revert the opt-in PostgreSQL 19 Beta 2/3 schema tuning
-	psql "$$DATABASE_URL" -f hotel-app-be/database/postgres/optimization/pg19_beta2_rollback.sql
-	psql "$$DATABASE_URL" -c "ALTER SYSTEM RESET autovacuum_max_parallel_workers;"
-	psql "$$DATABASE_URL" -c "SELECT pg_reload_conf();"
+db-pg19-tune-rollback: require-database-url ## Revert the opt-in PostgreSQL 19 Beta 2/3 schema tuning
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -f hotel-app-be/database/postgres/optimization/pg19_beta2_rollback.sql
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -c "ALTER SYSTEM RESET autovacuum_max_parallel_workers;"
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -c "SELECT pg_reload_conf();"
 
-db-pg19-benchmark: ## Collect PostgreSQL 19 Beta 2 settings and representative query plans
-	psql "$$DATABASE_URL" -f hotel-app-be/database/postgres/optimization/pg19_beta2_benchmark.sql
+db-pg19-benchmark: require-database-url ## Collect PostgreSQL 19 Beta 2 settings and representative query plans
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -f hotel-app-be/database/postgres/optimization/pg19_beta2_benchmark.sql
 
-db-repack: ## Online-rebuild one table (PostgreSQL 19 REPACK CONCURRENTLY); usage: make db-repack TABLE=public.bookings
+db-repack: require-database-url ## Online-rebuild one table (PostgreSQL 19 REPACK CONCURRENTLY); usage: make db-repack TABLE=public.bookings
 	@test -n "$(TABLE)" || { echo "Usage: make db-repack TABLE=public.bookings"; exit 1; }
-	psql "$$DATABASE_URL" -c "REPACK (CONCURRENTLY, ANALYZE, VERBOSE) $(TABLE);"
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -c "REPACK (CONCURRENTLY, ANALYZE, VERBOSE) $(TABLE);"
 
-db-repack-full: ## Rebuild and analyze every table (locking REPACK; maintenance window only)
-	psql "$$DATABASE_URL" -c "REPACK (ANALYZE, VERBOSE);"
+db-repack-full: require-database-url ## Rebuild and analyze every table (locking REPACK; maintenance window only)
+	psql -v ON_ERROR_STOP=1 "$$DATABASE_URL" -c "REPACK (ANALYZE, VERBOSE);"
 
 # ─── Desktop Preparation ──────────────────────────────────────────────────────
 

@@ -132,3 +132,14 @@ updates:
       # 1.4.2 while CI stayed on 1.3.14. `nginx` stays watched — it is a
       # standalone runtime with real CVE exposure and no pin elsewhere.
       - dependency-name: "oven/bun"
+
+  - package-ecosystem: gradle
+    directory: /hotel-android
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      android-dependencies-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

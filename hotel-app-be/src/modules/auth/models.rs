@@ -418,6 +418,8 @@ pub struct TwoFactorVerifyRequest {
 pub struct RegenerateBackupCodesRequest {
     #[validate(length(min = 6, max = 20, message = "Invalid 2FA code"))]
     pub code: String,
+    #[validate(length(min = 1, max = 128, message = "Password is required"))]
+    pub password: Option<String>,
 }
 
 // Passkey models

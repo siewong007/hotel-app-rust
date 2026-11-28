@@ -56,16 +56,17 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user
-RUN useradd -m -u 1000 -s /bin/bash appuser
+RUN useradd -m -u 1000 -s /usr/sbin/nologin appuser
 
 # Create app directory
 WORKDIR /app
 
-# Copy the binary from builder
+# Copy the binary from builder (owned by root so appuser cannot modify the binary)
 COPY --from=builder /app/target/release/hotel-app-be /app/hotel-app-be
+RUN chmod 0755 /app/hotel-app-be
 
-# Create logs directory
-RUN mkdir -p /app/logs && chown -R appuser:appuser /app
+# Create writable logs directory owned by appuser
+RUN mkdir -p /app/logs && chown appuser:appuser /app/logs
 
 # Switch to non-root user
 USER appuser
@@ -75,7 +76,7 @@ EXPOSE 3030
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:3030/health || exit 1
+    CMD curl -fsS --max-time 5 http://localhost:3030/health || exit 1
 
 # Run the application
 CMD ["/app/hotel-app-be"]

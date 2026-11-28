@@ -25,6 +25,8 @@
 //! String-keyed fixtures (booking channels, system settings, audit log
 //! resource types/actions) are prefixed `aud990`/`AUD990` instead.
 
+#![allow(clippy::unwrap_used)]
+
 mod postgres_tests {
     use chrono::{Duration, NaiveDate, Utc};
     use hotel_app_be::core::error::ApiError;

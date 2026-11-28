@@ -61,11 +61,24 @@ pub async fn list_guest_promotions_handler(
 pub async fn claim_guest_promotion_handler(
     State(pool): State<DbPool>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    limiters: Option<axum::extract::Extension<crate::core::rate_limiter::RateLimiters>>,
     headers: HeaderMap,
     Path(promotion_id): Path<i64>,
     Json(input): Json<ClaimPromotionInput>,
 ) -> Result<Json<Voucher>, ApiError> {
     let guest_id = guest_portal::require_guest_session(&headers, &pool).await?;
+    if let Some(axum::extract::Extension(limiters)) = limiters {
+        let (allowed, retry_after) = limiters
+            .guest_portal_token
+            .check_with_retry(format!("guest:{guest_id}"))
+            .await;
+        if !allowed {
+            return Err(ApiError::TooManyRequestsRetryAfter(
+                format!("Too many requests. Please try again in {retry_after} seconds."),
+                retry_after,
+            ));
+        }
+    }
     Ok(Json(
         service::claim_guest_promotion(
             &pool,

@@ -182,6 +182,25 @@ impl PaymentRepository {
         Ok(())
     }
 
+    pub(crate) async fn ensure_business_date_open_tx(
+        tx: &mut DbTransaction<'_>,
+        business_date: chrono::NaiveDate,
+    ) -> Result<(), ApiError> {
+        let closed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM night_audit_runs WHERE audit_date >= $1 AND status = 'completed')",
+        )
+        .bind(business_date)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(ApiError::from)?;
+        if closed {
+            return Err(ApiError::BadRequest(format!(
+                "Night audit has already closed {business_date}; cannot record a payment into a closed business day"
+            )));
+        }
+        Ok(())
+    }
+
     /// Read the current booking status after `lock_booking_for_payment_tx` has
     /// serialized payment work for this booking.
     pub async fn booking_status_for_payment_tx(
@@ -522,20 +541,29 @@ impl PaymentRepository {
         Ok(())
     }
 
-    pub async fn payment_booking_stay(
-        pool: &DbPool,
+    pub async fn payment_booking_stay<'e, E>(
+        executor: E,
         booking_id: i64,
-    ) -> Result<PaymentBookingStay, ApiError> {
+    ) -> Result<PaymentBookingStay, ApiError>
+    where
+        E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+    {
         let room_id: i64 = sqlx::query_scalar("SELECT room_id FROM bookings WHERE id = $1")
             .bind(booking_id)
-            .fetch_one(pool)
+            .fetch_one(executor)
             .await
             .map_err(ApiError::from)?;
 
         Ok(PaymentBookingStay { room_id })
     }
 
-    pub async fn room_pricing(pool: &DbPool, room_id: i64) -> Result<PaymentRoomPricing, ApiError> {
+    pub async fn room_pricing<'e, E>(
+        executor: E,
+        room_id: i64,
+    ) -> Result<PaymentRoomPricing, ApiError>
+    where
+        E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+    {
         let row = sqlx::query(
             r#"
             SELECT rt.keycard_deposit_amount, rt.service_charge_percentage
@@ -545,7 +573,7 @@ impl PaymentRepository {
             "#,
         )
         .bind(room_id)
-        .fetch_one(pool)
+        .fetch_one(executor)
         .await
         .map_err(ApiError::from)?;
 
@@ -1010,7 +1038,7 @@ impl PaymentRepository {
                     created_at = CASE
                         WHEN audit_ctx.last_closed IS NOT NULL
                              AND (p.created_at AT TIME ZONE audit_ctx.zone)::date <= audit_ctx.last_closed
-                        THEN (((audit_ctx.last_closed + 1) + TIME '12:00:00') AT TIME ZONE audit_ctx.zone)
+                        THEN ((GREATEST(audit_ctx.last_closed + 1, (CURRENT_TIMESTAMP AT TIME ZONE audit_ctx.zone)::date) + TIME '12:00:00') AT TIME ZONE audit_ctx.zone)
                         ELSE p.created_at
                     END
                 FROM audit_ctx
@@ -1479,14 +1507,23 @@ impl PaymentRepository {
         // `deposit_amount` are caller-editable metadata columns and must never
         // set the refund ceiling — a forged value would otherwise mint a
         // refundable deposit that was never collected.
-        let booking_locked = sqlx::query("SELECT id FROM bookings WHERE id = $1 FOR UPDATE")
-            .bind(booking_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(ApiError::from)?;
-        if booking_locked.is_none() {
+        let booking_status: Option<String> = sqlx::query_scalar(
+            "SELECT COALESCE(status, '') FROM bookings WHERE id = $1 FOR UPDATE",
+        )
+        .bind(booking_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(ApiError::from)?;
+        let Some(booking_status) = booking_status else {
             return Err(ApiError::NotFound("Booking not found".to_string()));
+        };
+        if matches!(booking_status.as_str(), "voided" | "comp_void" | "no_show") {
+            return Err(ApiError::BadRequest(format!(
+                "Cannot refund a deposit on a booking in '{booking_status}' status"
+            )));
         }
+        let today = crate::core::db::hotel_today(&mut *tx).await?;
+        Self::ensure_business_date_open_tx(&mut tx, today).await?;
 
         // Only an active refund blocks another one: a reverted refund keeps
         // its row (status = 'void') so the disbursement stays on the books,
@@ -1630,14 +1667,23 @@ impl PaymentRepository {
         // Same serialization as `refund_deposit`: the booking FOR UPDATE lock
         // makes the refundable-ceiling read below race-free against a
         // concurrent refund or forfeit on the same booking.
-        let booking_locked = sqlx::query("SELECT id FROM bookings WHERE id = $1 FOR UPDATE")
-            .bind(booking_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(ApiError::from)?;
-        if booking_locked.is_none() {
+        let booking_status: Option<String> = sqlx::query_scalar(
+            "SELECT COALESCE(status, '') FROM bookings WHERE id = $1 FOR UPDATE",
+        )
+        .bind(booking_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(ApiError::from)?;
+        let Some(booking_status) = booking_status else {
             return Err(ApiError::NotFound("Booking not found".to_string()));
+        };
+        if matches!(booking_status.as_str(), "voided" | "comp_void" | "no_show") {
+            return Err(ApiError::BadRequest(format!(
+                "Cannot forfeit a deposit on a booking in '{booking_status}' status"
+            )));
         }
+        let today = crate::core::db::hotel_today(&mut *tx).await?;
+        Self::ensure_business_date_open_tx(&mut tx, today).await?;
 
         // Identical ceiling to `refund_deposit`: completed deposit payments
         // minus disbursed refunds minus deposits the hotel already kept.
@@ -1831,26 +1877,6 @@ impl PaymentRepository {
             last_closed: row.get("last_closed"),
             void_reversal_date: row.get("void_reversal_date"),
         })
-    }
-
-    /// Reject mutations or backdated writes targeting a business day closed by night audit.
-    pub(crate) async fn ensure_business_date_open_tx(
-        tx: &mut DbTransaction<'_>,
-        business_date: chrono::NaiveDate,
-    ) -> Result<(), ApiError> {
-        let closed: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM night_audit_runs WHERE status = 'completed' AND audit_date >= $1)",
-        )
-        .bind(business_date)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(ApiError::from)?;
-        if closed {
-            return Err(ApiError::BadRequest(format!(
-                "Night audit has already closed {business_date}; cannot record or modify a payment in a closed business day"
-            )));
-        }
-        Ok(())
     }
 
     /// Read-only preview of [`Self::void_reversal_date_tx`] for one payment.
@@ -2754,7 +2780,11 @@ impl PaymentRepository {
             ));
         }
 
-        let reversal_date = Self::void_reversal_date_tx(tx, payment_id).await?;
+        let reversal_date = if existing.payment_status.as_deref() == Some("completed") {
+            Self::void_reversal_date_tx(tx, payment_id).await?
+        } else {
+            None
+        };
         Self::mark_void_tx(tx, payment_id, user_id, reason, reversal_date).await?;
 
         // Voiding a deposit or deposit-forfeit row changes the still-held

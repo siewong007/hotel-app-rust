@@ -145,7 +145,7 @@ async fn postgres_google_guest_link_race_returns_the_same_existing_guest() {
     let guest_id: i64 = sqlx::query_scalar(
         "INSERT INTO guests (nick_name, email, is_active, guest_type) VALUES ($1, $2, true, 'non_member') RETURNING id",
     )
-    .bind(format!("Linked Guest {}", &identity.subject))
+    .bind(format!("Linked Guest {}", identity.subject))
     .bind(&identity.email)
     .fetch_one(&pool)
     .await
@@ -279,7 +279,7 @@ async fn postgres_google_guest_rejects_an_email_held_by_a_soft_deleted_account()
     let guest_id: i64 = sqlx::query_scalar(
         "INSERT INTO guests (nick_name, email, is_active, guest_type) VALUES ($1, $2, true, 'non_member') RETURNING id",
     )
-    .bind(format!("Soft Deleted {}", &identity.subject))
+    .bind(format!("Soft Deleted {}", identity.subject))
     .bind(&identity.email)
     .fetch_one(&pool)
     .await

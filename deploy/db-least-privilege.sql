@@ -25,6 +25,7 @@ SELECT format('REVOKE CREATE ON DATABASE %I FROM PUBLIC, hotel_app', current_dat
 -- Prevent runtime-created objects shadowing the pinned capability search path.
 REVOKE CREATE ON SCHEMA public, app FROM PUBLIC, hotel_app;
 GRANT USAGE ON SCHEMA public, app TO hotel_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA public, app FROM hotel_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO hotel_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON app.invalid_data_quarantine TO hotel_app;
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public, app TO hotel_app;

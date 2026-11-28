@@ -12,12 +12,18 @@
   const baseUrl = await resolveApiBaseUrl();
 
   let roomTypes;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch(`${baseUrl}/api/booking/room-types`);
+    const response = await fetch(`${baseUrl}/api/booking/room-types`, {
+      signal: controller.signal,
+    });
     if (!response.ok) return;
     roomTypes = await response.json();
   } catch {
     return;
+  } finally {
+    clearTimeout(timer);
   }
   if (!Array.isArray(roomTypes)) return;
 
@@ -28,7 +34,28 @@
       : null;
   // Relative /uploads/... URLs resolve against the backend origin — which in
   // the desktop webview is the runtime-assigned sidecar port, not the page's.
-  const absolute = (url) => (url.startsWith('/') && baseUrl ? `${baseUrl}${url}` : url);
+  const absolute = (url) => {
+    const trimmed = String(url || '').trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith('/')) {
+      if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return null;
+      const pathOnly = trimmed.split(/[?#]/)[0];
+      if (pathOnly.split('/').includes('..')) return null;
+      if (!pathOnly.startsWith('/uploads/') && !pathOnly.startsWith('/salim-inn/')) {
+        return null;
+      }
+      return baseUrl ? `${baseUrl}${trimmed}` : trimmed;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.href;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
 
   const matchedIds = new Set();
   for (const card of grid.querySelectorAll('figure[data-room-name], figure[data-room-code]')) {
@@ -38,11 +65,12 @@
       (t) => (codeKey && normalize(t.code) === codeKey) || (nameKey && normalize(t.name) === nameKey)
     );
     const cover = roomType && coverOf(roomType);
-    if (!roomType || !cover) continue;
+    const resolvedCover = cover && absolute(cover);
+    if (!roomType || !resolvedCover) continue;
     const img = card.querySelector('img');
     if (!img) continue;
     matchedIds.add(roomType.id);
-    img.src = absolute(cover.trim());
+    img.src = resolvedCover;
   }
 
   // An active type with photos but no static card (e.g. a future Standard
@@ -50,12 +78,13 @@
   const firstStaticCard = grid.querySelector('figure:not([data-room-name]):not([data-room-code])');
   for (const roomType of roomTypes) {
     const cover = coverOf(roomType);
-    if (!cover || matchedIds.has(roomType.id)) continue;
+    const resolvedCover = cover && absolute(cover);
+    if (!resolvedCover || matchedIds.has(roomType.id)) continue;
     const figure = document.createElement('figure');
     figure.className = 'photo-card';
     figure.dataset.roomName = roomType.name;
     const img = document.createElement('img');
-    img.src = absolute(cover.trim());
+    img.src = resolvedCover;
     img.alt = `Salim Inn ${roomType.name}`;
     img.loading = 'lazy';
     const caption = document.createElement('figcaption');

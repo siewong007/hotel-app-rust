@@ -8,6 +8,8 @@
 //! suite can run in parallel, and each voucher gets its own guest because
 //! `uq_vouchers_promotion_guest` allows one voucher per guest per promotion.
 
+#![allow(clippy::unwrap_used)]
+
 mod postgres_tests {
     use chrono::{Duration, NaiveDate, Utc};
     use hotel_app_be::core::error::ApiError;

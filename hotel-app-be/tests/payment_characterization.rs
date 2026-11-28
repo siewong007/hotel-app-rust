@@ -27,6 +27,8 @@
 //!     re-verifying the gateway capture; PayPal payments now cannot be
 //!     approved manually at all (`modules/payments/service.rs`).
 
+#![allow(clippy::unwrap_used)]
+
 use axum::extract::{Extension, Path, State};
 use hotel_app_be::constants::PaymentMethod;
 use hotel_app_be::core::error::ApiError;

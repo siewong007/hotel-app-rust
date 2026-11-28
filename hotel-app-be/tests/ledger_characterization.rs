@@ -25,6 +25,8 @@
 //! Summary regressions distinguish signed charges from collected payments:
 //! reversal rows carry synthetic paid amounts, not additional cash receipts.
 
+#![allow(clippy::unwrap_used)]
+
 fn pg_serial_lock() -> std::sync::Arc<tokio::sync::Mutex<()>> {
     static LOCK: std::sync::OnceLock<std::sync::Arc<tokio::sync::Mutex<()>>> =
         std::sync::OnceLock::new();

@@ -86,7 +86,7 @@ async fn update_rate_plan(
     path: Path<i64>,
     Json(input): Json<models::RatePlanUpdateInput>,
 ) -> Result<impl IntoResponse, handlers::RateError> {
-    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+    let user_id = require_permission_helper(&pool, &headers, "rooms:write").await?;
     handlers::update_rate_plan(State(pool), path, user_id, Json(input)).await
 }
 
@@ -154,7 +154,7 @@ async fn update_room_rate(
     path: Path<i64>,
     Json(input): Json<models::RoomRateUpdateInput>,
 ) -> Result<impl IntoResponse, handlers::RateError> {
-    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+    let user_id = require_permission_helper(&pool, &headers, "rooms:write").await?;
     handlers::update_room_rate(State(pool), path, user_id, Json(input)).await
 }
 

@@ -19,7 +19,7 @@ postgres = ["sqlx/postgres"]
 
 [dependencies]
 tokio = { version = "1.51", features = ["full"] }
-axum = { version = "0.8", features = ["macros", "multipart", "ws"] }
+axum = { version = "0.8", features = ["multipart", "ws"] }
 axum-extra = { version = "0.12", features = ["cookie"] }
 # `time` is used to set the refresh-cookie Max-Age; version pinned to match the
 # `cookie` crate re-exported by axum-extra (avoids a duplicate `time` in the tree).
@@ -28,7 +28,7 @@ tower = "0.5"
 tower-http = { version = "0.7", features = ["cors", "trace", "fs", "set-header", "catch-panic"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "uuid", "chrono", "rust_decimal", "json"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "derive", "uuid", "chrono", "rust_decimal", "json"] }
 clap = { version = "4", features = ["derive"] }
 bcrypt = "0.19"
 # jsonwebtoken requires exactly one crypto provider. We only sign HMAC JWTs,
@@ -64,9 +64,6 @@ ammonia = "4.1.4"
 dotenvy = "0.15"
 # 2FA dependencies
 totp-rs = { version = "6", features = ["qr"] }
-data-encoding = "2.8"
-image = "0.25"
-qrcode = "0.14"
 async-stream = "0.3"
 futures-core = "0.3"
 # gRPC (Phase 2 strangler migration): tonic serves alongside axum on the same
@@ -90,10 +87,15 @@ tonic-prost-build = "0.14"
 
 [dev-dependencies]
 tokio = { version = "1.51", features = ["rt-multi-thread", "macros"] }
-tokio-test = "0.4"
 # NOTE: no dev-dependency on reqwest — tests/examples get the rustls-only build
 # from [dependencies]. Re-adding it with default features would drag
 # native-tls/OpenSSL back into the lockfile (Dependabot alert class).
+
+[lints.clippy]
+unwrap_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
 
 # Trim debug-build disk usage: line tables keep usable panic backtraces /
 # file:line info while dropping the bulk of DWARF debug info from every .rlib/.o.

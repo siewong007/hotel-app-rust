@@ -10,6 +10,7 @@ import { roomFactsHtml } from './Configurator';
 import { copy, roomName } from '../content';
 import type { Chapters } from './Chapters';
 import type { RoomCode } from '../config/site';
+import { esc } from '../utils/html';
 
 /** Each chapter's settled frame, rendered at the film's two layouts without
  *  the UI (perf/posters.ts): ch{n}-wide.jpg 1440×900, ch{n}-tall.jpg 780×1688. */
@@ -31,7 +32,7 @@ export function startFallback(chapters: Chapters, onPick: (code: RoomCode) => vo
     sec.classList.add('is-active');
     const fig = document.createElement('figure');
     fig.className = 'fb-poster';
-    fig.innerHTML = `<picture><source media="(max-width: 760px)" srcset="${posterUrl(id, 'tall')}"><img src="${posterUrl(id, 'wide')}" alt="${copy.fallback.alts[id - 1]}" loading="${id === 1 ? 'eager' : 'lazy'}" decoding="async"></picture>`;
+    fig.innerHTML = `<picture><source media="(max-width: 760px)" srcset="${posterUrl(id, 'tall')}"><img src="${posterUrl(id, 'wide')}" alt="${esc(copy.fallback.alts[id - 1])}" loading="${id === 1 ? 'eager' : 'lazy'}" decoding="async"></picture>`;
     sec.prepend(fig);
   });
   const note = document.createElement('p');
@@ -63,7 +64,7 @@ function roomPicker(host: HTMLElement, onPick: (code: RoomCode) => void): void {
   const layouts = roomLayouts();
   host.classList.add('is-active');
   host.innerHTML = `
-    <div class="cfg-tabs" role="tablist" aria-label="${copy.configurator.tabsAria}">${ROOM_ORDER.map((c) => `<button type="button" class="cfg-tab" role="tab" id="fb-tab-${c}" aria-controls="fb-room">${roomName(c)}</button>`).join('')}</div>
+    <div class="cfg-tabs" role="tablist" aria-label="${esc(copy.configurator.tabsAria)}">${ROOM_ORDER.map((c) => `<button type="button" class="cfg-tab" role="tab" id="fb-tab-${esc(c)}" aria-controls="fb-room">${esc(roomName(c))}</button>`).join('')}</div>
     <div class="fb-room" id="fb-room" role="tabpanel">
       <figure class="fb-room__photo"><img alt="" decoding="async"><figcaption></figcaption></figure>
       <div class="cfg-panel"></div>

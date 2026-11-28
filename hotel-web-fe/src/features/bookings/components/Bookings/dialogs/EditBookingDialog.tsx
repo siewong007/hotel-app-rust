@@ -339,14 +339,27 @@ const EditBookingDialog: React.FC<EditBookingDialogProps> = ({ open, booking, ro
               select
               fullWidth
               label={t('edit.status')}
+              disabled={['checked_out', 'completed', 'voided', 'comp_void', 'no_show'].includes(
+                booking?.status || '',
+              )}
               value={editFormData.status || 'pending'}
               onChange={(e) => setEditFormData((prev: BookingEditFormData) => ({ ...prev, status: e.target.value }))}
 
             >
               <MenuItem value="pending">{statusLabel(t, 'booking', 'pending')}</MenuItem>
               <MenuItem value="confirmed">{statusLabel(t, 'booking', 'confirmed')}</MenuItem>
-              <MenuItem value="checked_in">{statusLabel(t, 'booking', 'checked_in')}</MenuItem>
-              <MenuItem value="auto_checked_in">{statusLabel(t, 'booking', 'auto_checked_in')}</MenuItem>
+              <MenuItem
+                value="checked_in"
+                disabled={booking?.status !== 'checked_in' && booking?.status !== 'auto_checked_in'}
+              >
+                {statusLabel(t, 'booking', 'checked_in')}
+              </MenuItem>
+              <MenuItem
+                value="auto_checked_in"
+                disabled={booking?.status !== 'auto_checked_in'}
+              >
+                {statusLabel(t, 'booking', 'auto_checked_in')}
+              </MenuItem>
               <MenuItem value="checked_out">{statusLabel(t, 'booking', 'checked_out')}</MenuItem>
               <MenuItem value="late_checkout">{statusLabel(t, 'booking', 'late_checkout')}</MenuItem>
               <MenuItem value="voided">{statusLabel(t, 'booking', 'voided')}</MenuItem>

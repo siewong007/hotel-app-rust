@@ -393,16 +393,12 @@ async fn verify_assertion(
         .verify(&signed_data, &signature_bytes)
         .map_err(|_| ApiError::Unauthorized("Invalid passkey signature".to_string()))?;
 
-    // The challenge is already spent; the counter write is bookkeeping that
-    // must not fail the login, but silent drops weaken clone detection.
-    if let Err(e) = PasskeyRepository::update_last_used(pool, passkey.id, i64::from(counter)).await
-    {
-        // The passkey row id identifies the account; no user identifiers here.
-        log::warn!(
-            "Failed to record sign counter for passkey {}: {}",
-            passkey.id,
-            e
-        );
+    let advanced =
+        PasskeyRepository::update_last_used(pool, passkey.id, i64::from(counter)).await?;
+    if !advanced {
+        return Err(ApiError::Unauthorized(
+            "Passkey sign counter did not advance".to_string(),
+        ));
     }
     Ok(())
 }
@@ -641,7 +637,13 @@ fn parse_strict_origin(origin: &str) -> Option<(String, String)> {
     Some((scheme, host.to_ascii_lowercase()))
 }
 
-fn origin_allowed(origin: &str, rp_id: &str) -> bool {
+fn origin_allowed_with(
+    origin: &str,
+    rp_id: &str,
+    environment: config::Environment,
+    desktop_mode: bool,
+    allowed_origins: &config::AllowedOrigins,
+) -> bool {
     let Some((scheme, host)) = parse_strict_origin(origin) else {
         return false;
     };
@@ -653,12 +655,11 @@ fn origin_allowed(origin: &str, rp_id: &str) -> bool {
         return false;
     }
 
-    let cfg = config::get();
-    if matches!(cfg.environment, config::Environment::Production) {
+    if !desktop_mode && !matches!(environment, config::Environment::Development) {
         if scheme != "https" {
             return false;
         }
-        if let config::AllowedOrigins::List(allowed) = &cfg.allowed_origins {
+        if let config::AllowedOrigins::List(allowed) = allowed_origins {
             let normalized = origin.trim_end_matches('/');
             return allowed.iter().any(|entry| {
                 entry
@@ -676,12 +677,26 @@ fn origin_allowed(origin: &str, rp_id: &str) -> bool {
                 host.as_str(),
                 "localhost" | "127.0.0.1" | "::1" | "tauri.localhost"
             ))
-        || (cfg.desktop_mode
+        || (desktop_mode
             && matches!(scheme.as_str(), "tauri" | "app")
             && matches!(
                 host.as_str(),
                 "localhost" | "127.0.0.1" | "::1" | "tauri.localhost"
             ))
+}
+
+fn origin_allowed(origin: &str, rp_id: &str) -> bool {
+    if parse_strict_origin(origin).is_none() {
+        return false;
+    }
+    let cfg = config::get();
+    origin_allowed_with(
+        origin,
+        rp_id,
+        cfg.environment,
+        cfg.desktop_mode,
+        &cfg.allowed_origins,
+    )
 }
 
 fn verify_client_data(
@@ -1017,7 +1032,9 @@ fn parse_attested_credential(
 
 #[cfg(test)]
 mod tests {
-    use super::{CborReader, origin_allowed};
+    use super::{CborReader, origin_allowed, origin_allowed_with};
+    use crate::core::config::{AllowedOrigins, Environment};
+    use axum::http::HeaderValue;
 
     #[test]
     fn cbor_skip_rejects_excessive_nesting_depth() {
@@ -1034,5 +1051,40 @@ mod tests {
         assert!(!origin_allowed("https://localhost/extra", "localhost"));
         assert!(!origin_allowed("https://localhost?q=1", "localhost"));
         assert!(!origin_allowed("https://localhost#frag", "localhost"));
+    }
+
+    #[test]
+    fn staging_requires_https_and_configured_allowed_origins() {
+        let allowed = AllowedOrigins::List(vec![HeaderValue::from_static(
+            "https://staging.saliminn.my",
+        )]);
+        assert!(origin_allowed_with(
+            "https://staging.saliminn.my",
+            "saliminn.my",
+            Environment::Staging,
+            false,
+            &allowed,
+        ));
+        assert!(!origin_allowed_with(
+            "https://evil.saliminn.my",
+            "saliminn.my",
+            Environment::Staging,
+            false,
+            &allowed,
+        ));
+        assert!(!origin_allowed_with(
+            "http://localhost:3000",
+            "localhost",
+            Environment::Staging,
+            false,
+            &allowed,
+        ));
+        assert!(!origin_allowed_with(
+            "tauri://localhost",
+            "localhost",
+            Environment::Staging,
+            false,
+            &allowed,
+        ));
     }
 }
