@@ -68,3 +68,11 @@ b116f6231e7a1aaa61930bee9bfae3aa6b210234:.github/workflows/ci.yml:generic-api-ke
 23da0e24ba71c24d28a8593f063af39ad4d98787:hotel-app-be/tests/pre_arrival_reminder.rs:generic-api-key:33
 3cae9e83a4c39bfd45c3491a7b71de98357cce9e:docs/superpowers/plans/2026-08-25-quality-enhancement-phase2.md:generic-api-key:72
 
+# RFC 6455 sample Sec-WebSocket-Key used by the desktop-token websocket
+# regression test. It is the public specification's example nonce, not a
+# credential. generic-api-key matches the base64 shape. The commit is already
+# on the security branch, so a later comment cannot unmake its diff.
+d08ec5b5835d0ffffb1a8f5c5979873058bd4e01:hotel-app-be/tests/security_audit_regressions.rs:generic-api-key:2828
+d08ec5b5835d0ffffb1a8f5c5979873058bd4e01:hotel-app-be/tests/security_audit_regressions.rs:generic-api-key:2860
+d08ec5b5835d0ffffb1a8f5c5979873058bd4e01:hotel-app-be/tests/security_audit_regressions.rs:generic-api-key:2874
+
