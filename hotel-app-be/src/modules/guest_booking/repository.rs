@@ -175,14 +175,14 @@ impl GuestBookingRepository {
                     JOIN rooms r ON r.id = b.room_id
                     CROSS JOIN LATERAL generate_series(
                         GREATEST(b.check_in_date, $1::date),
-                        LEAST(b.check_out_date - 1, $2::date),
+                        LEAST(GREATEST(b.check_out_date, b.check_in_date + 1) - 1, $2::date),
                         interval '1 day'
                     ) AS gs
                     WHERE r.is_active = true
                       AND COALESCE(r.status, 'available') NOT IN ('maintenance', 'out_of_order')
                       AND b.status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
                       AND b.check_in_date <= $2::date
-                      AND b.check_out_date > $1::date
+                      AND GREATEST(b.check_out_date, b.check_in_date + 1) > $1::date
                     GROUP BY r.room_type_id, gs::date
                 )
                 SELECT rt.id AS room_type_id, rt.code AS room_type_code, rt.name AS room_type_name,
@@ -448,7 +448,7 @@ impl GuestBookingRepository {
         }
 
         let available: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT COUNT(*)::bigint FROM rooms r WHERE r.room_type_id = $1 AND r.is_active = true AND COALESCE(r.status, 'available') NOT IN ('maintenance', 'out_of_order') AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.room_id = r.id AND b.status IN ({ACTIVE_BOOKING_STATUSES}) AND b.check_in_date < $3 AND b.check_out_date > $2)"
+                "SELECT COUNT(*)::bigint FROM rooms r WHERE r.room_type_id = $1 AND r.is_active = true AND COALESCE(r.status, 'available') NOT IN ('maintenance', 'out_of_order') AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.room_id = r.id AND b.status IN ({ACTIVE_BOOKING_STATUSES}) AND daterange(b.check_in_date, GREATEST(b.check_out_date, b.check_in_date + 1), '[)') && daterange($2::date, GREATEST($3::date, $2::date + 1), '[)'))"
             )))
         .bind(room_type_id)
         .bind(check_in)
@@ -511,8 +511,15 @@ impl GuestBookingRepository {
                     SELECT 1 FROM bookings b
                     WHERE b.room_id = r.id
                       AND b.status IN ({ACTIVE_BOOKING_STATUSES})
-                      AND b.check_in_date < $2
-                      AND b.check_out_date > $1
+                      AND daterange(
+                          b.check_in_date,
+                          GREATEST(b.check_out_date, b.check_in_date + 1),
+                          '[)'
+                      ) && daterange(
+                          $1::date,
+                          GREATEST($2::date, $1::date + 1),
+                          '[)'
+                      )
                   )
                 GROUP BY rt.id, rt.code, rt.name, rt.description, rt.base_price,
                          rt.weekday_rate, rt.weekend_rate, rt.max_occupancy,
@@ -751,7 +758,15 @@ impl GuestBookingRepository {
                   AND NOT EXISTS (
                     SELECT 1 FROM bookings b
                     WHERE b.room_id = r.id AND b.status IN ({ACTIVE_BOOKING_STATUSES})
-                      AND b.check_in_date < $3 AND b.check_out_date > $2
+                      AND daterange(
+                          b.check_in_date,
+                          GREATEST(b.check_out_date, b.check_in_date + 1),
+                          '[)'
+                      ) && daterange(
+                          $2::date,
+                          GREATEST($3::date, $2::date + 1),
+                          '[)'
+                      )
                   )
                 ORDER BY (COALESCE(r.is_smoking, false) = $4) DESC, r.id
                 FOR UPDATE SKIP LOCKED LIMIT 1

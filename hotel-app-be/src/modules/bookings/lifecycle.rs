@@ -1870,9 +1870,15 @@ pub async fn update_booking_handler(
                 SELECT 1 FROM bookings
                 WHERE room_id = $1 AND id != $4
                 AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
-                AND ((check_in_date <= $2 AND check_out_date > $2)
-                    OR (check_in_date < $3 AND check_out_date >= $3)
-                    OR (check_in_date >= $2 AND check_out_date <= $3))
+                AND daterange(
+                    check_in_date,
+                    GREATEST(check_out_date, check_in_date + 1),
+                    '[)'
+                ) && daterange(
+                    $2::date,
+                    GREATEST($3::date, $2::date + 1),
+                    '[)'
+                )
             )
         "#;
 
@@ -2255,9 +2261,15 @@ pub async fn update_booking_handler(
                 SELECT 1 FROM bookings
                 WHERE room_id = $1 AND id != $4
                 AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
-                AND ((check_in_date <= $2 AND check_out_date > $2)
-                    OR (check_in_date < $3 AND check_out_date >= $3)
-                    OR (check_in_date >= $2 AND check_out_date <= $3))
+                AND daterange(
+                    check_in_date,
+                    GREATEST(check_out_date, check_in_date + 1),
+                    '[)'
+                ) && daterange(
+                    $2::date,
+                    GREATEST($3::date, $2::date + 1),
+                    '[)'
+                )
             )
             "#,
         )
@@ -2997,9 +3009,15 @@ pub async fn reactivate_booking_handler(
               AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation')
               AND status != 'voided'
               AND id != $4
-              AND ((check_in_date <= $2 AND check_out_date > $2)
-                  OR (check_in_date < $3 AND check_out_date >= $3)
-                  OR (check_in_date >= $2 AND check_out_date <= $3))
+              AND daterange(
+                  check_in_date,
+                  GREATEST(check_out_date, check_in_date + 1),
+                  '[)'
+              ) && daterange(
+                  $2::date,
+                  GREATEST($3::date, $2::date + 1),
+                  '[)'
+              )
         )
     "#;
 
@@ -4415,9 +4433,15 @@ pub async fn has_reactivation_conflict(
               AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation')
               AND status != 'voided'
               AND id != $4
-              AND ((check_in_date <= $2 AND check_out_date > $2)
-                  OR (check_in_date < $3 AND check_out_date >= $3)
-                  OR (check_in_date >= $2 AND check_out_date <= $3))
+              AND daterange(
+                  check_in_date,
+                  GREATEST(check_out_date, check_in_date + 1),
+                  '[)'
+              ) && daterange(
+                  $2::date,
+                  GREATEST($3::date, $2::date + 1),
+                  '[)'
+              )
         )
     "#;
 
@@ -4467,9 +4491,15 @@ pub async fn confirm_reactivated_booking_and_reserve_room(
             WHERE room_id = $1
               AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
               AND id != $4
-              AND ((check_in_date <= $2 AND check_out_date > $2)
-                  OR (check_in_date < $3 AND check_out_date >= $3)
-                  OR (check_in_date >= $2 AND check_out_date <= $3))
+              AND daterange(
+                  check_in_date,
+                  GREATEST(check_out_date, check_in_date + 1),
+                  '[)'
+              ) && daterange(
+                  $2::date,
+                  GREATEST($3::date, $2::date + 1),
+                  '[)'
+              )
         )
         "#,
     )

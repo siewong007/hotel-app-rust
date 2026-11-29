@@ -369,7 +369,15 @@ pub async fn reactivate_group(
                 WHERE room_id = $1
                   AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
                   AND id <> $4
-                  AND check_in_date < $3 AND check_out_date > $2
+                  AND daterange(
+                      check_in_date,
+                      GREATEST(check_out_date, check_in_date + 1),
+                      '[)'
+                  ) && daterange(
+                      $2::date,
+                      GREATEST($3::date, $2::date + 1),
+                      '[)'
+                  )
             )
             "#,
         )

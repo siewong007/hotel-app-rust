@@ -5,6 +5,7 @@
 
 use chrono::NaiveDate;
 use hotel_app_be::modules::guest_booking::repository::GuestBookingRepository;
+use hotel_app_be::modules::rooms::queries::search_rooms_with_dates;
 use rust_decimal::Decimal;
 use sqlx::PgPool;
 
@@ -99,4 +100,140 @@ async fn range_lists_every_room_type_for_every_date_and_bulk_round_trips() {
     assert!(!after_reset.is_override);
     assert_eq!(after_reset.custom_price, None);
     assert_eq!(after_reset.walk_in_reserved_rooms, 0);
+}
+
+#[tokio::test]
+async fn same_day_booking_blocks_all_room_availability_paths() {
+    let database_url = match std::env::var("DATABASE_URL") {
+        Ok(url) => url,
+        Err(_) => {
+            eprintln!("Skipping same-day availability test because DATABASE_URL is not set");
+            return;
+        }
+    };
+    let pool = PgPool::connect(&database_url)
+        .await
+        .expect("connect to test database");
+    let suffix = chrono::Utc::now().timestamp_micros();
+    let room_type_id: i64 = sqlx::query_scalar(
+        "INSERT INTO room_types (code, name, base_price, max_occupancy) \
+         VALUES ($1, $2, 100.00, 2) RETURNING id",
+    )
+    .bind(format!("OH{suffix}"))
+    .bind(format!("Overlap Hourly {suffix}"))
+    .fetch_one(&pool)
+    .await
+    .expect("insert room type");
+    let room_id: i64 = sqlx::query_scalar(
+        "INSERT INTO rooms (room_number, room_type_id, status, is_active) \
+         VALUES ($1, $2, 'available', true) RETURNING id",
+    )
+    .bind(format!("OH-{suffix}"))
+    .bind(room_type_id)
+    .fetch_one(&pool)
+    .await
+    .expect("insert room");
+    let guest_id: i64 = sqlx::query_scalar(
+        "INSERT INTO guests (nick_name, email, ic_number) VALUES ($1, $2, 'A1234567') RETURNING id",
+    )
+    .bind(format!("Overlap Hourly {suffix}"))
+    .bind(format!("overlap-hourly-{suffix}@example.com"))
+    .fetch_one(&pool)
+    .await
+    .expect("insert guest");
+    let booking_id: i64 = sqlx::query_scalar(
+        "INSERT INTO bookings (booking_number, guest_id, room_id, check_in_date, check_out_date, \
+             room_rate, subtotal, total_amount, status, payment_status, currency) \
+         VALUES ($1, $2, $3, $4, $4, 100.00, 100.00, 100.00, 'confirmed', 'unpaid', 'MYR') \
+         RETURNING id",
+    )
+    .bind(format!("OH-BK-{suffix}"))
+    .bind(guest_id)
+    .bind(room_id)
+    .bind(FROM)
+    .fetch_one(&pool)
+    .await
+    .expect("insert same-day booking");
+
+    let online = GuestBookingRepository::list_online_inventory_range(&pool, FROM, FROM)
+        .await
+        .expect("read online availability")
+        .into_iter()
+        .find(|row| row.room_type_id == room_type_id)
+        .expect("room type is listed");
+    let guest_inventory = GuestBookingRepository::list_inventory(&pool, FROM, TO, 1)
+        .await
+        .expect("read guest inventory");
+    let staff_rooms = search_rooms_with_dates(&pool, FROM, TO, None, None, None)
+        .await
+        .expect("read staff room availability");
+
+    let mut reserve_tx = pool
+        .begin()
+        .await
+        .expect("begin availability reservation check");
+    let reserve_result = GuestBookingRepository::ensure_online_room_available_tx(
+        &mut reserve_tx,
+        room_type_id,
+        FROM,
+        TO,
+    )
+    .await;
+    reserve_tx
+        .rollback()
+        .await
+        .expect("rollback reservation check");
+
+    let mut allocate_tx = pool.begin().await.expect("begin room allocation check");
+    let allocation_result =
+        GuestBookingRepository::allocate_room_tx(&mut allocate_tx, room_type_id, FROM, TO, None)
+            .await;
+    allocate_tx
+        .rollback()
+        .await
+        .expect("rollback room allocation check");
+
+    sqlx::query("DELETE FROM bookings WHERE id = $1")
+        .bind(booking_id)
+        .execute(&pool)
+        .await
+        .expect("delete synthetic booking");
+    sqlx::query("DELETE FROM room_status_change_log WHERE room_id = $1")
+        .bind(room_id)
+        .execute(&pool)
+        .await
+        .ok();
+    sqlx::query("DELETE FROM rooms WHERE id = $1")
+        .bind(room_id)
+        .execute(&pool)
+        .await
+        .expect("delete synthetic room");
+    sqlx::query("DELETE FROM guests WHERE id = $1")
+        .bind(guest_id)
+        .execute(&pool)
+        .await
+        .expect("delete synthetic guest");
+    sqlx::query("DELETE FROM room_types WHERE id = $1")
+        .bind(room_type_id)
+        .execute(&pool)
+        .await
+        .expect("delete synthetic room type");
+
+    assert_eq!(online.physical_available_rooms, 0);
+    assert!(
+        !guest_inventory.iter().any(|row| row.id == room_type_id),
+        "sold-out room type should not be listed for the stay"
+    );
+    assert!(
+        !staff_rooms.iter().any(|room| room.id == room_id),
+        "staff room search should not report a same-day occupied room as available"
+    );
+    assert!(
+        reserve_result.is_err(),
+        "online reservation preflight must see overlap"
+    );
+    assert!(
+        allocation_result.is_err(),
+        "room allocator must see overlap"
+    );
 }

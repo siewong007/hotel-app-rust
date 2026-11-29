@@ -916,10 +916,10 @@ mod postgres_tests {
     }
 
     // -----------------------------------------------------------------
-    // 3. Analytics: revenue report aggregates a date-scoped seeded booking.
+    // 3. Analytics: revenue report allocates a seeded booking across stay dates.
     // -----------------------------------------------------------------
     #[tokio::test]
-    async fn analytics_revenue_report_aggregates_a_date_scoped_seeded_booking() {
+    async fn analytics_revenue_report_allocates_gross_across_stay_nights_and_clips_window() {
         let Some(pool) = setup_pg_pool().await else {
             return;
         };
@@ -930,8 +930,8 @@ mod postgres_tests {
         // Far enough in the future that no real dev-seeded data can share this
         // exact check_in_date, so the date-scoped aggregates below are exact.
         let check_in = NaiveDate::from_ymd_opt(2093, 8, 17).unwrap();
-        let check_out = NaiveDate::from_ymd_opt(2093, 8, 19).unwrap();
-        let total_amount = Decimal::new(27_550, 2); // 275.50
+        let check_out = NaiveDate::from_ymd_opt(2093, 8, 20).unwrap();
+        let total_amount = Decimal::new(10_001, 2); // 100.01 over three nights
         let room_type_name = "AUD990 Room Type";
 
         cleanup_booking_fixture(&pool, booking_id, guest_id, room_id, room_type_id).await;
@@ -1003,7 +1003,7 @@ mod postgres_tests {
             ReportQuery {
                 report_type: "revenue".to_string(),
                 start_date: check_in.to_string(),
-                end_date: check_in.to_string(),
+                end_date: (check_out - Duration::days(1)).to_string(),
                 shift: None,
                 drawer: None,
                 company_name: None,
@@ -1018,7 +1018,7 @@ mod postgres_tests {
         .await
         .expect("revenue report must succeed");
 
-        assert_eq!(report["total_revenue"].as_f64(), Some(275.50));
+        assert_eq!(report["total_revenue"].as_f64(), Some(100.01));
 
         let by_room_type = report["by_room_type"]
             .as_array()
@@ -1030,14 +1030,14 @@ mod postgres_tests {
         );
         assert_eq!(by_room_type[0]["room_type"].as_str(), Some(room_type_name));
         assert_eq!(by_room_type[0]["bookings"].as_i64(), Some(1));
-        assert_eq!(by_room_type[0]["revenue"].as_f64(), Some(275.50));
+        assert_eq!(by_room_type[0]["revenue"].as_f64(), Some(100.01));
 
         let by_source = report["by_source"]
             .as_array()
             .expect("by_source must be a JSON array");
         assert_eq!(by_source.len(), 1);
         assert_eq!(by_source[0]["source"].as_str(), Some("direct"));
-        assert_eq!(by_source[0]["revenue"].as_f64(), Some(275.50));
+        assert_eq!(by_source[0]["revenue"].as_f64(), Some(100.01));
 
         let by_payment_status = report["by_payment_status"]
             .as_array()
@@ -1047,17 +1047,88 @@ mod postgres_tests {
             by_payment_status[0]["payment_status"].as_str(),
             Some("unpaid")
         );
-        assert_eq!(by_payment_status[0]["revenue"].as_f64(), Some(275.50));
+        assert_eq!(by_payment_status[0]["revenue"].as_f64(), Some(100.01));
 
         let daily = report["daily"]
             .as_array()
             .expect("daily must be a JSON array");
-        assert_eq!(daily.len(), 1);
+        assert_eq!(daily.len(), 3);
         assert_eq!(
             daily[0]["date"].as_str(),
             Some(check_in.to_string().as_str())
         );
-        assert_eq!(daily[0]["revenue"].as_f64(), Some(275.50));
+        assert_eq!(daily[0]["revenue"].as_f64(), Some(33.33));
+        assert_eq!(
+            daily[1]["date"].as_str(),
+            Some((check_out - Duration::days(2)).to_string().as_str())
+        );
+        assert_eq!(daily[1]["revenue"].as_f64(), Some(33.33));
+        assert_eq!(
+            daily[2]["date"].as_str(),
+            Some((check_out - Duration::days(1)).to_string().as_str())
+        );
+        assert_eq!(daily[2]["revenue"].as_f64(), Some(33.34));
+
+        // A window containing only the second night still includes that night
+        // and only its allocated share of the booking's gross total.
+        let second_night = (check_out - Duration::days(2)).to_string();
+        let clipped = analytics_repo::generate_report(
+            &pool,
+            ReportQuery {
+                report_type: "revenue".to_string(),
+                start_date: second_night.clone(),
+                end_date: second_night.clone(),
+                shift: None,
+                drawer: None,
+                company_name: None,
+                booking_channel_id: None,
+                booking_channel: None,
+                platform_name: None,
+                booking_status: None,
+                posted_status: None,
+                room_type: None,
+            },
+        )
+        .await
+        .expect("clipped stay-date revenue report must succeed");
+        assert_eq!(clipped["total_revenue"].as_f64(), Some(33.33));
+        assert_eq!(clipped["daily"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            clipped["daily"][0]["date"].as_str(),
+            Some(second_night.as_str())
+        );
+        assert_eq!(clipped["daily"][0]["revenue"].as_f64(), Some(33.33));
+
+        // Same-day hourly bookings produce one date row and conserve the full
+        // gross total without creating a zero-night division.
+        sqlx::query("UPDATE bookings SET check_out_date = check_in_date WHERE id = $1")
+            .bind(booking_id)
+            .execute(&pool)
+            .await
+            .expect("convert fixture to same-day hourly stay");
+        let same_day = check_in.to_string();
+        let hourly = analytics_repo::generate_report(
+            &pool,
+            ReportQuery {
+                report_type: "revenue".to_string(),
+                start_date: same_day.clone(),
+                end_date: same_day.clone(),
+                shift: None,
+                drawer: None,
+                company_name: None,
+                booking_channel_id: None,
+                booking_channel: None,
+                platform_name: None,
+                booking_status: None,
+                posted_status: None,
+                room_type: None,
+            },
+        )
+        .await
+        .expect("same-day hourly revenue report must succeed");
+        assert_eq!(hourly["total_revenue"].as_f64(), Some(100.01));
+        assert_eq!(hourly["daily"].as_array().unwrap().len(), 1);
+        assert_eq!(hourly["daily"][0]["revenue"].as_f64(), Some(100.01));
 
         cleanup_booking_fixture(&pool, booking_id, guest_id, room_id, room_type_id).await;
     }

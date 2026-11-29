@@ -596,6 +596,30 @@ mod postgres_tests {
             .unwrap();
         assert_eq!(status, "voided");
 
+        // A same-day hourly stay occupies its arrival calendar date. When that
+        // date is exactly this booking's checkout, the two normalized ranges
+        // are adjacent and reactivation must not report a conflict.
+        sqlx::query(
+            "UPDATE bookings SET check_in_date = '2031-01-12', check_out_date = '2031-01-12' WHERE id = $1",
+        )
+        .bind(conflicting_booking_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let adjacent_result =
+            bookings::reactivate_booking(&pool, actor_id, voided_booking_id).await;
+        assert!(
+            adjacent_result.is_ok(),
+            "a back-to-back same-day stay must not block reactivation: {adjacent_result:?}"
+        );
+        let reactivated_status: String =
+            sqlx::query_scalar("SELECT status FROM bookings WHERE id = $1")
+                .bind(voided_booking_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(reactivated_status, "confirmed");
+
         cleanup_pg_fixture(
             &pool,
             actor_id,
@@ -1143,11 +1167,15 @@ mod postgres_tests {
 }
 
 mod postgres_reactivation_tests {
+    use axum::Json;
     use axum::extract::{Extension, Path, State};
+    use chrono::NaiveDate;
     use hotel_app_be::core::error::ApiError;
+    use hotel_app_be::modules::bookings::models::BookingUpdateInput;
     use hotel_app_be::modules::bookings::service as bookings;
     use sqlx::postgres::PgPoolOptions;
     use sqlx::{PgPool, Row};
+    use std::time::Duration;
 
     async fn setup_pg_pool() -> Option<(PgPool, tokio::sync::OwnedMutexGuard<()>)> {
         let database_url = match std::env::var("DATABASE_URL") {
@@ -1383,6 +1411,278 @@ mod postgres_reactivation_tests {
         .execute(pool)
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn postgres_booking_edit_allows_adjacent_hourly_stay_and_rejects_overlap() {
+        let Some((pool, _serial_guard)) = setup_pg_pool().await else {
+            return;
+        };
+        let actor_id = 940_011;
+        let role_name = "booking_edit_test_role_940011";
+        let room_type_id = 940_111;
+        let room_id = 940_211;
+        let guest_id = 940_311;
+        let booking_id = 940_411;
+
+        cleanup_pg_fixture(
+            &pool,
+            actor_id,
+            role_name,
+            room_type_id,
+            room_id,
+            guest_id,
+            booking_id,
+        )
+        .await;
+        seed_pg_reactivation_fixture(
+            &pool,
+            actor_id,
+            role_name,
+            room_type_id,
+            room_id,
+            guest_id,
+            booking_id,
+        )
+        .await;
+        sqlx::query(
+            "UPDATE bookings SET status = 'confirmed', payment_status = 'unpaid', \
+             check_in_date = '2031-01-10', check_out_date = '2031-01-11' WHERE id = $1",
+        )
+        .bind(booking_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let hourly_id: i64 = sqlx::query_scalar(
+            "INSERT INTO bookings (booking_number, guest_id, room_id, check_in_date, check_out_date, \
+                 room_rate, subtotal, total_amount, status, payment_status) \
+             VALUES ($1, $2, $3, '2031-01-12', '2031-01-12', 100.00, 100.00, 100.00, 'confirmed', 'unpaid') \
+             RETURNING id",
+        )
+        .bind(format!("BK-EDIT-HOURLY-{booking_id}"))
+        .bind(guest_id)
+        .bind(room_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let adjacent = bookings::update_booking_handler(
+            State(pool.clone()),
+            Extension(actor_id),
+            Path(booking_id),
+            Json(BookingUpdateInput {
+                check_out_date: Some("2031-01-12".to_string()),
+                ..Default::default()
+            }),
+        )
+        .await;
+
+        // Put both rows back on adjacent ranges, then create a genuine overlap
+        // for the same edit request so the conflict guard remains effective.
+        sqlx::query(
+            "UPDATE bookings SET check_out_date = '2031-01-11', subtotal = 100.00, total_amount = 100.00 WHERE id = $1",
+        )
+            .bind(booking_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE bookings SET check_in_date = '2031-01-11', check_out_date = '2031-01-11' WHERE id = $1",
+        )
+        .bind(hourly_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let overlap = bookings::update_booking_handler(
+            State(pool.clone()),
+            Extension(actor_id),
+            Path(booking_id),
+            Json(BookingUpdateInput {
+                check_out_date: Some("2031-01-12".to_string()),
+                ..Default::default()
+            }),
+        )
+        .await;
+        let saved_checkout: NaiveDate =
+            sqlx::query_scalar("SELECT check_out_date FROM bookings WHERE id = $1")
+                .bind(booking_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        sqlx::query("DELETE FROM bookings WHERE id = $1")
+            .bind(hourly_id)
+            .execute(&pool)
+            .await
+            .ok();
+        cleanup_pg_fixture(
+            &pool,
+            actor_id,
+            role_name,
+            room_type_id,
+            room_id,
+            guest_id,
+            booking_id,
+        )
+        .await;
+
+        assert!(
+            adjacent.is_ok(),
+            "date edit adjacent to the hourly booking should succeed: {adjacent:?}"
+        );
+        assert!(
+            matches!(overlap, Err(ApiError::BadRequest(ref message)) if message.contains("already booked")),
+            "date edit overlapping the hourly booking should be a controlled conflict: {overlap:?}"
+        );
+        assert_eq!(
+            saved_checkout,
+            NaiveDate::from_ymd_opt(2031, 1, 11).unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn postgres_booking_edit_locked_recheck_catches_new_hourly_overlap() {
+        let Some((pool, _serial_guard)) = setup_pg_pool().await else {
+            return;
+        };
+        let actor_id = 940_012;
+        let role_name = "booking_edit_test_role_940012";
+        let room_type_id = 940_112;
+        let room_id = 940_212;
+        let guest_id = 940_312;
+        let booking_id = 940_412;
+
+        cleanup_pg_fixture(
+            &pool,
+            actor_id,
+            role_name,
+            room_type_id,
+            room_id,
+            guest_id,
+            booking_id,
+        )
+        .await;
+        seed_pg_reactivation_fixture(
+            &pool,
+            actor_id,
+            role_name,
+            room_type_id,
+            room_id,
+            guest_id,
+            booking_id,
+        )
+        .await;
+        sqlx::query(
+            "UPDATE bookings SET status = 'confirmed', payment_status = 'unpaid', \
+             check_in_date = '2031-01-10', check_out_date = '2031-01-12' WHERE id = $1",
+        )
+        .bind(booking_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Hold the target row after the handler's optimistic preflight. The
+        // test waits until its transaction reaches the locked recheck, then
+        // inserts an adjacent hourly stay that overlaps only the requested
+        // extension. The recheck must report a controlled conflict.
+        let mut blocker = pool.begin().await.unwrap();
+        let _: i64 = sqlx::query_scalar("SELECT id FROM bookings WHERE id = $1 FOR UPDATE")
+            .bind(booking_id)
+            .fetch_one(&mut *blocker)
+            .await
+            .unwrap();
+        let handler_pool = pool.clone();
+        let handler = tokio::spawn(async move {
+            bookings::update_booking_handler(
+                State(handler_pool),
+                Extension(actor_id),
+                Path(booking_id),
+                Json(BookingUpdateInput {
+                    check_out_date: Some("2031-01-13".to_string()),
+                    ..Default::default()
+                }),
+            )
+            .await
+        });
+        let mut waiting = false;
+        for _ in 0..500 {
+            waiting = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity \
+                 WHERE wait_event_type = 'Lock' AND query ILIKE '%SELECT status, booking_group_id FROM bookings%')",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        if !waiting {
+            blocker.rollback().await.unwrap();
+            let _ = tokio::time::timeout(Duration::from_secs(10), handler).await;
+            cleanup_pg_fixture(
+                &pool,
+                actor_id,
+                role_name,
+                room_type_id,
+                room_id,
+                guest_id,
+                booking_id,
+            )
+            .await;
+            panic!("edit handler did not reach its locked recheck");
+        }
+
+        let hourly_id: i64 = sqlx::query_scalar(
+            "INSERT INTO bookings (booking_number, guest_id, room_id, check_in_date, check_out_date, \
+                 room_rate, subtotal, total_amount, status, payment_status) \
+             VALUES ($1, $2, $3, '2031-01-12', '2031-01-12', 100.00, 100.00, 100.00, 'confirmed', 'unpaid') \
+             RETURNING id",
+        )
+        .bind(format!("BK-EDIT-LOCKED-HOURLY-{booking_id}"))
+        .bind(guest_id)
+        .bind(room_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        blocker.commit().await.unwrap();
+
+        let result = tokio::time::timeout(Duration::from_secs(10), handler)
+            .await
+            .expect("edit handler timed out")
+            .expect("edit handler task panicked");
+        let saved_checkout: NaiveDate =
+            sqlx::query_scalar("SELECT check_out_date FROM bookings WHERE id = $1")
+                .bind(booking_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        sqlx::query("DELETE FROM bookings WHERE id = $1")
+            .bind(hourly_id)
+            .execute(&pool)
+            .await
+            .ok();
+        cleanup_pg_fixture(
+            &pool,
+            actor_id,
+            role_name,
+            room_type_id,
+            room_id,
+            guest_id,
+            booking_id,
+        )
+        .await;
+
+        assert!(
+            matches!(result, Err(ApiError::BadRequest(ref message)) if message.contains("already booked")),
+            "locked edit recheck should return a controlled overlap conflict: {result:?}"
+        );
+        assert_eq!(
+            saved_checkout,
+            NaiveDate::from_ymd_opt(2031, 1, 12).unwrap()
+        );
     }
 
     #[tokio::test]
