@@ -1,13 +1,17 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
 
 android {
     namespace = "com.hotelapp.staff"
-    compileSdk = 36
+    // Compose 2026.11.01 and OkHttp 5.5.1 require API 37.1. targetSdk stays 36.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.hotelapp.staff"

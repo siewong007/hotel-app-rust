@@ -94,7 +94,7 @@ builds), `lazy_static` (replaced by `std::sync::LazyLock`).
 
 ## Android (`hotel-android`)
 
-Version catalog: `hotel-android/gradle/libs.versions.toml` (`agp 8.13.2`, `kotlin 2.2.21`, `compileSdk`/`targetSdk 36`, `minSdk 26`).
+Version catalog: `hotel-android/gradle/libs.versions.toml` (`agp 9.5.3`, `kotlin 2.4.21`, Gradle `9.6.0`, `compileSdk 37.1`, `targetSdk 36`, `minSdk 26`).
 
 | Library | Purpose | Notes |
 |---|---|---|

@@ -6,8 +6,8 @@ Canonical guide for the native Android staff application (`com.hotelapp.staff`),
 
 | Layer | Technology |
 |---|---|
-| Language & Build | Kotlin `2.2.21`, AGP `8.13.2`, Gradle `8.13`, Java 17 toolchain |
-| Android SDK | `minSdk 26`, `targetSdk 36`, `compileSdk 36`, version `0.3.0` |
+| Language & Build | Kotlin `2.4.21`, AGP `9.5.3`, Gradle `9.6.0`, Java 17 toolchain |
+| Android SDK | `minSdk 26`, `targetSdk 36`, `compileSdk 37.1`, version `0.3.0` |
 | UI | Jetpack Compose (`composeBom 2025.10.00`), Material 3 + `material3-window-size-class` (adaptive `NavigationBar` / `NavigationRail`), Core SplashScreen, edge-to-edge display |
 | Networking & Serialization | OkHttp `4.12.0`, Retrofit `2.11.0`, `kotlinx-serialization-json` `1.9.0`, OkHttp WebSocket client |
 | Security & Auth | Android Keystore (`EncryptedCookieJar` / `AndroidKeystoreCipher`), AndroidX Biometric (`1.1.0`), Credential Manager + Play Services Auth (`1.5.0`) |

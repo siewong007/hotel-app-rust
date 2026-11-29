@@ -8,7 +8,7 @@ Verified setup and commands (`2026-11-25`). Run each project's commands from its
 |---|---|---|
 | Rust + Cargo | `1.95.0` (`rust-toolchain.toml`, edition 2024) | backend + desktop |
 | Bun | `1.3.14` (`.bun-version`, `ci.yml`) | frontend/desktop package manager & script runtime |
-| JDK + Android SDK | JDK `17` + Android SDK `36` + Gradle `8.13` (wrapper included) | native Android staff app (`hotel-android/`) |
+| JDK + Android SDK | JDK `17` + Android SDK `36` + Gradle `9.6.0` (wrapper included) | native Android staff app (`hotel-android/`) |
 | Docker | any recent | PostgreSQL for dev + backend integration tests |
 | PostgreSQL 19 | `postgres:19beta3` image | tracked beta until GA ([ongoing-dev.md](ongoing-dev.md)) |
 

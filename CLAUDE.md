@@ -32,7 +32,7 @@ audit, loyalty, promotions, eKYC, guest portal, analytics. Ships across four pro
 - `hotel-app-be/` — Rust 1.95.0 (edition 2024), Axum 0.8, SQLx 0.9, tonic 0.14, PostgreSQL 19, JWT + bcrypt.
 - `hotel-web-fe/` — React 19, TypeScript ~6.0, Vite 8, MUI 9, TanStack Query/Router/Table, ky 2, Nivo, Three.js (`salim-inn/`).
 - `hotel-desktop/` — Tauri 2; backend sidecar + embedded PostgreSQL (`19beta2`) in `src-tauri/pgsql/`.
-- `hotel-android/` — Native Kotlin `2.2.21` + Jetpack Compose Material 3 staff app (AGP `8.13.2`, SDK `36`).
+- `hotel-android/` — Native Kotlin `2.4.21` + Jetpack Compose Material 3 staff app (AGP `9.5.3`, Gradle `9.6.0`, compileSdk `37.1`, targetSdk `36`).
 
 `bun` 1.3.14 is the FE/desktop package manager (`bun.lock`). `.codegraph/` is Git-ignored and local; `codegraph.json` owns excludes. `proto/` (buf) is the gRPC contract.
 
