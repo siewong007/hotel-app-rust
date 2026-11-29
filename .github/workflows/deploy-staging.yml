@@ -108,7 +108,8 @@ jobs:
           fi
 
   pause-check:
-    # Staging can be paused on purpose from payroll-system's Host ops workflow
+    # Staging can be frozen with the "Staging power" workflow (envctl on the VPS,
+    # /etc/envctl/frozen/saliminn-staging) or paused from payroll-system's Host ops workflow
     # (mode=staging-stop), which writes /opt/saliminn-staging/PAUSED. While it
     # exists, skip the deploy so a master push does not bring staging back.
     # Resume with Host ops mode=staging-start, then re-run this workflow.
@@ -137,9 +138,12 @@ jobs:
             | grep -Fq 'SHA256:HV6OszvuYmwmWRLEY7z7jm8GojWZJppJlDBHIhJVUxw'
           state=$(ssh -i "$RUNNER_TEMP/vps-key" -p "$VPS_PORT" -o BatchMode=yes -o ConnectTimeout=15 \
             -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/vps-known-hosts" \
-            "$VPS_USER@$VPS_HOST" 'if [ -e /opt/saliminn-staging/PAUSED ]; then echo paused; else echo live; fi')
+            "$VPS_USER@$VPS_HOST" 'if [ -e /etc/envctl/frozen/saliminn-staging ]; then echo frozen; elif [ -e /opt/saliminn-staging/PAUSED ]; then echo paused; else echo live; fi')
           rm -f "$RUNNER_TEMP/vps-key" "$RUNNER_TEMP/vps-known-hosts"
-          if [[ "$state" == paused ]]; then
+          if [[ "$state" == frozen ]]; then
+            echo "::notice title=Staging is frozen::saliminn-staging is frozen (envctl), deploy skipped. Turn it on with Actions -> Staging power -> env saliminn-staging, action on, then re-run this workflow."
+            echo "paused=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$state" == paused ]]; then
             echo "::notice title=Staging is paused::Deploy skipped. Resume with payroll-system Actions -> Host ops (vps-av1w) -> mode staging-start, then re-run this workflow."
             echo "paused=true" >> "$GITHUB_OUTPUT"
           else

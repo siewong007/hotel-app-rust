@@ -66,6 +66,12 @@ load_env_file() {
 }
 
 [[ $EUID -eq 0 ]] || die "run this script as root (sudo)"
+# Frozen with envctl ("Staging power" workflow): skip, successfully, without
+# touching containers. The VPS also stops any frozen container that starts.
+if [[ -e "${ENVCTL_FROZEN_DIR:-/etc/envctl/frozen}/saliminn-staging" ]]; then
+  log "saliminn-staging is frozen (envctl): deploy skipped. Turn it on first with Actions -> Staging power (saliminn-staging, on)."
+  exit 0
+fi
 [[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || die "image tag must be a 40-character lowercase Git commit SHA"
 [[ -n "$RELEASE_DIR" && -d "$RELEASE_DIR" ]] || die "release directory does not exist: $RELEASE_DIR"
 
