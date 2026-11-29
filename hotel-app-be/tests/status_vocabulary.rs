@@ -154,14 +154,16 @@ fn postgres_schema_guards_every_audit_partition() {
 
 #[test]
 fn postgres_schema_rebuilds_late_audit_partitions_and_drops_redundant_indexes() {
-    // PostgreSQL 19 Beta 4 reverted SPLIT PARTITION, and RC and GA follow, so
-    // a late month rebuilds the DEFAULT partition instead (patch 0016).
+    // PostgreSQL 19 Beta 4 reverted SPLIT PARTITION, and RC and GA follow;
+    // folded patch 0021 detaches/reattaches audit_logs_default and moves late
+    // rows instead of dropping/rebuilding the DEFAULT partition.
     assert!(
         !POSTGRES_SCHEMA.contains("SPLIT PARTITION audit_logs_default"),
         "late audit partitions must not use SPLIT PARTITION; PostgreSQL 19 Beta 4 and later reject it"
     );
     for statement in [
-        "CREATE TABLE public.audit_logs_default PARTITION OF public.audit_logs DEFAULT;",
+        "EXECUTE 'ALTER TABLE public.audit_logs DETACH PARTITION public.audit_logs_default';",
+        "EXECUTE 'ALTER TABLE public.audit_logs ATTACH PARTITION public.audit_logs_default DEFAULT';",
         "INSERT INTO public.audit_logs OVERRIDING SYSTEM VALUE",
         "'CREATE TABLE public.%I PARTITION OF public.audit_logs FOR VALUES FROM (%L) TO (%L)'",
     ] {

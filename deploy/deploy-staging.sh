@@ -87,43 +87,6 @@ required_payload=(
   database/patches/manifest.tsv
   database/patches/_begin.sql
   database/patches/_end.sql
-  database/patches/0002_deposit_forfeited.sql
-  database/patches/0003_guest_relations_phase2.sql
-  database/patches/0004_consent_locale_zh.sql
-  database/patches/0005_data_transfer_permissions.sql
-  database/patches/0006_channel_pricing.sql
-  database/patches/0007_consent_locale_zh_tw.sql
-  database/patches/0008_distributed_state.sql
-  database/patches/0009_booking_smoking_preference.sql
-  database/patches/0010_online_inventory_manage_permission.sql
-  database/patches/0011_default_locale.sql
-  database/patches/0012_new_reservation_visible_time.sql
-  database/patches/0013_staff_notifications.sql
-  database/patches/0014_new_reservation_visible_time_default.sql
-  database/patches/0015_drop_hotel_property_graph.sql
-  database/patches/0016_audit_partition_without_split.sql
-  database/patches/0017_session_retention.sql
-  database/patches/0018_room_hold_arrival_day.sql
-  database/patches/0019_payment_void_reason.sql
-  database/patches/0020_reception_payment_void.sql
-  database/patches/0021_audit_partition_move_rows.sql
-  database/patches/0022_audit_logs_append_only_guards.sql
-  database/patches/0023_channel_settlement_methods.sql
-  database/patches/0024_runtime_capabilities.sql
-  database/patches/0025_booking_groups.sql
-  database/patches/0026_booking_group_totals_backfill.sql
-  database/patches/0027_booking_group_voucher_share.sql
-  database/patches/0028_job_runs.sql
-  database/patches/0029_voucher_allocation_per_room_night.sql
-  database/patches/0030_hotel_currency_defaults.sql
-  database/patches/0031_manager_owns_user_management.sql
-  database/patches/0032_full_audit_schema_fixes.sql
-  database/patches/0033_security_audit_hardening.sql
-  database/patches/0034_db_perf_integrity_hardening.sql
-  database/patches/0035_bughunter_security_fixes.sql
-  database/patches/0036_wave2_security_hardening.sql
-  database/patches/0037_sync_invoice_paid_from_ledger.sql
-  database/patches/0038_audit_partition_and_transfer_fixes.sql
   database/db-least-privilege.sql
 )
 for payload in "${required_payload[@]}"; do
@@ -355,43 +318,6 @@ install_release_files() {
   install -m 0644 "$RELEASE_DIR/database/patches/manifest.tsv" "$APP_DIR/database/patches/manifest.tsv"
   install -m 0644 "$RELEASE_DIR/database/patches/_begin.sql" "$APP_DIR/database/patches/_begin.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/_end.sql" "$APP_DIR/database/patches/_end.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0002_deposit_forfeited.sql" "$APP_DIR/database/patches/0002_deposit_forfeited.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0003_guest_relations_phase2.sql" "$APP_DIR/database/patches/0003_guest_relations_phase2.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0004_consent_locale_zh.sql" "$APP_DIR/database/patches/0004_consent_locale_zh.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0005_data_transfer_permissions.sql" "$APP_DIR/database/patches/0005_data_transfer_permissions.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0006_channel_pricing.sql" "$APP_DIR/database/patches/0006_channel_pricing.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0007_consent_locale_zh_tw.sql" "$APP_DIR/database/patches/0007_consent_locale_zh_tw.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0008_distributed_state.sql" "$APP_DIR/database/patches/0008_distributed_state.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0009_booking_smoking_preference.sql" "$APP_DIR/database/patches/0009_booking_smoking_preference.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0010_online_inventory_manage_permission.sql" "$APP_DIR/database/patches/0010_online_inventory_manage_permission.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0011_default_locale.sql" "$APP_DIR/database/patches/0011_default_locale.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0012_new_reservation_visible_time.sql" "$APP_DIR/database/patches/0012_new_reservation_visible_time.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0013_staff_notifications.sql" "$APP_DIR/database/patches/0013_staff_notifications.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0014_new_reservation_visible_time_default.sql" "$APP_DIR/database/patches/0014_new_reservation_visible_time_default.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0015_drop_hotel_property_graph.sql" "$APP_DIR/database/patches/0015_drop_hotel_property_graph.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0016_audit_partition_without_split.sql" "$APP_DIR/database/patches/0016_audit_partition_without_split.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0017_session_retention.sql" "$APP_DIR/database/patches/0017_session_retention.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0018_room_hold_arrival_day.sql" "$APP_DIR/database/patches/0018_room_hold_arrival_day.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0019_payment_void_reason.sql" "$APP_DIR/database/patches/0019_payment_void_reason.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0020_reception_payment_void.sql" "$APP_DIR/database/patches/0020_reception_payment_void.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0021_audit_partition_move_rows.sql" "$APP_DIR/database/patches/0021_audit_partition_move_rows.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0022_audit_logs_append_only_guards.sql" "$APP_DIR/database/patches/0022_audit_logs_append_only_guards.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0023_channel_settlement_methods.sql" "$APP_DIR/database/patches/0023_channel_settlement_methods.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0024_runtime_capabilities.sql" "$APP_DIR/database/patches/0024_runtime_capabilities.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0025_booking_groups.sql" "$APP_DIR/database/patches/0025_booking_groups.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0026_booking_group_totals_backfill.sql" "$APP_DIR/database/patches/0026_booking_group_totals_backfill.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0027_booking_group_voucher_share.sql" "$APP_DIR/database/patches/0027_booking_group_voucher_share.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0028_job_runs.sql" "$APP_DIR/database/patches/0028_job_runs.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0029_voucher_allocation_per_room_night.sql" "$APP_DIR/database/patches/0029_voucher_allocation_per_room_night.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0030_hotel_currency_defaults.sql" "$APP_DIR/database/patches/0030_hotel_currency_defaults.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0031_manager_owns_user_management.sql" "$APP_DIR/database/patches/0031_manager_owns_user_management.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0032_full_audit_schema_fixes.sql" "$APP_DIR/database/patches/0032_full_audit_schema_fixes.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0033_security_audit_hardening.sql" "$APP_DIR/database/patches/0033_security_audit_hardening.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0034_db_perf_integrity_hardening.sql" "$APP_DIR/database/patches/0034_db_perf_integrity_hardening.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0035_bughunter_security_fixes.sql" "$APP_DIR/database/patches/0035_bughunter_security_fixes.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0036_wave2_security_hardening.sql" "$APP_DIR/database/patches/0036_wave2_security_hardening.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0037_sync_invoice_paid_from_ledger.sql" "$APP_DIR/database/patches/0037_sync_invoice_paid_from_ledger.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0038_audit_partition_and_transfer_fixes.sql" "$APP_DIR/database/patches/0038_audit_partition_and_transfer_fixes.sql"
   install -m 0644 "$RELEASE_DIR/database/db-least-privilege.sql" "$APP_DIR/database/db-least-privilege.sql"
   # The backend image runs as uid/gid 1000. Bind-mounted application state must
   # stay writable by that non-root user across container replacements.

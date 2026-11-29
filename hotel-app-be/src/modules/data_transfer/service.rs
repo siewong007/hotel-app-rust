@@ -1026,8 +1026,9 @@ mod tests {
 
     #[test]
     fn ddl_capability_allowlist_matches_transfer_tables() {
-        let patches_dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("database/postgres/patches");
+        let postgres_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("database/postgres");
+        let patches_dir = postgres_dir.join("patches");
         let manifest = std::fs::read_to_string(patches_dir.join("manifest.tsv"))
             .expect("patch manifest must be readable");
         let sql = manifest
@@ -1036,8 +1037,15 @@ mod tests {
             .filter_map(|line| line.split('\t').nth(4))
             .filter_map(|file| std::fs::read_to_string(patches_dir.join(file)).ok())
             .rfind(|src| src.contains("CREATE OR REPLACE FUNCTION public.transfer_import_ddl"))
-            .expect("manifest must contain a patch defining transfer_import_ddl");
-        let allowlist = sql
+            .or_else(|| {
+                std::fs::read_to_string(postgres_dir.join("migrations/0001_v1_baseline.sql")).ok()
+            })
+            .expect("baseline or patch must define transfer_import_ddl");
+        let fn_body = sql
+            .rsplit_once("CREATE OR REPLACE FUNCTION public.transfer_import_ddl")
+            .expect("baseline or patch must contain CREATE OR REPLACE FUNCTION public.transfer_import_ddl")
+            .1;
+        let allowlist = fn_body
             .split_once("p_schema || '.' || p_table = ANY(ARRAY[")
             .expect("DDL capability table allowlist must be present")
             .1

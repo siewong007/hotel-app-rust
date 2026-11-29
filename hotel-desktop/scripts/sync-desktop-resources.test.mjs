@@ -60,17 +60,19 @@ test('synchronizes exactly the patch catalog resources packaged by Tauri', () =>
     expect(bytes(join(desktopPatches, filename))).toEqual(bytes(join(backendPatches, filename)));
   }
 
-  const patches = readFileSync(join(backendPatches, 'manifest.tsv'), 'utf8')
+  const rawManifest = readFileSync(join(backendPatches, 'manifest.tsv'), 'utf8');
+  expect(rawManifest).toContain('# generation\tversion\tname\tchecksum\tfile');
+
+  const patches = rawManifest
     .split(/\r?\n/)
     .filter((line) => line.trim() && !line.trimStart().startsWith('#'))
     .map((line) => line.split('\t'));
 
-  // The catalog grows with every schema change, so assert its shape rather than a
-  // row count that needs editing per patch. Manifest ordering, completeness and
-  // checksums are owned by hotel-app-be/tests/postgres_patch_catalog.rs; what is
-  // unique here is that the packaged desktop copy matches the backend byte for
-  // byte and holds nothing else.
-  expect(patches.length).toBeGreaterThan(0);
+  // The catalog starts empty right after a baseline fold and grows with every
+  // schema change, so assert shape/header rather than a row count. Manifest ordering,
+  // completeness and checksums are owned by hotel-app-be/tests/postgres_patch_catalog.rs;
+  // non-empty patch sync is covered by the temp-repo tests below. What is unique here
+  // is that the packaged desktop copy matches the backend byte for byte and holds nothing else.
   for (const fields of patches) {
     expect(fields).toHaveLength(5);
     expect(bytes(join(desktopPatches, fields[4]))).toEqual(bytes(join(backendPatches, fields[4])));

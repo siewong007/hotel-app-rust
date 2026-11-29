@@ -414,8 +414,8 @@ WHERE p.is_system_policy IS TRUE
 
 INSERT INTO roles (name, display_name, description, is_system_role, priority) VALUES
 ('super_admin', 'Super Administrator', 'Super administrator with full system access', true, 1000),
-('admin', 'Administrator', 'Full system access and administration', true, 100),
-('manager', 'Manager', 'Hotel operations management', true, 80),
+('admin', 'Administrator', 'Hotel administration without user management or data transfer', true, 100),
+('manager', 'Manager', 'Hotel management: everything admin has, plus user management and data transfer', true, 150),
 ('receptionist', 'Receptionist', 'Front desk and booking management', true, 60),
 ('housekeeping', 'Housekeeping', 'Room cleaning and maintenance operations', true, 45),
 ('staff', 'Staff', 'Basic hotel staff access', true, 40),
@@ -601,9 +601,21 @@ WHERE permissions.description IS DISTINCT FROM EXCLUDED.description
 -- ROLE-PERMISSION MAPPINGS
 -- ============================================================================
 
--- Super Admin & Admin get all permissions
+-- Super Admin & Manager get all permissions; Manager owns user management
+-- and data transfer while Admin holds operational permissions only.
 INSERT INTO role_permissions (role_id, permission_id)
-SELECT r.id, p.id FROM roles r CROSS JOIN permissions p WHERE r.name IN ('admin', 'super_admin')
+SELECT r.id, p.id FROM roles r CROSS JOIN permissions p WHERE r.name IN ('super_admin', 'manager')
+ON CONFLICT (role_id, permission_id) DO NOTHING;
+
+-- Admin permissions (all permissions except user management and data transfer)
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
+WHERE r.name = 'admin'
+  AND p.resource NOT IN ('users', 'roles', 'permissions', 'data_transfer')
+  AND p.name NOT IN (
+      'teams:create', 'teams:update', 'teams:delete', 'teams:assign', 'teams:manage',
+      'navigation_rbac:read', 'navigation_data_transfer:read'
+  )
 ON CONFLICT (role_id, permission_id) DO NOTHING;
 
 -- Auditor: the role exists for compliance review, and audit:export is the
@@ -612,28 +624,6 @@ INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
 WHERE r.name = 'auditor' AND p.name IN ('audit:read', 'audit:export')
 ON CONFLICT (role_id, permission_id) DO NOTHING;
-
--- Manager permissions
-INSERT INTO role_permissions (role_id, permission_id)
-SELECT r.id, p.id FROM roles r CROSS JOIN permissions p WHERE r.name = 'manager' AND p.name IN (
-    'users:read', 'users:create', 'users:update', 'rooms:manage', 'bookings:manage', 'guests:manage', 'guests:reveal',
-    'housekeeping:read', 'housekeeping:create', 'housekeeping:update', 'housekeeping:manage',
-    'maintenance:read', 'maintenance:write', 'maintenance:manage', 'navigation_housekeeping:read',
-    'support:read', 'support:write', 'support:assign', 'support:escalate', 'support:manage',
-    'navigation_support:read',
-    -- Hotel Settings, so a manager can change when new reservations appear.
-    'settings:read',
-    -- audit:read powers the Payment Approvals conflict banner managers own.
-    'audit:read',
-    'payments:manage', 'ledgers:read', 'ledgers:create', 'ledgers:update', 'ledgers:void', 'ledgers:manage',
-    'companies:read', 'companies:create', 'companies:update', 'companies:delete', 'companies:manage',
-    'services:manage', 'reviews:manage', 'reports:read', 'reports:execute', 'analytics:read',
-    'revenue:read', 'navigation_revenue:read',
-    'channels:read', 'channels:write', 'channels:manage',
-    'teams:read', 'teams:assign', 'loyalty:read', 'loyalty:manage',
-    -- Online sales, walk-in holds and guest-facing custom prices.
-    'online_inventory:manage'
-) ON CONFLICT (role_id, permission_id) DO NOTHING;
 
 -- Receptionist permissions
 INSERT INTO role_permissions (role_id, permission_id)
@@ -1192,7 +1182,7 @@ ON CONFLICT (route_id) DO UPDATE SET
 -- the five module policies above, so every other accessControlled tab in the
 -- frontend (see hotel-web-fe routeRegistry.tsx / canAccessNavigationRoute) was
 -- hidden: that function returns false when an accessControlled route has no
--- matching policy. admin and super_admin hold every permission referenced below,
+-- matching policy. super_admin and manager hold every permission referenced below,
 -- so they see all navigation tabs; other roles remain gated per permission.
 -- These policies use only permissions that exist in the PostgreSQL seed.
 INSERT INTO route_access_policies (
@@ -1464,7 +1454,7 @@ WHERE (SELECT seed_accounts FROM v1_seed_state)
 ON CONFLICT (username) DO NOTHING;
 
 INSERT INTO user_roles (user_id, role_id)
-SELECT u.id, r.id FROM users u JOIN roles r ON r.name = 'admin'
+SELECT u.id, r.id FROM users u JOIN roles r ON r.name IN ('admin', 'super_admin')
 WHERE u.username = 'admin'
   AND (SELECT seed_accounts FROM v1_seed_state)
 ON CONFLICT DO NOTHING;

@@ -272,58 +272,62 @@ $_$;
 --
 -- Name: ensure_audit_logs_partition(date); Type: FUNCTION; Schema: public; Owner: -
 --
--- Deliberately patch 0016's definition and comment, not the current one:
--- patches run on fresh installs as well, and 0016 refuses any body but its
--- own and the pre-0016 one. Patch 0021 then replaces both with the
--- move-only-the-late-month definition on every database, fresh or upgraded.
---
 
 CREATE FUNCTION public.ensure_audit_logs_partition(p_month date) RETURNS void
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'public'
+    SET "TimeZone" TO 'UTC'
     AS $$
 DECLARE
     start_date date := date_trunc('month', p_month)::date;
     end_date   date := (date_trunc('month', p_month) + INTERVAL '1 month')::date;
+    start_ts   timestamptz := (start_date::timestamp AT TIME ZONE 'UTC');
+    end_ts     timestamptz := (end_date::timestamp AT TIME ZONE 'UTC');
     part_name  text := format('audit_logs_%s', to_char(start_date, 'YYYY_MM'));
+    late_month boolean;
 BEGIN
+    IF p_month IS NULL
+       OR NOT isfinite(p_month)
+       OR p_month < DATE '2020-01-01'
+       OR p_month > DATE '2100-12-31' THEN
+        RAISE EXCEPTION 'Invalid partition month' USING ERRCODE = '22023';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtext('audit_logs_partition:' || to_char(start_date, 'YYYY_MM')));
+    LOCK TABLE public.audit_logs_default IN SHARE ROW EXCLUSIVE MODE;
     -- Schema-qualify the DDL: the pinned search_path puts pg_catalog first, so
     -- an unqualified CREATE TABLE would (illegally) target the system catalog.
     IF NOT EXISTS (
         SELECT 1 FROM pg_class
         WHERE relname = part_name AND relnamespace = 'public'::regnamespace
     ) THEN
-        IF EXISTS (
+        late_month := EXISTS (
             SELECT 1
             FROM public.audit_logs_default
-            WHERE created_at >= start_date::timestamptz
-              AND created_at < end_date::timestamptz
-            LIMIT 1
-        ) THEN
-            -- The month's rows already sit in the DEFAULT partition, and a new
-            -- partition cannot be created over them. PostgreSQL 19 Beta 4
-            -- reverted SPLIT PARTITION, so rebuild the DEFAULT partition
-            -- instead: copy its rows aside, drop and recreate it next to the
-            -- new month, and insert the rows back through the parent so each
-            -- lands in its partition with its id and timestamp. Only INSERT
-            -- and DROP run, so no audit row is updated or deleted. The lock
-            -- holds audit writes until the transaction commits.
-            LOCK TABLE public.audit_logs IN ACCESS EXCLUSIVE MODE;
-            CREATE TEMP TABLE audit_logs_default_rows AS TABLE public.audit_logs_default;
-            ALTER TABLE public.audit_logs DETACH PARTITION public.audit_logs_default;
-            DROP TABLE public.audit_logs_default;
-            EXECUTE format(
-                'CREATE TABLE public.%I PARTITION OF public.audit_logs FOR VALUES FROM (%L) TO (%L)',
-                part_name, start_date, end_date
-            );
-            CREATE TABLE public.audit_logs_default PARTITION OF public.audit_logs DEFAULT;
+            WHERE created_at >= start_ts
+              AND created_at < end_ts
+        );
+        IF late_month THEN
+            EXECUTE 'ALTER TABLE public.audit_logs DETACH PARTITION public.audit_logs_default';
+        END IF;
+        EXECUTE format(
+            'CREATE TABLE public.%I PARTITION OF public.audit_logs FOR VALUES FROM (%L) TO (%L)',
+            part_name, start_ts, end_ts
+        );
+        IF late_month THEN
+            WITH moved AS (
+                DELETE FROM public.audit_logs_default
+                WHERE created_at >= start_ts
+                  AND created_at < end_ts
+                RETURNING *
+            )
             INSERT INTO public.audit_logs OVERRIDING SYSTEM VALUE
-                TABLE pg_temp.audit_logs_default_rows;
-            DROP TABLE pg_temp.audit_logs_default_rows;
-        ELSE
+            SELECT * FROM moved;
+            EXECUTE 'ALTER TABLE public.audit_logs ATTACH PARTITION public.audit_logs_default DEFAULT';
+        END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hotel_app') THEN
             EXECUTE format(
-                'CREATE TABLE public.%I PARTITION OF public.audit_logs FOR VALUES FROM (%L) TO (%L)',
-                part_name, start_date, end_date
+                'REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM hotel_app',
+                part_name
             );
         END IF;
     END IF;
@@ -335,7 +339,7 @@ $$;
 -- Name: FUNCTION ensure_audit_logs_partition(p_month date); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.ensure_audit_logs_partition(p_month date) IS 'Idempotently creates the monthly audit_logs partition covering the given month. When a month is created late, it rebuilds the DEFAULT partition under an exclusive lock and re-inserts its rows through the parent, which moves the month''s rows into the new partition. Pre-create months during maintenance because that path blocks audit writes and copies the DEFAULT partition.';
+COMMENT ON FUNCTION public.ensure_audit_logs_partition(p_month date) IS 'Idempotently creates the monthly audit_logs partition covering the given month. When a month is created late, its rows already in the DEFAULT partition move into it unchanged (detach the default, create the month, move the rows, reattach) without enabling app.allow_audit_mutation. Pre-create months during maintenance: that late path locks audit_logs exclusively and scans the default.';
 
 
 --
@@ -393,9 +397,6 @@ COMMENT ON FUNCTION public.ensure_audit_logs_truncate_guards() IS 'Adds the stat
 --
 -- Name: prevent_audit_log_mutation(); Type: FUNCTION; Schema: public; Owner: -
 --
--- Note: patch 0022 pins this baseline body by exact definition, and patch
--- 0033_security_audit_hardening.sql updates it to bind app.allow_audit_mutation
--- to membership in the audit_logs owner role. Keep this body aligned with 0022.
 
 CREATE FUNCTION public.prevent_audit_log_mutation() RETURNS trigger
     LANGUAGE plpgsql
@@ -403,11 +404,15 @@ CREATE FUNCTION public.prevent_audit_log_mutation() RETURNS trigger
     AS $$
 BEGIN
     -- Escape hatch for fixture cleanup only: integration tests set this GUC
-    -- per pooled connection so they can purge rows they wrote. Nothing in the
-    -- application sets it. A principal that can run SET could equally drop the
-    -- trigger, so the GUC widens nothing -- the trigger exists to stop
-    -- accidental and application-level mutation, not the database owner.
-    IF current_setting('app.allow_audit_mutation', true) IS DISTINCT FROM 'on' THEN
+    -- per pooled connection as the table owner so they can purge rows they
+    -- wrote. Nothing in the application sets it, and unprivileged runtime roles
+    -- such as `hotel_app` are rejected even if they run SET LOCAL.
+    IF current_setting('app.allow_audit_mutation', true) IS DISTINCT FROM 'on'
+       OR NOT pg_has_role(
+           current_user,
+           (SELECT relowner FROM pg_catalog.pg_class WHERE oid = 'public.audit_logs'::regclass),
+           'USAGE'
+       ) THEN
         RAISE EXCEPTION 'audit_logs is append-only: UPDATE and DELETE are forbidden';
     END IF;
     -- A BEFORE ROW trigger that returns NULL silently skips its row, so with
@@ -652,13 +657,6 @@ DECLARE
     v_arrival_out DATE;
     v_reason TEXT;
 BEGIN
-    -- A reservation holds its room from its arrival day only. A room reads
-    -- reserved (reserved_dirty while it still needs cleaning) when a
-    -- room-holding booking has check_in_date <= CURRENT_DATE <= check_out_date;
-    -- future stays stay on the timeline and never mark the room. Occupied,
-    -- cleaning, maintenance and out_of_order rooms are never touched, except
-    -- that an available or reserved room with a guest in house reads occupied.
-    -- Idempotent: rooms already in the right state are skipped.
     FOR v_room IN
         SELECT r.id, r.room_number, r.status
         FROM public.rooms r
@@ -683,7 +681,7 @@ BEGIN
           INTO v_arrival_id, v_arrival_in, v_arrival_out
           FROM public.bookings b
          WHERE b.room_id = v_room.id
-           AND b.status IN ('confirmed', 'pending', 'pending_payment', 'pending_confirmation')
+           AND b.status IN ('confirmed', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
            AND b.check_in_date <= CURRENT_DATE
            AND b.check_out_date >= CURRENT_DATE
          ORDER BY b.check_in_date, b.id
@@ -1084,12 +1082,6 @@ DECLARE
     v_res_start DATE;
     v_res_end DATE;
 BEGIN
-    -- Bulk reconciliation of rooms.status against bookings. Mirrors the policy
-    -- of the sync_room_status_with_booking() trigger: housekeeping and
-    -- maintenance states (dirty, cleaning, reserved_dirty, maintenance,
-    -- out_of_order) are never overridden; only the booking-derived states
-    -- (available, occupied, reserved) are recomputed. A reservation holds its
-    -- room from its arrival day only, as in reconcile_room_holds().
     FOR v_room IN
         SELECT r.id, r.room_number, r.status
         FROM rooms r
@@ -1113,7 +1105,7 @@ BEGIN
               INTO v_res_start, v_res_end
               FROM bookings b
              WHERE b.room_id = v_room.id
-               AND b.status IN ('confirmed', 'pending', 'pending_payment', 'pending_confirmation')
+               AND b.status IN ('confirmed', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
                AND b.check_in_date <= CURRENT_DATE
                AND b.check_out_date >= CURRENT_DATE
              ORDER BY b.check_in_date
@@ -1145,43 +1137,54 @@ $$;
 
 CREATE FUNCTION public.sync_booking_payment_status() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
     AS $$
 DECLARE
-    v_booking_id INTEGER;
+    v_booking_id BIGINT;
     v_settled NUMERIC;
+    v_refunded NUMERIC;
+    v_net_paid NUMERIC;
     v_new_status TEXT;
 BEGIN
-    -- Determine the affected booking_id (NEW for INSERT/UPDATE, OLD for DELETE)
     v_booking_id := COALESCE(NEW.booking_id, OLD.booking_id);
 
-    -- Money that settles the booking's charges: completed payments excluding
-    -- refunds and deposits. A held deposit is collateral, not a room payment;
-    -- a forfeited deposit is money the hotel kept, not a bill settlement.
+    -- Money that settles the booking's charges minus room-charge refunds.
     -- Mirrors PaymentRepository::recompute_booking_payment_status.
-    SELECT COALESCE(SUM(amount), 0)
-      INTO v_settled
-      FROM payments
-     WHERE booking_id = v_booking_id
-       AND status = 'completed'
-       AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited');
+    SELECT
+        COALESCE(SUM(amount) FILTER (
+            WHERE status = 'completed'
+              AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+        ), 0),
+        COALESCE(SUM(amount) FILTER (
+            WHERE status <> 'void'
+              AND COALESCE(payment_type, 'booking') = 'refund'
+              AND COALESCE(notes, '') LIKE 'Room charge refunded%'
+        ), 0)
+      INTO v_settled, v_refunded
+      FROM public.payments
+     WHERE booking_id = v_booking_id;
+
+    v_net_paid := v_settled - v_refunded;
 
     SELECT CASE
-        WHEN b.status = 'voided' THEN 'void'
-        WHEN COALESCE(b.is_complimentary, false) THEN COALESCE(b.payment_status, 'paid')
-        WHEN (b.total_amount + COALESCE(b.tourism_tax_amount, 0)
+        WHEN b.status IN ('voided', 'comp_void') THEN 'void'
+        WHEN (b.total_amount + COALESCE(b.tourism_billable_amount, 0)
                 + COALESCE(b.extra_bed_charge, 0)) <= 0 THEN 'paid'
-        WHEN v_settled >= (b.total_amount + COALESCE(b.tourism_tax_amount, 0)
+        WHEN v_net_paid >= (b.total_amount + COALESCE(b.tourism_billable_amount, 0)
                 + COALESCE(b.extra_bed_charge, 0)) THEN 'paid'
-        WHEN v_settled > 0 THEN 'partial'
+        WHEN v_net_paid > 0 THEN 'partial'
         ELSE 'unpaid'
     END INTO v_new_status
-    FROM bookings b
+    FROM public.bookings b
     WHERE b.id = v_booking_id;
 
-    UPDATE bookings
-       SET payment_status = v_new_status,
-           updated_at = CURRENT_TIMESTAMP
-     WHERE id = v_booking_id;
+    IF v_new_status IS NOT NULL THEN
+        UPDATE public.bookings
+           SET payment_status = v_new_status,
+               updated_at = CURRENT_TIMESTAMP
+         WHERE id = v_booking_id
+           AND payment_status IS DISTINCT FROM v_new_status;
+    END IF;
 
     RETURN COALESCE(NEW, OLD);
 END;
@@ -1205,10 +1208,29 @@ CREATE FUNCTION public.sync_room_status_with_booking() RETURNS trigger
 DECLARE
     v_current_room_status VARCHAR(20);
     v_has_other_current_stay BOOLEAN;
+    v_old_room_status VARCHAR(20);
+    v_old_has_other_stay BOOLEAN;
 BEGIN
+    IF TG_OP = 'UPDATE' AND OLD.room_id IS DISTINCT FROM NEW.room_id THEN
+        SELECT status INTO v_old_room_status FROM rooms WHERE id = OLD.room_id;
+        SELECT EXISTS (
+            SELECT 1 FROM bookings
+            WHERE room_id = OLD.room_id
+              AND id != OLD.id
+              AND status IN ('checked_in', 'auto_checked_in', 'late_checkout')
+              AND check_in_date <= CURRENT_DATE
+              AND check_out_date >= CURRENT_DATE
+        ) INTO v_old_has_other_stay;
+        IF v_old_room_status = 'occupied' AND NOT v_old_has_other_stay THEN
+            PERFORM update_room_status(OLD.room_id, 'available',
+                'Booking moved from room - Booking #' || NEW.id, NULL, NULL, NULL);
+        END IF;
+        PERFORM reconcile_room_holds(OLD.room_id);
+    END IF;
+
     -- Skip room status changes for back-dated stays that have already ended.
     IF NEW.check_out_date < CURRENT_DATE
-       AND NEW.status IN ('checked_in', 'auto_checked_in', 'checked_out', 'completed') THEN
+       AND NEW.status IN ('checked_in', 'auto_checked_in', 'late_checkout', 'checked_out', 'completed') THEN
         RETURN NEW;
     END IF;
 
@@ -1230,19 +1252,20 @@ BEGIN
             NEW.check_in_date, NEW.check_out_date);
 
     ELSIF NEW.status IN ('checked_out', 'completed')
-          AND v_current_room_status = 'occupied' THEN
+          AND v_current_room_status = 'occupied'
+          AND NOT v_has_other_current_stay THEN
         PERFORM update_room_status(NEW.room_id, 'dirty',
             'Guest checked out - Needs cleaning - Booking #' || NEW.id,
             NULL, CURRENT_TIMESTAMP, NULL);
         -- A guest arriving today keeps the room held while it is cleaned.
         PERFORM reconcile_room_holds(NEW.room_id);
 
-    ELSIF NEW.status IN ('confirmed', 'pending', 'pending_payment', 'pending_confirmation') THEN
+    ELSIF NEW.status IN ('confirmed', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') THEN
         -- A reservation holds its room from its arrival day only; future
         -- stays leave the room alone and never overwrite an in-house stay.
         PERFORM reconcile_room_holds(NEW.room_id);
 
-    ELSIF NEW.status IN ('no_show', 'voided') THEN
+    ELSIF NEW.status IN ('no_show', 'voided', 'comp_void') THEN
         IF v_current_room_status = 'occupied' AND NOT v_has_other_current_stay THEN
             PERFORM update_room_status(NEW.room_id, 'available',
                 'Booking no-show/voided - Booking #' || NEW.id, NULL, NULL, NULL);
@@ -1351,19 +1374,18 @@ $$;
 
 CREATE FUNCTION public.validate_room_status_transition(p_room_id bigint, p_new_status character varying, p_user_id bigint DEFAULT NULL::bigint) RETURNS boolean
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
     AS $$
 DECLARE
     v_current_status VARCHAR(20);
     v_is_allowed BOOLEAN;
-    v_count INT;
 BEGIN
     SELECT status INTO v_current_status FROM rooms WHERE id = p_room_id;
     IF v_current_status IS NULL THEN RAISE EXCEPTION 'Room % not found', p_room_id; END IF;
     IF v_current_status = p_new_status THEN RETURN true; END IF;
 
     -- Auto-seed transitions if table is empty
-    SELECT COUNT(*) INTO v_count FROM room_status_transitions;
-    IF v_count = 0 THEN
+    IF NOT EXISTS (SELECT 1 FROM room_status_transitions LIMIT 1) THEN
         INSERT INTO room_status_transitions (from_status, to_status, is_allowed) VALUES
         ('available', 'occupied', true), ('available', 'reserved', true),
         ('available', 'reserved_dirty', true), ('available', 'cleaning', true),
@@ -2466,7 +2488,7 @@ CREATE TABLE public.consent_records (
     withdrawn_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT consent_records_document_type_check CHECK (((document_type)::text = ANY ((ARRAY['terms_of_service'::character varying, 'privacy_notice'::character varying, 'payment_terms'::character varying, 'ekyc_biometric'::character varying])::text[]))),
-    CONSTRAINT consent_records_locale_check CHECK (((locale)::text = ANY ((ARRAY['en'::character varying, 'ms'::character varying, 'zh'::character varying])::text[]))),
+    CONSTRAINT consent_records_locale_check CHECK (((locale)::text = ANY ((ARRAY['en'::character varying, 'ms'::character varying, 'zh'::character varying, 'zh-TW'::character varying])::text[]))),
     CONSTRAINT consent_records_source_check CHECK (((source)::text = ANY ((ARRAY['registration'::character varying, 'online_booking'::character varying, 'payment'::character varying, 'ekyc'::character varying, 'guest_portal'::character varying, 'front_desk'::character varying])::text[]))),
     CONSTRAINT consent_records_subject_present_check CHECK (((user_id IS NOT NULL) OR (guest_id IS NOT NULL) OR (booking_id IS NOT NULL))),
     CONSTRAINT consent_records_subject_type_check CHECK (((subject_type)::text = ANY ((ARRAY['user'::character varying, 'guest'::character varying, 'anonymous'::character varying])::text[])))
@@ -3460,7 +3482,18 @@ CREATE VIEW public.room_current_occupancy AS
         END AS is_occupied
    FROM ((public.rooms r
      LEFT JOIN public.room_types rt ON ((r.room_type_id = rt.id)))
-     LEFT JOIN public.bookings b ON (((r.id = b.room_id) AND ((b.status)::text = ANY ((ARRAY['checked_in'::character varying, 'auto_checked_in'::character varying, 'late_checkout'::character varying])::text[])) AND (CURRENT_DATE >= b.check_in_date) AND (CURRENT_DATE <= b.check_out_date))))
+     LEFT JOIN LATERAL ( SELECT b_1.id,
+            b_1.booking_number,
+            b_1.guest_id,
+            b_1.check_in_date,
+            b_1.check_out_date,
+            b_1.adults,
+            b_1.children,
+            b_1.infants
+           FROM public.bookings b_1
+          WHERE ((b_1.room_id = r.id) AND ((b_1.status)::text = ANY (ARRAY[('checked_in'::character varying)::text, ('auto_checked_in'::character varying)::text, ('late_checkout'::character varying)::text])) AND (b_1.check_in_date <= CURRENT_DATE))
+          ORDER BY (b_1.check_out_date > CURRENT_DATE) DESC, b_1.check_in_date DESC, b_1.id DESC
+         LIMIT 1) b ON (true))
   WHERE (r.is_active = true);
 
 
@@ -4275,18 +4308,25 @@ CREATE VIEW public.occupancy_by_room_type AS
  SELECT rt.id AS room_type_id,
     rt.name AS room_type_name,
     rt.max_occupancy AS capacity_per_room,
-    count(r.id) AS total_rooms,
-    count(r.id) FILTER (WHERE (b.id IS NOT NULL)) AS occupied_rooms,
-    round((((count(r.id) FILTER (WHERE (b.id IS NOT NULL)))::numeric / (NULLIF(count(r.id), 0))::numeric) * (100)::numeric), 1) AS room_occupancy_rate,
+    count(DISTINCT r.id) AS total_rooms,
+    count(DISTINCT r.id) FILTER (WHERE (b.id IS NOT NULL)) AS occupied_rooms,
+    round((((count(DISTINCT r.id) FILTER (WHERE (b.id IS NOT NULL)))::numeric / (NULLIF(count(DISTINCT r.id), 0))::numeric) * (100)::numeric), 1) AS room_occupancy_rate,
     COALESCE(sum(((COALESCE(b.adults, 0) + COALESCE(b.children, 0)) + COALESCE(b.infants, 0))), (0)::bigint) AS total_guests,
-    (count(r.id) * rt.max_occupancy) AS total_capacity,
+    (count(DISTINCT r.id) * rt.max_occupancy) AS total_capacity,
         CASE
-            WHEN ((count(r.id) * rt.max_occupancy) > 0) THEN round((((COALESCE(sum(((COALESCE(b.adults, 0) + COALESCE(b.children, 0)) + COALESCE(b.infants, 0))), (0)::bigint))::numeric / (NULLIF((count(r.id) * rt.max_occupancy), 0))::numeric) * (100)::numeric), 1)
+            WHEN ((count(DISTINCT r.id) * rt.max_occupancy) > 0) THEN round((((COALESCE(sum(((COALESCE(b.adults, 0) + COALESCE(b.children, 0)) + COALESCE(b.infants, 0))), (0)::bigint))::numeric / (NULLIF((count(DISTINCT r.id) * rt.max_occupancy), 0))::numeric) * (100)::numeric), 1)
             ELSE NULL::numeric
         END AS guest_occupancy_rate
    FROM ((public.room_types rt
      LEFT JOIN public.rooms r ON (((r.room_type_id = rt.id) AND (r.is_active = true))))
-     LEFT JOIN public.bookings b ON (((r.id = b.room_id) AND ((b.status)::text = ANY ((ARRAY['checked_in'::character varying, 'auto_checked_in'::character varying, 'late_checkout'::character varying])::text[])) AND (CURRENT_DATE >= b.check_in_date) AND (CURRENT_DATE <= b.check_out_date))))
+     LEFT JOIN LATERAL ( SELECT b_1.id,
+            b_1.adults,
+            b_1.children,
+            b_1.infants
+           FROM public.bookings b_1
+          WHERE ((b_1.room_id = r.id) AND ((b_1.status)::text = ANY (ARRAY[('checked_in'::character varying)::text, ('auto_checked_in'::character varying)::text, ('late_checkout'::character varying)::text])) AND (b_1.check_in_date <= CURRENT_DATE))
+          ORDER BY (b_1.check_out_date > CURRENT_DATE) DESC, b_1.check_in_date DESC, b_1.id DESC
+         LIMIT 1) b ON (true))
   WHERE (rt.is_active = true)
   GROUP BY rt.id, rt.name, rt.max_occupancy;
 
@@ -4552,7 +4592,7 @@ CREATE TABLE public.permissions (
     is_system_permission boolean DEFAULT false,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT permissions_name_check CHECK (((name)::text = lower((name)::text))),
-    CONSTRAINT valid_action CHECK (((action)::text = ANY ((ARRAY['create'::character varying, 'read'::character varying, 'update'::character varying, 'delete'::character varying, 'manage'::character varying, 'execute'::character varying, 'void'::character varying, 'refund'::character varying, 'write'::character varying, 'verify'::character varying, 'review'::character varying, 'assign'::character varying, 'approve'::character varying, 'reject'::character varying, 'escalate'::character varying, 'override'::character varying, 'export'::character varying, 'download'::character varying, 'reveal'::character varying, 'request_resubmission'::character varying, 'view_provider_raw'::character varying, 'manage_reason_codes'::character varying, 'manage_risk_rules'::character varying, 'compose'::character varying, 'send'::character varying, 'view'::character varying, 'export_sensitive'::character varying, 'import'::character varying, 'import_sensitive'::character varying, 'restore'::character varying])::text[]))),
+    CONSTRAINT valid_action CHECK (((action)::text = ANY (ARRAY['create'::text, 'read'::text, 'update'::text, 'delete'::text, 'manage'::text, 'execute'::text, 'void'::text, 'refund'::text, 'write'::text, 'verify'::text, 'review'::text, 'assign'::text, 'approve'::text, 'reject'::text, 'escalate'::text, 'override'::text, 'export'::text, 'download'::text, 'reveal'::text, 'request_resubmission'::text, 'view_provider_raw'::text, 'manage_reason_codes'::text, 'manage_risk_rules'::text, 'compose'::text, 'send'::text, 'view'::text, 'export_sensitive'::text, 'import'::text, 'import_sensitive'::text, 'restore'::text]))),
     CONSTRAINT valid_permission_format CHECK (((name)::text ~ '^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$'::text))
 );
 
@@ -5978,7 +6018,7 @@ ALTER TABLE ONLY public.bookings
 --
 
 ALTER TABLE ONLY public.bookings
-    ADD CONSTRAINT bookings_no_room_date_overlap EXCLUDE USING gist (room_id WITH =, daterange(check_in_date, check_out_date, '[)'::text) WITH &&) WHERE (((status)::text = ANY ((ARRAY['pending'::character varying, 'pending_payment'::character varying, 'pending_confirmation'::character varying, 'confirmed'::character varying, 'checked_in'::character varying, 'auto_checked_in'::character varying, 'late_checkout'::character varying, 'partial_complimentary'::character varying, 'fully_complimentary'::character varying])::text[])));
+    ADD CONSTRAINT bookings_no_room_date_overlap EXCLUDE USING gist (room_id WITH =, daterange(check_in_date, GREATEST(check_out_date, (check_in_date + 1)), '[)'::text) WITH &&) WHERE (((status)::text = ANY ((ARRAY['pending'::character varying, 'pending_payment'::character varying, 'pending_confirmation'::character varying, 'confirmed'::character varying, 'checked_in'::character varying, 'auto_checked_in'::character varying, 'late_checkout'::character varying, 'partial_complimentary'::character varying, 'fully_complimentary'::character varying])::text[])));
 
 
 --
@@ -11417,6 +11457,7 @@ BEGIN
         'public.amenities',
         'public.audit_logs',
         'public.booking_channels',
+        'public.booking_groups',
         'public.booking_guests',
         'public.booking_history',
         'public.booking_modifications',
@@ -11523,18 +11564,21 @@ BEGIN
     ])) THEN
         RAISE EXCEPTION 'Table is not eligible for import' USING ERRCODE = '42501';
     END IF;
-    SELECT c.oid INTO target FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-    WHERE n.nspname=p_schema AND c.relname=p_table AND c.relkind IN ('r','p')
-      AND NOT c.relispartition AND c.relowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)
-      AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid=c.oid);
+    IF p_schema = 'public' AND p_table = 'audit_logs' AND p_action = 'triggers_off' THEN
+        RAISE EXCEPTION 'Cannot disable append-only triggers on audit_logs' USING ERRCODE = '42501';
+    END IF;
+    SELECT c.oid INTO target FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = p_schema AND c.relname = p_table AND c.relkind IN ('r', 'p')
+      AND NOT c.relispartition AND c.relowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+      AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = c.oid);
     IF target IS NULL THEN
         RAISE EXCEPTION 'Table is not owned by the import capability owner' USING ERRCODE = '42501';
     END IF;
-    IF p_action IN ('triggers_on','triggers_off') AND p_constraint IS NULL THEN
+    IF p_action IN ('triggers_on', 'triggers_off') AND p_constraint IS NULL THEN
         EXECUTE format('ALTER TABLE %I.%I %s TRIGGER USER', p_schema, p_table,
             CASE p_action WHEN 'triggers_on' THEN 'ENABLE' ELSE 'DISABLE' END);
-    ELSIF p_action IN ('fk_defer','fk_immediate') AND EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conrelid=target AND conname=p_constraint AND contype='f'
+    ELSIF p_action IN ('fk_defer', 'fk_immediate') AND EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conrelid = target AND conname = p_constraint AND contype = 'f'
     ) THEN
         EXECUTE format('ALTER TABLE %I.%I ALTER CONSTRAINT %I %s', p_schema, p_table, p_constraint,
             CASE p_action WHEN 'fk_defer' THEN 'DEFERRABLE INITIALLY DEFERRED'
@@ -11552,17 +11596,26 @@ REVOKE ALL ON FUNCTION public.transfer_import_ddl(text,text,text,text) FROM PUBL
 CREATE OR REPLACE FUNCTION public.maintain_audit_partition(p_month date)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
+SET TimeZone = 'UTC'
 AS $function$
 DECLARE
     start_date date := date_trunc('month', p_month)::date;
     end_date date := (date_trunc('month', p_month) + INTERVAL '1 month')::date;
+    start_ts timestamptz := (start_date::timestamp AT TIME ZONE 'UTC');
+    end_ts timestamptz := (end_date::timestamp AT TIME ZONE 'UTC');
     part_name text := format('audit_logs_%s', to_char(start_date, 'YYYY_MM'));
     late_month boolean;
+    has_hotel_app boolean := EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hotel_app');
     partition_row record;
 BEGIN
-    IF p_month IS NULL OR NOT isfinite(p_month) THEN
+    IF p_month IS NULL
+       OR NOT isfinite(p_month)
+       OR p_month < DATE '2020-01-01'
+       OR p_month > DATE '2100-12-31' THEN
         RAISE EXCEPTION 'Invalid partition month' USING ERRCODE = '22023';
     END IF;
+    PERFORM pg_advisory_xact_lock(hashtext('audit_logs_partition:' || to_char(start_date, 'YYYY_MM')));
+    LOCK TABLE public.audit_logs_default IN SHARE ROW EXCLUSIVE MODE;
     IF NOT EXISTS (
         SELECT 1 FROM pg_class
         WHERE relname = part_name AND relnamespace = 'public'::regnamespace
@@ -11570,21 +11623,21 @@ BEGIN
         late_month := EXISTS (
             SELECT 1
             FROM public.audit_logs_default
-            WHERE created_at >= start_date::timestamptz
-              AND created_at < end_date::timestamptz
+            WHERE created_at >= start_ts
+              AND created_at < end_ts
         );
         IF late_month THEN
             EXECUTE 'ALTER TABLE public.audit_logs DETACH PARTITION public.audit_logs_default';
         END IF;
         EXECUTE format(
             'CREATE TABLE public.%I PARTITION OF public.audit_logs FOR VALUES FROM (%L) TO (%L)',
-            part_name, start_date, end_date
+            part_name, start_ts, end_ts
         );
         IF late_month THEN
             WITH moved AS (
                 DELETE FROM public.audit_logs_default
-                WHERE created_at >= start_date::timestamptz
-                  AND created_at < end_date::timestamptz
+                WHERE created_at >= start_ts
+                  AND created_at < end_ts
                 RETURNING *
             )
             INSERT INTO public.audit_logs OVERRIDING SYSTEM VALUE
@@ -11592,29 +11645,39 @@ BEGIN
             EXECUTE 'ALTER TABLE public.audit_logs ATTACH PARTITION public.audit_logs_default DEFAULT';
         END IF;
     END IF;
-    -- TRUNCATE statement triggers are not cloned onto partitions. Keep this
-    -- DDL inside the pinned SECURITY DEFINER capability so hotel_app does not
-    -- need direct trigger privileges or EXECUTE on an invoker helper.
     FOR partition_row IN
         SELECT partition_schema.nspname AS schema_name,
-               partition_table.relname AS table_name
+               partition_table.relname AS table_name,
+               partition_table.oid AS table_oid,
+               EXISTS (
+                   SELECT 1
+                   FROM pg_trigger AS guard
+                   WHERE guard.tgrelid = partition_table.oid
+                     AND guard.tgname = 'trg_audit_logs_no_truncate'
+               ) AS has_truncate_guard
         FROM pg_inherits AS link
         JOIN pg_class AS partition_table ON partition_table.oid = link.inhrelid
         JOIN pg_namespace AS partition_schema
           ON partition_schema.oid = partition_table.relnamespace
         WHERE link.inhparent = 'public.audit_logs'::regclass
-          AND NOT EXISTS (
-              SELECT 1
-              FROM pg_trigger AS guard
-              WHERE guard.tgrelid = partition_table.oid
-                AND guard.tgname = 'trg_audit_logs_no_truncate'
-          )
         ORDER BY partition_table.relname
     LOOP
-        EXECUTE format(
-            'CREATE OR REPLACE TRIGGER trg_audit_logs_no_truncate BEFORE TRUNCATE ON %I.%I FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_audit_log_mutation()',
-            partition_row.schema_name, partition_row.table_name
-        );
+        IF NOT partition_row.has_truncate_guard THEN
+            EXECUTE format(
+                'CREATE OR REPLACE TRIGGER trg_audit_logs_no_truncate BEFORE TRUNCATE ON %I.%I FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_audit_log_mutation()',
+                partition_row.schema_name, partition_row.table_name
+            );
+        END IF;
+        IF has_hotel_app THEN
+            IF pg_catalog.has_table_privilege('hotel_app', partition_row.table_oid, 'UPDATE')
+               OR pg_catalog.has_table_privilege('hotel_app', partition_row.table_oid, 'DELETE')
+               OR pg_catalog.has_table_privilege('hotel_app', partition_row.table_oid, 'TRUNCATE') THEN
+                EXECUTE format(
+                    'REVOKE UPDATE, DELETE, TRUNCATE ON %I.%I FROM hotel_app',
+                    partition_row.schema_name, partition_row.table_name
+                );
+            END IF;
+        END IF;
     END LOOP;
 END
 $function$;

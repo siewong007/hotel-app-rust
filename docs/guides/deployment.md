@@ -166,7 +166,7 @@ make db-baseline DATABASE_URL="$DATABASE_URL"
 
 ### Patching an Installed V1 Database
 
-`make db-baseline` finishes by applying the catalog, so fresh databases are already at head (`manifest.tsv`, generation 1, currently `1.1` through `1.32`). To converge an installed database, always take and verify a backup first, then run the catalog:
+`make db-baseline` finishes by applying the catalog, so fresh databases are already at head (`manifest.tsv`, generation 1, currently `1.1` after folding 0002–0038 into baseline+seed; future iterative patches start at `1.2`). To converge an installed database, always take and verify a backup first, then run the catalog:
 
 ```bash
 set -e

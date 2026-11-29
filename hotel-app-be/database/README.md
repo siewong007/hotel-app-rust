@@ -42,17 +42,16 @@ make db-patch DATABASE_URL="$DATABASE_URL"
 ```
 
 The final `make db-patch` step reads `patches/manifest.tsv` and applies its
-catalog in order. The original V1 convergence catalog (versions 2 through 23)
-was folded into the baseline and the catalog republished from empty. Since
-then it has grown again, one converge-style patch at a time. A fresh install
-records revision 1 plus one row per manifest entry. The manifest is the only
-list; read it rather than repeating it (`grep -vc '^#' patches/manifest.tsv`
-counts the entries). As of `2026-11-27` it runs from version 2 to 37 (`0037_sync_invoice_paid_from_ledger.sql`).
-A database that still records the pre-fold 1.2+ lineage aborts on a
+catalog in order. The V1 convergence catalogs (first versions 2–23, and then
+versions 2–38 on `2026-11-29`) were folded into `migrations/0001_v1_baseline.sql`
+and `seed.sql`, and the catalog was reset to empty so fresh installs carry every
+object and bootstrap grant directly in those two files. Future iterative changes
+append to `patches/manifest.tsv` starting at version 2.
+A database that still records a pre-fold lineage aborts on a
 checksum-mismatch guard; the one-time lineage reset runbook is in
-`docs/guides/deployment.md`. An empty catalog is also valid state: the
+`docs/guides/deployment.md`. An empty catalog is valid steady state: the
 runner then prints `patch catalog is empty; nothing to apply` and records
-nothing beyond the baseline revision.
+nothing beyond the baseline revision (`1.1`).
 
 `seed.sql` creates all required system/reference records and fresh-install
 bootstrap records, then records the completed V1 revision. It is not a startup
@@ -83,12 +82,11 @@ second home: **the baseline for fresh installs, and a catalog patch for installe
 databases.** Both, every time — a baseline-only change silently skips every live
 database, and a patch-only change silently skips every fresh install.
 
-One exception: an object that an earlier, already-deployed patch guards by exact
-definition. Patches run on fresh installs too, so the baseline must keep that
-patch's definition or the patch refuses every new install; the newer definition
-then ships only as a later guarded patch, which converges fresh and installed
-databases alike. `ensure_audit_logs_partition` is the case today: the baseline
-keeps patch 0016's body and patch 0021 replaces it everywhere.
+One exception applies whenever the catalog holds a patch that guards an earlier
+object by exact definition: because patches run on fresh installs too, the
+baseline must keep that patch's expected definition while that patch sits in
+`manifest.tsv`. When the catalog is reset and folded into the baseline, the
+folded definition becomes the baseline definition.
 
 `tests/status_vocabulary.rs::postgres_initialization_has_baseline_seed_and_ordered_patches`
 pins the install set to baseline, seed and `patches/`; there is no `upgrade/` or
@@ -237,18 +235,18 @@ is recorded inside `details`.
 
 ## Compatible V1 patching
 
-The catalog is live: every V1 convergence patch from the original lineage
-(versions 2–23) was folded into `migrations/0001_v1_baseline.sql` and
-`seed.sql`, and the catalog was republished from empty and has grown since.
-`patches/manifest.tsv` is the catalog of record, so do not hardcode its
-contents elsewhere. Fresh installs get
-every patched object from the baseline, so each patch body is a no-op there —
-but the patch still runs and records its revision row, keeping fresh and
-patched-forward databases on the same supported revision. Databases that
-still record pre-fold 1.2+ revisions hit the checksum-mismatch guard and
-converge by the one-time lineage reset in `docs/guides/deployment.md`;
-unversioned or legacy layouts converge by rebuild, not patching. Future
-additive changes append to the catalog exactly as described below.
+The catalog is live and ready for future iterations: V1 convergence patches
+(versions 2–23 originally, and versions 2–38 on `2026-11-29`) were folded into
+`migrations/0001_v1_baseline.sql` and `seed.sql`, and the catalog was reset to
+empty. `patches/manifest.tsv` is the catalog of record, so do not hardcode its
+contents elsewhere. Whenever the catalog is non-empty, fresh installs already
+carry every patched object from the baseline, so each patch body is a no-op
+there — but the patch still runs and records its revision row, keeping fresh and
+patched-forward databases on the same supported revision. Databases that still
+record pre-fold 1.2+ revisions hit the checksum-mismatch guard and converge by
+the one-time lineage reset in `docs/guides/deployment.md`; unversioned or legacy
+layouts converge by rebuild, not patching. Future additive changes append to
+the catalog starting at version 2 exactly as described below.
 
 `patches/manifest.tsv` is the catalog. Each row is five tab-separated fields —
 generation, version, name, `sha256:` checksum, file — and the runner rejects a

@@ -56,7 +56,7 @@ Root `Makefile`: `dev-be`, `lint`, `format`, `typecheck`, `test`, `build`, `inst
 
 ## Database — PostgreSQL only
 
-`make db-baseline` initializes an empty DB **once**; `make db-seed` populates deterministic demo data (`cargo run --bin seed -- --list`; refuses production); `make db-patch` converges a V1 DB, and the backend refuses startup until patched (`core/schema_catalog.rs`). Only `database/postgres/patches/` (`manifest.tsv`, generation 1, head version 32) executes via `apply-patches.sh` and `src-tauri/src/postgres/patches.rs` — details in `hotel-app-be/database/README.md`.
+`make db-baseline` initializes an empty DB **once** (`0001_v1_baseline.sql` + `seed.sql`); `make db-seed` populates deterministic demo data (`cargo run --bin seed -- --list`; refuses production); `make db-patch` converges a V1 DB, and the backend refuses startup until matched (`core/schema_catalog.rs`). Only `database/postgres/patches/` (`manifest.tsv`, generation 1, reset to empty after folding 0002–0038 on `2026-11-29`; future patches start at version 2) executes via `apply-patches.sh` and `src-tauri/src/postgres/patches.rs` — details in `hotel-app-be/database/README.md`.
 
 - **PG19 Beta 4 reverted SQL/PGQ and `SPLIT/MERGE PARTITION`** — patches 0015/0016 removed both; apply on `19beta3` before GA dump-and-restore (`docs/guides/deployment.md`).
 - **Nothing discovers loose SQL.** Register every `000N_*.sql` in `patches/manifest.tsv`, `deploy/deploy.sh`, `deploy/deploy-staging.sh`, and both `.github/workflows/deploy*.yml` (`tests/postgres_patch_catalog.rs` checks parity).
@@ -75,13 +75,13 @@ Root `Makefile`: `dev-be`, `lint`, `format`, `typecheck`, `test`, `build`, `inst
 ## Frontend & Android
 
 - **Web (`hotel-web-fe`)**: 26 features (`src/features/`), 24 `src/api/*.service.ts` wrapping `ky` in `src/api/client.ts` (never raw `fetch`), TanStack Query (no client store). Register pages in `src/routes/` and `src/navigation/routeRegistry.tsx` (53 routes).
-- Vite proxies `/api`, `/uploads`, `/health`, `/ws`, `/hotel.` (`PROXY_PREFIXES` must match `ROOT_API_PREFIXES` in `runtimeApi.ts`; `origin-parity.test.mjs` checks). `deploy/Caddyfile` routes `/hotel.`, while `deploy{,-staging}.sh` do not yet (keep gRPC flags off outside dev).
+- Vite proxies `/api`, `/uploads`, `/health`, `/ws`, `/hotel.` (`PROXY_PREFIXES` must match `ROOT_API_PREFIXES` in `runtimeApi.ts`; `origin-parity.test.mjs` checks). `deploy/Caddyfile` and `deploy{,-staging}.sh` route `/hotel.`, while gRPC flags remain opt-in outside dev.
 - ESLint `lint:strict` bans `toISOString().split/.slice` (`utils/date.ts`), `*.response.json()` (`readErrorData`), and `replace(/_/g,' ')` (`formatStatusLabel`). UI uses `--hotel-*` tokens (`src/theme/tokens.ts`); `Intl`-based i18n across 30 namespaces.
 - **Android (`hotel-android`)**: 13 features (`feature/`), 13 Retrofit APIs, 12 repositories, Android Keystore `EncryptedCookieJar`, `BiometricPrompt` cold lock, Credential Manager passkeys, guest-only guard, SQLite offline cache + WorkManager, Glance widget, `PrintManager`.
 
 ## Testing & CI
 
-Backend: 81 files in `tests/` (77 read `DATABASE_URL`; skip = PASS in 0.00s — judge by wall-clock, 0 `#[ignore]`). Frontend: 339 Vitest files (17 in `salim-inn/`). Android: 29 test files (67 tests incl. env-gated `LiveBackendE2eTest`).
+Backend: 83 files in `tests/` (79 read `DATABASE_URL`; skip = PASS in 0.00s — judge by wall-clock, 0 `#[ignore]`). Frontend: 345 Vitest files (17 in `salim-inn/`). Android: 35 test files (67 tests incl. env-gated `LiveBackendE2eTest`).
 `ci.yml` runs 9 jobs (secrets/audit, Markdown link check, proto, DB/proto mirrors, FE, BE, PG suite, desktop placeholder builds). `android-ci.yml` runs unit tests, lint, and debug APK. `deploy.yml` triggers only from green `master` CI.
 Never read real `.env` files into docs/logs. Required prod backend vars: `DATABASE_URL`, `JWT_SECRET` (≥32 chars), `TOTP_ENCRYPTION_KEY`, `ALLOWED_ORIGINS` (HTTPS, non-localhost), `PASSKEY_RP_ID`.
 

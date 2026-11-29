@@ -169,7 +169,7 @@ database/postgres/migrations/0001_v1_baseline.sql   (V1 baseline, fresh installs
       → database/postgres/patches/                   (manifest.tsv-ordered, sha256-verified)
 ```
 
-- Every additive schema change lands in **both** the baseline (fresh installs) and a new catalog patch (installed DBs). Only files registered in `patches/manifest.tsv` (generation 1, currently versions 2–32) execute, and shipped versions/checksums are immutable.
+- Every additive schema change lands in **both** the baseline (fresh installs) and a new catalog patch (installed DBs). Only files registered in `patches/manifest.tsv` (generation 1, reset to empty at `1.1` after folding 0002–0038; future iterative patches start at version 2) execute, and shipped versions/checksums are immutable.
 - Each patch runs as `_begin.sql` + `<patch>.sql` + `_end.sql` in a single transaction under `pg_advisory_xact_lock`, verifying the recorded V1 baseline checksum (`unsupported V1 baseline checksum` aborts legacy layouts) and skipping already-applied revisions via `\if`.
 - Backend startup validates `manifest.tsv` via `core/schema_catalog.rs` and refuses to boot if any compiled-in revision is missing or mismatched. Revisions newer than the build are accepted for safe app rollback.
 - Full lifecycle, executor table, `seed` binary (`make db-seed`, 800000–899999 id band), and failure recovery live in [../../hotel-app-be/database/README.md](../../hotel-app-be/database/README.md).
