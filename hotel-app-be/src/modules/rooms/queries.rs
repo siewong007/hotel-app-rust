@@ -201,7 +201,15 @@ WITH conflicting_bookings AS (
     SELECT DISTINCT room_id
     FROM bookings
     WHERE status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation')
-      AND (check_in_date < $2 AND check_out_date > $1)
+      AND daterange(
+          check_in_date,
+          GREATEST(check_out_date, check_in_date + 1),
+          '[)'
+      ) && daterange(
+          $1::date,
+          GREATEST($2::date, $1::date + 1),
+          '[)'
+      )
       AND ($3::BIGINT IS NULL OR id != $3)
 )
 SELECT

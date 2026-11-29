@@ -5,7 +5,10 @@
 
 #![allow(clippy::unwrap_used)]
 
-use hotel_app_be::modules::bookings::group_actions::{GroupAction, run_group_action};
+use hotel_app_be::core::error::ApiError;
+use hotel_app_be::modules::bookings::group_actions::{
+    GroupAction, reactivate_group, run_group_action,
+};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -302,4 +305,57 @@ async fn cancel_all_voids_every_room_in_one_go_and_refuses_once_a_guest_is_in_ho
         assert_eq!(rooms, 0);
     })
     .await;
+}
+
+#[tokio::test]
+async fn reactivate_group_detects_same_day_booking_overlap() {
+    let Some((pool, actor)) = pool_and_actor().await else {
+        return;
+    };
+    let mut f = fixture(&pool, ["100.00", "100.00"]).await;
+    let first_room: i64 = sqlx::query_scalar("SELECT room_id FROM bookings WHERE id = $1")
+        .bind(f.bookings[0])
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let start_date: chrono::NaiveDate =
+        sqlx::query_scalar("SELECT check_in_date FROM bookings WHERE id = $1")
+            .bind(f.bookings[0])
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE bookings SET status = 'voided' WHERE id = ANY($1)")
+        .bind(&f.bookings)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let conflicting_id: i64 = sqlx::query_scalar(
+        "INSERT INTO bookings (booking_number, guest_id, room_id, check_in_date, check_out_date, \
+             room_rate, subtotal, total_amount, status, payment_status, currency) \
+         VALUES ($1, $2, $3, $4, $4, 100.00, 100.00, 100.00, 'confirmed', 'unpaid', 'MYR') \
+         RETURNING id",
+    )
+    .bind(format!("BGA-HOURLY-{}", f.group_id))
+    .bind(f.guest_id)
+    .bind(first_room)
+    .bind(start_date)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    f.bookings.push(conflicting_id);
+
+    let result = reactivate_group(&pool, actor, f.bookings[0]).await;
+    let group_statuses: Vec<String> =
+        sqlx::query_scalar("SELECT status FROM bookings WHERE id = ANY($1) ORDER BY id")
+            .bind(&f.bookings[..2])
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    cleanup(&pool, &f).await;
+
+    assert!(
+        matches!(result, Err(ApiError::BadRequest(ref message)) if message.contains("already booked")),
+        "same-day booking overlap should return a controlled conflict: {result:?}"
+    );
+    assert_eq!(group_statuses, vec!["voided", "voided"]);
 }

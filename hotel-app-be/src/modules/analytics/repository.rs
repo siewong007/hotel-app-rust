@@ -1802,68 +1802,63 @@ async fn generate_revenue_report(
     start_date: NaiveDate,
     end_date: NaiveDate,
 ) -> Result<serde_json::Value, ApiError> {
-    // Total revenue
-    let total_revenue_row = sqlx::query(
+    // Allocate the booking's gross total across its stay dates. Rounded
+    // cumulative slices telescope exactly to `total_amount` while spreading
+    // fractional cents across nights. Compute each night index against the
+    // original stay length, expanding only nights inside the requested window.
+    let rows = sqlx::query(
         r#"
-        SELECT SUM(total_amount) AS total_revenue FROM bookings
-        WHERE check_in_date >= $1 AND check_in_date <= $2
-        AND status NOT IN ('voided', 'comp_void', 'no_show')
-        "#,
-    )
-    .bind(start_date)
-    .bind(end_date)
-    .fetch_one(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
-
-    let total =
-        row_mappers::get_opt_decimal(&total_revenue_row, "total_revenue").unwrap_or(Decimal::ZERO);
-
-    // Revenue by room type
-    let by_room_type = sqlx::query(
-        r#"
-        SELECT rt.name AS room_type, COUNT(*) AS bookings, SUM(b.total_amount) AS revenue
-        FROM bookings b
-        JOIN rooms r ON b.room_id = r.id
-        JOIN room_types rt ON r.room_type_id = rt.id
-        WHERE b.check_in_date >= $1 AND b.check_in_date <= $2
-        AND b.status NOT IN ('voided', 'comp_void', 'no_show')
-        GROUP BY rt.name
-        ORDER BY SUM(b.total_amount) DESC
-        "#,
-    )
-    .bind(start_date)
-    .bind(end_date)
-    .fetch_all(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
-
-    // Revenue by source
-    let by_source = sqlx::query(
-        r#"
-        SELECT source, COUNT(*) AS bookings, SUM(total_amount) AS revenue
-        FROM bookings
-        WHERE check_in_date >= $1 AND check_in_date <= $2
-        AND status NOT IN ('voided', 'comp_void', 'no_show')
-        GROUP BY source
-        ORDER BY SUM(total_amount) DESC
-        "#,
-    )
-    .bind(start_date)
-    .bind(end_date)
-    .fetch_all(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
-
-    // Revenue by payment status
-    let by_payment_status = sqlx::query(
-        r#"
-        SELECT payment_status, COUNT(*) AS bookings, SUM(total_amount) AS revenue
-        FROM bookings
-        WHERE check_in_date >= $1 AND check_in_date <= $2
-        AND status NOT IN ('voided', 'comp_void', 'no_show')
-        GROUP BY payment_status
-        ORDER BY SUM(total_amount) DESC
+        WITH stay_nights AS (
+            SELECT b.id AS booking_id, rt.name AS room_type, b.source,
+                   b.payment_status, b.total_amount,
+                   GREATEST(b.check_out_date - b.check_in_date, 1)::int AS nights,
+                   gs::date AS stay_date,
+                   (gs::date - b.check_in_date + 1)::int AS night_number
+            FROM bookings b
+            JOIN rooms r ON r.id = b.room_id
+            JOIN room_types rt ON rt.id = r.room_type_id
+            CROSS JOIN LATERAL generate_series(
+                GREATEST(b.check_in_date, $1),
+                LEAST(GREATEST(b.check_out_date - 1, b.check_in_date), $2),
+                interval '1 day'
+            ) AS gs
+            WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')
+              AND b.check_in_date <= $2
+              AND b.check_out_date >= $1
+        ),
+        allocated AS (
+            SELECT booking_id, room_type, source, payment_status, stay_date,
+                   ROUND(total_amount * night_number / nights, 2)
+                     - ROUND(total_amount * (night_number - 1) / nights, 2) AS revenue
+            FROM stay_nights
+        ),
+        grouped AS (
+            SELECT 'total'::text AS section, NULL::text AS label, NULL::date AS stay_date,
+                   COUNT(DISTINCT booking_id)::bigint AS bookings,
+                   COALESCE(SUM(revenue), 0) AS revenue
+            FROM allocated
+            UNION ALL
+            SELECT 'room_type', room_type, NULL::date,
+                   COUNT(DISTINCT booking_id)::bigint, COALESCE(SUM(revenue), 0)
+            FROM allocated GROUP BY room_type
+            UNION ALL
+            SELECT 'source', source, NULL::date,
+                   COUNT(DISTINCT booking_id)::bigint, COALESCE(SUM(revenue), 0)
+            FROM allocated GROUP BY source
+            UNION ALL
+            SELECT 'payment_status', payment_status, NULL::date,
+                   COUNT(DISTINCT booking_id)::bigint, COALESCE(SUM(revenue), 0)
+            FROM allocated GROUP BY payment_status
+            UNION ALL
+            SELECT 'daily', NULL::text, stay_date,
+                   COUNT(*)::bigint, COALESCE(SUM(revenue), 0)
+            FROM allocated GROUP BY stay_date
+        )
+        SELECT section, label, stay_date, bookings, revenue
+        FROM grouped
+        ORDER BY section,
+                 CASE WHEN section = 'daily' THEN stay_date END NULLS FIRST,
+                 revenue DESC, label NULLS FIRST
         "#,
     )
     .bind(start_date)
@@ -1872,78 +1867,59 @@ async fn generate_revenue_report(
     .await
     .map_err(|e| ApiError::Database(e.to_string()))?;
 
-    // Daily revenue
-    let daily_data = sqlx::query(
-        r#"
-        SELECT check_in_date, COUNT(*) AS bookings, SUM(total_amount) AS revenue
-        FROM bookings
-        WHERE check_in_date >= $1 AND check_in_date <= $2
-        AND status NOT IN ('voided', 'comp_void', 'no_show')
-        GROUP BY check_in_date
-        ORDER BY check_in_date
-        "#,
-    )
-    .bind(start_date)
-    .bind(end_date)
-    .fetch_all(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
-
-    let by_room_type_json: Vec<serde_json::Value> = by_room_type
-        .iter()
-        .map(|row| {
-            let revenue = row_mappers::get_opt_decimal(row, "revenue").unwrap_or(Decimal::ZERO);
-            serde_json::json!({
-                "room_type": row.get::<String, _>("room_type"),
-                "bookings": row_i64(row, "bookings"),
-                "revenue": revenue.to_string().parse::<f64>().unwrap_or(0.0)
-            })
-        })
-        .collect();
-
-    let by_source_json: Vec<serde_json::Value> = by_source
-        .iter()
-        .map(|row| {
-            let revenue = row_mappers::get_opt_decimal(row, "revenue").unwrap_or(Decimal::ZERO);
-            serde_json::json!({
-                "source": row.try_get::<Option<String>, _>("source").ok().flatten().unwrap_or_else(|| "unknown".to_string()),
-                "bookings": row_i64(row, "bookings"),
-                "revenue": revenue.to_string().parse::<f64>().unwrap_or(0.0)
-            })
-        })
-        .collect();
-
-    let by_payment_status_json: Vec<serde_json::Value> = by_payment_status
-        .iter()
-        .map(|row| {
-            let revenue = row_mappers::get_opt_decimal(row, "revenue").unwrap_or(Decimal::ZERO);
-            serde_json::json!({
-                "payment_status": row.try_get::<Option<String>, _>("payment_status").ok().flatten().unwrap_or_else(|| "unknown".to_string()),
-                "bookings": row_i64(row, "bookings"),
-                "revenue": revenue.to_string().parse::<f64>().unwrap_or(0.0)
-            })
-        })
-        .collect();
-
-    let daily_json: Vec<serde_json::Value> = daily_data
-        .iter()
-        .map(|row| {
-            let date: NaiveDate = row.get("check_in_date");
-            let revenue = row_mappers::get_opt_decimal(row, "revenue").unwrap_or(Decimal::ZERO);
-            serde_json::json!({
-                "date": date.to_string(),
-                "bookings": row_i64(row, "bookings"),
-                "revenue": revenue.to_string().parse::<f64>().unwrap_or(0.0)
-            })
-        })
-        .collect();
+    let mut total = Decimal::ZERO;
+    let mut by_room_type_json = Vec::new();
+    let mut by_source_json = Vec::new();
+    let mut by_payment_status_json = Vec::new();
+    let mut daily_json = Vec::new();
+    for row in &rows {
+        let section: String = row.try_get("section").map_err(ApiError::from)?;
+        let revenue: Decimal = row.try_get("revenue").map_err(ApiError::from)?;
+        let bookings: i64 = row.try_get("bookings").map_err(ApiError::from)?;
+        match section.as_str() {
+            "total" => total = revenue,
+            "room_type" => {
+                let label: String = row.try_get("label").map_err(ApiError::from)?;
+                by_room_type_json.push(serde_json::json!({
+                    "room_type": label,
+                    "bookings": bookings,
+                    "revenue": decimal_to_f64(revenue)
+                }));
+            }
+            "source" => {
+                let label: Option<String> = row.try_get("label").map_err(ApiError::from)?;
+                by_source_json.push(serde_json::json!({
+                    "source": label.unwrap_or_else(|| "unknown".to_string()),
+                    "bookings": bookings,
+                    "revenue": decimal_to_f64(revenue)
+                }));
+            }
+            "payment_status" => {
+                let label: Option<String> = row.try_get("label").map_err(ApiError::from)?;
+                by_payment_status_json.push(serde_json::json!({
+                    "payment_status": label.unwrap_or_else(|| "unknown".to_string()),
+                    "bookings": bookings,
+                    "revenue": decimal_to_f64(revenue)
+                }));
+            }
+            "daily" => {
+                let date: NaiveDate = row.try_get("stay_date").map_err(ApiError::from)?;
+                daily_json.push(serde_json::json!({
+                    "date": date.to_string(),
+                    "bookings": bookings,
+                    "revenue": decimal_to_f64(revenue)
+                }));
+            }
+            _ => unreachable!("the revenue query emits only known sections"),
+        }
+    }
 
     Ok(serde_json::json!({
         "period": {
             "start": start_date.to_string(),
             "end": end_date.to_string()
         },
-        "total_revenue": total.to_string().parse::<f64>().unwrap_or(0.0),
+        "total_revenue": decimal_to_f64(total),
         "by_room_type": by_room_type_json,
         "by_source": by_source_json,
         "by_payment_status": by_payment_status_json,
