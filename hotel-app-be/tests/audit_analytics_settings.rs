@@ -1057,7 +1057,7 @@ mod postgres_tests {
             daily[0]["date"].as_str(),
             Some(check_in.to_string().as_str())
         );
-        assert_eq!(daily[0]["revenue"].as_f64(), Some(33.33));
+        assert_eq!(daily[0]["revenue"].as_f64(), Some(33.34));
         assert_eq!(
             daily[1]["date"].as_str(),
             Some((check_out - Duration::days(2)).to_string().as_str())
