@@ -42,7 +42,7 @@ mod postgres_tests {
     use hotel_app_be::modules::settings::models::SystemSettingUpdate;
     use hotel_app_be::modules::settings::repository::SettingsRepository;
     use hotel_app_be::modules::settings::service as settings_service;
-    use hotel_app_be::repositories::audit::AuditRepository;
+    use hotel_app_be::repositories::audit::{AuditLogPage, AuditRepository};
     use hotel_app_be::services::audit as audit_service;
     use hotel_app_be::services::audit::AuditLog;
     use rust_decimal::Decimal;
@@ -180,6 +180,116 @@ mod postgres_tests {
     // writing a real address, at which point the list and the CSV export
     // both 500 for good. Fixture ids use the `991_xxx` block.
     // -----------------------------------------------------------------
+    // -----------------------------------------------------------------
+    // list_logs skips the COUNT(*) when the page comes back short. The
+    // total must still be exact on every page, including an empty page
+    // past the end (which has to fall back to counting).
+    #[tokio::test]
+    async fn audit_list_total_is_exact_on_full_short_and_empty_pages() {
+        let Some(pool) = setup_pg_pool().await else {
+            return;
+        };
+        let user_id = 993_001;
+        let resource_type = "aud993_paging_resource";
+
+        async fn cleanup(pool: &PgPool, user_id: i64, resource_type: &str) {
+            sqlx::query("DELETE FROM audit_logs WHERE resource_type = $1 AND user_id = $2")
+                .bind(resource_type)
+                .bind(user_id)
+                .execute(pool)
+                .await
+                .unwrap();
+            sqlx::query("DELETE FROM users WHERE id = $1")
+                .bind(user_id)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+
+        cleanup(&pool, user_id, resource_type).await;
+        upsert_actor(&pool, user_id, "aud993_paging_actor").await;
+        for n in 0..5 {
+            AuditLog::log_event(
+                &pool,
+                AuditEvent {
+                    user_id: Some(user_id),
+                    action: "aud993_paged",
+                    resource_type,
+                    resource_id: Some(n),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        }
+
+        let params = AuditLogQuery {
+            user_id: Some(user_id),
+            resource_type: Some(resource_type.to_string()),
+            ..Default::default()
+        };
+        // (offset, expected rows on that page)
+        for (offset, expected_rows) in [(0, 2), (2, 2), (4, 1), (6, 0), (100, 0)] {
+            let (total, rows) = AuditRepository::list_logs(
+                &pool,
+                &params,
+                None,
+                false,
+                AuditLogPage {
+                    sort_column: "created_at",
+                    sort_direction: "DESC",
+                    page_size: 2,
+                    offset,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(total, 5, "total must be exact at offset {offset}");
+            assert_eq!(rows.len(), expected_rows, "rows at offset {offset}");
+        }
+
+        // A page size larger than the match set: one short first page.
+        let (total, rows) = AuditRepository::list_logs(
+            &pool,
+            &params,
+            None,
+            false,
+            AuditLogPage {
+                sort_column: "created_at",
+                sort_direction: "DESC",
+                page_size: 25,
+                offset: 0,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!((total, rows.len()), (5, 5));
+
+        // No matches at all: total 0 without counting.
+        let none = AuditLogQuery {
+            user_id: Some(user_id),
+            resource_type: Some("aud993_no_such_resource".to_string()),
+            ..Default::default()
+        };
+        let (total, rows) = AuditRepository::list_logs(
+            &pool,
+            &none,
+            None,
+            false,
+            AuditLogPage {
+                sort_column: "created_at",
+                sort_direction: "DESC",
+                page_size: 25,
+                offset: 0,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!((total, rows.len()), (0, 0));
+
+        cleanup(&pool, user_id, resource_type).await;
+    }
+
     #[tokio::test]
     async fn audit_rows_with_a_non_null_ip_address_are_readable() {
         let Some(pool) = setup_pg_pool().await else {
@@ -226,10 +336,20 @@ mod postgres_tests {
         };
 
         // The list path: this is what `GET /api/audit-logs` runs.
-        let (total, rows) =
-            AuditRepository::list_logs(&pool, &params, None, false, "created_at", "DESC", 50, 0)
-                .await
-                .expect("listing audit logs with a non-null inet row must not fail to decode");
+        let (total, rows) = AuditRepository::list_logs(
+            &pool,
+            &params,
+            None,
+            false,
+            AuditLogPage {
+                sort_column: "created_at",
+                sort_direction: "DESC",
+                page_size: 50,
+                offset: 0,
+            },
+        )
+        .await
+        .expect("listing audit logs with a non-null inet row must not fail to decode");
         assert!(total >= 1, "the seeded row must be counted, got {total}");
         let row = rows
             .iter()
