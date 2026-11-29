@@ -23,6 +23,20 @@ const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const parseCalendarOrInstant = (value: string): Date =>
   DATE_ONLY_RE.test(value.trim()) ? parseLocalDate(value.trim()) : new Date(value);
 
+// Staff booking creation sends calendar dates, not times. Round-trip to catch
+// rollover such as February 30, and use UTC so stay length is timezone-neutral.
+const parseBookingDateOnly = (value: string): Date => {
+  if (!DATE_ONLY_RE.test(value)) return new Date(NaN);
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime())
+    && date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day
+    ? date
+    : new Date(NaN);
+};
+
 /**
  * Validate booking dates
  */
@@ -31,8 +45,8 @@ export const validateBookingDates = (
   checkOut: string
 ): BookingValidation => {
   const errors: string[] = [];
-  const checkInDate = parseLocalDate(checkIn);
-  const checkOutDate = parseLocalDate(checkOut);
+  const checkInDate = parseBookingDateOnly(checkIn);
+  const checkOutDate = parseBookingDateOnly(checkOut);
 
   // Check if dates are valid
   if (isNaN(checkInDate.getTime())) {
@@ -84,8 +98,11 @@ export const validateBookingRequest = (
   }
 
   // Validate room_id
-  if (!request.room_id || typeof request.room_id !== 'string' || request.room_id.trim() === '') {
+  const roomId = typeof request.room_id === 'string' ? request.room_id.trim() : '';
+  if (!roomId) {
     errors.push('Room ID is required');
+  } else if (!/^\d+$/.test(roomId) || !Number.isSafeInteger(Number(roomId)) || Number(roomId) < 1) {
+    errors.push('Room ID must be a positive integer');
   }
 
   // Validate dates

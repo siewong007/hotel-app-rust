@@ -72,6 +72,12 @@ describe('validateBookingDates', () => {
     expect(result.isValid).toBe(true);
   });
 
+  it('accepts leap day only in a leap year', () => {
+    expect(validateBookingDates('2028-02-29', '2028-03-01').isValid).toBe(true);
+    expect(validateBookingDates('2026-02-29', '2026-03-01').errors)
+      .toContain('Check-in date is invalid');
+  });
+
   it('flags a stay longer than 30 days', () => {
     const result = validateBookingDates('2026-08-01', '2026-10-01');
     expect(result.isValid).toBe(false);
@@ -87,7 +93,7 @@ describe('validateBookingDates', () => {
 describe('validateBookingRequest', () => {
   const baseRequest = {
     guest_id: 1,
-    room_id: 'r1',
+    room_id: '11',
     check_in_date: '2026-08-01',
     check_out_date: '2026-08-03',
   };
@@ -106,6 +112,11 @@ describe('validateBookingRequest', () => {
     const result = validateBookingRequest({ ...baseRequest, room_id: '   ' } as any);
     expect(result.isValid).toBe(false);
     expect(result.errors).toContain('Room ID is required');
+  });
+
+  it.each(['0', '-1', '1.5', '1e3', '9007199254740993'])('rejects room ID %s', (room_id) => {
+    expect(validateBookingRequest({ ...baseRequest, room_id }).errors)
+      .toContain('Room ID must be a positive integer');
   });
 
   it('rejects a number_of_guests outside 1-10', () => {

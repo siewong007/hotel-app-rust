@@ -79,20 +79,22 @@ Makefile                    # task runner — `make help`
 
 ## Getting started
 
-Prerequisites: Rust `1.95.0` (`rust-toolchain.toml`), Bun `1.3.14` (`.bun-version`), Docker, `protoc` (backend builds), plus JDK 17 + Android SDK 36 for `hotel-android/`.
+Prerequisites: Rust `1.95.0` (`rust-toolchain.toml`), Bun `1.3.14` (`.bun-version`), Docker, `protoc` (backend builds), plus JDK 17 + Android SDK 37.1 for `hotel-android/` (the app still targets API 36).
 
 The only Compose file is `deploy/docker-compose.prod.yml`. It is the stack that runs on the AIC VPS and expects the release images and `/opt/saliminn`, so it is not a laptop stack.
 
-**Local development:**
+**Local development (commands start from the repository root):**
 
 ```bash
-cd hotel-web-fe && bun install
+(cd hotel-web-fe && bun install)
 
-cp hotel-app-be/.env.example hotel-app-be/.env         # set DATABASE_URL and JWT_SECRET
+test -f hotel-app-be/.env || cp hotel-app-be/.env.example hotel-app-be/.env
+# Configure the backend and initialize a local database using hotel-app-be/README.md.
 
-cd hotel-app-be && cargo run --bin hotel-app-be        # API on :3030
-cd hotel-web-fe && bun run start                       # Vite on :3000, proxies /api → 127.0.0.1:3030
-cd hotel-android && ./gradlew testDebugUnitTest assembleDebug  # Android debug APK (:3030 via 10.0.2.2)
+# Run the API and the frontend in separate terminals, from the repository root.
+(cd hotel-app-be && cargo run --bin hotel-app-be)       # API on :3030
+(cd hotel-web-fe && bun run start)                      # Vite on :3000, proxies /api → 127.0.0.1:3030
+(cd hotel-android && ./gradlew testDebugUnitTest assembleDebug) # Android debug APK (:3030 via 10.0.2.2)
 ```
 
 Optional demo data: `make db-seed` (`cd hotel-app-be && cargo run --bin seed -- --list`).

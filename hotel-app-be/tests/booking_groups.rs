@@ -905,8 +905,11 @@ mod postgres_tests {
 /// not at all. These tests commit through the real handler, so they use fixed
 /// fixture ids and clean up before and after.
 mod staff_group_create_tests {
+    use axum::extract::{Extension, State};
+    use axum::response::Json;
     use hotel_app_be::core::error::ApiError;
     use hotel_app_be::models::BookingInput;
+    use hotel_app_be::modules::bookings::create_booking_handler;
     use hotel_app_be::modules::bookings::group_create::{
         GroupBookingInput, create_group_booking_handler, validate_group_input,
     };
@@ -1081,6 +1084,17 @@ mod staff_group_create_tests {
         let rooms: Vec<i64> = created.bookings.iter().map(|b| b.room_id).collect();
         assert_eq!(rooms, ROOMS.to_vec());
 
+        // A same-day hourly booking occupies its calendar date, so it may start
+        // when the preceding stay checks out on that date.
+        let hourly = create_booking_handler(
+            State(pool.clone()),
+            Extension(ACTOR),
+            Json(input(OTHER_GUEST, ROOMS[0], b, b)),
+        )
+        .await
+        .expect("hourly stay can start on the preceding group's checkout date");
+        assert_eq!(hourly.0.room_id, ROOMS[0]);
+
         // Combined receipt: GET is strictly read-only (404 with 0 invoices created
         // before issuance), POST issues one invoice per room, and subsequent GET
         // reuses the issued invoices with group totals that add up.
@@ -1197,6 +1211,20 @@ mod staff_group_create_tests {
                 .expect("update guest with NULL last name");
         assert!(guest.ic_number.is_none());
         assert!(guest.last_name.is_none());
+
+        // Conversely, a stay ending on an hourly booking's start date is
+        // adjacent to that one-day range and remains available.
+        let before_hourly = create_group_booking_handler(
+            &pool,
+            ACTOR,
+            group(vec![
+                input(OTHER_GUEST, ROOMS[0], a, b),
+                input(OTHER_GUEST, ROOMS[1], a, b),
+            ]),
+        )
+        .await
+        .expect("stay can end on an adjacent hourly booking's start date");
+        assert_eq!(before_hourly.bookings.len(), 2);
 
         // Conflict on the last room: nothing of the second group survives.
         let (c, d) = ("2031-06-01", "2031-06-03");

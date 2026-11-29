@@ -265,9 +265,27 @@ describe('BookingsService page fan-out is bounded', () => {
   });
 });
 
-describe('BookingsService.createGroupBooking', () => {
+describe('BookingsService booking creation', () => {
   beforeEach(() => {
     post.mockReset();
+  });
+
+  it('rejects a room ID with a numeric prefix instead of booking that room', async () => {
+    post.mockReturnValue({ json: () => Promise.resolve({ id: 1 }) });
+    await expect(BookingsService.createBooking({
+      guest_id: 5, room_id: '12abc', check_in_date: '2026-02-27', check_out_date: '2026-03-03',
+    })).rejects.toMatchObject({ statusCode: 400 });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('rejects the entire group when any checkout date does not exist', async () => {
+    post.mockReturnValue({ json: () => Promise.resolve({ bookings: [] }) });
+    const base = { guest_id: 5, check_in_date: '2026-02-27' };
+    await expect(BookingsService.createGroupBooking([
+      { ...base, room_id: '11', check_out_date: '2026-03-01' },
+      { ...base, room_id: '12', check_out_date: '2026-02-30' },
+    ])).rejects.toMatchObject({ statusCode: 400 });
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('posts every room to the group endpoint with numeric room ids', async () => {
