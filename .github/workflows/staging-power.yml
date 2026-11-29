@@ -1,0 +1,81 @@
+name: Staging power
+
+# On/off switch for the NON-PROD stacks on the AIC VPS (vps-av1w).
+# Phone: GitHub app -> siewong007/hotel-app-rust -> Actions -> Staging power
+#        -> Run workflow -> pick env + action -> Run.
+#
+#   off    = freeze: containers stopped (restart=no), staging timers off,
+#            Caddy shows a "paused" page, monitor muted, freeze flag set.
+#            While frozen every Deploy staging run is skipped, and anything
+#            that starts a frozen container is stopped again within seconds.
+#   on     = unfreeze: start db -> backend -> frontend, wait for health,
+#            restore Caddy and timers. Data volumes are never touched.
+#   status = read-only.
+#
+# Production (saliminn.my, ekowayhardware.com, payroll, grace-ride) is never
+# touched. The SSH key (secret ENVCTL_SSH_KEY) is pinned on the VPS to a forced
+# command that can only run `envctl <status|on|off> <env>`.
+# Server docs: /root/envctl-README.md on the VPS.
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: "Which non-prod env"
+        type: choice
+        options: [all, saliminn-staging, online-shopping-staging, hitpay-sandbox]
+        default: all
+      action:
+        description: "status = look only, on = bring back, off = freeze"
+        type: choice
+        options: [status, on, off]
+        default: status
+
+permissions: {}
+
+concurrency:
+  group: staging-power
+  cancel-in-progress: false
+
+env:
+  VPS_HOST: 162.19.81.122
+  VPS_PORT: "20049"
+  VPS_HOST_KEY: "[162.19.81.122]:20049 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIxenH95jfg3hxfkumJpZJyV7phwCNDrXrAL0wUXnta9"
+
+jobs:
+  power:
+    name: "${{ inputs.action }} ${{ inputs.env }}"
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Run envctl on vps-av1w
+        shell: bash
+        env:
+          ENVCTL_SSH_KEY: ${{ secrets.ENVCTL_SSH_KEY }}
+          TARGET_ENV: ${{ inputs.env }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          test -n "$ENVCTL_SSH_KEY" || { echo "::error::Secret ENVCTL_SSH_KEY is missing"; exit 1; }
+          case "$ACTION" in status|on|off) ;; *) exit 64 ;; esac
+          case "$TARGET_ENV" in all|saliminn-staging|online-shopping-staging|hitpay-sandbox) ;; *) exit 64 ;; esac
+          install -m 0600 /dev/null "$RUNNER_TEMP/k"
+          printf '%s\n' "$ENVCTL_SSH_KEY" > "$RUNNER_TEMP/k"
+          printf '%s\n' "$VPS_HOST_KEY" > "$RUNNER_TEMP/kh"
+          ssh-keygen -lf "$RUNNER_TEMP/kh" | grep -Fq 'SHA256:HV6OszvuYmwmWRLEY7z7jm8GojWZJppJlDBHIhJVUxw'
+          set +e
+          ssh -i "$RUNNER_TEMP/k" -p "$VPS_PORT" -o BatchMode=yes -o ConnectTimeout=15 \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/kh" \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=8 \
+            "root@$VPS_HOST" "$ACTION $TARGET_ENV" 2>&1 | tee "$RUNNER_TEMP/out.txt"
+          rc=${PIPESTATUS[0]}
+          set -e
+          rm -f "$RUNNER_TEMP/k" "$RUNNER_TEMP/kh"
+          {
+            echo "### Staging power: \`$ACTION $TARGET_ENV\` (exit $rc)"
+            echo '```'
+            cat "$RUNNER_TEMP/out.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
