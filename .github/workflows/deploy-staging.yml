@@ -107,10 +107,49 @@ jobs:
             echo "Skipping superseded commit $CANDIDATE_SHA; master is $latest_sha."
           fi
 
-  deploy:
-    name: Build and deploy staging to the AIC VPS
+  pause-check:
+    # Staging can be paused on purpose from payroll-system's Host ops workflow
+    # (mode=staging-stop), which writes /opt/saliminn-staging/PAUSED. While it
+    # exists, skip the deploy so a master push does not bring staging back.
+    # Resume with Host ops mode=staging-start, then re-run this workflow.
+    name: Skip while staging is paused
     needs: gate
     if: needs.gate.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: staging
+    outputs:
+      paused: ${{ steps.check.outputs.paused }}
+    steps:
+      - name: Check pause marker
+        id: check
+        shell: bash
+        env:
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$VPS_SSH_PRIVATE_KEY"
+          install -m 0600 /dev/null "$RUNNER_TEMP/vps-key"
+          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/vps-key"
+          install -m 0600 /dev/null "$RUNNER_TEMP/vps-known-hosts"
+          printf '%s\n' "$VPS_HOST_KEY" > "$RUNNER_TEMP/vps-known-hosts"
+          ssh-keygen -lf "$RUNNER_TEMP/vps-known-hosts" \
+            | grep -Fq 'SHA256:HV6OszvuYmwmWRLEY7z7jm8GojWZJppJlDBHIhJVUxw'
+          state=$(ssh -i "$RUNNER_TEMP/vps-key" -p "$VPS_PORT" -o BatchMode=yes -o ConnectTimeout=15 \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/vps-known-hosts" \
+            "$VPS_USER@$VPS_HOST" 'if [ -e /opt/saliminn-staging/PAUSED ]; then echo paused; else echo live; fi')
+          rm -f "$RUNNER_TEMP/vps-key" "$RUNNER_TEMP/vps-known-hosts"
+          if [[ "$state" == paused ]]; then
+            echo "::notice title=Staging is paused::Deploy skipped. Resume with payroll-system Actions -> Host ops (vps-av1w) -> mode staging-start, then re-run this workflow."
+            echo "paused=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "paused=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    name: Build and deploy staging to the AIC VPS
+    needs: [gate, pause-check]
+    if: needs.gate.outputs.deploy == 'true' && needs.pause-check.outputs.paused == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: staging
