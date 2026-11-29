@@ -23,13 +23,13 @@ on:
       env:
         description: "Which non-prod env"
         type: choice
-        options: [all, saliminn-staging, online-shopping-staging, hitpay-sandbox]
-        default: all
+        options: ["all", "saliminn-staging", "online-shopping-staging", "hitpay-sandbox"]
+        default: "all"
       action:
         description: "status = look only, on = bring back, off = freeze"
         type: choice
-        options: [status, on, off]
-        default: status
+        options: ["status", "on", "off"]   # quoted: bare on/off are YAML booleans
+        default: "status"
 
 permissions: {}
 
