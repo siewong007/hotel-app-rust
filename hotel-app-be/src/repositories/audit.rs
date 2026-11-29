@@ -13,6 +13,33 @@ type AuditQueryAs<'q, O> = sqlx::query::QueryAs<'q, sqlx::Postgres, O, sqlx::pos
 
 pub struct AuditRepository;
 
+/// Ordering and paging for one audit-log list page. `sort_column` and
+/// `sort_direction` must already be whitelisted by the caller; they are
+/// interpolated into the SQL.
+#[derive(Debug, Clone, Copy)]
+pub struct AuditLogPage<'a> {
+    pub sort_column: &'a str,
+    pub sort_direction: &'a str,
+    pub page_size: i64,
+    pub offset: i64,
+}
+
+/// The total match count implied by a page that came back short, if any.
+///
+/// A page with fewer rows than `page_size` is the last page, so the total is
+/// `offset + rows`. An empty page past the start says nothing (the offset may
+/// overshoot the end), so the caller must still count.
+pub fn total_from_short_page(rows: usize, page_size: i64, offset: i64) -> Option<i64> {
+    let rows = i64::try_from(rows).ok()?;
+    if page_size <= 0 || rows >= page_size {
+        return None;
+    }
+    if rows == 0 && offset > 0 {
+        return None;
+    }
+    Some(offset + rows)
+}
+
 impl AuditRepository {
     pub async fn insert_event(
         pool: &DbPool,
@@ -86,29 +113,24 @@ impl AuditRepository {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// One page of the audit log screen plus the total match count.
+    ///
+    /// The page is fetched first. When it comes back short (fewer rows than
+    /// `page.page_size`), it is the last page, so the total is simply
+    /// `offset + rows` and the `COUNT(*)` is skipped. The count is the
+    /// expensive half: on prod a filtered count reads every matching row
+    /// across all monthly partitions (~180-210 ms) while the page itself is
+    /// a sub-millisecond index scan. Filtered views and late pages almost
+    /// always fit in one short page, so they now cost one cheap query.
     pub async fn list_logs(
         pool: &DbPool,
         params: &AuditLogQuery,
         category_types: Option<&[String]>,
         invert_category: bool,
-        sort_column: &str,
-        sort_direction: &str,
-        page_size: i64,
-        offset: i64,
+        page: AuditLogPage<'_>,
     ) -> Result<(i64, Vec<AuditLogRow>), ApiError> {
         let (where_clause, bind_index) =
             build_log_where_clause(params, category_types, invert_category, true);
-
-        let count_query = format!(
-            r#"
-            SELECT COUNT(*) as count
-            FROM audit_logs a
-            LEFT JOIN users u ON a.user_id = u.id
-            {}
-            "#,
-            where_clause
-        );
 
         let data_query = format!(
             r#"
@@ -121,64 +143,47 @@ impl AuditRepository {
             LIMIT ${} OFFSET ${}
             "#,
             where_clause,
-            sort_column,
-            sort_direction,
+            page.sort_column,
+            page.sort_direction,
             bind_index,
             bind_index + 1
         );
 
-        let mut count_sqlx = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(&*count_query));
-        if let Some(user_id) = params.user_id {
-            count_sqlx = count_sqlx.bind(user_id);
-        }
-        if let Some(ref action) = params.action {
-            count_sqlx = count_sqlx.bind(action.clone());
-        }
-        if let Some(ref resource_type) = params.resource_type {
-            count_sqlx = count_sqlx.bind(resource_type.clone());
-        }
-        if let Some(resource_id) = params.resource_id {
-            count_sqlx = count_sqlx.bind(resource_id);
-        }
-        if let Some(ref start_date) = params.start_date {
-            count_sqlx = count_sqlx.bind(start_date.clone());
-        }
-        if let Some(ref end_date) = params.end_date {
-            count_sqlx = count_sqlx.bind(end_date.clone());
-        }
-        if let Some(ref search) = params.search {
-            count_sqlx = count_sqlx.bind(format!(
-                "%{}%",
-                crate::utils::sanitization::Sanitizer::escape_like_pattern(search)
-            ));
-            if let Ok(id) = search.parse::<i64>() {
-                count_sqlx = count_sqlx.bind(id);
-            }
-        }
-        if let Some(types) = category_types
-            && !types.is_empty()
-        {
-            count_sqlx = count_sqlx.bind(types.to_vec());
-        }
-
-        let total = count_sqlx
-            .fetch_one(pool)
-            .await
-            .map_err(|e| ApiError::Database(format!("Failed to count audit logs: {}", e)))?;
-
-        let mut data_sqlx = bind_log_filters(
+        let rows = bind_log_filters(
             sqlx::query_as::<_, AuditLogRow>(sqlx::AssertSqlSafe(&*data_query)),
             params,
             category_types,
             invert_category,
-        );
-        data_sqlx = data_sqlx.bind(page_size);
-        data_sqlx = data_sqlx.bind(offset);
+        )
+        .bind(page.page_size)
+        .bind(page.offset)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| ApiError::Database(format!("Failed to fetch audit logs: {}", e)))?;
 
-        let rows = data_sqlx
-            .fetch_all(pool)
-            .await
-            .map_err(|e| ApiError::Database(format!("Failed to fetch audit logs: {}", e)))?;
+        if let Some(total) = total_from_short_page(rows.len(), page.page_size, page.offset) {
+            return Ok((total, rows));
+        }
+
+        let count_query = format!(
+            r#"
+            SELECT COUNT(*) as count
+            FROM audit_logs a
+            LEFT JOIN users u ON a.user_id = u.id
+            {}
+            "#,
+            where_clause
+        );
+
+        let (total,) = bind_log_filters(
+            sqlx::query_as::<_, (i64,)>(sqlx::AssertSqlSafe(&*count_query)),
+            params,
+            category_types,
+            invert_category,
+        )
+        .fetch_one(pool)
+        .await
+        .map_err(|e| ApiError::Database(format!("Failed to count audit logs: {}", e)))?;
 
         Ok((total, rows))
     }
@@ -580,4 +585,24 @@ fn bind_log_filters<'q, O>(
     }
 
     query
+}
+
+#[cfg(test)]
+mod tests {
+    use super::total_from_short_page;
+
+    #[test]
+    fn short_page_gives_the_total_without_counting() {
+        assert_eq!(total_from_short_page(0, 25, 0), Some(0));
+        assert_eq!(total_from_short_page(7, 25, 0), Some(7));
+        assert_eq!(total_from_short_page(3, 25, 50), Some(53));
+    }
+
+    #[test]
+    fn full_or_overshooting_pages_still_need_a_count() {
+        assert_eq!(total_from_short_page(25, 25, 0), None);
+        assert_eq!(total_from_short_page(25, 25, 75), None);
+        assert_eq!(total_from_short_page(0, 25, 100), None);
+        assert_eq!(total_from_short_page(0, 0, 0), None);
+    }
 }

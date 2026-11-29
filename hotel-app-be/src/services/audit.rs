@@ -5,7 +5,7 @@ use crate::models::{
     AuditCategoryCounts, AuditLogEntryWithUser, AuditLogExportJson, AuditLogQuery,
     AuditLogResponse, AuditLogRow, DbStatementsQuery,
 };
-use crate::repositories::audit::AuditRepository;
+use crate::repositories::audit::{AuditLogPage, AuditRepository};
 use crate::utils::pagination::normalize_pagination;
 use chrono::Utc;
 use serde_json::Value;
@@ -461,10 +461,12 @@ pub async fn get_audit_logs(
         &params,
         category.as_ref().map(|bind| bind.types.as_slice()),
         category.as_ref().is_some_and(|bind| bind.invert),
-        sort_column,
-        sort_direction,
-        pagination.page_size,
-        pagination.offset,
+        AuditLogPage {
+            sort_column,
+            sort_direction,
+            page_size: pagination.page_size,
+            offset: pagination.offset,
+        },
     )
     .await?;
 
