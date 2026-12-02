@@ -4,6 +4,7 @@
     "billBalance": "账单余额：{{amount}} — {{state}}",
     "billPaid": "账单已付清",
     "billToLedger": "记入公司台账",
+    "groupPayRequired": "此房间属于团体预订。请在预订详情的团体分区使用“付款”按钮，一次性收取所有房间的余额。",
     "blocker": {
       "resolveDeposit": "请处理 {{amount}} 的押金",
       "settleBalance": "请结清 {{amount}} 的未付账单余额"

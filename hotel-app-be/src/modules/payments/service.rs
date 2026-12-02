@@ -3962,9 +3962,6 @@ async fn group_payment_ref(pool: &DbPool, payment_id: i64) -> Result<Option<Stri
 /// amount due, currency).
 type UnpaidGroupRoom = (i64, String, String, Decimal, Option<String>);
 
-const GROUP_ONE_PAYMENT: &str =
-    "This room is part of a group booking. Pay the whole group in one payment.";
-
 /// A room charge on one room of a group is refused. The group is paid once,
 /// for every room that still owes money.
 async fn refuse_single_room_of_group_tx(
@@ -3978,7 +3975,7 @@ async fn refuse_single_room_of_group_tx(
             .await
             .map_err(ApiError::from)?;
     if grouped == Some(true) {
-        return Err(ApiError::Conflict(GROUP_ONE_PAYMENT.to_string()));
+        return Err(ApiError::GroupOnePayment);
     }
     Ok(())
 }

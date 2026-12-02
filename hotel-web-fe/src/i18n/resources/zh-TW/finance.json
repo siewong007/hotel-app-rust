@@ -4,6 +4,7 @@
     "billBalance": "帳單餘額：{{amount}} — {{state}}",
     "billPaid": "帳單已付清",
     "billToLedger": "向公司帳冊請款",
+    "groupPayRequired": "此房間屬於團體預訂。請在預訂詳情的團體區塊使用「付款」按鈕，一次收取所有房間的餘額。",
     "blocker": {
       "resolveDeposit": "請處理 {{amount}} 的保證金",
       "settleBalance": "請結清未結帳單餘額 {{amount}}"

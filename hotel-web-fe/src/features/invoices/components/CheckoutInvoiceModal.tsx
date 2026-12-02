@@ -296,6 +296,9 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
     ? toMoneyNumber(ledger.balance_due)
     : subtractMoney(charges.grandTotal, paymentRowsTotal);
   const hasBalanceDue = isPositiveMoney(balanceDue);
+  // A grouped room cannot take a room-charge payment on its own — the desk
+  // collects every unpaid room together from the booking's group Pay button.
+  const isGroupRoomCharge = Boolean(booking?.group_number) && !isLedgerView;
   // Room-charge tender rule (settlement lock) for the record-payment form.
   const roomSettlementLock = getSettlementLock(booking);
   const roomChannelPaid = hasChannelPayout(roomSettlementLock, booking, payments);
@@ -375,7 +378,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
   };
 
   const handleRecordPayment = async () => {
-    if (!booking || !isPositiveMoney(paymentAmount)) return;
+    if (!booking || !isPositiveMoney(paymentAmount) || isGroupRoomCharge) return;
     const amount = toMoneyNumber(paymentAmount);
     const paymentMethodValue = isLedgerView ? paymentMethod.trim() : paymentMethod;
     const paymentReferenceValue = isLedgerView
@@ -1442,7 +1445,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
             <PhoneCollapsibleSection
               isPhone={isPhone}
               title={t('checkout.sections.payments')}
-              actions={hasBalanceDue && !editingPayment ? (
+              actions={hasBalanceDue && !editingPayment && !isGroupRoomCharge ? (
                 <Button
                   size="small"
                   variant="outlined"
@@ -1460,7 +1463,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
               <Box sx={{ bgcolor: 'var(--hotel-success)', color: 'var(--hotel-on-primary)', p: 1.5, display: { xs: 'none', sm: 'flex' }, alignItems: 'center', justifyContent: 'space-between' }}>
                 <Typography variant="body2" sx={{ fontWeight: 600, textTransform: 'uppercase' }}>
                   <PaymentIcon sx={{ fontSize: 16, mr: 0.5, verticalAlign: 'text-bottom' }} />{t('checkout.sections.payments')}</Typography>
-                {!readOnly && hasBalanceDue && !editingPayment && (
+                {!readOnly && hasBalanceDue && !editingPayment && !isGroupRoomCharge && (
                   <Button
                     size="small"
                     variant="outlined"
@@ -1472,6 +1475,12 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                   </Button>
                 )}
               </Box>
+
+              {isGroupRoomCharge && hasBalanceDue && (
+                <Alert severity="info" sx={{ m: 1.5 }}>
+                  {t('checkout.groupPayRequired')}
+                </Alert>
+              )}
 
               {/* Existing Payments List */}
               {completedPayments.length > 0 && (
@@ -1840,7 +1849,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
 
               {/* Record Payment Form — locked once fully paid (no outstanding
                   balance) and while a payment row is being edited. */}
-              <Collapse in={showPaymentForm && hasBalanceDue && !editingPayment}>
+              <Collapse in={showPaymentForm && hasBalanceDue && !editingPayment && !isGroupRoomCharge}>
                 <Box sx={{ p: 2, bgcolor: 'var(--hotel-surface-sunken)', borderTop: '1px solid var(--hotel-border)' }}>
                   <Grid container spacing={2}>
                     <Grid size={{ xs: 12, sm: 4 }}>

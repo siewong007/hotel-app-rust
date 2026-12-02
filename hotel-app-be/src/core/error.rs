@@ -128,6 +128,11 @@ pub enum ApiError {
     /// and none can be added online. Stable `code` so the portal shows a
     /// translated "contact the hotel" message.
     GroupPaid,
+    /// A room-charge payment was aimed at one room of a multi-room booking.
+    /// The group is paid once, for every room that still owes money. Stable
+    /// `code` so the staff toast shows the translated instruction instead of
+    /// the generic "conflict / refresh" line.
+    GroupOnePayment,
     /// Guest self check-in was refused by the eligibility gates. The body
     /// carries `block_code` — the same stable code
     /// `GuestEkycStatusSummary.auto_checkin_block_code` reports — so the guest
@@ -165,6 +170,7 @@ impl std::fmt::Display for ApiError {
             ApiError::GroupRoomCheckedIn => write!(f, "Conflict: group room checked in"),
             ApiError::GroupBusy => write!(f, "Conflict: group busy"),
             ApiError::GroupPaid => write!(f, "Conflict: group paid"),
+            ApiError::GroupOnePayment => write!(f, "Conflict: {}", GROUP_ONE_PAYMENT_MESSAGE),
             ApiError::TwoFactorRequired { .. } => write!(f, "Unauthorized: 2FA required"),
             ApiError::TwoFactorInvalid { attempts_remaining } => write!(
                 f,
@@ -196,6 +202,9 @@ pub const GROUP_BUSY_MESSAGE: &str =
     "This booking is being updated right now. Please try again in a moment.";
 /// English text of [`ApiError::GroupPaid`] (`errors:api.group_paid`).
 pub const GROUP_PAID_MESSAGE: &str = "Payment has been made for this booking, so rooms can't be added online. Please contact the hotel.";
+/// English text of [`ApiError::GroupOnePayment`] (`errors:api.group_one_payment`).
+pub const GROUP_ONE_PAYMENT_MESSAGE: &str =
+    "This room is part of a group booking. Pay the whole group in one payment.";
 
 fn polish_message(raw: &str, fallback: &str) -> String {
     let mut msg = raw.trim();
@@ -351,6 +360,11 @@ impl IntoResponse for ApiError {
                 StatusCode::CONFLICT,
                 GROUP_PAID_MESSAGE.to_string(),
                 "group_paid",
+            ),
+            ApiError::GroupOnePayment => (
+                StatusCode::CONFLICT,
+                GROUP_ONE_PAYMENT_MESSAGE.to_string(),
+                "group_one_payment",
             ),
             ApiError::AutoCheckinBlocked { message, .. } => (
                 StatusCode::BAD_REQUEST,
@@ -543,6 +557,11 @@ mod tests {
             ),
             (ApiError::GroupBusy, StatusCode::CONFLICT, "group_busy"),
             (ApiError::GroupPaid, StatusCode::CONFLICT, "group_paid"),
+            (
+                ApiError::GroupOnePayment,
+                StatusCode::CONFLICT,
+                "group_one_payment",
+            ),
             (
                 ApiError::AutoCheckinBlocked {
                     block_code: "ekyc_pending".into(),

@@ -4,6 +4,7 @@
     "billBalance": "Baki bil: {{amount}} — {{state}}",
     "billPaid": "Bil dibayar",
     "billToLedger": "Bil ke lejar syarikat",
+    "groupPayRequired": "Bilik ini sebahagian daripada tempahan berkumpulan. Kutip baki tertunggak untuk semua bilik dengan butang Bayar di bahagian kumpulan pada butiran tempahan.",
     "blocker": {
       "resolveDeposit": "Selesaikan deposit keselamatan {{amount}}",
       "settleBalance": "Langsaikan baki bil tertunggak sebanyak {{amount}}"

@@ -64,6 +64,10 @@ describe('getApiNotificationMessage', () => {
       ['ms', 'group_paid', 'Bayaran telah dibuat'],
       ['zh', 'group_paid', '此预订已付款'],
       ['zh-TW', 'group_paid', '此預訂已付款'],
+      ['en', 'group_one_payment', 'Pay the whole group in one payment'],
+      ['ms', 'group_one_payment', 'satu pembayaran'],
+      ['zh', 'group_one_payment', '一次性支付整个团体'],
+      ['zh-TW', 'group_one_payment', '一次支付整個團體'],
     ];
     for (const [locale, code, expected] of cases) {
       setActiveLocale(locale);
