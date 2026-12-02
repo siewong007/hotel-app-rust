@@ -196,6 +196,19 @@ async function selectComboboxOption(combobox: HTMLElement, optionName: string) {
   fireEvent.click(await screen.findByRole('option', { name: optionName }));
 }
 
+describe('CheckoutInvoiceModal group payment', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('hides Record Payment on a grouped booking and tells staff to pay the group', async () => {
+    renderModal(false, { group_number: 'GBK-1' });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: 'Record Payment' })).toBeNull();
+    expect(within(dialog).getByText(/Pay button in the group section/i)).toBeDefined();
+  });
+});
+
 describe('CheckoutInvoiceModal payment idempotency', () => {
   it('reports no critical axe violations', async () => {
     renderModal();

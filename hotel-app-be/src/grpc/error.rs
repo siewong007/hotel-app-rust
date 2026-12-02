@@ -103,6 +103,11 @@ pub fn to_status(err: ApiError) -> Status {
             crate::core::error::GROUP_PAID_MESSAGE,
             info("GROUP_PAID"),
         ),
+        ApiError::GroupOnePayment => Status::with_error_details(
+            Code::FailedPrecondition,
+            crate::core::error::GROUP_ONE_PAYMENT_MESSAGE,
+            info("GROUP_ONE_PAYMENT"),
+        ),
         ApiError::AutoCheckinBlocked {
             block_code,
             message,

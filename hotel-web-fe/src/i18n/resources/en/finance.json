@@ -4,6 +4,7 @@
     "billBalance": "Bill balance: {{amount}} — {{state}}",
     "billPaid": "Bill paid",
     "billToLedger": "Bill to the company ledger",
+    "groupPayRequired": "This room is part of a group booking. Collect the remaining balance for every room with the Pay button in the group section on the booking details.",
     "blocker": {
       "resolveDeposit": "Resolve the {{amount}} security deposit",
       "settleBalance": "Settle the outstanding bill balance of {{amount}}"
