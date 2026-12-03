@@ -105,11 +105,31 @@ describe('BookingGroupSection', () => {
     render(<BookingGroupSection bookingId={10} canManage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Take payment' }));
     const dialog = await screen.findByRole('dialog');
+    fireEvent.mouseDown(screen.getByLabelText('Payment method'));
+    expect(screen.getByRole('option', { name: 'Debit Card' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Credit Card' })).toBeTruthy();
     fireEvent.click(Array.from(dialog.querySelectorAll('button')).find((button) => button.textContent === 'Take payment')!);
     await waitFor(() => expect(post).toHaveBeenCalledWith('bookings/10/group/pay', {
-      json: { payment_method: 'cash', transaction_reference: null, notes: null },
+      json: { payment_method: 'Cash', transaction_reference: null, notes: null },
     }));
     expect(await screen.findByText(/Payment recorded/)).toBeTruthy();
+  });
+
+  it('records a group payment as Debit Card, the same stored value as Record Payment', async () => {
+    get.mockReturnValue({ json: () => Promise.resolve(groupOf([
+      { ...room(10, 'pending'), payment_status: 'unpaid' },
+      { ...room(11, 'pending'), payment_status: 'unpaid' },
+    ])) });
+    post.mockReturnValue({ json: () => Promise.resolve({ amount: '200.00' }) });
+    render(<BookingGroupSection bookingId={10} canManage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Take payment' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.mouseDown(screen.getByLabelText('Payment method'));
+    fireEvent.click(screen.getByRole('option', { name: 'Debit Card' }));
+    fireEvent.click(Array.from(dialog.querySelectorAll('button')).find((button) => button.textContent === 'Take payment')!);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('bookings/10/group/pay', {
+      json: { payment_method: 'Debit Card', transaction_reference: null, notes: null },
+    }));
   });
 
   it('reactivates every voided room together', async () => {

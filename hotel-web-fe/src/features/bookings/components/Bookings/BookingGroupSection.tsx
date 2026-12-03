@@ -8,10 +8,10 @@ import {
   reactivateBookingGroup,
   runBookingGroupAction,
   type GroupAction,
-  type GroupPaymentMethod,
   type StaffBookingGroup,
   type StaffBookingGroupRoom,
 } from '../../api';
+import { defaultGroupPayMethod } from '../../utils/groupPayMethods';
 import { BookingGroupDialogs } from './BookingGroupDialogs';
 import { statusLabel, useTranslation } from '../../../../i18n';
 import { useCurrency } from '../../../../hooks/useCurrency';
@@ -42,7 +42,7 @@ export function BookingGroupSection({ bookingId, canManage = false, onChanged, o
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [payOpen, setPayOpen] = useState(false);
-  const [payMethod, setPayMethod] = useState<GroupPaymentMethod>('cash');
+  const [payMethod, setPayMethod] = useState(defaultGroupPayMethod);
   const [payReference, setPayReference] = useState('');
   const [payNotes, setPayNotes] = useState('');
   const [reactivateOpen, setReactivateOpen] = useState(false);

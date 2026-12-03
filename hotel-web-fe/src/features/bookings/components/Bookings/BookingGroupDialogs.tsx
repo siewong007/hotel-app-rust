@@ -9,7 +9,8 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { GROUP_PAY_METHODS, type GroupAction, type GroupPaymentMethod } from '../../api';
+import { type GroupAction, type GroupPaymentMethod } from '../../api';
+import { getGroupPayMethods } from '../../utils/groupPayMethods';
 import { useTranslation } from '../../../../i18n';
 
 interface BookingGroupDialogsProps {
@@ -62,13 +63,7 @@ export function BookingGroupDialogs({
 }: BookingGroupDialogsProps) {
   const { t } = useTranslation('bookings');
 
-  const methodLabel = (method: GroupPaymentMethod) => {
-    if (method === 'cash') return t('details.group.actions.pay.methods.cash');
-    if (method === 'card') return t('details.group.actions.pay.methods.card');
-    if (method === 'bank_transfer') return t('details.group.actions.pay.methods.bank_transfer');
-    if (method === 'duitnow') return t('details.group.actions.pay.methods.duitnow');
-    return t('details.group.actions.pay.methods.online_banking');
-  };
+  const payMethods = getGroupPayMethods();
 
   return (
     <>
@@ -121,8 +116,8 @@ export function BookingGroupDialogs({
             value={payMethod}
             onChange={(event) => onPayMethodChange(event.target.value as GroupPaymentMethod)}
           >
-            {GROUP_PAY_METHODS.map((method) => (
-              <MenuItem key={method} value={method}>{methodLabel(method)}</MenuItem>
+            {payMethods.map((method) => (
+              <MenuItem key={method} value={method}>{method}</MenuItem>
             ))}
           </TextField>
           <TextField
