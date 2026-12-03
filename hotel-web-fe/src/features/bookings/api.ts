@@ -34,8 +34,8 @@ export interface GroupActionResult {
   skipped: { booking_id: number; status: string }[];
 }
 
-export const GROUP_PAY_METHODS = ['cash', 'card', 'bank_transfer', 'duitnow', 'online_banking'] as const;
-export type GroupPaymentMethod = (typeof GROUP_PAY_METHODS)[number];
+/** Stored payment method for a group desk payment — same labels as Record Payment. */
+export type GroupPaymentMethod = string;
 
 export interface GroupPayPayload {
   payment_method: GroupPaymentMethod;
