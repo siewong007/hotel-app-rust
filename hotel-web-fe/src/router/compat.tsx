@@ -204,11 +204,16 @@ export const Link = React.forwardRef<HTMLAnchorElement, CompatLinkProps>(functio
   { to, replace, ...rest },
   ref
 ) {
-  if (!to.startsWith('/')) {
+  if (!to.startsWith('/') || to.startsWith('//')) {
+    const trimmed = to.trim();
+    const safeTo =
+      /^(javascript|data|vbscript|https?):/i.test(trimmed) || trimmed.startsWith('//')
+        ? '/'
+        : trimmed;
     return (
       <TanstackLink
         ref={ref as any}
-        to={to as any}
+        to={safeTo as any}
         replace={replace}
         {...rest}
       />

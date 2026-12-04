@@ -246,6 +246,10 @@ jobs:
             "$bundle_dir/database/patches/_begin.sql"
           cp hotel-app-be/database/postgres/patches/_end.sql \
             "$bundle_dir/database/patches/_end.sql"
+          cp hotel-app-be/database/postgres/patches/0002_seasonal_theme.sql \
+            "$bundle_dir/database/patches/0002_seasonal_theme.sql"
+          cp hotel-app-be/database/postgres/patches/0003_security_hardening.sql \
+            "$bundle_dir/database/patches/0003_security_hardening.sql"
           cp deploy/db-least-privilege.sql "$bundle_dir/database/db-least-privilege.sql"
           (
             cd "$bundle_dir"
@@ -262,6 +266,8 @@ jobs:
               database/patches/manifest.tsv \
               database/patches/_begin.sql \
               database/patches/_end.sql \
+              database/patches/0002_seasonal_theme.sql \
+              database/patches/0003_security_hardening.sql \
               database/db-least-privilege.sql \
               > SHA256SUMS
           )
@@ -424,7 +430,7 @@ jobs:
             echo "PUBLIC_DNS_CUTOVER is not true; localhost health checks passed and public HTTPS was skipped."
             exit 0
           fi
-          edge_args=()
+          edge_cfg=""
           if [[ -n "${STAGING_EDGE_SECRET:-}" ]]; then
             no_edge_status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
               --max-time 20 https://staging.saliminn.my/health || true)
@@ -432,21 +438,19 @@ jobs:
               echo "Expected unauthenticated staging /health probe without edge secret to fail closed, got $no_edge_status" >&2
               exit 1
             fi
-            edge_args=(-H "X-Staging-Access: $STAGING_EDGE_SECRET")
+            edge_cfg=$(printf 'header = "X-Staging-Access: %s"\n' "$STAGING_EDGE_SECRET")
           fi
-          unauth_status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-            "${edge_args[@]}" --max-time 20 https://staging.saliminn.my/ || true)
+          unauth_status=$(printf '%s' "$edge_cfg" | curl --config - --silent --output /dev/null --write-out '%{http_code}' \
+            --max-time 20 https://staging.saliminn.my/ || true)
           if [[ "$unauth_status" != "401" && "$unauth_status" != "403" ]]; then
             echo "Expected unauthenticated staging UI probe to fail closed (401/403), got $unauth_status" >&2
             exit 1
           fi
-          auth_args=()
+          auth_cfg="$edge_cfg"
           if [[ -n "${STAGING_BASIC_AUTH:-}" ]]; then
-            auth_args=(-u "$STAGING_BASIC_AUTH")
+            auth_cfg+=$(printf 'user = "%s"\n' "$STAGING_BASIC_AUTH")
           fi
-          curl --fail --silent --show-error \
-            "${edge_args[@]}" \
-            "${auth_args[@]}" \
+          printf '%s' "$auth_cfg" | curl --config - --fail --silent --show-error \
             --retry 20 --retry-delay 5 --retry-all-errors \
             --max-time 20 \
             https://staging.saliminn.my/health >/dev/null

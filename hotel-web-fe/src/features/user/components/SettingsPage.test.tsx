@@ -239,6 +239,19 @@ describe('SettingsPage', () => {
     expect(mocks.onThemeModeChange).toHaveBeenCalledWith('dark');
   });
 
+  it('renders seasonal theme options in Appearance without marking the form dirty', async () => {
+    render(<SettingsPage />);
+    await screen.findByText('Hotel Settings');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Appearance' }));
+    expect(await screen.findByRole('group', { name: 'Seasonal Theme' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Christmas/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Hari Raya Aidilfitri/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Chinese New Year/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Deepavali/i })).toBeTruthy();
+    expect(screen.getByText('All changes saved')).toBeTruthy();
+  });
+
   it('reloads settings from the server via Discard changes', async () => {
     render(<SettingsPage />);
     const hotelName = await screen.findByLabelText('Hotel Name');

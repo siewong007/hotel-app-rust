@@ -245,7 +245,7 @@ pub enum LogLevelConfig {
 
 impl AppConfig {
     pub fn from_env() -> Result<Self, String> {
-        let desktop_mode = env_present("HOTEL_DESKTOP_MODE");
+        let desktop_mode = parse_desktop_mode_env();
         let jwt_secret = required_env("JWT_SECRET")?;
         validate_jwt_secret(&jwt_secret)?;
 
@@ -310,13 +310,15 @@ impl AppConfig {
                 let origin = origin
                     .to_str()
                     .map_err(|_| "ALLOWED_ORIGINS contains a non-text origin")?;
-                if !origin.starts_with("https://") || origin.contains("localhost") {
-                    return Err(
-                        "ALLOWED_ORIGINS must contain only non-localhost HTTPS origins in non-development environments"
-                            .to_string(),
-                    );
-                }
+                validate_non_dev_https_url(origin, "ALLOWED_ORIGINS")?;
             }
+        }
+        if let Some(public_base) = std::env::var("PUBLIC_BASE_URL")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+        {
+            validate_non_dev_https_url(&public_base, "PUBLIC_BASE_URL")?;
         }
         if self.skip_email_verification {
             return Err(
@@ -349,6 +351,16 @@ impl AppConfig {
         // Without this key TOTP seeds are stored in plaintext (the fallback
         // exists so dev and pre-key deployments keep booting). In production a
         // database leak must not hand out live second factors — refuse to boot.
+        if self.totp_encryption_key.as_deref().is_some_and(|key| {
+            let trimmed = key.trim();
+            FORBIDDEN_SECRET_PREFIXES
+                .iter()
+                .any(|prefix| trimmed.starts_with(prefix))
+        }) {
+            return Err(
+                "TOTP_ENCRYPTION_KEY must not use a publicly-known placeholder prefix".to_string(),
+            );
+        }
         if crate::core::auth::AuthService::totp_encryption_key_from_config(
             self.totp_encryption_key.clone(),
         )
@@ -468,8 +480,36 @@ fn default_max_connections() -> u32 {
     20
 }
 
-fn env_present(key: &str) -> bool {
-    std::env::var_os(key).is_some()
+pub fn parse_desktop_mode_value(raw: Option<&str>) -> bool {
+    raw.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+}
+
+pub fn parse_desktop_mode_env() -> bool {
+    parse_desktop_mode_value(std::env::var("HOTEL_DESKTOP_MODE").ok().as_deref())
+}
+
+fn validate_non_dev_https_url(raw: &str, name: &str) -> Result<(), String> {
+    let parsed = reqwest::Url::parse(raw).map_err(|_| {
+        format!("{name} must contain valid HTTPS origins in non-development environments")
+    })?;
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    let is_local_host = matches!(
+        host.as_str(),
+        "localhost" | "127.0.0.1" | "::1" | "[::1]" | "0.0.0.0"
+    ) || host.ends_with(".localhost");
+    if parsed.scheme() != "https"
+        || is_local_host
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || (parsed.path() != "" && parsed.path() != "/")
+    {
+        return Err(format!(
+            "{name} must contain only non-localhost HTTPS origins without credentials, paths, or query strings in non-development environments"
+        ));
+    }
+    Ok(())
 }
 
 fn required_env(key: &str) -> Result<String, String> {
@@ -566,7 +606,8 @@ fn hostnames_from_origins(allowed_origins: &AllowedOrigins) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AllowedOrigins, Environment, TurnstileConfig, parse_allowed_origins, validate_jwt_secret,
+        AllowedOrigins, Environment, TurnstileConfig, parse_allowed_origins,
+        parse_desktop_mode_value, validate_jwt_secret, validate_non_dev_https_url,
     };
 
     fn turnstile(site: Option<&str>, secret: Option<&str>, enabled: bool) -> TurnstileConfig {
@@ -755,5 +796,66 @@ mod tests {
             Environment::from_env_value("production").unwrap()
         );
         assert!(Environment::from_env_value("preview").is_err());
+    }
+
+    #[test]
+    fn desktop_mode_parses_truthy_values_case_insensitively() {
+        for raw in ["1", "true", "TRUE", " yes ", "Yes"] {
+            assert!(
+                parse_desktop_mode_value(Some(raw)),
+                "expected true for {raw:?}"
+            );
+        }
+        for raw in ["", "0", "false", "no", "maybe"] {
+            assert!(
+                !parse_desktop_mode_value(Some(raw)),
+                "expected false for {raw:?}"
+            );
+        }
+        assert!(!parse_desktop_mode_value(None));
+    }
+
+    #[test]
+    fn non_dev_https_url_accepts_clean_origins_and_rejects_unsafe_ones() {
+        assert!(validate_non_dev_https_url("https://hotel.example.com", "ALLOWED_ORIGINS").is_ok());
+        assert!(
+            validate_non_dev_https_url("https://hotel.example.com:8443", "ALLOWED_ORIGINS").is_ok()
+        );
+        for bad in [
+            "http://hotel.example.com",
+            "https://localhost",
+            "https://127.0.0.1:8443",
+            "https://[::1]:8443",
+            "https://sub.localhost",
+            "https://user:pass@hotel.example.com",
+            "https://hotel.example.com/api",
+            "https://hotel.example.com?foo=bar",
+            "https://hotel.example.com#frag",
+        ] {
+            assert!(
+                validate_non_dev_https_url(bad, "ALLOWED_ORIGINS").is_err(),
+                "expected rejection for {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn production_rejects_wildcard_or_localhost_origins_and_placeholder_totp_key() {
+        let mut wildcard = production_config(Some("a-32-plus-character-ascii-secret!!"));
+        wildcard.allowed_origins = AllowedOrigins::Any;
+        assert!(wildcard.validate_security().is_err());
+
+        let mut local_origin = production_config(Some("a-32-plus-character-ascii-secret!!"));
+        local_origin.allowed_origins =
+            AllowedOrigins::List(vec![axum::http::HeaderValue::from_static(
+                "https://localhost:5173",
+            )]);
+        assert!(local_origin.validate_security().is_err());
+
+        let placeholder_totp = production_config(Some("CHANGE_ME_aaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+        assert!(placeholder_totp.validate_security().is_err());
+
+        let replace_totp = production_config(Some("REPLACE_WITH_aaaaaaaaaaaaaaaaaaaaaaaa"));
+        assert!(replace_totp.validate_security().is_err());
     }
 }

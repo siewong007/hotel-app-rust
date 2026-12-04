@@ -14,7 +14,7 @@ const GuestProfilePage = lazyRoute(
 function GuestProfileRoute() {
   const { guestId } = Route.useParams();
   return (
-    <ProtectedRoute routeId="guest-relations-detail">
+    <ProtectedRoute routeId="guest-relations-detail" requiresPolicy>
       <AnimatedRoute animationType="fade">
         <ComponentErrorBoundary>
           <Suspense fallback={<LogoLoader variant="page" />}>

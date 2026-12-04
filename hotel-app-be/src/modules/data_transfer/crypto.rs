@@ -442,9 +442,9 @@ impl<R: Read> DecryptingReader<R> {
         self.plain = candidate;
         self.offset = 0;
         self.saw_final = is_final;
-        // A closing frame may legitimately be empty; keep going so the
-        // trailing-data probe runs on the next call.
-        Ok(!self.plain.is_empty() || !is_final)
+        // Always continue so `read()` probes for trailing data on the next
+        // `fill()` call even when the final encrypted frame had 0 plaintext bytes.
+        Ok(true)
     }
 }
 
@@ -622,5 +622,22 @@ mod tests {
         forged.extend_from_slice(&sealed[start + header_len..]);
         let error = open("correct horse battery", &forged).unwrap_err();
         assert!(error.contains("too weak"), "{error}");
+    }
+
+    #[test]
+    fn rejects_trailing_bytes_after_empty_final_frame() {
+        let mut sealed = seal("correct horse battery", b"");
+        sealed.extend_from_slice(b"\x00\x00\x00\x04junk");
+        let error = open("correct horse battery", &sealed).unwrap_err();
+        assert!(error.contains("trailing data"), "{error}");
+    }
+
+    #[test]
+    fn rejects_trailing_bytes_after_exact_chunk_boundary() {
+        let exact_chunk = vec![b'z'; CHUNK_PLAINTEXT_BYTES];
+        let mut sealed = seal("correct horse battery", &exact_chunk);
+        sealed.extend_from_slice(b"\x01");
+        let error = open("correct horse battery", &sealed).unwrap_err();
+        assert!(error.contains("trailing data"), "{error}");
     }
 }

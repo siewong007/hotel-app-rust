@@ -19,7 +19,7 @@ import { createGrpcWebTransport } from '@connectrpc/connect-web';
 
 import { getAccessToken } from '../auth/tokenStore';
 import { getActiveLocale } from '../i18n/localeStore';
-import { getApiBaseUrl, getDesktopClientToken } from '../desktop/runtimeApi';
+import { getApiBaseUrl, getDesktopClientToken, isTrustedApiOrigin } from '../desktop/runtimeApi';
 import { clearStoredAuth, refreshAccessToken } from './client';
 import { queryClient } from './queryClient';
 import { invalidateDomain, type ApiDomain } from './queryInvalidation';
@@ -74,22 +74,28 @@ function invalidateOnSuccess(req: { stream: boolean; method: { name: string }; s
 
 // Exported for tests; production clients consume it via grpcTransport().
 export const grpcInterceptor: Interceptor = next => async req => {
-  const desktopToken = getDesktopClientToken();
-  if (desktopToken && !req.header.has('x-desktop-client-token')) {
-    req.header.set('x-desktop-client-token', desktopToken);
-  }
-  const token = getAccessToken();
-  if (token) {
-    req.header.set('authorization', `Bearer ${token}`);
+  const trustedOrigin = isTrustedApiOrigin(req.url);
+  if (trustedOrigin) {
+    const desktopToken = getDesktopClientToken();
+    if (desktopToken && !req.header.has('x-desktop-client-token')) {
+      req.header.set('x-desktop-client-token', desktopToken);
+    }
+    const token = getAccessToken();
+    if (token) {
+      req.header.set('authorization', `Bearer ${token}`);
+    }
+    if (!req.header.has('x-client-timezone')) {
+      const timeZone = resolveClientTimezone();
+      if (timeZone) {
+        req.header.set('x-client-timezone', timeZone);
+      }
+    }
+  } else {
+    req.header.delete('authorization');
+    req.header.delete('x-desktop-client-token');
   }
   if (!req.header.has('accept-language')) {
     req.header.set('accept-language', getActiveLocale());
-  }
-  if (!req.header.has('x-client-timezone')) {
-    const timeZone = resolveClientTimezone();
-    if (timeZone) {
-      req.header.set('x-client-timezone', timeZone);
-    }
   }
 
   try {
@@ -97,7 +103,7 @@ export const grpcInterceptor: Interceptor = next => async req => {
     invalidateOnSuccess(req);
     return res;
   } catch (error) {
-    if (error instanceof ConnectError && error.code === Code.Unauthenticated) {
+    if (trustedOrigin && error instanceof ConnectError && error.code === Code.Unauthenticated) {
       const refreshed = await refreshAccessToken();
       if (refreshed) {
         // Auth rejected the call before the handler ran, so the retry cannot

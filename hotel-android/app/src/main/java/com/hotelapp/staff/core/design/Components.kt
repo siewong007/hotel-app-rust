@@ -1,9 +1,12 @@
 package com.hotelapp.staff.core.design
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -53,6 +56,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -110,7 +114,13 @@ import com.hotelapp.staff.R
 
 fun copyToClipboard(context: Context, label: String, text: String): Boolean = runCatching {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
-    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+    val clip = ClipData.newPlainText(label, text)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    clipboard.setPrimaryClip(clip)
     true
 }.getOrDefault(false)
 
@@ -1034,6 +1044,7 @@ fun ConfirmActionDialog(
     val haptics = rememberPlatformHaptics()
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         shape = RoundedCornerShape(20.dp),
         containerColor = colors.surfaceOverlay,
         title = { Text(title, color = colors.textPrimary, style = MaterialTheme.typography.titleLarge) },

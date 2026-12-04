@@ -3,11 +3,11 @@ import ky, { isHTTPError, type HTTPError } from 'ky';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { storage } from '../utils/storage';
 import { getActiveLocale } from '../i18n/localeStore';
-import { getAccessToken, setAccessToken, clearAccessToken } from '../auth/tokenStore';
+import { getAccessToken, setAccessToken, clearAccessToken, notifyTokenRefreshed } from '../auth/tokenStore';
 import { clearPortalToken } from '../features/guest-portal/api/portalTokenStore';
 import { clearBookingAccessToken } from '../features/guest-portal/api/bookingAccessTokenStore';
 import { clearCheckoutResume } from '../features/guest-portal/booking/checkoutResume';
-import { apiUrl, getApiBaseUrl, getDesktopClientToken, resolveApiRequestUrl } from '../desktop/runtimeApi';
+import { apiUrl, getApiBaseUrl, getDesktopClientToken, isTrustedApiOrigin, resolveApiRequestUrl } from '../desktop/runtimeApi';
 import {
   emitApiNotification,
   getExplicitApiNotificationMessage,
@@ -249,9 +249,7 @@ export async function refreshAccessToken(): Promise<RefreshTokenResponse | null>
           return null;
         }
         setAccessToken(tokens.access_token);
-        window.dispatchEvent(new CustomEvent('auth:tokens-refreshed', {
-          detail: { accessToken: tokens.access_token },
-        }));
+        notifyTokenRefreshed();
         return tokens;
       })
       .catch(error => {
@@ -374,6 +372,11 @@ export const api = ky.create({
         if (!apiRequest.headers.has('Accept-Language')) {
           apiRequest.headers.set('Accept-Language', getActiveLocale());
         }
+        if (!isTrustedApiOrigin(apiRequest.url)) {
+          apiRequest.headers.delete('Authorization');
+          apiRequest.headers.delete('X-Desktop-Client-Token');
+          return apiRequest;
+        }
         // Approximate sign-in location for the "signed-in devices" list. The
         // backend reads this only on the sign-in routes, where it is stored
         // against the new session; nothing geolocates the IP. Sent on every
@@ -426,6 +429,7 @@ export const api = ky.create({
           // endpoints, step-up verified calls, and guest-portal requests
           // must not rotate or clear the staff session.
           if (
+            isTrustedApiOrigin(request.url) &&
             !isAuthEndpoint(request.url) &&
             !isGuestPortalRequest(request.url) &&
             !request.headers.has('X-Step-Up')

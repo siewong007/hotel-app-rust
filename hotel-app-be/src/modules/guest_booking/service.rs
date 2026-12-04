@@ -1303,6 +1303,9 @@ pub async fn create(
 
     let locale = crate::core::i18n::mail_locale(pool, contact.language_preference.as_deref()).await;
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    if !settled_by_credits {
+        Repository::ensure_unpaid_hold_cap_tx(&mut tx, guest_id, 1).await?;
+    }
     Repository::ensure_online_room_available_tx(
         &mut tx,
         request.room_type_id,

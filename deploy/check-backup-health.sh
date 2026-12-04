@@ -35,6 +35,7 @@
 # Env overrides (for tests): CHECK_BACKUP_STATUS_FILE, CHECK_BACKUP_STALE_SECONDS,
 # CHECK_BACKUP_FAIL_MARKER, CHECK_BACKUP_NOW, CHECK_BACKUP_ALERT_ENV.
 set -Eeuo pipefail
+umask 077
 
 STATUS_FILE="${CHECK_BACKUP_STATUS_FILE:-/opt/saliminn/backups/backup-status.json}"
 STALE_SECONDS="${CHECK_BACKUP_STALE_SECONDS:-129600}"   # 36h — one missed nightly is tolerated
@@ -46,29 +47,35 @@ ALERT_WEBHOOK="${SALIMINN_ALERT_WEBHOOK:-}"
 if [ -L "$ALERT_ENV_FILE" ]; then
     printf '[saliminn-backup-health] WARNING: refusing symlinked alert env file: %s\n' "$ALERT_ENV_FILE"
 elif [ -f "$ALERT_ENV_FILE" ]; then
-    alert_mode=$(ls -ld "$ALERT_ENV_FILE" 2>/dev/null | awk '{print $1}')
-    case "$alert_mode" in
-        -????-??-?*)
-            if [ -r "$ALERT_ENV_FILE" ]; then
-                while IFS= read -r line || [ -n "$line" ]; do
-                    line="${line%$'\r'}"
-                    case "$line" in
-                        ""|\#*) continue ;;
-                        SALIMINN_ALERT_WEBHOOK=*)
-                            ALERT_WEBHOOK="${line#SALIMINN_ALERT_WEBHOOK=}"
-                            case "$ALERT_WEBHOOK" in
-                                \"*\") ALERT_WEBHOOK="${ALERT_WEBHOOK#\"}"; ALERT_WEBHOOK="${ALERT_WEBHOOK%\"}" ;;
-                                \'*\') ALERT_WEBHOOK="${ALERT_WEBHOOK#\'}"; ALERT_WEBHOOK="${ALERT_WEBHOOK%\'}" ;;
-                            esac
-                            ;;
-                    esac
-                done < "$ALERT_ENV_FILE"
-            fi
-            ;;
-        *)
-            printf '[saliminn-backup-health] WARNING: refusing group/world-writable or unsafe alert env file: %s\n' "$ALERT_ENV_FILE"
-            ;;
-    esac
+    alert_meta=$(ls -ldn "$ALERT_ENV_FILE" 2>/dev/null || true)
+    alert_mode=$(printf '%s' "$alert_meta" | awk '{print $1}')
+    alert_uid=$(printf '%s' "$alert_meta" | awk '{print $3}')
+    if [ "$(id -u)" -eq 0 ] && [ "$alert_uid" != "0" ]; then
+        printf '[saliminn-backup-health] WARNING: refusing alert env file not owned by uid 0: %s\n' "$ALERT_ENV_FILE"
+    else
+        case "$alert_mode" in
+            -r--------*|-rw-------*)
+                if [ -r "$ALERT_ENV_FILE" ]; then
+                    while IFS= read -r line || [ -n "$line" ]; do
+                        line="${line%$'\r'}"
+                        case "$line" in
+                            ""|\#*) continue ;;
+                            SALIMINN_ALERT_WEBHOOK=*)
+                                ALERT_WEBHOOK="${line#SALIMINN_ALERT_WEBHOOK=}"
+                                case "$ALERT_WEBHOOK" in
+                                    \"*\") ALERT_WEBHOOK="${ALERT_WEBHOOK#\"}"; ALERT_WEBHOOK="${ALERT_WEBHOOK%\"}" ;;
+                                    \'*\') ALERT_WEBHOOK="${ALERT_WEBHOOK#\'}"; ALERT_WEBHOOK="${ALERT_WEBHOOK%\'}" ;;
+                                esac
+                                ;;
+                        esac
+                    done < "$ALERT_ENV_FILE"
+                fi
+                ;;
+            *)
+                printf '[saliminn-backup-health] WARNING: refusing group/world-accessible alert env file (require mode 0600): %s\n' "$ALERT_ENV_FILE"
+                ;;
+        esac
+    fi
 fi
 
 emit() { printf '[saliminn-backup-health] %s\n' "$*"; }
@@ -89,6 +96,20 @@ alert() {
         https://*) ;;
         *)
             emit "WARNING: refusing non-HTTPS alert webhook URL"
+            return 0
+            ;;
+    esac
+    local webhook_host webhook_host_lower
+    webhook_host=${ALERT_WEBHOOK#https://}
+    webhook_host=${webhook_host%%/*}
+    webhook_host=${webhook_host##*@}
+    webhook_host=${webhook_host#\[}
+    webhook_host=${webhook_host%%\]*}
+    webhook_host=${webhook_host%%:*}
+    webhook_host_lower=$(printf '%s' "$webhook_host" | tr '[:upper:]' '[:lower:]')
+    case "$webhook_host_lower" in
+        ""|localhost|*.localhost|*.local|*.internal|0.0.0.0|127.*|10.*|192.168.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|::1|fc*|fd*|fe80*)
+            emit "WARNING: refusing loopback/private/link-local alert webhook host"
             return 0
             ;;
     esac

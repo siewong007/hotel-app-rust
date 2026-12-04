@@ -381,9 +381,15 @@ pub async fn record_staff_consent_handler(
 
 pub async fn get_my_preferences_handler(
     State(pool): State<DbPool>,
+    limiters: Option<Extension<RateLimiters>>,
     headers: HeaderMap,
 ) -> Result<Json<PreferencesResponse>, ApiError> {
-    let guest_id = guest_portal::require_guest_session(&headers, &pool).await?;
+    let guest_id = match limiters {
+        Some(Extension(limiters)) => {
+            guest_portal::require_guest_session_for_read(&headers, &pool, &limiters).await?
+        }
+        None => guest_portal::require_guest_session(&headers, &pool).await?,
+    };
     Ok(Json(service::get_preferences(&pool, guest_id).await?))
 }
 

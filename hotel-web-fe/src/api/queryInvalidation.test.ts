@@ -24,11 +24,14 @@ describe('domainForApiPath', () => {
     expect(domainForApiPath('/api/night-audit/run')).toBe('night-audit');
   });
 
+  it('maps settings mutations to the settings domain', () => {
+    expect(domainForApiPath('/api/settings/seasonal_theme')).toBe('settings');
+  });
+
   it('returns null for paths without a staff data domain', () => {
     expect(domainForApiPath('/api/auth/login')).toBeNull();
     expect(domainForApiPath('/api/guest-portal/bookings/1')).toBeNull();
     expect(domainForApiPath('/api/updates/socket')).toBeNull();
-    expect(domainForApiPath('/api/settings/hotel')).toBeNull();
   });
 });
 

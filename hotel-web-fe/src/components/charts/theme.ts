@@ -8,7 +8,8 @@ import { useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import type { LineSeries, LineSvgProps } from '@nivo/line';
 
-import { tokensFor } from '../../theme/tokens';
+import { resolveStaffTokens } from '../../theme/seasons';
+import { useOptionalSeasonalTheme } from '../../router/SeasonalThemeContext';
 
 /** Nivo's `theme` prop type, derived from a chart package (avoids depending
  *  on the transitive @nivo/theming package directly). */
@@ -32,10 +33,14 @@ export interface ChartTheme {
 
 export function useChartTheme(): ChartTheme {
   const mui = useTheme();
+  const { seasonalTheme } = useOptionalSeasonalTheme();
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 
   return useMemo(() => {
-    const tokens = tokensFor(mui.palette.mode === 'light' ? 'light' : 'dark');
+    const tokens = resolveStaffTokens(
+      mui.palette.mode === 'light' ? 'light' : 'dark',
+      seasonalTheme,
+    );
     const text = {
       fontSize: 11,
       fill: tokens.text.secondary,
@@ -81,5 +86,5 @@ export function useChartTheme(): ChartTheme {
       negative: tokens.chart.negative,
       animate: !reduceMotion,
     };
-  }, [mui.palette.mode, reduceMotion]);
+  }, [mui.palette.mode, reduceMotion, seasonalTheme]);
 }

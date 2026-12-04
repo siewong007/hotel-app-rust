@@ -209,9 +209,21 @@
     "switchLightMode": "Tukar ke mod cerah",
     "switchDarkMode": "Tukar ke mod gelap",
     "themeHint": "Tukar paparan ruang kerja kakitangan",
+    "switchSeason": "Musim: {{season}}",
+    "seasonHint": "Tukar tema bermusim seluruh hotel secara langsung",
     "footerNavigate": "Navigasi",
     "footerSelect": "Buka",
     "footerScope": "Tukar skop"
+  },
+  "topbar": {
+    "seasonalTheme": "Tema bermusim",
+    "seasonalEffects": "Animasi perayaan"
+  },
+  "seasonalGreeting": {
+    "christmas": "Selamat Hari Krismas — Tema musim sejuk aktif",
+    "hari_raya": "Selamat Hari Raya Aidilfitri — Maaf Zahir & Batin",
+    "chinese_new_year": "Gong Xi Fa Cai — Selamat Tahun Baru Cina",
+    "deepavali": "Selamat Hari Deepavali — Pesta Cahaya"
   },
   "mobile": {
     "primary": "Navigasi utama",

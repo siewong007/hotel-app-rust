@@ -880,7 +880,12 @@ impl RbacRepository {
     ) -> Result<UserWithRolesAndPermissions, ApiError> {
         let user = UserRepository::find_by_id(pool, user_id)
             .await?
-            .ok_or_else(|| ApiError::NotFound("User not found".to_string()))?;
+            .filter(|u| {
+                u.user_type
+                    .as_ref()
+                    .is_none_or(|kind| *kind == crate::constants::UserType::Staff)
+            })
+            .ok_or_else(|| ApiError::NotFound("Staff user not found".to_string()))?;
         let roles = Self::get_user_roles(pool, user_id).await?;
         let permissions = Self::get_user_effective_permissions(pool, user_id).await?;
 

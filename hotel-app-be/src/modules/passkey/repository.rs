@@ -150,6 +150,45 @@ impl PasskeyRepository {
         .map_err(ApiError::from)
     }
 
+    pub async fn passkey_count_tx(
+        tx: &mut crate::core::db::DbTransaction<'_>,
+        user_id: i64,
+    ) -> Result<i64, ApiError> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM passkeys WHERE user_id = $1 AND is_active = true",
+        )
+        .bind(user_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(ApiError::from)?;
+        Ok(count)
+    }
+
+    pub async fn insert_passkey_tx(
+        tx: &mut crate::core::db::DbTransaction<'_>,
+        user_id: i64,
+        credential_id: &[u8],
+        public_key: &[u8],
+        counter: i64,
+        device_name: &str,
+    ) -> Result<(), ApiError> {
+        sqlx::query(
+            r#"
+            INSERT INTO passkeys (user_id, credential_id, public_key, counter, device_name)
+            VALUES ($1, $2, $3, $4, $5)
+            "#,
+        )
+        .bind(user_id)
+        .bind(credential_id)
+        .bind(public_key)
+        .bind(counter)
+        .bind(device_name)
+        .execute(&mut **tx)
+        .await
+        .map(|_| ())
+        .map_err(ApiError::from)
+    }
+
     pub async fn insert_passkey(
         pool: &DbPool,
         user_id: i64,

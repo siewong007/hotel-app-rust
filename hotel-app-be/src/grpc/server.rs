@@ -16,8 +16,16 @@
 //!   Postman work out of the box.
 
 use std::convert::Infallible;
+use std::net::SocketAddr;
 
-use axum::{Router, http::Request};
+use axum::{
+    Router,
+    body::Body as AxumBody,
+    extract::ConnectInfo,
+    http::{HeaderValue, Request, StatusCode},
+    middleware::Next,
+    response::IntoResponse,
+};
 use tonic::{
     body::Body as GrpcBody,
     codegen::{Body as HttpBody, Bytes, http::Response},
@@ -64,6 +72,38 @@ where
     )
 }
 
+const MAX_GRPC_DECODE_BYTES: usize = 2 * 1024 * 1024;
+
+async fn limit_grpc_ip(request: Request<AxumBody>, next: Next) -> axum::response::Response {
+    if let Some(limiters) = request
+        .extensions()
+        .get::<crate::core::rate_limiter::RateLimiters>()
+        .cloned()
+        && let Some(ConnectInfo(peer_addr)) = request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .copied()
+    {
+        let ip = crate::routes::extract_client_ip(request.headers(), peer_addr);
+        let (allowed, retry_after) = limiters.grpc_ip.check_with_retry(ip).await;
+        if !allowed {
+            let mut resp = (
+                StatusCode::TOO_MANY_REQUESTS,
+                axum::Json(serde_json::json!({
+                    "error": format!("Too many gRPC requests. Please try again in {retry_after} seconds.")
+                })),
+            )
+                .into_response();
+            if let Ok(val) = HeaderValue::from_str(&retry_after.to_string()) {
+                resp.headers_mut()
+                    .insert(axum::http::header::RETRY_AFTER, val);
+            }
+            return resp;
+        }
+    }
+    next.run(request).await
+}
+
 fn reflection_enabled() -> bool {
     if let Ok(flag) = std::env::var("GRPC_REFLECTION_ENABLED") {
         return matches!(
@@ -74,9 +114,9 @@ fn reflection_enabled() -> bool {
     let env = std::env::var("APP_ENV")
         .or_else(|_| std::env::var("ENVIRONMENT"))
         .unwrap_or_else(|_| "development".to_string());
-    !matches!(
+    matches!(
         env.trim().to_ascii_lowercase().as_str(),
-        "production" | "prod"
+        "development" | "dev"
     )
 }
 
@@ -131,7 +171,8 @@ pub fn grpc_router(
             pool.clone(),
             data_change_hub.clone(),
             availability_hub.clone(),
-        )),
+        ))
+        .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     );
     let router = add_grpc_service(
         router,
@@ -139,21 +180,26 @@ pub fn grpc_router(
             pool.clone(),
             data_change_hub.clone(),
             availability_hub,
-        )),
+        ))
+        .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     );
     let router = add_grpc_service(
         router,
         HousekeepingServiceServer::new(HousekeepingGrpc::with_hub(
             pool.clone(),
             data_change_hub.clone(),
-        )),
+        ))
+        .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     );
     let router = add_grpc_service(
         router,
-        MaintenanceServiceServer::new(MaintenanceGrpc::new(pool.clone())),
+        MaintenanceServiceServer::new(MaintenanceGrpc::new(pool.clone()))
+            .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     );
     add_grpc_service(
         router,
-        GuestServiceServer::new(GuestGrpc::with_hub(pool, data_change_hub)),
+        GuestServiceServer::new(GuestGrpc::with_hub(pool, data_change_hub))
+            .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     )
+    .route_layer(axum::middleware::from_fn(limit_grpc_ip))
 }

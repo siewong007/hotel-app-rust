@@ -44,5 +44,16 @@ describe('route guard coverage', () => {
       .filter((id) => !registryPolicyIds.has(id))
       .sort();
     expect(fileRoutePolicyIds).toEqual([...FILE_ROUTE_POLICY_IDS].sort());
+
+    const missingRequiresPolicy = Object.entries(ROUTE_SOURCES).flatMap(([file, source]) =>
+      Array.from(source.matchAll(/<ProtectedRoute\b([^>]*)>/g))
+        .map((match) => match[1])
+        .filter((attrs) => {
+          const idMatch = attrs.match(/\brouteId="([a-z0-9-]+)"/);
+          return Boolean(idMatch && FILE_ROUTE_POLICY_IDS.includes(idMatch[1] as never) && !/\brequiresPolicy\b/.test(attrs));
+        })
+        .map((attrs) => `${file}:${attrs.trim()}`),
+    );
+    expect(missingRequiresPolicy).toEqual([]);
   });
 });

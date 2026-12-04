@@ -1043,6 +1043,8 @@
     "saveFailed": "Kami tidak dapat menyimpan keutamaan e-mel anda.",
     "savedDisabled": "E-mel {{topic}} dimatikan.",
     "savedEnabled": "E-mel {{topic}} dihidupkan.",
+    "seasonalEffects": "Animasi perayaan",
+    "seasonalEffectsHint": "Paparkan kesan bermusim halus (seperti salji turun atau cahaya pelita) pada peranti ini.",
     "subtitle": "Anda hanya menerima topik e-mel yang anda pilih. Semua komunikasi pilihan memerlukan persetujuan anda.",
     "themeDark": "Gelap",
     "themeLight": "Cerah",

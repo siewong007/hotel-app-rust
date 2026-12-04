@@ -102,7 +102,8 @@ export type ApiDomain =
   | 'payments'
   | 'support'
   | 'ekyc'
-  | 'maintenance';
+  | 'maintenance'
+  | 'settings';
 
 /**
  * Map an API request path to the data domain a successful mutation affects.
@@ -141,6 +142,8 @@ export function domainForApiPath(path: string): ApiDomain | null {
       return 'ekyc';
     case 'maintenance':
       return 'maintenance';
+    case 'settings':
+      return 'settings';
     default:
       return null;
   }
@@ -180,6 +183,9 @@ export function invalidateDomain(queryClient: QueryClient, domain: ApiDomain) {
       invalidate(queryClient, queryKeys.maintenance.all);
       invalidate(queryClient, queryKeys.housekeeping.all);
       invalidate(queryClient, queryKeys.system.staffNotifications());
+      return;
+    case 'settings':
+      invalidate(queryClient, queryKeys.settings.all);
       return;
   }
 }

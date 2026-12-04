@@ -119,6 +119,7 @@ export const ms: Copy = {
     source: 'Data cuaca daripada {{met}} ({{licence}}), diringkaskan',
     atmosphere: 'Suasana',
     atmosphereHint: 'Auto mengikut cuaca di Sibu. Mod lain hanya mengubah rupa filem.',
+    festiveEffects: 'Kesan perayaan',
     close: 'Tutup',
     modes: { auto: 'Auto', day: 'Siang', sunset: 'Senja', night: 'Malam', rain: 'Hujan' },
     sky: { clear: 'Cerah', partly: 'Separa berawan', overcast: 'Mendung', fog: 'Berkabus', lightRain: 'Hujan renyai', rain: 'Hujan', heavyRain: 'Hujan lebat', thunder: 'Ribut petir' },

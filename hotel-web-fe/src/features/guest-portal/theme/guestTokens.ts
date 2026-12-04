@@ -4,7 +4,7 @@
  * palette so `createHotelTheme` and every component override apply unchanged.
  */
 
-import type { DesignTokens } from '../../../theme';
+import type { DesignTokens } from '../../../theme/tokens';
 
 export type GuestThemePreference = 'system' | 'light' | 'dark';
 

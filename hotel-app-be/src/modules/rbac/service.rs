@@ -108,6 +108,13 @@ pub async fn update_route_policy(
         .ok_or_else(|| ApiError::NotFound("Route access policy not found".to_string()))?;
     ensure_route_policy_names_exist(&mut tx, &before, &input).await?;
     if route_id == ACCESS_CONTROL_ROUTE_ID {
+        if input.excluded_roles.iter().any(|r| r == "super_admin")
+            || input.nav_excluded_roles.iter().any(|r| r == "super_admin")
+        {
+            return Err(ApiError::BadRequest(
+                "Cannot exclude super_admin from Access Control".to_string(),
+            ));
+        }
         ensure_actor_keeps_page_access(&mut tx, actor_user_id, &input).await?;
     }
     let policy = RbacRepository::update_route_access_policy(&mut *tx, &route_id, &input).await?;
@@ -303,6 +310,7 @@ pub async fn assign_role_to_user(
     actor_user_id: i64,
     input: AssignRoleInput,
 ) -> Result<(), ApiError> {
+    ensure_target_is_staff_user(pool, input.user_id).await?;
     if input.user_id != actor_user_id {
         ensure_actor_can_manage_user(pool, actor_user_id, input.user_id).await?;
     }
@@ -332,6 +340,7 @@ pub async fn remove_role_from_user(
     user_id: i64,
     role_id: i64,
 ) -> Result<(), ApiError> {
+    ensure_target_is_staff_user(pool, user_id).await?;
     if user_id != actor_user_id {
         ensure_actor_can_manage_user(pool, actor_user_id, user_id).await?;
     }
@@ -441,9 +450,7 @@ pub async fn replace_user_roles(
     user_id: i64,
     input: UserRoleIdsInput,
 ) -> Result<usize, ApiError> {
-    if !UserRepository::exists(pool, user_id).await? {
-        return Err(ApiError::NotFound("User not found".to_string()));
-    }
+    ensure_target_is_staff_user(pool, user_id).await?;
 
     if user_id != admin_user_id {
         ensure_actor_can_manage_user(pool, admin_user_id, user_id).await?;
@@ -863,6 +870,48 @@ fn holds(held: &HashSet<String>, permission: &str) -> bool {
         || permission
             .split_once(':')
             .is_some_and(|(resource, _)| held.contains(&format!("{resource}:manage")))
+}
+
+/// Reject any assignment of staff roles or teams to non-staff (guest) accounts.
+pub(crate) async fn ensure_target_is_staff_user(
+    pool: &DbPool,
+    user_id: i64,
+) -> Result<(), ApiError> {
+    let target = UserRepository::find_by_id(pool, user_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("User not found".to_string()))?;
+    if target
+        .user_type
+        .as_ref()
+        .is_some_and(|kind| *kind != crate::constants::UserType::Staff)
+    {
+        return Err(ApiError::BadRequest(
+            "Staff roles and teams cannot be assigned to guest accounts".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Ensures non-super-admin actors hold `permission` validly at `required_end`
+/// (even when a team currently carries zero roles).
+pub(crate) async fn ensure_actor_holds_permission_valid_until(
+    pool: &DbPool,
+    actor_user_id: i64,
+    permission: &str,
+    required_end: Option<chrono::DateTime<chrono::Utc>>,
+    message: &str,
+) -> Result<(), ApiError> {
+    if crate::core::middleware::is_super_admin(pool, actor_user_id).await? {
+        return Ok(());
+    }
+    let held =
+        RbacRepository::permission_names_for_user_valid_until(pool, actor_user_id, required_end)
+            .await?;
+    if holds(&held, permission) {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden(message.to_string()))
+    }
 }
 
 /// Priority guard for a whole user: the actor must outrank every role the

@@ -229,6 +229,7 @@ VALUES
     ('report_table_font_size'),
     ('require_two_factor_grace_days'),
     ('require_two_factor_roles'),
+    ('seasonal_theme'),
     ('service_tax_rate'),
     ('session_timeout'),
     ('session_idle_days'),
@@ -890,6 +891,7 @@ INSERT INTO system_settings (key, value, value_type, category, description, is_p
 -- could reach it. Public because the frontend reads /settings/public at boot
 -- to apply the hotel's language to guests who have not chosen one.
 ('default_locale', 'en', 'string', 'general', 'Fallback language for the interface and guest emails when a guest has no language preference. One of: en, ms, zh, zh-TW.', true),
+('seasonal_theme', 'normal', 'string', 'general', 'Active hotel-wide seasonal theme across web interfaces. One of: normal, christmas, hari_raya, chinese_new_year, deepavali.', true),
 ('timezone', 'Asia/Kuala_Lumpur', 'string', 'general', 'Hotel timezone', false),
 ('unpaid_hold_release_hours', '24', 'number', 'booking', 'Hours an unpaid online booking keeps its room before it is released automatically. 0 disables automatic release. Front-desk bookings are never released automatically.', false),
 ('deposit_amount', '50', 'number', 'payments', 'Default room card or check-in deposit amount', false),
@@ -1215,7 +1217,7 @@ VALUES
     ('ekyc-admin', '/ekyc-admin', 'eKYC Admin', 'admin', '["ekyc:read"]'::jsonb, '[]'::jsonb, '[]'::jsonb, '["ekyc:read"]'::jsonb, '[]'::jsonb, '[]'::jsonb, true, true),
     ('dashboard', '/', NULL, NULL, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, false, true),
     ('profile', '/profile', NULL, NULL, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, false, true),
-    ('help', '/help', NULL, NULL, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, false, true),
+    ('help', '/help', NULL, NULL, '[]'::jsonb, '[]'::jsonb, '["guest"]'::jsonb, '[]'::jsonb, '[]'::jsonb, '["guest"]'::jsonb, false, true),
     ('ekyc', '/ekyc', NULL, NULL, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, false, true),
     ('teams', '/teams', 'Teams', 'config', '["teams:read"]'::jsonb, '[]'::jsonb, '[]'::jsonb, '["teams:read"]'::jsonb, '[]'::jsonb, '["guest"]'::jsonb, true, true),
     ('guest-relations', '/guest-relations', 'Guest Relations', 'operations', '["guests:read","guests:manage"]'::jsonb, '[]'::jsonb, '["guest"]'::jsonb, '["guests:read","guests:manage"]'::jsonb, '[]'::jsonb, '["guest"]'::jsonb, true, true),

@@ -134,6 +134,39 @@
     },
     "glassBlur": "Background blur",
     "glassBlurHint": "Frosted-glass effect behind notifications, dialogs, and overlays. Set to 0 for fully solid surfaces. Saved locally and applies immediately.",
+    "seasonalTheme": "Seasonal Theme",
+    "seasonalThemeHint": "Switch the hotel-wide palette and ambient festive effects across staff, desktop, guest portal, and landing pages immediately.",
+    "seasonalThemeReadOnlyHint": "Active hotel-wide seasonal theme. Administrators can change this setting live.",
+    "seasonalEffects": "Festive animations",
+    "seasonalEffectsHint": "Show subtle ambient seasonal effects (snowfall, lantern glow, or sparkles) on this device. Automatically disabled when Reduce Motion is enabled.",
+    "seasonalReducedMotionHint": "Paused automatically because your device prefers reduced motion.",
+    "seasons": {
+      "normal": {
+        "label": "Normal (Classic)",
+        "short": "Classic hotel palette",
+        "description": "Default signature hotel theme with no festive overlay"
+      },
+      "christmas": {
+        "label": "Christmas",
+        "short": "Winter frost & snowfall",
+        "description": "Cool winter slate palette with gentle falling snow"
+      },
+      "hari_raya": {
+        "label": "Hari Raya Aidilfitri",
+        "short": "Emerald & pelita glow",
+        "description": "Festive emerald and gold palette with warm pelita shimmer"
+      },
+      "chinese_new_year": {
+        "label": "Chinese New Year",
+        "short": "Crimson & imperial gold",
+        "description": "Prosperity crimson-gold palette with drifting plum blossoms"
+      },
+      "deepavali": {
+        "label": "Deepavali",
+        "short": "Royal plum & diya light",
+        "description": "Festive plum and saffron palette with warm diya sparkles"
+      }
+    },
     "reportsTitle": "Report Settings",
     "fontPreset": "Report Font Preset",
     "fontPresetCustom": "Custom",

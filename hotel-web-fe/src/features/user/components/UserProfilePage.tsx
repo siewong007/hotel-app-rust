@@ -126,7 +126,9 @@ const UserProfilePage: React.FC = () => {
       Boolean(data.email) &&
       Boolean(profile?.email) &&
       data.email!.trim().toLowerCase() !== profile!.email.trim().toLowerCase();
-    if (isStaffEmailChange) {
+    const isAddingGuestEmail =
+      profile?.user_type === 'guest' && !profile.email_configured && Boolean(data.email);
+    if (isStaffEmailChange || isAddingGuestEmail) {
       setStepUpError(null);
       setStepUpPassword('');
       setStepUpCode('');
@@ -134,17 +136,10 @@ const UserProfilePage: React.FC = () => {
       return;
     }
 
-    const isAddingGuestEmail =
-      profile?.user_type === 'guest' && !profile.email_configured && Boolean(data.email);
     try {
       await updateProfile.mutateAsync(data);
       setEditing(false);
-      notify(
-        isAddingGuestEmail
-          ? t('profile.emailAddedVerify')
-          : t('profile.updated'),
-        'success'
-      );
+      notify(t('profile.updated'), 'success');
     } catch (error) {
       notify(errorMessage(error, t('profile.updateFailed')), 'error');
     }
@@ -219,6 +214,8 @@ const UserProfilePage: React.FC = () => {
         closeStepUp();
         notify(t('passkeys.deleted'), 'success');
       } else {
+        const isAddingGuestEmail =
+          profile.user_type === 'guest' && !profile.email_configured && Boolean(stepUpAction.data.email);
         await updateProfile.mutateAsync({
           ...stepUpAction.data,
           current_password: stepUpPassword || undefined,
@@ -226,7 +223,12 @@ const UserProfilePage: React.FC = () => {
         });
         closeStepUp();
         setEditing(false);
-        notify(t('profile.updated'), 'success');
+        notify(
+          isAddingGuestEmail
+            ? t('profile.emailAddedVerify')
+            : t('profile.updated'),
+          'success'
+        );
       }
     } catch (error) {
       const fallback =

@@ -33,8 +33,21 @@
   }
 
   try {
+    var allowedSeasons = {
+      normal: true,
+      christmas: true,
+      hari_raya: true,
+      chinese_new_year: true,
+      deepavali: true,
+    };
     const cached = localStorage.getItem('hotelSettings');
-    const hotelName = cached ? JSON.parse(cached).hotel_name : null;
+    const parsed = cached ? JSON.parse(cached) : null;
+    const rawSeason = parsed && typeof parsed.seasonal_theme === 'string'
+      ? parsed.seasonal_theme.trim().toLowerCase()
+      : 'normal';
+    document.documentElement.dataset.season = allowedSeasons[rawSeason] ? rawSeason : 'normal';
+
+    const hotelName = parsed ? parsed.hotel_name : null;
     if (typeof hotelName === 'string' && hotelName.trim()) {
       document.title = hotelName.trim();
       // Sign-in/register card eyebrow — a CSS ::before, so it needs the name as
@@ -45,6 +58,7 @@
       );
     }
   } catch {
+    document.documentElement.dataset.season = 'normal';
     // Unreadable cache (private mode, corrupt JSON) — keep the static defaults.
   }
 

@@ -76,9 +76,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
+import com.hotelapp.staff.BuildConfig
 import com.hotelapp.staff.core.auth.CredentialCancelledException
 import com.hotelapp.staff.core.auth.StaffCredentialHelper
 import com.hotelapp.staff.core.config.ServerConfigStore
+import com.hotelapp.staff.core.config.ServerUrlNormalizer
 import com.hotelapp.staff.core.design.HotelCard
 import com.hotelapp.staff.core.design.HotelLogoLoader
 import com.hotelapp.staff.core.design.HotelLogoMark
@@ -596,6 +598,18 @@ fun LoginScreen(
                 ),
                 border = BorderStroke(1.dp, colors.borderBase),
             )
+
+            val defaultNormalizedUrl = remember {
+                ServerUrlNormalizer.normalize(BuildConfig.DEFAULT_SERVER_URL)
+                    .getOrDefault(BuildConfig.DEFAULT_SERVER_URL)
+            }
+            if (serverConfig.serverUrl != defaultNormalizedUrl) {
+                Spacer(modifier = Modifier.height(10.dp))
+                InlineAlertBanner(
+                    message = "Custom server selected: ${serverConfig.serverUrl}. Verify this URL before entering credentials.",
+                    tone = colors.warning,
+                )
+            }
 
             Spacer(modifier = Modifier.height(22.dp))
             HotelCard(

@@ -1,0 +1,33 @@
+import { createContext, useContext } from 'react';
+import { DEFAULT_SEASONAL_THEME, type SeasonalTheme } from '../theme/seasons';
+
+export interface SeasonalThemeContextValue {
+  seasonalTheme: SeasonalTheme;
+  /** Admin-only hotel-wide mutation handler; undefined for guests or staff without settings permission. */
+  onSeasonalThemeChange?: (season: SeasonalTheme) => Promise<void> | void;
+  isUpdatingSeason?: boolean;
+  /** Local device toggle for ambient seasonal animations. */
+  effectsEnabled: boolean;
+  onEffectsEnabledChange: (enabled: boolean) => void;
+}
+
+export const SeasonalThemeContext = createContext<SeasonalThemeContextValue | undefined>(undefined);
+
+const FALLBACK_CONTEXT: SeasonalThemeContextValue = {
+  seasonalTheme: DEFAULT_SEASONAL_THEME,
+  effectsEnabled: true,
+  onEffectsEnabledChange: () => undefined,
+};
+
+export function useSeasonalTheme(): SeasonalThemeContextValue {
+  const ctx = useContext(SeasonalThemeContext);
+  if (!ctx) {
+    throw new Error('useSeasonalTheme must be used within SeasonalThemeContext.Provider');
+  }
+  return ctx;
+}
+
+/** Non-throwing variant for isolated unit tests and standalone theme islands. */
+export function useOptionalSeasonalTheme(): SeasonalThemeContextValue {
+  return useContext(SeasonalThemeContext) ?? FALLBACK_CONTEXT;
+}

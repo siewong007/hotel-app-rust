@@ -2,9 +2,12 @@ import { createTheme } from '@mui/material/styles';
 import {
   createHotelTheme,
   cssVarDeclarations,
+  DEFAULT_SEASONAL_THEME,
+  resolveGuestBrandAccent,
+  resolveGuestTokens,
+  type SeasonalTheme,
   type ThemeMode,
 } from '../../../theme';
-import { guestDarkTokens, guestLightTokens } from './guestTokens';
 
 /**
  * Constant brand chrome for the guest header — the landing page's dark ink and
@@ -26,30 +29,36 @@ export const GUEST_BRAND = {
   border: 'rgba(217, 181, 114, 0.35)',
 } as const;
 
-export const guestTokensFor = (mode: ThemeMode) =>
-  mode === 'light' ? guestLightTokens : guestDarkTokens;
+export const guestTokensFor = (
+  mode: ThemeMode,
+  season: SeasonalTheme = DEFAULT_SEASONAL_THEME,
+) => resolveGuestTokens(mode, season);
 
 /** `displaySerif` keeps the Georgia display headings as the hospitality
  *  signature guests see; staff screens stay on Inter. */
-export const createGuestPortalTheme = (mode: ThemeMode) =>
-  createTheme(createHotelTheme(guestTokensFor(mode), { displaySerif: true }), {
+export const createGuestPortalTheme = (
+  mode: ThemeMode,
+  season: SeasonalTheme = DEFAULT_SEASONAL_THEME,
+) => {
+  const brand = resolveGuestBrandAccent(season);
+  return createTheme(createHotelTheme(guestTokensFor(mode, season), { displaySerif: true, mode }), {
     components: {
       MuiButton: {
         styleOverrides: {
           // Guest surfaces are touch-first: every button keeps the 44px tap
           // floor, not just on coarse pointers.
-          // Primary actions carry the landing page's gold pill with ink text
-          // in both modes (ink on #D9B572 is ~10:1). Light mode keeps its
-          // bronze primary for text-coloured uses, which stay AA on paper.
+          // Primary actions carry the landing page's accent pill with ink text
+          // in both modes. Light mode keeps its deeper primary for text-coloured
+          // uses, which stay AA on paper.
           // Compound selector: the base theme's `contained` slot would
           // otherwise win over a `containedPrimary` slot.
           root: {
             minHeight: 44,
             '&.MuiButton-contained.MuiButton-colorPrimary:not(.Mui-disabled)': {
-              backgroundColor: GUEST_BRAND.accent,
-              color: GUEST_BRAND.accentText,
-              '&:hover': { backgroundColor: GUEST_BRAND.accentHover },
-              '&:active': { backgroundColor: '#C7A45B' },
+              backgroundColor: brand.accent,
+              color: brand.accentText,
+              '&:hover': { backgroundColor: brand.accentHover },
+              '&:active': { backgroundColor: brand.accentActive },
             },
           },
         },
@@ -57,8 +66,8 @@ export const createGuestPortalTheme = (mode: ThemeMode) =>
       MuiStepIcon: {
         styleOverrides: {
           root: {
-            '&.Mui-active, &.Mui-completed': { color: GUEST_BRAND.accent },
-            '&.Mui-active .MuiStepIcon-text': { fill: GUEST_BRAND.accentText },
+            '&.Mui-active, &.Mui-completed': { color: brand.accent },
+            '&.Mui-active .MuiStepIcon-text': { fill: brand.accentText },
           },
         },
       },
@@ -66,15 +75,18 @@ export const createGuestPortalTheme = (mode: ThemeMode) =>
         styleOverrides: {
           root: {
             '&.Mui-active .MuiStepConnector-line, &.Mui-completed .MuiStepConnector-line': {
-              borderColor: GUEST_BRAND.accent,
+              borderColor: brand.accent,
             },
           },
         },
       },
     },
   });
+};
 
 /** `--hotel-*` custom properties for a wrapper element — lets a guest-branded
  *  island render correctly inside a document whose :root carries other vars. */
-export const guestPortalCssVars = (mode: ThemeMode): Record<string, string> =>
-  cssVarDeclarations(guestTokensFor(mode));
+export const guestPortalCssVars = (
+  mode: ThemeMode,
+  season: SeasonalTheme = DEFAULT_SEASONAL_THEME,
+): Record<string, string> => cssVarDeclarations(guestTokensFor(mode, season));

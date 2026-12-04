@@ -82,8 +82,9 @@ describe('SidebarContent', () => {
 
     expect(screen.getByText('Overview')).toBeTruthy();
     expect(screen.queryByText('Night Audit')).toBeNull();
+    expect(screen.queryByText('Help')).toBeNull();
     // Non-accessControlled utility items stay visible without any policy.
-    expect(screen.getByText('Help')).toBeTruthy();
+    expect(screen.getByText('Deliveries')).toBeTruthy();
     // No visible item in a labeled group means no caption either.
     expect(screen.queryByText('Front Office')).toBeNull();
   });

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   searchLoading: false,
   onThemeModeChange: vi.fn(),
   themeMode: 'dark' as 'light' | 'dark',
+  onSeasonalThemeChange: vi.fn(),
 }));
 
 vi.mock('../../router', () => ({
@@ -46,6 +47,7 @@ vi.mock('../../features/help/hooks/useHelpArticles', () => ({
 }));
 
 import { ThemeModeContext } from '../../router/ThemeModeContext';
+import { SeasonalThemeContext } from '../../router/SeasonalThemeContext';
 import { CommandPaletteProvider, useCommandPalette } from './CommandPalette';
 
 const Trigger: React.FC = () => {
@@ -65,9 +67,18 @@ function renderPalette() {
         onThemeModeChange: mocks.onThemeModeChange,
       }}
     >
-      <CommandPaletteProvider>
-        <Trigger />
-      </CommandPaletteProvider>
+      <SeasonalThemeContext.Provider
+        value={{
+          seasonalTheme: 'normal',
+          onSeasonalThemeChange: mocks.onSeasonalThemeChange,
+          effectsEnabled: true,
+          onEffectsEnabledChange: vi.fn(),
+        }}
+      >
+        <CommandPaletteProvider>
+          <Trigger />
+        </CommandPaletteProvider>
+      </SeasonalThemeContext.Provider>
     </ThemeModeContext.Provider>
   );
 }
@@ -78,6 +89,7 @@ describe('CommandPalette', () => {
     mocks.searchGroups = [];
     mocks.searchLoading = false;
     mocks.onThemeModeChange.mockReset();
+    mocks.onSeasonalThemeChange.mockReset();
     mocks.themeMode = 'dark';
     window.localStorage.clear();
   });
@@ -145,5 +157,16 @@ describe('CommandPalette', () => {
     expect(mocks.onThemeModeChange).toHaveBeenCalledWith('light');
     expect(mocks.navigate).not.toHaveBeenCalled();
     expect(window.localStorage.getItem('cmdRecents')).toBeNull();
+  });
+
+  it('surfaces seasonal theme hot-swap actions on search', () => {
+    renderPalette();
+    fireEvent.click(screen.getByRole('button', { name: 'Open palette' }));
+
+    const input = screen.getByPlaceholderText('Search bookings, guests, rooms, pages…');
+    fireEvent.change(input, { target: { value: 'christmas' } });
+
+    fireEvent.click(screen.getByText('Season: Christmas'));
+    expect(mocks.onSeasonalThemeChange).toHaveBeenCalledWith('christmas');
   });
 });

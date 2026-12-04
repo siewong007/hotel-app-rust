@@ -12,7 +12,10 @@ import { SHADOW_ONLY_LAYER } from '../world/ShadowCasters';
 import { filmViewport } from './viewport';
 
 /** measurement only (perf/): ?dpr= fixes the pixel ratio */
-const FORCE_DPR = Number(new URLSearchParams(location.search).get('dpr')) || 0;
+const rawForcedDpr = import.meta.env.DEV
+  ? Number(new URLSearchParams(location.search).get('dpr')) || 0
+  : 0;
+const FORCE_DPR = rawForcedDpr > 0 ? Math.min(Math.max(rawForcedDpr, 0.5), 3) : 0;
 
 export function isMobileLike(): boolean {
   return matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
@@ -48,7 +51,8 @@ export class Renderer {
     // three reads every program's compile and link logs on its first use:
     // three blocking calls into the GPU process per shader, which added up to
     // ~80 ms in the frame the interior appeared. Kept for ?debug=1.
-    gl.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
+    gl.debug.checkShaderErrors =
+      import.meta.env.DEV && new URLSearchParams(location.search).has('debug');
     // the baked shadow casters (world/ShadowCasters.ts) are on a layer the
     // camera sees only during the shadow pass; three builds the frame's draw
     // list before that pass, so they never reach the screen

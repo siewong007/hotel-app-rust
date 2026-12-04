@@ -192,7 +192,7 @@ export async function installUpdate(): Promise<{ installed: boolean; version: st
  */
 export async function openLogsFolder(): Promise<void> {
   const { invoke } = await getTauriCoreApi();
-  return invoke('open_logs_folder');
+  return invoke('open_logs_folder', { accessToken: getAccessToken() });
 }
 
 /**
@@ -260,8 +260,44 @@ export async function getTauriEventApi(): Promise<TauriEventApi> {
   };
 }
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+
+export function isAllowedRuntimeApiBaseUrl(url: string): boolean {
+  const trimmed = url.trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:') {
+      return false;
+    }
+    if (!LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return false;
+    }
+    if (!parsed.port || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      return false;
+    }
+    return parsed.pathname === '' || parsed.pathname === '/';
+  } catch {
+    return false;
+  }
+}
+
 export function setRuntimeApiBaseUrl(url: string): void {
   const normalizedUrl = url.trim().replace(/\/+$/, '');
+  if (!normalizedUrl) {
+    runtimeApiBaseUrl = null;
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(RUNTIME_API_BASE_URL_KEY);
+    }
+    return;
+  }
+
+  if (!shouldUseDesktopRuntime() || !isAllowedRuntimeApiBaseUrl(normalizedUrl)) {
+    return;
+  }
+
   runtimeApiBaseUrl = normalizedUrl;
 
   if (typeof window !== 'undefined') {
@@ -270,15 +306,18 @@ export function setRuntimeApiBaseUrl(url: string): void {
 }
 
 export function getApiBaseUrl(): string {
-  if (runtimeApiBaseUrl) {
-    return runtimeApiBaseUrl;
-  }
+  if (shouldUseDesktopRuntime()) {
+    if (runtimeApiBaseUrl && isAllowedRuntimeApiBaseUrl(runtimeApiBaseUrl)) {
+      return runtimeApiBaseUrl;
+    }
 
-  if (typeof window !== 'undefined') {
-    const runtimeUrl = window.sessionStorage.getItem(RUNTIME_API_BASE_URL_KEY);
-    if (runtimeUrl) {
-      runtimeApiBaseUrl = runtimeUrl;
-      return runtimeUrl;
+    if (typeof window !== 'undefined') {
+      const runtimeUrl = window.sessionStorage.getItem(RUNTIME_API_BASE_URL_KEY);
+      if (runtimeUrl && isAllowedRuntimeApiBaseUrl(runtimeUrl)) {
+        runtimeApiBaseUrl = runtimeUrl;
+        return runtimeUrl;
+      }
+      window.sessionStorage.removeItem(RUNTIME_API_BASE_URL_KEY);
     }
   }
 
@@ -291,6 +330,31 @@ export function getApiBaseUrl(): string {
   // hostname into the bundle, while an explicit override remains available for
   // deployments that intentionally host the API elsewhere.
   return (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+}
+
+export function isTrustedApiOrigin(targetUrl: string): boolean {
+  if (typeof window === 'undefined') {
+    const baseUrl = getApiBaseUrl();
+    try {
+      if (!baseUrl) {
+        return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(targetUrl);
+      }
+      return new URL(targetUrl).origin === new URL(baseUrl).origin;
+    } catch {
+      return false;
+    }
+  }
+
+  const baseUrl = getApiBaseUrl();
+  try {
+    const trustedOrigin = baseUrl
+      ? new URL(baseUrl, window.location.origin).origin
+      : window.location.origin;
+    const resolvedOrigin = new URL(targetUrl, window.location.origin).origin;
+    return resolvedOrigin === trustedOrigin;
+  } catch {
+    return false;
+  }
 }
 
 // Domain API endpoints are served under `/api` on the backend so that frontend

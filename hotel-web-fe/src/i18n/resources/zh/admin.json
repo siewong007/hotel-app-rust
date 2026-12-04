@@ -134,6 +134,39 @@
     },
     "glassBlur": "背景模糊",
     "glassBlurHint": "通知、对话框和浮层背后的磨砂玻璃效果。设为 0 可获得完全不透明的界面。此偏好保存在本机并立即生效。",
+    "seasonalTheme": "节日主题",
+    "seasonalThemeHint": "立即热切换全酒店（员工端、桌面端、宾客门户及官网）的配色与节日氛围效果。",
+    "seasonalThemeReadOnlyHint": "当前启用的全酒店节日主题。管理员可实时切换此设置。",
+    "seasonalEffects": "节日动画效果",
+    "seasonalEffectsHint": "在此设备上显示柔和的节日氛围效果（飘雪、灯光或花瓣）。当系统开启减弱动态效果时将自动暂停。",
+    "seasonalReducedMotionHint": "由于您的设备开启了减弱动态效果，动画已自动暂停。",
+    "seasons": {
+      "normal": {
+        "label": "常规（经典）",
+        "short": "酒店经典配色",
+        "description": "默认酒店标志性主题，不叠加节日动画"
+      },
+      "christmas": {
+        "label": "圣诞节",
+        "short": "冬日霜蓝与飘雪",
+        "description": "清冽冬日配色搭配柔和飘雪效果"
+      },
+      "hari_raya": {
+        "label": "开斋节",
+        "short": "翡翠绿与油灯微光",
+        "description": "典雅翡翠金配色搭配温暖开斋节油灯微光"
+      },
+      "chinese_new_year": {
+        "label": "农历新年",
+        "short": "朱红与御金华彩",
+        "description": "喜庆红金配色搭配轻盈飘落梅花"
+      },
+      "deepavali": {
+        "label": "屠妖节",
+        "short": "皇家紫与油灯星辉",
+        "description": "华贵紫金配色搭配温暖屠妖节油灯微光"
+      }
+    },
     "reportsTitle": "报表设置",
     "fontPreset": "报表字体预设",
     "fontPresetCustom": "自定义",

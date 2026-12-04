@@ -119,6 +119,7 @@ export const zhTW: Copy = {
     source: '天氣資料來自 {{met}}（{{licence}}），經摘要整理',
     atmosphere: '氛圍',
     atmosphereHint: '「自動」跟隨詩巫的即時天氣，其他模式只改變影片的畫面。',
+    festiveEffects: '節日氛圍效果',
     close: '關閉',
     modes: { auto: '自動', day: '白天', sunset: '日落', night: '夜晚', rain: '雨天' },
     sky: { clear: '晴', partly: '局部多雲', overcast: '陰', fog: '霧', lightRain: '小雨', rain: '雨', heavyRain: '大雨', thunder: '雷雨' },

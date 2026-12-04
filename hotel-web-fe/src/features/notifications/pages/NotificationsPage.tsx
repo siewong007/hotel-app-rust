@@ -79,7 +79,7 @@ const NotificationsPage: React.FC = () => {
   const initialUrgent = urlFilter === 'urgent';
 
   const canReadFeed = hasPermission('communications:read');
-  const isStaff = Boolean(!user || (user as { user_type?: string }).user_type !== 'guest');
+  const isStaff = Boolean(user && (user as { user_type?: string }).user_type !== 'guest');
 
   const [section, setSection] = React.useState<PageSection>('inbox');
   const [statusFilter, setStatusFilter] = React.useState<InboxStatusFilter>('action_needed');

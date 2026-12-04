@@ -99,6 +99,7 @@ async fn update_route_policy(
 ) -> Result<Json<models::RouteAccessPolicy>, ApiError> {
     let actor_user_id =
         require_any_permission_helper(&pool, &headers, PERMISSION_MANAGE_PERMISSIONS).await?;
+    ensure_super_admin(&pool, actor_user_id).await?;
     handlers::update_route_policy_handler(State(pool), Extension(actor_user_id), path, Json(input))
         .await
 }

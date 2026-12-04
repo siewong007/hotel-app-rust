@@ -281,10 +281,17 @@ pub async fn guest_support_socket_handler(
     State(pool): State<DbPool>,
     Extension(hub): Extension<SupportHub>,
     Extension(limiters): Extension<RateLimiters>,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     websocket: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     crate::core::middleware::validate_request_origin(&headers)?;
+    crate::modules::realtime::hub::check_ws_ip_rate_limit(
+        Some(&limiters),
+        &headers,
+        connect_info.map(|Extension(ConnectInfo(addr))| addr),
+    )
+    .await?;
     let token = websocket_token(&headers)
         .ok_or_else(|| ApiError::Unauthorized("Missing guest session token".to_string()))?;
     let guest_id = guest_portal::require_guest_session_token(token, &pool).await?;

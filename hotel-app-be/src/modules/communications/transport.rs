@@ -119,6 +119,19 @@ impl SmtpMailer {
     fn build(config: &SmtpConfig) -> Result<Self, ApiError> {
         let internal =
             |m: String| ApiError::Internal(format!("SMTP transport configuration error: {m}"));
+        let allow_plaintext_smtp = std::env::var("SMTP_ALLOW_INSECURE_PLAINTEXT")
+            .ok()
+            .is_some_and(|v| {
+                matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+            });
+        let is_production = crate::core::config::try_get()
+            .is_some_and(|c| c.environment == crate::core::config::Environment::Production);
+        if config.security.as_str() == "none" && is_production && !allow_plaintext_smtp {
+            return Err(internal(
+                "SMTP_SECURITY=none is disabled in production unless SMTP_ALLOW_INSECURE_PLAINTEXT=true"
+                    .to_string(),
+            ));
+        }
         let mut builder = match config.security.as_str() {
             "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(&config.host)
                 .map_err(|e| internal(e.to_string()))?,

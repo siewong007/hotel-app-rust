@@ -40,6 +40,8 @@ import { Link, useLocation, useNavigate } from '../../../router';
 import { useAuth } from '../../../auth/AuthContext';
 import { GuestPortalThemeProvider } from '../theme/GuestPortalThemeProvider';
 import { GUEST_BRAND } from '../theme/guestPortalTheme';
+import { useOptionalSeasonalTheme } from '../../../router/SeasonalThemeContext';
+import { resolveGuestBrandAccent, type GuestBrandAccent } from '../../../theme';
 import { getValidPortalToken, PORTAL_TOKEN_CHANGE_EVENT } from '../api/portalTokenStore';
 import { useGuestSignOut } from '../hooks/useGuestSignOut';
 import { GuestPortalNotificationBell } from './GuestPortalNotificationBell';
@@ -131,16 +133,16 @@ function currentGuestSection(search: string): GuestSection {
   }
 }
 
-const navButtonSx = (active: boolean) => ({
+const navButtonSx = (active: boolean, brand: GuestBrandAccent) => ({
   flexShrink: 0,
   minHeight: 44,
   px: 1.5,
   borderRadius: 1.5,
-  color: active ? GUEST_BRAND.text : GUEST_BRAND.muted,
+  color: active ? brand.text : brand.muted,
   fontSize: '0.8125rem',
-  boxShadow: active ? `inset 0 -2px 0 ${GUEST_BRAND.accent}` : 'none',
-  '&:hover': { bgcolor: GUEST_BRAND.hover, color: GUEST_BRAND.text },
-  '&:focus-visible': { outline: `3px solid ${GUEST_BRAND.accent}`, outlineOffset: 3 },
+  boxShadow: active ? `inset 0 -2px 0 ${brand.accent}` : 'none',
+  '&:hover': { bgcolor: brand.hover, color: brand.text },
+  '&:focus-visible': { outline: `3px solid ${brand.accent}`, outlineOffset: 3 },
 });
 
 const sheetRowSx = { minHeight: 52 };
@@ -161,6 +163,8 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
   const navigate = useNavigate();
   const { user, isLoading } = useAuth();
   const signOut = useGuestSignOut();
+  const { seasonalTheme } = useOptionalSeasonalTheme();
+  const brand = resolveGuestBrandAccent(seasonalTheme);
   const hotelName = getHotelSettings().hotel_name;
   const [portalToken, setPortalToken] = useState<string | null>(() =>
     getValidPortalToken(user?.id ?? null),
@@ -254,12 +258,13 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
         </Box>
         <AppBar
           component="header"
+          data-seasonal-header="true"
           position="sticky"
           elevation={0}
           sx={{
-            bgcolor: GUEST_BRAND.bg,
-            color: GUEST_BRAND.text,
-            borderBottom: `1px solid ${GUEST_BRAND.border}`,
+            bgcolor: brand.bg,
+            color: brand.text,
+            borderBottom: `1px solid ${brand.border}`,
           }}
         >
           <Container maxWidth="xl" disableGutters>
@@ -292,7 +297,7 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
                     to={link.to}
                     color="inherit"
                     aria-current={activeSection === link.section ? 'page' : undefined}
-                    sx={navButtonSx(activeSection === link.section)}
+                    sx={navButtonSx(activeSection === link.section, brand)}
                   >
                     {t(`nav.${link.section}`)}
                   </Button>
@@ -304,7 +309,7 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
                   aria-controls={rewardsOpen ? 'guest-rewards-menu' : undefined}
                   onClick={(event) => setRewardsAnchor(event.currentTarget)}
                   endIcon={<KeyboardArrowDownOutlinedIcon fontSize="small" />}
-                  sx={navButtonSx(isRewardsActive)}
+                  sx={navButtonSx(isRewardsActive, brand)}
                 >
                   {t('nav.rewards')}
                 </Button>
@@ -359,13 +364,13 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
                         pr: 1.25,
                         gap: 1,
                         borderRadius: 999,
-                        color: GUEST_BRAND.text,
+                        color: brand.text,
                         textTransform: 'none',
-                        '&:hover': { bgcolor: GUEST_BRAND.hover },
-                        '&:focus-visible': { outline: `3px solid ${GUEST_BRAND.accent}`, outlineOffset: 3 },
+                        '&:hover': { bgcolor: brand.hover },
+                        '&:focus-visible': { outline: `3px solid ${brand.accent}`, outlineOffset: 3 },
                       }}
                     >
-                      <Avatar sx={{ width: 32, height: 32, fontSize: '0.8125rem', fontWeight: 700, bgcolor: GUEST_BRAND.accent, color: GUEST_BRAND.accentText }}>
+                      <Avatar sx={{ width: 32, height: 32, fontSize: '0.8125rem', fontWeight: 700, bgcolor: brand.accent, color: brand.accentText }}>
                         {avatarInitials}
                       </Avatar>
                       <Box
@@ -447,11 +452,11 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
                     sx={{
                       minHeight: 44,
                       px: 1.5,
-                      color: GUEST_BRAND.text,
+                      color: brand.text,
                       fontSize: '0.8125rem',
                       whiteSpace: 'nowrap',
-                      '&:hover': { bgcolor: GUEST_BRAND.hover },
-                      '&:focus-visible': { outline: `3px solid ${GUEST_BRAND.accent}`, outlineOffset: 3 },
+                      '&:hover': { bgcolor: brand.hover },
+                      '&:focus-visible': { outline: `3px solid ${brand.accent}`, outlineOffset: 3 },
                     }}
                   >
                     {t('actions.signIn')}
@@ -475,12 +480,12 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
                   flexShrink: 0,
                   minHeight: 44,
                   px: 2,
-                  bgcolor: GUEST_BRAND.accent,
-                  color: GUEST_BRAND.accentText,
+                  bgcolor: brand.accent,
+                  color: brand.accentText,
                   fontSize: '0.8125rem',
                   fontWeight: 700,
                   whiteSpace: 'nowrap',
-                  '&:hover': { bgcolor: GUEST_BRAND.accentHover },
+                  '&:hover': { bgcolor: brand.accentHover },
                   '&:focus-visible': { outline: '3px solid var(--hotel-focus-ring)', outlineOffset: 3 },
                 }}
               >

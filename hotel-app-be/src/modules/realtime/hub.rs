@@ -95,6 +95,27 @@ pub fn try_acquire_ws_slot(scope: u8, actor_id: i64) -> Result<WsConnectionGuard
     GLOBAL_WS_LIMITER.try_acquire(scope, actor_id)
 }
 
+/// Applies pre-auth per-IP rate limiting on WebSocket handshakes when `RateLimiters` and `ConnectInfo` are available.
+pub(crate) async fn check_ws_ip_rate_limit(
+    limiters: Option<&crate::core::rate_limiter::RateLimiters>,
+    headers: &axum::http::HeaderMap,
+    peer_addr: Option<std::net::SocketAddr>,
+) -> Result<(), ApiError> {
+    if let (Some(limiters), Some(peer)) = (limiters, peer_addr) {
+        let ip = crate::routes::extract_client_ip(headers, peer);
+        let (allowed, retry_after) = limiters.ws_connect_ip.check_with_retry(ip).await;
+        if !allowed {
+            return Err(ApiError::TooManyRequestsRetryAfter(
+                format!(
+                    "Too many real-time connection attempts. Please try again in {retry_after} seconds."
+                ),
+                retry_after,
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Applies per-user rate limiting on staff WebSocket handshakes when `RateLimiters` is mounted.
 pub(crate) async fn check_staff_ws_rate_limit(
     limiters: Option<&crate::core::rate_limiter::RateLimiters>,

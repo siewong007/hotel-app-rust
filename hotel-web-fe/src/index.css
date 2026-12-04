@@ -75,6 +75,34 @@ html, body, #root {
     radial-gradient(circle at 12% 88%, rgba(127, 168, 220, .05), transparent 40%);
 }
 
+html[data-season='christmas'] .auth-page::after {
+  background:
+    radial-gradient(circle at 78% 12%, rgba(124, 196, 234, .16), transparent 38%),
+    radial-gradient(circle at 14% 88%, rgba(224, 108, 117, .10), transparent 44%);
+}
+
+html[data-season='hari_raya'] .auth-page::after {
+  background:
+    radial-gradient(circle at 78% 12%, rgba(88, 199, 150, .16), transparent 38%),
+    radial-gradient(circle at 14% 88%, rgba(222, 192, 120, .11), transparent 44%);
+}
+
+html[data-season='chinese_new_year'] .auth-page::after {
+  background:
+    radial-gradient(circle at 78% 12%, rgba(227, 180, 90, .17), transparent 38%),
+    radial-gradient(circle at 14% 88%, rgba(229, 107, 111, .12), transparent 44%);
+}
+
+html[data-season='deepavali'] .auth-page::after {
+  background:
+    radial-gradient(circle at 78% 12%, rgba(240, 174, 82, .17), transparent 38%),
+    radial-gradient(circle at 14% 88%, rgba(196, 140, 232, .12), transparent 44%);
+}
+
+html[data-season]:not([data-season='normal'])[data-season-effects='on'] .auth-page::after {
+  animation: seasonalAuraPulse 7s ease-in-out infinite;
+}
+
 .auth-container { max-width: 560px !important; }
 
 .auth-card {
@@ -339,6 +367,136 @@ html {
    `sx={{ display: { xs: 'none', md: 'flex' } }}`, could not switch to
    `display: grid`, and could not override its own gap. Grid spacing is
    unchanged; it now comes from the component as intended. */
+
+/* Seasonal header shimmer & festive ornament animations */
+@keyframes seasonalTwinkle {
+  0%, 100% { opacity: 0.48; }
+  50% { opacity: 1; }
+}
+
+@keyframes seasonalSway {
+  0%, 100% { transform: rotate(-4.5deg); }
+  50% { transform: rotate(4.5deg); }
+}
+
+@keyframes seasonalSwayReverse {
+  0%, 100% { transform: rotate(4.5deg); }
+  50% { transform: rotate(-4.5deg); }
+}
+
+@keyframes seasonalFlameFlicker {
+  0%, 100% { transform: scaleY(1) scaleX(1) skewX(0deg); opacity: 0.94; }
+  25% { transform: scaleY(1.1) scaleX(0.94) skewX(-3deg); opacity: 1; }
+  60% { transform: scaleY(0.92) scaleX(1.05) skewX(3deg); opacity: 0.85; }
+}
+
+@keyframes seasonalMandalaSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes seasonalShimmerSlide {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+@keyframes seasonalAuraPulse {
+  0%, 100% { opacity: 0.82; }
+  50% { opacity: 1; }
+}
+
+@keyframes seasonalToastPop {
+  0% { opacity: 0; transform: translate(-50%, -12px) scale(0.95); }
+  12%, 86% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -6px) scale(0.98); }
+}
+
+.seasonal-bulb {
+  animation: seasonalTwinkle 2.6s ease-in-out infinite;
+}
+
+.seasonal-sway {
+  transform-origin: top center;
+  animation: seasonalSway 5.2s ease-in-out infinite;
+}
+
+.seasonal-sway-reverse {
+  transform-origin: top center;
+  animation: seasonalSwayReverse 5.7s ease-in-out infinite;
+}
+
+.seasonal-flame-flicker {
+  animation: seasonalFlameFlicker 1.35s ease-in-out infinite;
+}
+
+.seasonal-mandala-spin {
+  animation: seasonalMandalaSpin 60s linear infinite;
+}
+
+.seasonal-aura-pulse {
+  animation: seasonalAuraPulse 4.2s ease-in-out infinite;
+}
+
+.seasonal-greeting-toast {
+  animation: seasonalToastPop 3.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+html[data-season]:not([data-season='normal'])[data-season-effects='on'] [data-seasonal-header='true']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  pointer-events: none;
+  background-size: 200% 100%;
+  animation: seasonalShimmerSlide 8s linear infinite;
+}
+
+html[data-season='christmas'][data-season-effects='on'] [data-seasonal-header='true']::after {
+  background-image: linear-gradient(90deg, transparent, #93d3f4, #f4d58d, #e06c75, transparent);
+}
+
+html[data-season='hari_raya'][data-season-effects='on'] [data-seasonal-header='true']::after {
+  background-image: linear-gradient(90deg, transparent, #6ed9aa, #f1d28a, #6ed9aa, transparent);
+}
+
+html[data-season='chinese_new_year'][data-season-effects='on'] [data-seasonal-header='true']::after {
+  background-image: linear-gradient(90deg, transparent, #e86b70, #f2c35b, #e86b70, transparent);
+}
+
+html[data-season='deepavali'][data-season-effects='on'] [data-seasonal-header='true']::after {
+  background-image: linear-gradient(90deg, transparent, #f4be68, #cfa0ec, #f4be68, transparent);
+}
+
+/* Subtle 1px seasonal specular top-rim highlight on cards (never inside PaperIsland) */
+html[data-season='christmas'][data-season-effects='on'] .MuiCard-root:not([data-paper-island='true'] *),
+html[data-season='christmas'][data-season-effects='on'] .auth-card {
+  box-shadow: inset 0 1px 0 rgba(205, 236, 255, 0.22), var(--hotel-shadow-sm, none);
+}
+
+html[data-season='hari_raya'][data-season-effects='on'] .MuiCard-root:not([data-paper-island='true'] *),
+html[data-season='hari_raya'][data-season-effects='on'] .auth-card {
+  box-shadow: inset 0 1px 0 rgba(110, 217, 170, 0.22), var(--hotel-shadow-sm, none);
+}
+
+html[data-season='chinese_new_year'][data-season-effects='on'] .MuiCard-root:not([data-paper-island='true'] *),
+html[data-season='chinese_new_year'][data-season-effects='on'] .auth-card {
+  box-shadow: inset 0 1px 0 rgba(242, 195, 91, 0.24), var(--hotel-shadow-sm, none);
+}
+
+html[data-season='deepavali'][data-season-effects='on'] .MuiCard-root:not([data-paper-island='true'] *),
+html[data-season='deepavali'][data-season-effects='on'] .auth-card {
+  box-shadow: inset 0 1px 0 rgba(244, 190, 104, 0.24), var(--hotel-shadow-sm, none);
+}
+
+@media print {
+  .seasonal-ambient-overlay,
+  .seasonal-decor-layer,
+  .seasonal-greeting-toast {
+    display: none !important;
+  }
+}
 
 /* Reduce motion for users who prefer it */
 @media (prefers-reduced-motion: reduce) {

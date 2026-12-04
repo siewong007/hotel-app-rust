@@ -163,6 +163,10 @@ jobs:
             "$bundle_dir/database/patches/_begin.sql"
           cp hotel-app-be/database/postgres/patches/_end.sql \
             "$bundle_dir/database/patches/_end.sql"
+          cp hotel-app-be/database/postgres/patches/0002_seasonal_theme.sql \
+            "$bundle_dir/database/patches/0002_seasonal_theme.sql"
+          cp hotel-app-be/database/postgres/patches/0003_security_hardening.sql \
+            "$bundle_dir/database/patches/0003_security_hardening.sql"
           cp deploy/db-least-privilege.sql "$bundle_dir/database/db-least-privilege.sql"
           (
             cd "$bundle_dir"
@@ -179,6 +183,8 @@ jobs:
               database/patches/manifest.tsv \
               database/patches/_begin.sql \
               database/patches/_end.sql \
+              database/patches/0002_seasonal_theme.sql \
+              database/patches/0003_security_hardening.sql \
               database/db-least-privilege.sql \
               > SHA256SUMS
           )
@@ -306,6 +312,12 @@ jobs:
           PAYPAL_WEBHOOK_ID: ${{ vars.PAYPAL_WEBHOOK_ID }}
         run: |
           set -euo pipefail
+          for val in "${TURNSTILE_ENABLED:-}" "${TURNSTILE_SITE_KEY:-}" "${TURNSTILE_SECRET_KEY:-}" "${PAYPAL_WEBHOOK_ID:-}"; do
+            if [[ "$val" == *$'\n'* || "$val" == *$'\r'* ]]; then
+              echo "Refusing newline/carriage-return in ci-provisioned.env value" >&2
+              exit 1
+            fi
+          done
           fragment=""
           if [[ -n "${TURNSTILE_SECRET_KEY:-}" && -n "${TURNSTILE_SITE_KEY:-}" ]]; then
             fragment+=$(printf 'TURNSTILE_ENABLED=%s\nTURNSTILE_SITE_KEY=%s\nTURNSTILE_SECRET_KEY=%s\n' \
@@ -413,7 +425,7 @@ jobs:
               -o StrictHostKeyChecking=yes \
               -o "UserKnownHostsFile=$RUNNER_TEMP/vps-known-hosts" \
               "$VPS_USER@$VPS_HOST" \
-              "sudo rm -f -- /opt/saliminn/incoming/saliminn-$DEPLOY_SHA.tar.gz.part /opt/saliminn/incoming/saliminn-$DEPLOY_SHA.tar.gz /tmp/saliminn-$DEPLOY_SHA.tar.gz.part /tmp/saliminn-$DEPLOY_SHA.tar.gz" \
+              "sudo rm -f -- /opt/saliminn/ci-provisioned.env /opt/saliminn/incoming/saliminn-$DEPLOY_SHA.tar.gz.part /opt/saliminn/incoming/saliminn-$DEPLOY_SHA.tar.gz /tmp/saliminn-$DEPLOY_SHA.tar.gz.part /tmp/saliminn-$DEPLOY_SHA.tar.gz" \
               || true
           fi
 

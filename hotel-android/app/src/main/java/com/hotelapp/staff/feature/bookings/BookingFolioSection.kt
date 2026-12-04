@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.hotelapp.staff.core.design.FilterChipRow
 import com.hotelapp.staff.core.design.FilterOption
 import com.hotelapp.staff.core.design.HotelCard
@@ -560,6 +562,7 @@ fun DepositActionDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         shape = RoundedCornerShape(20.dp),
         containerColor = colors.surfaceOverlay,
         title = {

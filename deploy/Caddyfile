@@ -55,8 +55,22 @@
 	}
 
 	# KEEP IN SYNC with PROXY_PREFIXES in hotel-web-fe/vite.config.ts
+	@backup_upload path /api/data-transfer/import/uploads
+	handle @backup_upload {
+		request_body {
+			max_size 260MB
+		}
+		reverse_proxy backend:3030 {
+			header_up X-Real-IP {client_ip}
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
 	@backend path /api /api/* /uploads /uploads/* /health /ws /ws/* /hotel.*
 	handle @backend {
+		request_body {
+			max_size 15MB
+		}
 		reverse_proxy backend:3030 {
 			header_up X-Real-IP {client_ip}
 			header_up X-Forwarded-For {client_ip}

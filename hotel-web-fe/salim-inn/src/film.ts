@@ -25,6 +25,7 @@ import { ROOM_ORDER } from './interiors/roomLayouts';
 import { dishes, neighbourhoodTitle, places } from './data/neighbourhood';
 import { copy } from './content';
 import { atmosphere, type Sky } from './atmosphere';
+import { seasonController } from './atmosphere/season';
 import { tradingAt, type Trading } from './atmosphere/hours';
 
 // ('other' names no condition: the film as designed, whatever today's weather)
@@ -295,6 +296,10 @@ async function boot(): Promise<void> {
   atmosphere.subscribe((s) => {
     world.setAtmosphere(s.look);
     world.setTrading(trading(s.now));
+  });
+  world.setSeason(seasonController.season, seasonController.effectsEnabled);
+  seasonController.subscribe((s) => {
+    world.setSeason(s.season, s.effectsEnabled);
   });
 
   // Precompile every material before the preloader leaves (no first-use hitches).

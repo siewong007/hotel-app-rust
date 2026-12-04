@@ -51,7 +51,8 @@ class MainActivity : FragmentActivity() {
         }
         captureDeepLink(intent)
         val container = (application as HotelStaffApp).container
-        if (!container.serverConfigStore.isLoaded.value ||
+        if (!BuildConfig.DEBUG ||
+            !container.serverConfigStore.isLoaded.value ||
             container.isAppLocked.value ||
             container.serverConfigStore.config.value.biometricLockEnabled
         ) {
@@ -59,7 +60,7 @@ class MainActivity : FragmentActivity() {
         }
         splashScreen.setKeepOnScreenCondition {
             !container.serverConfigStore.isLoaded.value ||
-                container.sessionManager.authState.value is AuthState.Checking
+                (container.sessionManager.authState.value is AuthState.Checking && !container.isAppLocked.value)
         }
 
         setContent {
@@ -96,7 +97,10 @@ class MainActivity : FragmentActivity() {
                         container.setAppLocked(false)
                         container.lastBackgroundedElapsedMs = 0L
                         lockError = null
-                        if (container.sessionManager.authState.value is AuthState.Authenticated) {
+                        val currentAuth = container.sessionManager.authState.value
+                        if (currentAuth is AuthState.Checking) {
+                            scope.launch { container.authRepository.restoreSession() }
+                        } else if (currentAuth is AuthState.Authenticated) {
                             container.realtimeSocketClient.start()
                         }
                     },
@@ -108,7 +112,19 @@ class MainActivity : FragmentActivity() {
 
             LaunchedEffect(Unit) {
                 container.serverConfigStore.loadInitial()
-                container.authRepository.restoreSession()
+                val needsColdBiometricUnlock =
+                    container.serverConfigStore.config.value.biometricLockEnabled &&
+                        !container.hasUnlockedInProcess.value &&
+                        container.authRepository.hasStoredSession()
+                if (needsColdBiometricUnlock) {
+                    container.setAppLocked(true)
+                    if (!container.hasTriggeredColdLock) {
+                        container.hasTriggeredColdLock = true
+                        promptUnlock()
+                    }
+                } else {
+                    container.authRepository.restoreSession()
+                }
             }
 
             LaunchedEffect(isConfigLoaded, authState, serverConfig.biometricLockEnabled, hasUnlockedInProcess) {
@@ -187,10 +203,10 @@ class MainActivity : FragmentActivity() {
             HotelTheme(themePreference = serverConfig.themePreference) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     when {
-                        !isConfigLoaded || authState is AuthState.Checking -> {
+                        !isConfigLoaded -> {
                             Surface(modifier = Modifier.fillMaxSize()) {}
                         }
-                        authState is AuthState.Authenticated && effectiveLocked -> {
+                        effectiveLocked && (authState is AuthState.Authenticated || authState is AuthState.Checking) -> {
                             BiometricLockOverlay(
                                 hotelName = serverConfig.hotelName,
                                 errorMessage = lockError,
@@ -198,6 +214,9 @@ class MainActivity : FragmentActivity() {
                                 onUnlockClick = { promptUnlock() },
                                 onSignOut = signOutFromLock,
                             )
+                        }
+                        authState is AuthState.Checking -> {
+                            Surface(modifier = Modifier.fillMaxSize()) {}
                         }
                         else -> {
                             HotelAppRoot(
@@ -229,6 +248,14 @@ class MainActivity : FragmentActivity() {
         ) {
             container.setAppLocked(true)
         }
+    }
+
+    override fun onPause() {
+        val container = (application as? HotelStaffApp)?.container
+        if (container != null) {
+            container.lastBackgroundedElapsedMs = SystemClock.elapsedRealtime()
+        }
+        super.onPause()
     }
 
     override fun onStop() {

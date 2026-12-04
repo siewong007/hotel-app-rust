@@ -87,6 +87,8 @@ required_payload=(
   database/patches/manifest.tsv
   database/patches/_begin.sql
   database/patches/_end.sql
+  database/patches/0002_seasonal_theme.sql
+  database/patches/0003_security_hardening.sql
   database/db-least-privilege.sql
 )
 for payload in "${required_payload[@]}"; do
@@ -267,15 +269,22 @@ ensure_secrets() {
   # fragment is consumed and deleted so a rotated value cannot linger on disk.
   local ci_env="$APP_DIR/ci-provisioned.env"
   if [[ -f "$ci_env" ]]; then
-    load_env_file "$ci_env"
-    local ci_key ci_value
-    for ci_key in TURNSTILE_ENABLED TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY PAYPAL_WEBHOOK_ID; do
-      ci_value="${!ci_key:-}"
+    [[ ! -L "$ci_env" ]] || die "Refusing symlinked $ci_env"
+    local line ci_key ci_value
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line%$'\r'}"
+      [[ -z "${line//[[:space:]]/}" || "$line" =~ ^[[:space:]]*# ]] && continue
+      [[ "$line" =~ ^(TURNSTILE_ENABLED|TURNSTILE_SITE_KEY|TURNSTILE_SECRET_KEY|PAYPAL_WEBHOOK_ID)=(.*)$ ]] \
+        || die "Disallowed or malformed key in $ci_env"
+      ci_key="${BASH_REMATCH[1]}"
+      ci_value="${BASH_REMATCH[2]}"
+      [[ "$ci_value" != *$'\n'* && "$ci_value" != *$'\r'* ]] \
+        || die "Invalid control character in $ci_env"
       if [[ -n "$ci_value" ]]; then
         upsert_secret "$ci_key" "$ci_value"
         log "Provisioned ${ci_key} from the deploy workflow"
       fi
-    done
+    done < "$ci_env"
     rm -f "$ci_env"
   fi
 
@@ -370,6 +379,8 @@ install_release_files() {
   install -m 0644 "$RELEASE_DIR/database/patches/manifest.tsv" "$APP_DIR/database/patches/manifest.tsv"
   install -m 0644 "$RELEASE_DIR/database/patches/_begin.sql" "$APP_DIR/database/patches/_begin.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/_end.sql" "$APP_DIR/database/patches/_end.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0002_seasonal_theme.sql" "$APP_DIR/database/patches/0002_seasonal_theme.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0003_security_hardening.sql" "$APP_DIR/database/patches/0003_security_hardening.sql"
   install -m 0644 "$RELEASE_DIR/database/db-least-privilege.sql" "$APP_DIR/database/db-least-privilege.sql"
   # The backend image runs as uid/gid 1000. Bind-mounted application state must
   # stay writable by that non-root user across container replacements.
@@ -625,8 +636,21 @@ ensure_initial_admin_password() {
       --command "SELECT password_hash FROM users WHERE username = 'admin'" \
     | tr -d '[:space:]')
 
+  # Disable seeded superadmin if it still holds the public placeholder hash.
+  docker exec -i saliminn-db \
+    psql -U hotel_admin -d hotel_management --tuples-only --no-align >/dev/null <<SQL
+UPDATE users
+   SET is_active = false, updated_at = CURRENT_TIMESTAMP
+ WHERE username = 'superadmin'
+   AND password_hash = '${placeholder_hash}'
+   AND is_active = true;
+SQL
+
   [[ -n "$current_hash" ]] || return 1
   if [[ "$current_hash" != "$placeholder_hash" ]]; then
+    if [[ -e "$ADMIN_PASSWORD_FILE" ]]; then
+      rm -f -- "$ADMIN_PASSWORD_FILE"
+    fi
     if [[ ! -f "$ADMIN_PASSWORD_MARKER" ]]; then
       log "Existing non-placeholder admin password was preserved"
       printf 'existing admin password preserved at %s\n' "$(date -u +%FT%TZ)" > "$ADMIN_PASSWORD_MARKER"
@@ -638,6 +662,7 @@ ensure_initial_admin_password() {
   password=$(openssl rand -hex 20) || return 1
   password_hash=$(printf '%s' "$password" | htpasswd -inBC 12 '' | tr -d ':\n') || return 1
   password_hash=${password_hash/#\$2y\$/\$2b\$}
+  [[ "$password_hash" =~ ^\$2[abxy]\$[0-9]{2}\$[A-Za-z0-9./]{53}$ ]] || return 1
 
   # Atomically publish and durably flush the credential before activating its
   # hash. A power loss after the database update must not make the only usable
@@ -654,11 +679,10 @@ ensure_initial_admin_password() {
   sync --file-system "$APP_DIR" || return 1
 
   updated=$(docker exec -i saliminn-db \
-    psql -U hotel_admin -d hotel_management --tuples-only --no-align \
-      --set=password_hash="$password_hash" <<'SQL'
+    psql -U hotel_admin -d hotel_management --tuples-only --no-align <<SQL
 WITH changed AS (
     UPDATE users
-       SET password_hash = :'password_hash', updated_at = CURRENT_TIMESTAMP
+       SET password_hash = '${password_hash}', updated_at = CURRENT_TIMESTAMP
      WHERE username = 'admin'
      RETURNING 1
 )
@@ -730,8 +754,22 @@ saliminn.my {
         }
     }
 
+    @backup_upload path /api/data-transfer/import/uploads
+    handle @backup_upload {
+        request_body {
+            max_size 260MB
+        }
+        reverse_proxy 127.0.0.1:3030 {
+            header_up X-Real-IP {client_ip}
+            header_up X-Forwarded-For {client_ip}
+        }
+    }
+
     @backend path /api /api/* /uploads /uploads/* /health /ws /ws/* /hotel.*
     handle @backend {
+        request_body {
+            max_size 15MB
+        }
         # Replace — never append to — any client-supplied X-Forwarded-For so
         # the backend's right-to-left parse sees only this proxy's view of the
         # peer. Appending would let one host rotate spoofed IPs per request
@@ -775,6 +813,11 @@ GLOBAL
     else
       die "$CADDY_FILE already has a global options block without trusted_proxies; add Cloudflare trusted_proxies, trusted_proxies_strict, and client_ip_headers so {client_ip} resolves real client IPs"
     fi
+  else
+    grep -Eq '^[[:space:]]*trusted_proxies_strict\b' "$CADDY_FILE" \
+      || die "$CADDY_FILE defines trusted_proxies without trusted_proxies_strict"
+    grep -Eq 'client_ip_headers[[:space:]].*Cf-Connecting-Ip' "$CADDY_FILE" \
+      || die "$CADDY_FILE defines trusted_proxies without Cf-Connecting-Ip in client_ip_headers"
   fi
 
   install -m 0644 "$site_tmp" "$CADDY_SITE_FILE"

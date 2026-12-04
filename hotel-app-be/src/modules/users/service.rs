@@ -409,6 +409,7 @@ pub async fn unlock_user(
     user_id: i64,
 ) -> Result<UserResponse, ApiError> {
     let target = staff_target(pool, admin_user_id, user_id).await?;
+    ensure_actor_can_manage_user_until(pool, admin_user_id, user_id).await?;
     if !target.is_locked && target.failed_login_attempts == 0 && target.locked_until.is_none() {
         return Err(ApiError::BadRequest("User is not locked".to_string()));
     }

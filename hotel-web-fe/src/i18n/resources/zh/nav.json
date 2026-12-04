@@ -209,9 +209,21 @@
     "switchLightMode": "切换至浅色模式",
     "switchDarkMode": "切换至深色模式",
     "themeHint": "切换员工工作区外观",
+    "switchSeason": "节日主题：{{season}}",
+    "seasonHint": "实时热切换全酒店节日主题",
     "footerNavigate": "导航",
     "footerSelect": "打开",
     "footerScope": "切换范围"
+  },
+  "topbar": {
+    "seasonalTheme": "节日主题",
+    "seasonalEffects": "节日动画效果"
+  },
+  "seasonalGreeting": {
+    "christmas": "圣诞快乐 · 冬日飘雪主题已开启",
+    "hari_raya": "开斋节快乐 · Selamat Hari Raya",
+    "chinese_new_year": "恭喜发财 · 新春快乐",
+    "deepavali": "屠妖节快乐 · 万灯节主题已开启"
   },
   "mobile": {
     "primary": "主导航",

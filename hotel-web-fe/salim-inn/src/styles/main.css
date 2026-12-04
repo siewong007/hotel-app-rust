@@ -183,6 +183,13 @@ html.film-live .poster { visibility: hidden; }
 .wx__option input:hover + span { color: var(--ivory); }
 .wx__option input:checked + span { background: rgba(217, 181, 114, 0.16); color: var(--gold-soft); box-shadow: inset 0 0 0 1px rgba(217, 181, 114, 0.45); }
 .wx__hint { margin: 8px 0 0; font-size: 0.74rem; color: var(--muted); }
+.wx__season {
+  display: flex; align-items: center; gap: 8px;
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line);
+  font-size: 0.78rem; color: var(--ivory); cursor: pointer;
+}
+.wx__season[hidden] { display: none; }
+.wx__season input { accent-color: var(--gold); width: 15px; height: 15px; margin: 0; cursor: pointer; }
 .wx__source { margin: 12px 0 0; font-size: 0.7rem; color: var(--muted); }
 .wx__source:empty { display: none; }
 .wx__source a { color: var(--gold-soft); }
@@ -202,6 +209,68 @@ html.film-live .poster { visibility: hidden; }
      promoted for Safari, above) */
   .wx__panel { position: fixed; top: calc(var(--topbar) + 6px); left: 12px; right: 12px; width: auto; max-height: calc(100dvh - var(--topbar) - 110px); overflow-y: auto; overscroll-behavior: contain; }
   .wx__option span { min-height: 40px; }
+}
+
+/* Seasonal accents on the landing page (atmosphere/season.ts): normal stays identical. */
+html[data-season='christmas'] {
+  --gold: #93d3f4;
+  --gold-soft: #bee6fb;
+}
+html[data-season='christmas'] .scrim {
+  background:
+    linear-gradient(90deg, rgba(6, 15, 24, 0.88) 0%, rgba(6, 15, 24, 0.7) 30%, rgba(6, 15, 24, 0.28) 46%, rgba(6, 15, 24, 0) 62%),
+    linear-gradient(180deg, rgba(6, 15, 24, 0.52) 0%, rgba(6, 15, 24, 0) 18%, rgba(6, 15, 24, 0) 78%, rgba(6, 15, 24, 0.45) 100%);
+}
+html[data-season='hari_raya'] {
+  --gold: #6ed9aa;
+  --gold-soft: #9ce6c5;
+}
+html[data-season='chinese_new_year'] {
+  --gold: #e3b45a;
+  --gold-soft: #f0cf8b;
+}
+html[data-season='chinese_new_year'] .scrim {
+  background:
+    linear-gradient(90deg, rgba(22, 8, 10, 0.88) 0%, rgba(22, 8, 10, 0.7) 30%, rgba(22, 8, 10, 0.28) 46%, rgba(22, 8, 10, 0) 62%),
+    linear-gradient(180deg, rgba(22, 8, 10, 0.5) 0%, rgba(22, 8, 10, 0) 18%, rgba(22, 8, 10, 0) 78%, rgba(22, 8, 10, 0.45) 100%);
+}
+html[data-season='deepavali'] {
+  --gold: #f0ae52;
+  --gold-soft: #f6c982;
+}
+html[data-season='deepavali'] .scrim {
+  background:
+    linear-gradient(90deg, rgba(16, 10, 24, 0.88) 0%, rgba(16, 10, 24, 0.7) 30%, rgba(16, 10, 24, 0.28) 46%, rgba(16, 10, 24, 0) 62%),
+    linear-gradient(180deg, rgba(16, 10, 24, 0.5) 0%, rgba(16, 10, 24, 0) 18%, rgba(16, 10, 24, 0) 78%, rgba(16, 10, 24, 0.45) 100%);
+}
+
+/* Festive edge garlands (ui/SeasonalGarland.ts) */
+@keyframes salimBulbTwinkle {
+  0%, 100% { opacity: 0.46; }
+  50% { opacity: 1; }
+}
+@keyframes salimCornerSway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes salimDiyaFlicker {
+  0%, 100% { transform: scaleY(1); opacity: 0.92; }
+  50% { transform: scaleY(1.1); opacity: 1; }
+}
+.salim-season-garland { position: fixed; inset: 0; pointer-events: none; z-index: 15; overflow: hidden; }
+.salim-season-garland[hidden] { display: none; }
+.salim-garland-top { position: absolute; top: 0; left: 0; width: 100%; height: 42px; }
+.salim-garland-bulb { animation: salimBulbTwinkle 2.4s ease-in-out infinite; }
+.salim-garland-corner { position: absolute; top: 4px; width: 48px; height: 64px; opacity: 0.86; transform-origin: top center; animation: salimCornerSway 4.8s ease-in-out infinite; }
+.salim-garland-corner--left { left: 12px; }
+.salim-garland-corner--right { right: 12px; animation-direction: reverse; }
+.salim-garland-diya { position: absolute; bottom: 8px; width: 52px; height: 42px; opacity: 0.88; }
+.salim-garland-diya--left { left: 14px; }
+.salim-garland-diya--right { right: 14px; }
+.salim-garland-flame { transform-box: fill-box; transform-origin: bottom center; animation: salimDiyaFlicker 1.3s ease-in-out infinite; }
+@media (max-width: 760px) {
+  .salim-garland-corner { width: 34px; height: 46px; }
+  .salim-garland-diya { width: 40px; height: 32px; }
 }
 
 /* ---------------------------------------------------------------- chapter nav */
@@ -732,6 +801,6 @@ html.is-fallback[data-atmosphere='auto'][data-sky='thunder'] .fb-poster img { fi
 html.is-fallback[data-atmosphere='auto'][data-sky='thunder'] .fb-poster::before { opacity: 1; background-color: rgba(16, 26, 26, 0.34); }
 
 /* calibration renders: canvas only */
-.no-ui .topbar, .no-ui .chapter-nav, .no-ui .scrim, .no-ui .mobile-cta, .no-ui .site-footer, .no-ui .skip-link, .no-ui .nb-layer { display: none !important; }
+.no-ui .topbar, .no-ui .chapter-nav, .no-ui .scrim, .no-ui .mobile-cta, .no-ui .site-footer, .no-ui .skip-link, .no-ui .nb-layer, .no-ui .salim-season-garland { display: none !important; }
 /* the story keeps its height so the timeline still scrolls */
 .no-ui .story, .no-ui .story * { visibility: hidden !important; }

@@ -6,10 +6,11 @@ use crate::modules::guest_portal::service as guest_portal;
 use crate::modules::loyalty::hub::{LoyaltyHub, serve_guest_socket, serve_socket};
 use axum::{
     Json,
-    extract::{Extension, Path, Query, State, WebSocketUpgrade},
+    extract::{ConnectInfo, Extension, Path, Query, State, WebSocketUpgrade},
     http::{HeaderMap, header::HeaderValue},
     response::Response,
 };
+use std::net::SocketAddr;
 
 pub async fn me_handler(
     State(pool): State<DbPool>,
@@ -94,10 +95,17 @@ pub async fn guest_loyalty_socket_handler(
     State(pool): State<DbPool>,
     Extension(hub): Extension<LoyaltyHub>,
     limiters: Option<Extension<crate::core::rate_limiter::RateLimiters>>,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     websocket: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     crate::core::middleware::validate_request_origin(&headers)?;
+    crate::modules::realtime::hub::check_ws_ip_rate_limit(
+        limiters.as_ref().map(|Extension(l)| l),
+        &headers,
+        connect_info.map(|Extension(ConnectInfo(addr))| addr),
+    )
+    .await?;
     let token = headers
         .get(axum::http::header::SEC_WEBSOCKET_PROTOCOL)
         .and_then(|value| value.to_str().ok())
@@ -140,10 +148,17 @@ pub async fn loyalty_socket_handler(
     State(pool): State<DbPool>,
     Extension(hub): Extension<LoyaltyHub>,
     limiters: Option<Extension<crate::core::rate_limiter::RateLimiters>>,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     websocket: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     crate::core::middleware::validate_request_origin(&headers)?;
+    crate::modules::realtime::hub::check_ws_ip_rate_limit(
+        limiters.as_ref().map(|Extension(l)| l),
+        &headers,
+        connect_info.map(|Extension(ConnectInfo(addr))| addr),
+    )
+    .await?;
     let token = headers
         .get(axum::http::header::SEC_WEBSOCKET_PROTOCOL)
         .and_then(|value| value.to_str().ok())

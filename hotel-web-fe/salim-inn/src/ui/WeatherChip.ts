@@ -10,6 +10,7 @@
 // separated by real spaces (the dots between them are CSS, silent), or a
 // browser reads the name as one word: "Sibu31°COvercast".
 import { MODES, type AtmosphereController, type AtmosphereState, type Mode, type Sky } from '../atmosphere';
+import type { SeasonController, SeasonState } from '../atmosphere/season';
 import { sibuTime } from '../atmosphere/solar';
 import { copy, fill } from '../content';
 import { esc } from '../utils/html';
@@ -70,7 +71,11 @@ export function chipParts(s: AtmosphereState): { place: string; temp: string | n
 }
 
 /** Puts the chip first in the bar's actions and keeps it current. */
-export function mountWeatherChip(atmo: AtmosphereController, host: HTMLElement | null = document.querySelector('.top-actions')): HTMLElement | null {
+export function mountWeatherChip(
+  atmo: AtmosphereController,
+  host: HTMLElement | null = document.querySelector('.top-actions'),
+  season?: SeasonController,
+): HTMLElement | null {
   if (!host) return null;
   const t = copy.weather;
   // the slot index.html keeps for it from the first paint, else a new one
@@ -94,6 +99,7 @@ export function mountWeatherChip(atmo: AtmosphereController, host: HTMLElement |
         <div class="wx__options">${MODES.map((m) => `<label class="wx__option"><input type="radio" name="wx-mode" value="${m}"><span>${esc(t.modes[m])}</span></label>`).join('')}</div>
         <p class="wx__hint">${esc(t.atmosphereHint)}</p>
       </fieldset>
+      <label class="wx__season" hidden><input type="checkbox" name="wx-season-effects"><span>${esc(t.festiveEffects)}</span></label>
       <p class="wx__source"></p>
     </div>`;
   if (!root.parentElement) host.prepend(root);
@@ -131,6 +137,19 @@ export function mountWeatherChip(atmo: AtmosphereController, host: HTMLElement |
   }
 
   atmo.subscribe((s) => render(root, s));
+
+  const seasonToggleRow = root.querySelector<HTMLLabelElement>('.wx__season');
+  const seasonToggleInput = root.querySelector<HTMLInputElement>('input[name="wx-season-effects"]');
+  if (season && seasonToggleRow && seasonToggleInput) {
+    seasonToggleInput.addEventListener('change', () => {
+      season.setEffectsEnabled(seasonToggleInput.checked);
+    });
+    const renderSeason = (state: SeasonState) => {
+      seasonToggleRow.hidden = state.season === 'normal';
+      seasonToggleInput.checked = state.effectsEnabled;
+    };
+    season.subscribe(renderSeason);
+  }
   return root;
 }
 

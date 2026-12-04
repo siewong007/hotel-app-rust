@@ -4,8 +4,8 @@ set -euo pipefail
 # Expects the bundle to exist (full-bundle build) and one credential set:
 #   preferred — App Store Connect API key:
 #     APPLE_API_KEY (key id), APPLE_API_ISSUER, APPLE_API_KEY_PATH (.p8 file)
-#   fallback — Apple ID:
-#     APPLE_ID, APPLE_PASSWORD (app-specific), APPLE_TEAM_ID
+#   fallback — Keychain profile created via `xcrun notarytool store-credentials`:
+#     APPLE_NOTARY_KEYCHAIN_PROFILE
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 shopt -s nullglob
 apps=( "$ROOT"/src-tauri/target/release/bundle/macos/*.app )
@@ -32,13 +32,8 @@ elif [ -n "${APPLE_NOTARY_KEYCHAIN_PROFILE:-}" ]; then
   xcrun notarytool submit "$DMG" \
     --keychain-profile "$APPLE_NOTARY_KEYCHAIN_PROFILE" \
     --wait
-elif [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
-  echo "warning: APPLE_PASSWORD via CLI args is deprecated; set APPLE_NOTARY_KEYCHAIN_PROFILE instead" >&2
-  xcrun notarytool submit "$DMG" \
-    --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
-    --wait
 else
-  echo "no notarization credentials: set APPLE_API_KEY+APPLE_API_ISSUER+APPLE_API_KEY_PATH, APPLE_NOTARY_KEYCHAIN_PROFILE, or APPLE_ID+APPLE_PASSWORD+APPLE_TEAM_ID" >&2
+  echo "no notarization credentials: set APPLE_API_KEY+APPLE_API_ISSUER+APPLE_API_KEY_PATH or APPLE_NOTARY_KEYCHAIN_PROFILE (CLI --password is not accepted)" >&2
   exit 1
 fi
 

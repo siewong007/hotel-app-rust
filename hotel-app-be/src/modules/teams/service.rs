@@ -179,27 +179,38 @@ pub async fn delete_team(pool: &DbPool, actor_user_id: i64, team_id: i64) -> Res
     Ok(())
 }
 
+pub struct MembershipAuthority {
+    pub has_teams_assign: bool,
+    pub lead_expires_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 /// The one team-scoped authorization rule in the system.
 ///
 /// Membership may be changed by anyone holding the global `teams:assign`
 /// (or `teams:manage`, implied one layer down), **or** by a current lead of
-/// that specific team. This is deliberately the only scoped check: it cannot
-/// grant permissions, only move people between teams whose roles are already
-/// fixed, so it needs no interaction with the escalation guard.
+/// that specific team.
 pub async fn ensure_can_manage_membership(
     pool: &DbPool,
     actor_user_id: i64,
     team_id: i64,
-) -> Result<(), ApiError> {
+) -> Result<MembershipAuthority, ApiError> {
     if crate::core::middleware::check_permission(pool, actor_user_id, "teams:assign")
         .await
         .is_ok()
     {
-        return Ok(());
+        return Ok(MembershipAuthority {
+            has_teams_assign: true,
+            lead_expires_at: None,
+        });
     }
 
-    if TeamRepository::is_lead(pool, team_id, actor_user_id).await? {
-        return Ok(());
+    if let Some(lead_expires_at) =
+        TeamRepository::lead_expires_at(pool, team_id, actor_user_id).await?
+    {
+        return Ok(MembershipAuthority {
+            has_teams_assign: false,
+            lead_expires_at,
+        });
     }
 
     Err(ApiError::Forbidden(
@@ -213,10 +224,42 @@ pub async fn add_member(
     team_id: i64,
     input: TeamMemberInput,
 ) -> Result<(), ApiError> {
-    ensure_can_manage_membership(pool, actor_user_id, team_id).await?;
+    let authority = ensure_can_manage_membership(pool, actor_user_id, team_id).await?;
+    crate::modules::rbac::service::ensure_target_is_staff_user(pool, input.user_id).await?;
 
     if TeamRepository::find(pool, team_id).await?.is_none() {
         return Err(ApiError::NotFound("Team not found".to_string()));
+    }
+
+    if !authority.has_teams_assign {
+        if input.is_lead {
+            return Err(ApiError::Forbidden(
+                "Only an actor with teams:assign can grant team lead status".to_string(),
+            ));
+        }
+        if TeamRepository::is_lead(pool, team_id, input.user_id).await? {
+            return Err(ApiError::Forbidden(
+                "Only an actor with teams:assign can modify a team lead".to_string(),
+            ));
+        }
+        if let Some(actor_end) = authority.lead_expires_at
+            && input
+                .expires_at
+                .is_none_or(|target_end| target_end > actor_end)
+        {
+            return Err(ApiError::Forbidden(
+                "Cannot grant team membership beyond your own lead expiration".to_string(),
+            ));
+        }
+    } else {
+        crate::modules::rbac::service::ensure_actor_holds_permission_valid_until(
+            pool,
+            actor_user_id,
+            "teams:assign",
+            input.expires_at,
+            "Cannot grant team membership beyond your own teams:assign grant expiration",
+        )
+        .await?;
     }
 
     // Joining a team confers its roles, so adding a member must clear the same
@@ -279,11 +322,19 @@ pub async fn remove_member(
     if TeamRepository::find(pool, team_id).await?.is_none() {
         return Err(ApiError::NotFound("Team not found".to_string()));
     }
-    ensure_can_manage_membership(pool, actor_user_id, team_id).await?;
+    let authority = ensure_can_manage_membership(pool, actor_user_id, team_id).await?;
+    if !authority.has_teams_assign
+        && member_user_id != actor_user_id
+        && TeamRepository::is_lead(pool, team_id, member_user_id).await?
+    {
+        return Err(ApiError::Forbidden(
+            "Only an actor with teams:assign can remove a team lead".to_string(),
+        ));
+    }
 
     let role_ids = TeamRepository::role_ids(pool, team_id).await?;
     if member_user_id != actor_user_id {
-        crate::modules::rbac::service::ensure_actor_can_manage_user(
+        crate::modules::rbac::service::ensure_actor_can_manage_user_until(
             pool,
             actor_user_id,
             member_user_id,

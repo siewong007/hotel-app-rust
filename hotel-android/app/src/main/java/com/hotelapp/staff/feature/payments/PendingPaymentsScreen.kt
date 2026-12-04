@@ -493,6 +493,7 @@ fun PendingPaymentsScreen(
                     rejectTarget = null
                 }
             },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             shape = RoundedCornerShape(20.dp),
             containerColor = colors.surfaceOverlay,
             title = { Text("Reject Payment Claim", color = colors.textPrimary) },
@@ -548,6 +549,7 @@ fun PendingPaymentsScreen(
                     requestReceiptTarget = null
                 }
             },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             shape = RoundedCornerShape(20.dp),
             containerColor = colors.surfaceOverlay,
             title = { Text("Request Transfer Receipt", color = colors.textPrimary) },

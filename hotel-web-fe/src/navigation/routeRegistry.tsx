@@ -526,6 +526,7 @@ const routeDefinitions: AppRouteDefinition[] = [
     breadcrumbLabel: 'Help & Support',
     navLabel: 'Help',
     navGroup: 'utility',
+    accessControlled: true,
   },
   // ── non-nav auth routes (reachable by URL, not listed in navigation) ────
   {

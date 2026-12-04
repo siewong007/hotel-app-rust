@@ -1,6 +1,8 @@
 package com.hotelapp.staff
 
 import android.app.Application
+import android.content.Intent
+import androidx.core.content.FileProvider
 import com.hotelapp.staff.core.auth.AuthState
 import com.hotelapp.staff.core.auth.SessionManager
 import com.hotelapp.staff.core.auth.StaffCredentialHelper
@@ -199,7 +201,17 @@ class AppContainer(val application: Application) {
         runSuspendCatching { offlineOpsCoordinator.clearAll() }
         runSuspendCatching { serverConfigStore.clearRecentSearches() }
         runCatching { InvoicePdfPrinter.clearCachedInvoices(application) }
-        runCatching { File(application.cacheDir, "receipts").deleteRecursively() }
+        runCatching {
+            val receiptsDir = File(application.cacheDir, "receipts")
+            val authority = "${application.packageName}.fileprovider"
+            receiptsDir.listFiles()?.forEach { file ->
+                val uri = runCatching { FileProvider.getUriForFile(application, authority, file) }.getOrNull()
+                if (uri != null) {
+                    application.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+            receiptsDir.deleteRecursively()
+        }
         runCatching { staffNotificationManager.clearPostedAndPending() }
         runSuspendCatching {
             WidgetRefreshWorker.clearWidget(
@@ -210,7 +222,10 @@ class AppContainer(val application: Application) {
         }
     }
 
-    internal suspend fun clearSessionData(onlyIfUnauthenticated: Boolean = false) {
+    internal suspend fun clearSessionData(
+        onlyIfUnauthenticated: Boolean = false,
+        resetBiometricLock: Boolean = false,
+    ) {
         sessionCleanupMutex.withLock {
             if (onlyIfUnauthenticated && sessionManager.authState.value is AuthState.Authenticated) {
                 return
@@ -220,7 +235,9 @@ class AppContainer(val application: Application) {
             runCatching { SyncPendingMutationsWorker.cancel(application) }
             runCatching { cookieJar.clearAll() }
             clearTransientUserData()
-            runSuspendCatching { serverConfigStore.setBiometricLockEnabled(false) }
+            if (resetBiometricLock) {
+                runSuspendCatching { serverConfigStore.setBiometricLockEnabled(false) }
+            }
             runSuspendCatching { serverConfigStore.setLastAuthenticatedPrincipal(null) }
             resetLockState()
         }
@@ -231,7 +248,7 @@ class AppContainer(val application: Application) {
         serverConfigStore = serverConfigStore,
         sessionManager = sessionManager,
         realtimeSocketClient = realtimeSocketClient,
-        onServerChanged = { clearSessionData() },
+        onServerChanged = { clearSessionData(resetBiometricLock = true) },
         probeSettingsApi = probeSettingsApi,
         onBeforeServerChangeLogout = {
             if (sessionManager.authState.value is AuthState.Authenticated) {

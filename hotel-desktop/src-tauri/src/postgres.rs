@@ -679,6 +679,7 @@ fn configure_postgres_for_desktop(pgdata: &Path) -> Result<(), std::io::Error> {
 # Hotel Desktop App Configuration
 port = {}
 listen_addresses = 'localhost'
+unix_socket_directories = ''
 max_connections = 20
 shared_buffers = 128MB
 password_encryption = 'scram-sha-256'
@@ -1502,6 +1503,23 @@ async fn backup_database_inner(
     if let Some(parent) = backup_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    if let Ok(meta) = std::fs::symlink_metadata(&backup_path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(PostgresError::InvalidBackupDestination(
+            backup_path.to_string_lossy().to_string(),
+        ));
+    }
+    {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        opts.open(&backup_path)?;
+    }
 
     let current_path = std::env::var("PATH").unwrap_or_default();
     let new_path = format!(
@@ -1550,7 +1568,7 @@ async fn backup_database_inner(
     // A dump that pg_restore can't even enumerate is worthless — verify now,
     // at creation time, rather than discovering it during a recovery.
     verify_backup_dump(app_handle, &backup_path, true).await?;
-    let _ = tighten_secret_file_permissions(&backup_path);
+    tighten_secret_file_permissions(&backup_path)?;
 
     // Uploads are user data the dump cannot cover (eKYC images, receipts,
     // room photos) — archive them alongside, sharing the timestamp stem.
@@ -1572,6 +1590,52 @@ async fn backup_database_inner(
 /// disk pretending to be a backup; `false` on the restore path, where the
 /// file is the user's chosen recovery copy — possibly their only one — and
 /// is left untouched.
+const ALLOWED_RESTORE_EXTENSIONS: &[&str] = &["btree_gist", "pg_stat_statements", "pg_trgm"];
+
+fn find_unsafe_restore_toc_entry(toc: &str) -> Option<String> {
+    for raw_line in toc.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with(';') {
+            continue;
+        }
+        // `pg_restore --list` lines start with `<archive_id>; <oid> <classoid> <DESC> ...`.
+        let mut parts = line.split_whitespace();
+        let _archive_id = parts.next()?;
+        let _oid = parts.next()?;
+        let _classoid = parts.next()?;
+        let remainder: Vec<&str> = parts.collect();
+        if remainder.is_empty() {
+            continue;
+        }
+        let joined = remainder.join(" ");
+        let upper = joined.to_ascii_uppercase();
+        if upper.starts_with("EXTENSION ") {
+            // Format: `EXTENSION - <name>` (or `EXTENSION <schema> <name>`).
+            let ext_name = remainder.get(2).copied().unwrap_or("").trim();
+            if !ALLOWED_RESTORE_EXTENSIONS.contains(&ext_name) {
+                return Some(joined);
+            }
+            continue;
+        }
+        for forbidden in [
+            "EVENT TRIGGER ",
+            "FOREIGN DATA WRAPPER ",
+            "FOREIGN SERVER ",
+            "USER MAPPING ",
+            "PROCEDURAL LANGUAGE ",
+            "LANGUAGE ",
+            "ACCESS METHOD ",
+            "TRANSFORM ",
+            "CAST ",
+        ] {
+            if upper.starts_with(forbidden) {
+                return Some(joined);
+            }
+        }
+    }
+    None
+}
+
 async fn verify_backup_dump(
     app_handle: &AppHandle,
     dump_path: &Path,
@@ -1586,7 +1650,7 @@ async fn verify_backup_dump(
 
     let mut cmd = tokio::process::Command::new(&pg_restore_path);
     cmd.args(["--list", &dump_path.to_string_lossy()])
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
     #[cfg(windows)]
@@ -1610,6 +1674,17 @@ async fn verify_backup_dump(
         return Err(PostgresError::MigrationFailed(format!(
             "Backup verification failed: {}; {}",
             details, outcome_note
+        )));
+    }
+
+    let toc = String::from_utf8_lossy(&output.stdout);
+    if let Some(unsafe_entry) = find_unsafe_restore_toc_entry(&toc) {
+        if delete_on_failure {
+            let _ = std::fs::remove_file(dump_path);
+        }
+        return Err(PostgresError::MigrationFailed(format!(
+            "Backup contains disallowed PostgreSQL restore object: {}",
+            unsafe_entry
         )));
     }
 
@@ -1689,7 +1764,10 @@ fn is_managed_uploads_name(name: &str) -> bool {
 }
 
 fn is_managed_backup_file(path: &Path) -> bool {
-    if !path.is_file() {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
         return false;
     }
     match path.file_name().and_then(|name| name.to_str()) {
@@ -1699,7 +1777,10 @@ fn is_managed_backup_file(path: &Path) -> bool {
 }
 
 fn is_managed_uploads_file(path: &Path) -> bool {
-    if !path.is_file() {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
         return false;
     }
     match path.file_name().and_then(|name| name.to_str()) {
@@ -2002,7 +2083,16 @@ fn resolve_managed_dump(filename: &str) -> Result<PathBuf, PostgresError> {
     if !is_managed_backup_file(&candidate) {
         return Err(reject());
     }
-    Ok(candidate)
+    let Ok(backups_root) = backups_directory().canonicalize() else {
+        return Err(reject());
+    };
+    let Ok(canonical_candidate) = candidate.canonicalize() else {
+        return Err(reject());
+    };
+    if !canonical_candidate.starts_with(&backups_root) || canonical_candidate == backups_root {
+        return Err(reject());
+    }
+    Ok(canonical_candidate)
 }
 
 /// Whether one uploads-archive entry is safe to restore. Only plain files
@@ -2734,10 +2824,18 @@ async fn randomize_seed_passwords(app_handle: &AppHandle) -> Result<(), Postgres
             file.write_all(contents.as_bytes())?;
         }
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let meta = std::fs::symlink_metadata(&password_file)?;
+            if meta.file_type().is_symlink() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Refusing to overwrite symlink bootstrap password file",
+                )
+                .into());
+            }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let mut permissions = std::fs::metadata(&password_file)?.permissions();
+                let mut permissions = meta.permissions();
                 permissions.set_mode(0o600);
                 std::fs::set_permissions(&password_file, permissions)?;
             }
@@ -3504,6 +3602,48 @@ mod tests {
         assert_eq!(sub_mode, 0o700);
         assert_eq!(file_mode, 0o600);
 
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn restore_toc_allows_baseline_extensions_and_rejects_dangerous_objects() {
+        let safe_toc = "\
+; Archive created at 2026-10-01
+1; 1259 1259 ENCODING - ENCODING
+2; 0 0 EXTENSION - btree_gist
+3; 0 0 EXTENSION - pg_trgm
+4; 0 0 EXTENSION - pg_stat_statements
+5; 200 1259 TABLE public bookings hotel_admin
+";
+        assert_eq!(find_unsafe_restore_toc_entry(safe_toc), None);
+
+        for dangerous_line in [
+            "6; 0 0 EXTENSION - plpython3u",
+            "7; 0 0 EVENT TRIGGER - evil_trig",
+            "8; 0 0 FOREIGN DATA WRAPPER - file_fdw",
+            "9; 0 0 FOREIGN SERVER - srv",
+            "10; 0 0 USER MAPPING - hotel_admin",
+            "11; 0 0 PROCEDURAL LANGUAGE - plsh",
+        ] {
+            assert!(
+                find_unsafe_restore_toc_entry(dangerous_line).is_some(),
+                "expected TOC rejection for {dangerous_line}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn is_managed_backup_file_rejects_symlinks() {
+        let base = std::env::temp_dir().join(format!("hotel-symbak-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let target = base.join("outside.txt");
+        let symlink_path = base.join("hotel-backup-20261001-000000.dump");
+        std::fs::write(&target, b"real").unwrap();
+        std::os::unix::fs::symlink(&target, &symlink_path).unwrap();
+
+        assert!(!is_managed_backup_file(&symlink_path));
         let _ = std::fs::remove_dir_all(&base);
     }
 }

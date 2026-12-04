@@ -23,6 +23,7 @@ import SecurityCard from "./settings/SecurityCard";
 import AppearanceCard from "./settings/AppearanceCard";
 import { useAuth } from "../../../auth/AuthContext";
 import { useThemeMode } from "../../../router/ThemeModeContext";
+import { useOptionalSeasonalTheme } from "../../../router/SeasonalThemeContext";
 import { useGlassBlur } from "../../../router/GlassBlurContext";
 import { setCurrentCurrency } from "../../../utils/currency";
 import { useCurrency } from "../../../hooks/useCurrency";
@@ -112,14 +113,22 @@ const SECTION_KEYS = {
 
 // booking_channels is excluded from the dirty-check JSON: it is
 // table-managed, not a saved setting, and arrives via a separate query that
-// would dirty the form spuriously.
+// would dirty the form spuriously. seasonal_theme is hot-swapped live via its
+// own selector so changing season never triggers a false unsaved-changes bar.
 const comparableSettings = (settings: HotelSettings) =>
-  JSON.stringify({ ...settings, booking_channels: [] });
+  JSON.stringify({ ...settings, booking_channels: [], seasonal_theme: undefined });
 
 const SettingsPage: React.FC = () => {
   const { t } = useTranslation('admin');
   const { hasPermission, hasRole } = useAuth();
   const { themeMode, onThemeModeChange } = useThemeMode();
+  const {
+    seasonalTheme,
+    onSeasonalThemeChange,
+    isUpdatingSeason,
+    effectsEnabled,
+    onEffectsEnabledChange,
+  } = useOptionalSeasonalTheme();
   const { glassBlur, onGlassBlurChange } = useGlassBlur();
   const isAdmin =
     hasPermission("settings:update") || hasPermission("settings:manage");
@@ -338,6 +347,7 @@ const SettingsPage: React.FC = () => {
         currency,
         timezone,
         default_locale: defaultLocale,
+        seasonal_theme: seasonalTheme,
         deposit_amount: depositAmount,
         service_tax_rate: serviceTaxRate,
         tourism_tax_rate: tourismTaxRate,
@@ -395,7 +405,7 @@ const SettingsPage: React.FC = () => {
   }, [
     hotelName, hotelAddress, hotelPhone, hotelEmail, hotelBusinessNumber,
     checkInTime, newReservationVisibleTime, checkOutTime, nightShiftTime, nightAuditAutoEnabled,
-    currency, timezone, defaultLocale, depositAmount, serviceTaxRate, tourismTaxRate,
+    currency, timezone, defaultLocale, seasonalTheme, depositAmount, serviceTaxRate, tourismTaxRate,
     defaultPaymentTermsDays, unpaidHoldReleaseHours, reportFontSize,
     reportFontFamily, reportHeadingFontSize, reportSectionHeadingFontSize,
     reportTableFontSize, reportCaptionFontSize, reportChipFontSize,
@@ -678,6 +688,12 @@ const SettingsPage: React.FC = () => {
             onThemeModeChange={onThemeModeChange}
             glassBlur={glassBlur}
             onGlassBlurChange={onGlassBlurChange}
+            seasonalTheme={seasonalTheme}
+            onSeasonalThemeChange={onSeasonalThemeChange}
+            isUpdatingSeason={isUpdatingSeason}
+            canManageSeason={isAdmin}
+            effectsEnabled={effectsEnabled}
+            onEffectsEnabledChange={onEffectsEnabledChange}
           />
         </>
       )}

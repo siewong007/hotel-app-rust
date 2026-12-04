@@ -397,11 +397,33 @@ async fn claim_account(
 
 async fn create_session(
     State(pool): State<DbPool>,
+    Extension(limiters): Extension<RateLimiters>,
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Result<Json<models::GuestPortalLoginResponse>, ApiError> {
     let user_id = crate::core::middleware::require_auth(&headers).await?;
     let ip = extract_client_ip(&headers, peer_addr);
+    let (ip_allowed, ip_retry_after) = limiters.guest_portal_token_ip.check_with_retry(ip).await;
+    if !ip_allowed {
+        return Err(ApiError::TooManyRequestsRetryAfter(
+            format!(
+                "Too many portal login attempts from this connection. Please try again in {ip_retry_after} seconds."
+            ),
+            ip_retry_after,
+        ));
+    }
+    let (user_allowed, user_retry_after) = limiters
+        .guest_portal_token_read
+        .check_with_retry(format!("guest_session_create:{user_id}"))
+        .await;
+    if !user_allowed {
+        return Err(ApiError::TooManyRequestsRetryAfter(
+            format!(
+                "Too many portal session creations. Please try again in {user_retry_after} seconds."
+            ),
+            user_retry_after,
+        ));
+    }
     let user_agent = headers
         .get(axum::http::header::USER_AGENT)
         .and_then(|v| v.to_str().ok())

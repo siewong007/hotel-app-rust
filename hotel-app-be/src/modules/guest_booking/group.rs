@@ -856,7 +856,17 @@ async fn create_group_inner(
     BookingGroupRepository::lock_room_types_tx(&mut tx, &room_type_ids).await?;
 
     let guest_id = match &booker {
-        Booker::Guest { guest_id } => *guest_id,
+        Booker::Guest { guest_id } => {
+            let unpaid_rooms = group_quote
+                .rooms
+                .iter()
+                .filter(|room| !room_settled_by_credits(room))
+                .count() as i64;
+            if unpaid_rooms > 0 {
+                Repository::ensure_unpaid_hold_cap_tx(&mut tx, *guest_id, unpaid_rooms).await?;
+            }
+            *guest_id
+        }
         Booker::Anonymous(guest) => {
             Repository::insert_anonymous_guest_tx(
                 &mut tx,
@@ -1240,8 +1250,12 @@ async fn redeem_group_discounts_tx(
     .await
     .map_err(ApiError::from)?;
     let updated = sqlx::query(
-        "UPDATE vouchers SET status = 'redeemed', redeemed_at = CURRENT_TIMESTAMP, \
-         updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND guest_id = $2 AND status = 'available'",
+        "UPDATE vouchers v \
+         SET status = 'redeemed', redeemed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP \
+         FROM promotions p \
+         WHERE v.id = $1 AND v.guest_id = $2 AND v.status = 'available' \
+           AND (v.expires_at IS NULL OR v.expires_at > CURRENT_TIMESTAMP) \
+           AND p.id = v.promotion_id AND p.status = 'published'",
     )
     .bind(voucher_id)
     .bind(guest_id)

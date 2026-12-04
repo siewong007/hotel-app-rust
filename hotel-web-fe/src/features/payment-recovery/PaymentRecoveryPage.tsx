@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -48,11 +48,27 @@ function PayPalButtonContent(props: {
  * shows the same message and points at the hotel. Distinguishing them here
  * would turn the page into an oracle for which tokens once existed.
  */
-export default function PaymentRecoveryPage({ token }: { token: string }) {
+export default function PaymentRecoveryPage({ token: routeToken }: { token: string }) {
   const { t } = useTranslation('guestPortal');
+  const [token] = useState(() => routeToken);
+  const [urlScrubbed, setUrlScrubbed] = useState(
+    () => typeof window === 'undefined' || !window.location.search,
+  );
   const [failed, setFailed] = useState(false);
   const [paypalFailed, setPaypalFailed] = useState(false);
   const [paypalDone, setPaypalDone] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + window.location.hash,
+      );
+    }
+    const timerId = window.setTimeout(() => setUrlScrubbed(true), 0);
+    return () => window.clearTimeout(timerId);
+  }, []);
   // The payment id the authorised order belongs to. Capture is refused for any
   // other payment, so this must come from the create-order response.
   const pendingPaypalPaymentId = useRef<number | null>(null);
@@ -248,7 +264,7 @@ export default function PaymentRecoveryPage({ token }: { token: string }) {
               <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2 }}>
                 {t('recoverPayment.singleUse')}
               </Typography>
-              {paypalReady && (
+              {paypalReady && urlScrubbed && (
                 <Box sx={{ mb: 2 }}>
                   <Typography variant="subtitle2" sx={{ mb: 1 }}>
                     {t('recoverPayment.paypal')}

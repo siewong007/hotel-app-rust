@@ -365,8 +365,14 @@ pub async fn start_backend_sidecar(app_handle: &AppHandle) -> Result<(), String>
     });
 
     // Wait for backend to be ready; short-circuit immediately if this generation exits or is replaced.
-    if let Err(e) =
-        wait_for_backend_ready(backend_port, generation, &instance_nonce, &mut exit_rx).await
+    if let Err(e) = wait_for_backend_ready(
+        backend_port,
+        generation,
+        &instance_nonce,
+        &client_token,
+        &mut exit_rx,
+    )
+    .await
     {
         if BACKEND_GENERATION.load(Ordering::SeqCst) == generation {
             *DESKTOP_INSTANCE_NONCE.write().await = None;
@@ -454,6 +460,7 @@ async fn wait_for_backend_ready(
     port: u16,
     generation: u64,
     expected_nonce: &str,
+    client_token: &str,
     exit_rx: &mut tokio::sync::watch::Receiver<bool>,
 ) -> Result<(), String> {
     let client = build_local_backend_client()?;
@@ -467,7 +474,12 @@ async fn wait_for_backend_ready(
             return Err("Backend process exited before becoming ready".to_string());
         }
 
-        match client.get(&health_url).send().await {
+        match client
+            .get(&health_url)
+            .header(DESKTOP_CLIENT_TOKEN_HEADER, client_token)
+            .send()
+            .await
+        {
             Ok(response)
                 if response.status().is_success()
                     && response
@@ -807,10 +819,17 @@ pub async fn open_data_folder(access_token: Option<String>) -> Result<(), String
     open_in_file_manager(&get_data_directory())
 }
 
-/// Open only the logs subdirectory so offline boot failures can be diagnosed
-/// without exposing the database/credentials data root without authentication.
+/// Open only the logs subdirectory so offline boot failures can be diagnosed.
+/// When the backend sidecar is running, require staff administrative/diagnostic permissions.
 #[tauri::command]
-pub async fn open_logs_folder() -> Result<(), String> {
+pub async fn open_logs_folder(access_token: Option<String>) -> Result<(), String> {
+    if BACKEND_RUNNING.load(Ordering::SeqCst) {
+        require_desktop_permission(
+            access_token.as_deref(),
+            &["settings:manage", "audit:read", "data_transfer:manage"],
+        )
+        .await?;
+    }
     let logs_dir = get_data_directory().join("logs");
     std::fs::create_dir_all(&logs_dir).map_err(|e| e.to_string())?;
     open_in_file_manager(&logs_dir)

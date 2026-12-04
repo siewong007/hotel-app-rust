@@ -148,8 +148,14 @@ pub async fn enforce_desktop_local_guard_with(
         || path.starts_with("/uploads/")
         || is_valid_desktop_websocket_upgrade(&request);
 
-    if !skips_token && let Some(expected) = expected_token.map(str::trim).filter(|t| !t.is_empty())
-    {
+    if !skips_token {
+        let Some(expected) = expected_token.map(str::trim).filter(|t| !t.is_empty()) else {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                axum::Json(serde_json::json!({"error": "Desktop guard token unavailable"})),
+            )
+                .into_response();
+        };
         let presented = request
             .headers()
             .get(DESKTOP_CLIENT_TOKEN_HEADER)
@@ -423,6 +429,13 @@ async fn record_request_metrics(request: Request, next: Next) -> Response {
             .map(|value| value.chars().take(512).collect()),
     };
 
+    let presented_desktop_token = request
+        .headers()
+        .get(DESKTOP_CLIENT_TOKEN_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .map(str::to_string);
+
     let mut response = crate::core::error::REQUEST_ID
         .scope(
             request_id.clone(),
@@ -437,7 +450,17 @@ async fn record_request_metrics(request: Request, next: Next) -> Response {
     let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     crate::core::metrics::record_response(status.as_u16(), elapsed_ms);
 
-    if let Ok(nonce) = std::env::var("DESKTOP_INSTANCE_NONCE")
+    let health_nonce_allowed = path != "/health"
+        || config::try_get()
+            .and_then(|c| c.desktop_client_token.as_deref())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .is_some_and(|expected| {
+                let presented = presented_desktop_token.as_deref().unwrap_or("");
+                constant_time_eq::constant_time_eq(presented.as_bytes(), expected.as_bytes())
+            });
+    if health_nonce_allowed
+        && let Ok(nonce) = std::env::var("DESKTOP_INSTANCE_NONCE")
         && !nonce.trim().is_empty()
         && let Ok(header_value) = axum::http::HeaderValue::from_str(nonce.trim())
     {
@@ -821,5 +844,69 @@ mod client_ip_tests {
             extract_client_ip_with(true, &garbage_xff, PEER),
             IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))
         );
+    }
+}
+
+#[cfg(test)]
+mod desktop_guard_tests {
+    use super::*;
+    use axum::{body::Body, routing::get};
+    use tower::ServiceExt;
+
+    fn test_router(desktop_mode: bool, expected_token: Option<&'static str>) -> Router {
+        let health_path = ["/", "health"].concat();
+        let private_path = ["/api", "/private"].concat();
+        Router::new()
+            .route(&health_path, get(|| async { StatusCode::OK }))
+            .route(&private_path, get(|| async { StatusCode::OK }))
+            .layer(axum::middleware::from_fn(move |req, next| {
+                enforce_desktop_local_guard_with(desktop_mode, expected_token, req, next)
+            }))
+    }
+
+    #[tokio::test]
+    async fn desktop_guard_fails_closed_with_503_when_expected_token_missing() {
+        let app = test_router(true, None);
+        let req = Request::builder()
+            .uri("/api/private")
+            .header(axum::http::header::HOST, "127.0.0.1:3030")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn desktop_guard_rejects_bad_token_and_accepts_valid_token() {
+        let app = test_router(true, Some("secret-desktop-token"));
+        let bad_req = Request::builder()
+            .uri("/api/private")
+            .header(axum::http::header::HOST, "localhost:3030")
+            .header(DESKTOP_CLIENT_TOKEN_HEADER, "wrong-token")
+            .body(Body::empty())
+            .unwrap();
+        let bad_resp = app.clone().oneshot(bad_req).await.unwrap();
+        assert_eq!(bad_resp.status(), StatusCode::UNAUTHORIZED);
+
+        let ok_req = Request::builder()
+            .uri("/api/private")
+            .header(axum::http::header::HOST, "127.0.0.1:3030")
+            .header(DESKTOP_CLIENT_TOKEN_HEADER, "secret-desktop-token")
+            .body(Body::empty())
+            .unwrap();
+        let ok_resp = app.oneshot(ok_req).await.unwrap();
+        assert_eq!(ok_resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn desktop_guard_allows_health_without_token_when_host_valid() {
+        let app = test_router(true, None);
+        let req = Request::builder()
+            .uri("/health")
+            .header(axum::http::header::HOST, "localhost:3030")
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
     }
 }

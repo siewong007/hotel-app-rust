@@ -21,22 +21,41 @@ fn acquire_instance_lock() {
             data_dir,
             e
         );
-        return;
+        std::process::exit(1);
     }
     let lock_path = data_dir.join(".desktop.lock");
-    let file = match std::fs::OpenOptions::new()
+    if let Ok(meta) = std::fs::symlink_metadata(&lock_path)
+        && meta.file_type().is_symlink()
+    {
+        log::error!("Refusing symlink instance lock at {:?}", lock_path);
+        std::process::exit(1);
+    }
+    let mut open_opts = std::fs::OpenOptions::new();
+    open_opts
         .read(true)
         .write(true)
         .create(true)
-        .truncate(false)
-        .open(&lock_path)
+        .truncate(false);
+    #[cfg(unix)]
     {
+        use std::os::unix::fs::OpenOptionsExt;
+        open_opts.mode(0o600);
+    }
+    let file = match open_opts.open(&lock_path) {
         Ok(file) => file,
         Err(e) => {
             log::error!("Failed to open instance lock {:?}: {}", lock_path, e);
-            return;
+            std::process::exit(1);
         }
     };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) = file.set_permissions(std::fs::Permissions::from_mode(0o600)) {
+            log::error!("Failed to secure instance lock {:?}: {}", lock_path, e);
+            std::process::exit(1);
+        }
+    }
     match file.try_lock() {
         Ok(()) => {
             let _ = INSTANCE_LOCK.set(file);
@@ -50,12 +69,17 @@ fn acquire_instance_lock() {
         }
         Err(e) => {
             log::error!("Failed to acquire instance lock {:?}: {}", lock_path, e);
+            std::process::exit(1);
         }
     }
 }
 
 /// Initialize and run the Tauri application
 pub fn run() {
+    if let Err(e) = init_data_directories() {
+        eprintln!("Failed to initialize secure data directories: {}", e);
+        std::process::exit(1);
+    }
     logging::init_logging();
     log::info!("Starting Hotel Management Desktop Application");
     acquire_instance_lock();
@@ -72,10 +96,10 @@ pub fn run() {
         .setup(|app| {
             let app_handle = app.handle().clone();
 
-            // Initialize data directories
+            // Re-verify data directory permissions on setup.
             if let Err(e) = init_data_directories() {
                 log::error!("Failed to initialize data directories: {}", e);
-                // Continue anyway - directories might already exist
+                return Err(Box::new(e));
             }
 
             // Start backend in background. A successful start_backend_sidecar
@@ -130,27 +154,37 @@ pub fn run() {
 fn init_data_directories() -> Result<(), std::io::Error> {
     let data_dir = get_data_directory();
 
-    // Create main data directory
-    std::fs::create_dir_all(&data_dir)?;
+    let create_dir = |path: &std::path::Path, private: bool| -> Result<(), std::io::Error> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+            let mode = if private { 0o700 } else { 0o755 };
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(mode)
+                .create(path)?;
+            if private {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+            }
+            Ok(())
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = private;
+            std::fs::create_dir_all(path)
+        }
+    };
 
-    // Create subdirectories
+    // Create main and restricted subdirectories atomically with 0700 on Unix.
     let logs_dir = data_dir.join("logs");
     let backups_dir = data_dir.join("backups");
     let public_uploads_dir = data_dir.join("uploads");
     let private_uploads_dir = data_dir.join("private_uploads");
-    std::fs::create_dir_all(&logs_dir)?;
-    std::fs::create_dir_all(&backups_dir)?;
-    std::fs::create_dir_all(&public_uploads_dir)?;
-    std::fs::create_dir_all(&private_uploads_dir)?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let owner_only = std::fs::Permissions::from_mode(0o700);
-        for dir in [&data_dir, &logs_dir, &backups_dir, &private_uploads_dir] {
-            std::fs::set_permissions(dir, owner_only.clone())?;
-        }
-    }
+    create_dir(&data_dir, true)?;
+    create_dir(&logs_dir, true)?;
+    create_dir(&backups_dir, true)?;
+    create_dir(&public_uploads_dir, false)?;
+    create_dir(&private_uploads_dir, true)?;
 
     log::info!("Data directories initialized at: {:?}", data_dir);
     Ok(())

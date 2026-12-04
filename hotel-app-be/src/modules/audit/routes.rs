@@ -98,5 +98,6 @@ async fn get_db_statements(
     query: Query<models::DbStatementsQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_permission_helper(&pool, &headers, "audit:read").await?;
+    require_permission_helper(&pool, &headers, "settings:manage").await?;
     handlers::get_db_statements(State(pool), query).await
 }

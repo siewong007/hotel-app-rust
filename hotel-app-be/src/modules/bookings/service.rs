@@ -195,8 +195,14 @@ async fn void_booking_by_guest_tx(
     user_id: i64,
     reason: Option<&str>,
 ) -> Result<(), ApiError> {
-    // Last live room of an unpaid group: the voucher goes back before its
-    // share is moved anywhere. Other rooms still in the group keep the voucher.
+    // Last live room of an unpaid group: return any single-room voucher or
+    // group voucher back before its share is moved anywhere.
+    crate::modules::booking_groups::voucher_resplit::return_unpaid_single_room_voucher_tx(
+        tx,
+        booking.id,
+        reason.unwrap_or("Booking cancelled by guest"),
+    )
+    .await?;
     crate::modules::booking_groups::voucher_resplit::return_voucher_if_final_room_tx(
         tx, booking.id,
     )
@@ -774,7 +780,7 @@ pub async fn void_booking(
         ));
     }
 
-    if booking.status == "voided" {
+    if matches!(booking.status.as_str(), "voided" | "comp_void") {
         return Err(ApiError::BadRequest(
             "Booking is already voided".to_string(),
         ));
@@ -858,6 +864,19 @@ pub(crate) async fn void_booking_in_tx(
     payments: CompletedPaymentDisposition,
 ) -> Result<(i32, u64, u64), ApiError> {
     let booking_id = booking.id;
+    let live_status: String =
+        sqlx::query_scalar("SELECT status FROM bookings WHERE id = $1 FOR UPDATE")
+            .bind(booking_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?;
+    if matches!(live_status.as_str(), "voided" | "comp_void") {
+        return Err(ApiError::BadRequest(
+            "Booking is already voided".to_string(),
+        ));
+    }
+    let mut live_booking = booking.clone();
+    live_booking.status = live_status;
     crate::modules::booking_groups::voucher_resplit::return_unpaid_single_room_voucher_tx(
         tx,
         booking_id,
@@ -889,7 +908,7 @@ pub(crate) async fn void_booking_in_tx(
     let change_reason = reason.unwrap_or("Booking voided");
     let (ledger_entries_voided, ledger_entries_with_payments) =
         booking_repo::void_booking_ledgers_tx(tx, booking_id, Some(user_id), change_reason).await?;
-    let nights_credited = booking_repo::restore_complimentary_credits_tx(tx, booking).await?;
+    let nights_credited = booking_repo::restore_complimentary_credits_tx(tx, &live_booking).await?;
     payments::recompute_payment_status_tx(tx, booking_id).await?;
     let history_status = if nights_credited > 0 {
         "comp_void"

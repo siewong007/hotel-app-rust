@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminService, type PublicSetting, type SystemSetting } from '../../../api/admin.service';
 import { queryKeys } from '../../../api/queryKeys';
 import { applyDefaultLocale, matchLocale } from '../../../i18n';
+import { normalizeSeasonalTheme } from '../../../theme/seasons';
 import {
   REPORT_DISPLAY_FONT_SIZE_MAX,
   REPORT_DISPLAY_FONT_SIZE_MIN,
@@ -29,6 +30,7 @@ const DB_SETTING_KEYS = [
   'currency',
   'timezone',
   'default_locale',
+  'seasonal_theme',
   'deposit_amount',
   'service_tax_rate',
   'tourism_tax_rate',
@@ -140,6 +142,9 @@ const mergeSystemSettings = (
     // interface — fall back to whatever the local settings already hold.
     default_locale:
       matchLocale(values.get('default_locale')) ?? localSettings.default_locale,
+    seasonal_theme: normalizeSeasonalTheme(
+      values.get('seasonal_theme') ?? localSettings.seasonal_theme
+    ),
     deposit_amount: parseNumberSetting(values.get('deposit_amount'), localSettings.deposit_amount),
     service_tax_rate: parseNumberSetting(values.get('service_tax_rate'), localSettings.service_tax_rate),
     tourism_tax_rate: parseNumberSetting(values.get('tourism_tax_rate'), localSettings.tourism_tax_rate),
@@ -251,6 +256,7 @@ const loadSystemSettings = async () => {
   const settings = mergeSystemSettings(getHotelSettings(), rows);
   saveHotelSettings(settings);
   applyDefaultLocale(settings.default_locale);
+  window.dispatchEvent(new CustomEvent('hotelSettingsChange', { detail: settings }));
   return { rows, settings };
 };
 
@@ -334,6 +340,7 @@ export function useSaveHotelSettingsMutation() {
     },
     onSuccess: ({ rows, settings }) => {
       saveHotelSettings(settings);
+      window.dispatchEvent(new CustomEvent('hotelSettingsChange', { detail: settings }));
       queryClient.setQueryData(queryKeys.settings.hotel(), { rows, settings });
       queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
     },

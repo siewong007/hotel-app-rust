@@ -3,13 +3,14 @@ use crate::core::error::ApiError;
 use crate::core::rate_limiter::RateLimiters;
 use crate::modules::realtime::hub::{
     DataChangeHub, WS_MAX_FRAME_BYTES, WS_MAX_MESSAGE_BYTES, WS_SCOPE_STAFF,
-    check_staff_ws_rate_limit, serve_socket, try_acquire_ws_slot,
+    check_staff_ws_rate_limit, check_ws_ip_rate_limit, serve_socket, try_acquire_ws_slot,
 };
 use axum::{
-    extract::{Extension, State, WebSocketUpgrade},
+    extract::{ConnectInfo, Extension, State, WebSocketUpgrade},
     http::{HeaderMap, HeaderValue},
     response::Response,
 };
+use std::net::SocketAddr;
 
 /// Staff data-change feed. WebSocket upgrades carry no `Authorization` header,
 /// so the token arrives via `Sec-WebSocket-Protocol` (`["hotel-updates",
@@ -21,10 +22,17 @@ pub async fn updates_socket_handler(
     State(pool): State<DbPool>,
     Extension(hub): Extension<DataChangeHub>,
     limiters: Option<Extension<RateLimiters>>,
+    connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     websocket: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     crate::core::middleware::validate_request_origin(&headers)?;
+    check_ws_ip_rate_limit(
+        limiters.as_ref().map(|Extension(l)| l),
+        &headers,
+        connect_info.map(|Extension(ConnectInfo(addr))| addr),
+    )
+    .await?;
     let token = headers
         .get(axum::http::header::SEC_WEBSOCKET_PROTOCOL)
         .and_then(|value| value.to_str().ok())

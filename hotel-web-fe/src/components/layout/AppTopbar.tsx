@@ -6,6 +6,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { LANDING_PAGE_PATH } from '../../guest/guestDocumentPaths';
 import { useTranslation } from '../../i18n';
 import { LanguageSwitcher } from '../common/LanguageSwitcher';
+import { SeasonalThemeSwitcher } from './SeasonalThemeSwitcher';
 import { FullscreenToggle } from './FullscreenToggle';
 import { Breadcrumbs, CurrentPageTitle } from './Breadcrumbs';
 import { useCommandPalette } from './CommandPalette';
@@ -39,6 +40,7 @@ export const AppTopbar: React.FC = () => {
   return (
     <Box
       component="header"
+      data-seasonal-header="true"
       sx={(theme) => ({
         height: 56,
         px: { xs: 1.5, sm: 2.5 },
@@ -133,6 +135,7 @@ export const AppTopbar: React.FC = () => {
       <Box sx={{ display: 'inline-flex', flexShrink: 0 }}>
         <LanguageSwitcher color="inherit" size="small" />
       </Box>
+      <SeasonalThemeSwitcher />
       <FullscreenToggle />
       <UserMenu variant="avatar" />
       <Tooltip title={logoutLabel}>

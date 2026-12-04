@@ -118,6 +118,7 @@ export const zh: Copy = {
     source: '天气数据来自 {{met}}（{{licence}}），经摘要整理',
     atmosphere: '氛围',
     atmosphereHint: '“自动”跟随诗巫的实时天气，其他模式只改变影片的画面。',
+    festiveEffects: '节日氛围效果',
     close: '关闭',
     modes: { auto: '自动', day: '白天', sunset: '日落', night: '夜晚', rain: '雨天' },
     sky: { clear: '晴', partly: '局部多云', overcast: '阴', fog: '雾', lightRain: '小雨', rain: '雨', heavyRain: '大雨', thunder: '雷雨' },

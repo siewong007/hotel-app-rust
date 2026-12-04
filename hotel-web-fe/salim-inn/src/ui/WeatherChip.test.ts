@@ -4,6 +4,7 @@
 // sets the atmosphere the way a keyboard expects.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AtmosphereController, MODE_KEY } from '../atmosphere';
+import { SeasonController } from '../atmosphere/season';
 import { WeatherFeed, type Forecast, type Hour } from '../atmosphere/weather';
 import { sibuTime, solarTimes } from '../atmosphere/solar';
 import { chipParts, mountWeatherChip } from './WeatherChip';
@@ -140,5 +141,22 @@ describe('the weather chip', () => {
     expect(atmo.mode).toBe('night');
     expect(store.get(MODE_KEY)).toBe('night');
     expect(document.documentElement.dataset.atmosphere).toBe('night');
+  });
+
+  it('shows festive effects checkbox only during active seasonal themes', () => {
+    const season = new SeasonController();
+    const root = mountWeatherChip(atmo, host, season)!;
+    const toggleRow = root.querySelector<HTMLLabelElement>('.wx__season')!;
+    const checkbox = root.querySelector<HTMLInputElement>('input[name="wx-season-effects"]')!;
+
+    expect(toggleRow.hidden).toBe(true);
+
+    season.setSeason('christmas', false);
+    expect(toggleRow.hidden).toBe(false);
+    expect(checkbox.checked).toBe(true);
+
+    checkbox.checked = false;
+    checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(season.effectsEnabled).toBe(false);
   });
 });

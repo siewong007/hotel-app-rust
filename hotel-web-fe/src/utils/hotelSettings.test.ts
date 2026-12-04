@@ -146,6 +146,17 @@ describe('getHotelSettings / saveHotelSettings', () => {
     expect(getHotelSettings().default_locale).toBe('en');
   });
 
+  it('keeps a supported stored seasonal_theme and falls back to normal for anything else', () => {
+    localStorage.setItem('hotelSettings', JSON.stringify({ seasonal_theme: 'christmas' }));
+    expect(getHotelSettings().seasonal_theme).toBe('christmas');
+
+    localStorage.setItem('hotelSettings', JSON.stringify({ seasonal_theme: '  HARI_RAYA ' }));
+    expect(getHotelSettings().seasonal_theme).toBe('hari_raya');
+
+    localStorage.setItem('hotelSettings', JSON.stringify({ seasonal_theme: 'halloween' }));
+    expect(getHotelSettings().seasonal_theme).toBe('normal');
+  });
+
   it('coerces a stored unpaid-hold window and rejects nonsense', () => {
     localStorage.setItem(
       'hotelSettings',

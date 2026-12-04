@@ -164,7 +164,7 @@ jobs:
       # keychain, never the certificate itself. Bundle condition included so
       # binary-only dispatches skip the whole pre-sign pipeline.
       - name: Import Apple signing certificate
-        if: ${{ github.event.inputs.full_bundle == 'true' || github.ref_type == 'tag' }}
+        if: ${{ github.ref_type == 'tag' }}
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -183,7 +183,7 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
 
       - name: Build backend sidecar (pre-sign)
-        if: ${{ github.event.inputs.full_bundle == 'true' || github.ref_type == 'tag' }}
+        if: ${{ github.ref_type == 'tag' }}
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
@@ -195,7 +195,7 @@ jobs:
           bun scripts/copy-backend-sidecar.mjs
 
       - name: Sign bundled resources
-        if: ${{ github.event.inputs.full_bundle == 'true' || github.ref_type == 'tag' }}
+        if: ${{ github.ref_type == 'tag' }}
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
@@ -209,8 +209,12 @@ jobs:
         if: ${{ github.event.inputs.full_bundle != 'true' && github.ref_type != 'tag' }}
         run: bun run build:no-bundle
 
-      - name: Build desktop app (full bundle)
-        if: ${{ github.event.inputs.full_bundle == 'true' || github.ref_type == 'tag' }}
+      - name: Build desktop app (unsigned full bundle - dispatch)
+        if: ${{ github.event.inputs.full_bundle == 'true' && github.ref_type != 'tag' }}
+        run: bun run build
+
+      - name: Build desktop app (signed full bundle - release tag)
+        if: ${{ github.ref_type == 'tag' }}
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -225,7 +229,7 @@ jobs:
           bun run build
 
       - name: Write App Store Connect API key
-        if: ${{ github.event.inputs.full_bundle == 'true' || github.ref_type == 'tag' }}
+        if: ${{ github.ref_type == 'tag' }}
         env:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
@@ -238,7 +242,7 @@ jobs:
           echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
 
       - name: Notarize macOS bundle
-        if: ${{ github.event.inputs.full_bundle == 'true' || github.ref_type == 'tag' }}
+        if: ${{ github.ref_type == 'tag' }}
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
@@ -384,8 +388,12 @@ jobs:
       # tauri-bundler 2.9.x (cli 2.11.4, pinned) has a known indefinite hang
       # in that path (tauri-apps/tauri#15698), so `timeout` bounds every
       # bundle build instead of letting a silent hang burn the job budget.
-      - name: Build desktop app (deb + AppImage + rpm)
-        if: ${{ github.event.inputs.full_bundle == 'true' || github.ref_type == 'tag' }}
+      - name: Build desktop app (deb + AppImage + rpm - unsigned dispatch)
+        if: ${{ github.event.inputs.full_bundle == 'true' && github.ref_type != 'tag' }}
+        run: timeout --signal=TERM --kill-after=30 3600 bun scripts/tauri-build.mjs --bundles deb,appimage,rpm
+
+      - name: Build desktop app (deb + AppImage + rpm - signed tag)
+        if: ${{ github.ref_type == 'tag' }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -699,7 +707,7 @@ jobs:
         run: bun run build:no-bundle
 
       - name: Import code-signing certificate
-        if: ${{ github.event.inputs.full_bundle == 'true' || github.ref_type == 'tag' }}
+        if: ${{ github.ref_type == 'tag' }}
         env:
           WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
           WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
@@ -716,8 +724,14 @@ jobs:
           "WINDOWS_CERT_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Certificate imported (thumbprint resolved; expires $($cert.NotAfter.ToString('yyyy-MM-dd')))"
 
-      - name: Build desktop app (NSIS / MSI)
-        if: ${{ github.event.inputs.full_bundle == 'true' || github.ref_type == 'tag' }}
+      - name: Build desktop app (NSIS - unsigned dispatch)
+        if: ${{ github.event.inputs.full_bundle == 'true' && github.ref_type != 'tag' }}
+        run: |
+          & bun scripts/tauri-build.mjs --bundles nsis
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build desktop app (NSIS / MSI - signed tag)
+        if: ${{ github.ref_type == 'tag' }}
         env:
           WINDOWS_CERT_THUMBPRINT_SECRET: ${{ secrets.WINDOWS_CERT_THUMBPRINT }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -756,7 +770,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Clean up ephemeral Windows signing certificate
-        if: always() && (github.event.inputs.full_bundle == 'true' || github.ref_type == 'tag')
+        if: always() && github.ref_type == 'tag'
         run: |
           $pfx = Join-Path $env:RUNNER_TEMP 'hotel-codesign.pfx'
           if (Test-Path $pfx) { Remove-Item $pfx -Force }
@@ -857,7 +871,7 @@ jobs:
         run: |
           # Idempotent: a re-run of this job finds the release already exists.
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+            gh release upload "$GITHUB_REF_NAME" release-assets/*
           else
             gh release create "$GITHUB_REF_NAME" \
               --title "$GITHUB_REF_NAME" \

@@ -6,7 +6,7 @@ import { useDataChangeSocket } from '../../hooks/useDataChangeSocket';
  * inside the app providers; renders nothing itself.
  */
 export function RealtimeInvalidator() {
-  const { isAuthenticated } = useAuth();
-  useDataChangeSocket(isAuthenticated);
+  const { isAuthenticated, user } = useAuth();
+  useDataChangeSocket(isAuthenticated && user?.user_type !== 'guest');
   return null;
 }

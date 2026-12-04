@@ -1,22 +1,28 @@
 import {
   Card,
   CardContent,
+  Divider,
   FormControlLabel,
   Radio,
   RadioGroup,
+  Switch,
   Typography,
 } from '@mui/material';
 import { useGuestThemePreference } from '../../theme/guestThemePreference';
 import type { GuestThemePreference } from '../../theme/guestTokens';
+import { useOptionalSeasonalTheme } from '../../../../router/SeasonalThemeContext';
 import { useTranslation } from '../../../../i18n';
 
 /**
- * Appearance preference (System / Light / Dark) for the guest portal.
+ * Appearance preference (System / Light / Dark + local festive animations
+ * toggle during active seasons) for the guest portal.
  * Renders nothing without GuestThemePreferenceContext — staff-document compat
  * renders and bare tests simply skip it.
  */
 export function AppearancePreferenceCard() {
   const themePreference = useGuestThemePreference();
+  const { seasonalTheme, effectsEnabled, onEffectsEnabledChange } =
+    useOptionalSeasonalTheme();
   const { t } = useTranslation('guestPortal');
   if (!themePreference) return null;
   const { preference, onPreferenceChange } = themePreference;
@@ -57,6 +63,23 @@ export function AppearancePreferenceCard() {
             label={t('preferences.themeDark')}
           />
         </RadioGroup>
+        {seasonalTheme !== 'normal' && (
+          <>
+            <Divider sx={{ my: 2 }} />
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={effectsEnabled}
+                  onChange={(_, checked) => onEffectsEnabledChange(checked)}
+                />
+              }
+              label={t('preferences.seasonalEffects')}
+            />
+            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
+              {t('preferences.seasonalEffectsHint')}
+            </Typography>
+          </>
+        )}
       </CardContent>
     </Card>
   );

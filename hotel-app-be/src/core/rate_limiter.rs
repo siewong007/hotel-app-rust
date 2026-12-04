@@ -368,6 +368,10 @@ pub struct RateLimiters {
     /// Kept separate from `sensitive` so normal multi-tab SPA restores and
     /// shared hotel NATs cannot exhaust email-unsubscribe or verification limits.
     pub refresh: RateLimiter,
+    /// Per-IP gRPC/gRPC-Web request ceiling (pre-auth flood protection).
+    pub grpc_ip: RateLimiter,
+    /// Per-IP WebSocket handshake ceiling (pre-auth flood protection).
+    pub ws_connect_ip: RateLimiter,
 }
 
 impl RateLimiters {
@@ -490,7 +494,17 @@ impl RateLimiters {
                 RateLimitConfig::new(60, 60),
                 pool.clone(),
             ),
-            refresh: RateLimiter::postgres("auth_refresh", RateLimitConfig::new(60, 300), pool),
+            refresh: RateLimiter::postgres(
+                "auth_refresh",
+                RateLimitConfig::new(60, 300),
+                pool.clone(),
+            ),
+            grpc_ip: RateLimiter::postgres("grpc_ip", RateLimitConfig::new(600, 60), pool.clone()),
+            ws_connect_ip: RateLimiter::postgres(
+                "ws_connect_ip",
+                RateLimitConfig::new(120, 60),
+                pool,
+            ),
         }
     }
 }

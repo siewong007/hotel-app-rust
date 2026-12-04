@@ -20,7 +20,22 @@ DATA_VOLUME_MOUNT_PATH=$(printf '%s' '${data_volume_mount_path_b64}' | base64 --
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl git gnupg jq python3 python3-venv e2fsprogs
+apt-get install -y ca-certificates curl git gnupg jq python3 python3-venv e2fsprogs ufw
+
+install -d -m 0755 /etc/ssh/sshd_config.d
+cat > /etc/ssh/sshd_config.d/99-hotel-hardening.conf <<'SSHCFG'
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+SSHCFG
+systemctl reload ssh || systemctl reload sshd || true
+
+ufw default deny incoming
+ufw default allow outgoing
+ufw allow 22/tcp
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw --force enable
 
 install -m 0755 -d /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
@@ -167,6 +182,8 @@ Path('/etc/hotel-app/runtime.env').write_text(
 )
 Path('/etc/hotel-app/runtime.env').chmod(0o600)
 PY
+rm -f /etc/hotel-app/secrets/postgres-password /etc/hotel-app/secrets/jwt-secret
+rmdir /etc/hotel-app/secrets 2>/dev/null || true
 
 if [[ -e /opt/hotel-app ]]; then
   echo "/opt/hotel-app already exists; refusing to overwrite it" >&2
@@ -178,9 +195,10 @@ git -C /opt/hotel-app checkout "$REPOSITORY_REF"
 
 COMPOSE_FILE_ARGS="-f deploy/docker-compose.prod.yml"
 
-install -d -m 0755 /opt/saliminn
-install -d -m 0755 -o 1000 -g 1000 /opt/saliminn/data/uploads /opt/saliminn/logs
-install -d -m 0750 -o 1000 -g 1000 /opt/saliminn/data/private_uploads
+install -d -m 0750 -o root -g 1000 /opt/saliminn
+install -d -m 0755 -o 1000 -g 1000 /opt/saliminn/data/uploads
+install -d -m 0750 -o 1000 -g 1000 /opt/saliminn/logs
+install -d -m 0700 -o 1000 -g 1000 /opt/saliminn/data/private_uploads
 install -d -m 0755 /opt/saliminn/initdb
 install -m 0644 /opt/hotel-app/hotel-app-be/database/postgres/migrations/0001_v1_baseline.sql /opt/saliminn/initdb/01-schema.sql
 install -m 0644 /opt/hotel-app/hotel-app-be/database/postgres/seed.sql /opt/saliminn/initdb/02-seed.sql
@@ -223,16 +241,22 @@ TimeoutStopSec=180
 WantedBy=multi-user.target
 EOF
 
-systemctl daemon-reload
-systemctl enable --now hotel-app-compose.service
+# Start postgres first, apply patches, and provision hotel_app BEFORE starting backend/frontend.
+/usr/bin/docker compose --env-file /etc/hotel-app/runtime.env $COMPOSE_FILE_ARGS --project-directory /opt/hotel-app up -d postgres
 
 for _ in $(seq 1 60); do
-  if /usr/bin/docker compose --env-file /etc/hotel-app/runtime.env $COMPOSE_FILE_ARGS \
+  if /usr/bin/docker compose --env-file /etc/hotel-app/runtime.env $COMPOSE_FILE_ARGS --project-directory /opt/hotel-app \
     exec -T postgres pg_isready -U hotel_admin -d hotel_management >/dev/null 2>&1; then
     break
   fi
   sleep 2
 done
+
+# Apply any incremental schema patches shipped in the checked-out revision.
+/opt/hotel-app/hotel-app-be/database/postgres/apply-patches.sh \
+  --container saliminn-db \
+  --user hotel_admin \
+  --database hotel_management
 
 # Provision hotel_app grants and password strictly over psql stdin so secrets never appear in argv.
 python3 <<'PY'
@@ -265,5 +289,8 @@ subprocess.run(
     check=True,
 )
 PY
+
+systemctl daemon-reload
+systemctl enable --now hotel-app-compose.service
 
 echo "Hotel app bootstrap completed"

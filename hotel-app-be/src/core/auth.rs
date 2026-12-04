@@ -80,7 +80,7 @@ fn jwt_secret() -> &'static str {
 fn is_desktop_mode() -> bool {
     config::try_get()
         .map(|config| config.desktop_mode)
-        .unwrap_or_else(|| std::env::var_os("HOTEL_DESKTOP_MODE").is_some())
+        .unwrap_or_else(config::parse_desktop_mode_env)
 }
 
 fn access_token_expiration(now: chrono::DateTime<Utc>, _desktop_mode: bool) -> Option<usize> {
@@ -373,9 +373,10 @@ impl AuthService {
             return Err("Password must be at least 8 characters long".to_string());
         }
 
-        // Maximum length check (prevent DOS attacks with extremely long passwords)
-        if password.len() > 128 {
-            return Err("Password must not exceed 128 characters".to_string());
+        // Maximum length check (bcrypt silently truncates inputs beyond 72 bytes,
+        // and long passwords also cause unnecessary CPU work).
+        if password.len() > 72 {
+            return Err("Password must not exceed 72 bytes".to_string());
         }
 
         // Check for at least one uppercase letter
@@ -497,20 +498,43 @@ impl AuthService {
         let previous_hash = Self::hash_refresh_token(previous_token);
         let next_hash = Self::hash_refresh_token(next_token);
         let expires_at = Utc::now() + Duration::days(expires_in_days);
-        let query = r#"
+        let mut tx = pool.begin().await?;
+        let user_id: Option<i64> = sqlx::query_scalar(
+            r#"
                 UPDATE refresh_tokens
                 SET previous_token_hash = token_hash, token_hash = $1, expires_at = $2, last_used_at = CURRENT_TIMESTAMP
                 WHERE id = $3::uuid AND token_hash = $4 AND revoked_at IS NULL AND is_revoked = false
-            "#;
-        Ok(sqlx::query(query)
-            .bind(next_hash)
-            .bind(expires_at)
-            .bind(session_id)
-            .bind(previous_hash)
-            .execute(pool)
-            .await?
-            .rows_affected()
-            == 1)
+                  AND expires_at > CURRENT_TIMESTAMP
+                RETURNING user_id
+            "#,
+        )
+        .bind(&next_hash)
+        .bind(expires_at)
+        .bind(session_id)
+        .bind(&previous_hash)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let Some(user_id) = user_id else {
+            tx.commit().await?;
+            return Ok(false);
+        };
+
+        sqlx::query(
+            r#"
+            INSERT INTO refresh_token_history (token_hash, session_id, user_id)
+            VALUES ($1, $2::uuid, $3)
+            ON CONFLICT (token_hash) DO NOTHING
+            "#,
+        )
+        .bind(&previous_hash)
+        .bind(session_id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// Detects reuse of an already-rotated refresh token (`previous_token_hash`).
@@ -525,7 +549,9 @@ impl AuthService {
             r#"
             UPDATE refresh_tokens
             SET is_revoked = true, revoked_at = CURRENT_TIMESTAMP
-            WHERE previous_token_hash = $1 AND revoked_at IS NULL AND is_revoked = false
+            WHERE (previous_token_hash = $1
+               OR id IN (SELECT session_id FROM refresh_token_history WHERE token_hash = $1))
+              AND revoked_at IS NULL AND is_revoked = false
             RETURNING user_id, id::text AS session_id
             "#,
         )
@@ -685,6 +711,16 @@ impl AuthService {
         .execute(pool)
         .await?;
 
+        sqlx::query("DELETE FROM two_factor_challenges WHERE user_id = $1")
+            .bind(user_id)
+            .execute(pool)
+            .await?;
+
+        sqlx::query("DELETE FROM passkey_challenges WHERE user_id = $1")
+            .bind(user_id)
+            .execute(pool)
+            .await?;
+
         Ok(())
     }
 
@@ -768,13 +804,17 @@ impl AuthService {
         user_id: i64,
         session_id: &str,
     ) -> Result<bool, sqlx::Error> {
+        let Ok(session_uuid) = uuid::Uuid::parse_str(session_id.trim()) else {
+            return Ok(false);
+        };
+        let session_id = session_uuid.to_string();
         let ttl = *SESSION_CACHE_TTL;
         if !ttl.is_zero() {
             let now = Instant::now();
             let cache = ACTIVE_SESSION_CACHE
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            if let Some(&valid_until) = cache.get(&(user_id, session_id.to_string()))
+            if let Some(&valid_until) = cache.get(&(user_id, session_id.clone()))
                 && now < valid_until
             {
                 return Ok(true);
@@ -795,7 +835,7 @@ impl AuthService {
                 LIMIT 1
             "#;
         let expires_at: Option<chrono::DateTime<Utc>> = sqlx::query_scalar(query)
-            .bind(session_id)
+            .bind(&session_id)
             .bind(user_id)
             .fetch_optional(pool)
             .await?;
@@ -1406,11 +1446,11 @@ mod tests {
 
     #[test]
     fn validate_password_rejects_excessively_long_passwords() {
-        let password = format!("A1!{}", "a".repeat(126));
+        let password = format!("A1!{}", "a".repeat(70));
         let error = AuthService::validate_password(&password)
-            .expect_err("password longer than 128 chars should be rejected");
+            .expect_err("password longer than 72 bytes should be rejected");
 
-        assert!(error.contains("must not exceed 128 characters"));
+        assert!(error.contains("must not exceed 72 bytes"));
     }
 
     #[test]

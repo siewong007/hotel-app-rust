@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Box,
@@ -29,12 +29,23 @@ const TOPIC_KEYS: Record<NotificationTopic, string> = {
  * Public email-preferences page reached from the unsubscribe link in every
  * outgoing email. Authenticated solely by the signed token in the URL.
  */
-export default function UnsubscribePage({ token }: { token: string }) {
+export default function UnsubscribePage({ token: routeToken }: { token: string }) {
   const { t } = useTranslation('guestPortal');
+  const [token] = useState(() => routeToken);
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const errorRef = useAutoFocusError(error);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + window.location.hash,
+      );
+    }
+  }, []);
 
   const prefs = useQuery({
     queryKey: ['unsubscribe', token],

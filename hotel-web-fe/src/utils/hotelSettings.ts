@@ -1,6 +1,11 @@
 // Hotel settings utility functions
 
 import { DEFAULT_LOCALE, matchLocale, type LocaleCode } from '../i18n/locales';
+import {
+  DEFAULT_SEASONAL_THEME,
+  normalizeSeasonalTheme,
+  type SeasonalTheme,
+} from '../theme/seasons';
 import { toMoneyNumber } from './money';
 
 export interface BookingChannel {
@@ -39,6 +44,7 @@ export interface HotelSettings {
   currency: string;
   timezone: string;
   default_locale: LocaleCode; // Fallback language for guests without a language preference
+  seasonal_theme: SeasonalTheme; // Hotel-wide seasonal theme across web interfaces
   deposit_amount: number; // Default deposit amount for check-in
   service_tax_rate: number; // Percentage (e.g., 8 for 8%)
   tourism_tax_rate: number; // Per night tourism tax
@@ -86,6 +92,7 @@ const DEFAULT_SETTINGS: HotelSettings = {
   currency: 'MYR',
   timezone: 'Asia/Kuala_Lumpur',
   default_locale: DEFAULT_LOCALE,
+  seasonal_theme: DEFAULT_SEASONAL_THEME,
   deposit_amount: 50,
   service_tax_rate: 8, // 8% service tax
   tourism_tax_rate: 10, // RM 10 per night for tourists (Malaysia standard)
@@ -264,6 +271,7 @@ export const getHotelSettings = (): HotelSettings => {
         max_login_attempts: Number(merged.max_login_attempts) || DEFAULT_SETTINGS.max_login_attempts,
         new_reservation_visible_time: normalizeClockTime(merged.new_reservation_visible_time),
         default_locale: matchLocale(merged.default_locale) ?? DEFAULT_SETTINGS.default_locale,
+        seasonal_theme: normalizeSeasonalTheme(merged.seasonal_theme),
         support_enabled: normalizeBoolean(merged.support_enabled, DEFAULT_SETTINGS.support_enabled),
         support_categories: normalizeStringList(
           merged.support_categories,
@@ -314,7 +322,14 @@ export const getHotelSettings = (): HotelSettings => {
   } catch (error) {
     console.error('Failed to load hotel settings:', error);
   }
-  return DEFAULT_SETTINGS;
+  return {
+    ...DEFAULT_SETTINGS,
+    support_categories: [...DEFAULT_SETTINGS.support_categories],
+    rate_codes: [...DEFAULT_SETTINGS.rate_codes],
+    market_codes: [...DEFAULT_SETTINGS.market_codes],
+    booking_channels: DEFAULT_SETTINGS.booking_channels.map(c => ({ ...c })),
+    payment_methods: [...DEFAULT_SETTINGS.payment_methods],
+  };
 };
 
 // Save hotel settings to localStorage

@@ -39,7 +39,7 @@ function unaryRequest(overrides: Record<string, unknown> = {}) {
     header: new Headers(),
     message: {},
     requestMethod: 'POST',
-    url: 'http://localhost/hotel.rooms.v1.RoomService/ListRooms',
+    url: `${window.location.origin}/hotel.rooms.v1.RoomService/ListRooms`,
     signal: new AbortController().signal,
     contextValues: undefined,
     ...overrides,
@@ -135,7 +135,28 @@ describe('grpcInterceptor', () => {
     const next = vi.fn().mockRejectedValue(new ConnectError('denied', Code.PermissionDenied));
 
     await expect(grpcInterceptor(next)(unaryRequest())).rejects.toThrow(ConnectError);
+
     expect(refreshMock).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('strips auth headers and skips refresh for untrusted origins', async () => {
+    setAccessToken('secret-grpc-token');
+    const req = unaryRequest({
+      url: 'https://evil.example/hotel.rooms.v1.RoomService/ListRooms',
+      header: new Headers({
+        authorization: 'Bearer stale-attacker',
+        'x-desktop-client-token': 'desktop-secret',
+      }),
+    });
+    const next = vi.fn().mockRejectedValue(new ConnectError('unauthenticated', Code.Unauthenticated));
+
+    await expect(grpcInterceptor(next)(req)).rejects.toThrow(ConnectError);
+
+    expect(req.header.get('authorization')).toBeNull();
+    expect(req.header.get('x-desktop-client-token')).toBeNull();
+    expect(refreshMock).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledOnce();
   });
 
   it('invalidates the rooms domain after a mutating RPC succeeds', async () => {

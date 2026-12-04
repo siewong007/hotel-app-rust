@@ -74,7 +74,26 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
   // A guest keeps the email they already confirmed; support changes it for them.
   const canEditEmail = profile.user_type !== 'guest' || !profile.email_configured;
 
+  const ALLOWED_AVATAR_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
+  const isSafeAvatarUrl = (url: string): boolean => {
+    const trimmed = url.trim();
+    if (!trimmed) return true;
+    if (/^data:image\/(png|jpeg|webp);base64,/i.test(trimmed)) return true;
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+      return false;
+    }
+  };
+
   const handleSave = async () => {
+    if (!isSafeAvatarUrl(formData.avatar_url)) {
+      notify(t('profile.avatarFormats'), 'error');
+      return;
+    }
     const nextEmail = formData.email.trim();
     const emailValidation = canEditEmail && nextEmail ? validateEmail(nextEmail) : '';
     if (emailValidation) {
@@ -97,13 +116,22 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
   };
 
   const handleAvatarUpload = (file: File) => {
+    if (!ALLOWED_AVATAR_MIME.has(file.type)) {
+      notify(t('profile.avatarFormats'), 'error');
+      return;
+    }
     if (file.size > MAX_AVATAR_BYTES) {
       notify(t('profile.avatarTooLarge'), 'error');
       return;
     }
     const reader = new FileReader();
     reader.onloadend = () => {
-      setFormData(current => ({ ...current, avatar_url: reader.result as string }));
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!isSafeAvatarUrl(result)) {
+        notify(t('profile.avatarFormats'), 'error');
+        return;
+      }
+      setFormData(current => ({ ...current, avatar_url: result }));
     };
     reader.readAsDataURL(file);
   };
@@ -295,7 +323,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
                   }}
                 >
                   <Avatar
-                    src={formData.avatar_url || undefined}
+                    src={isSafeAvatarUrl(formData.avatar_url) ? formData.avatar_url || undefined : undefined}
                     alt=""
                     sx={{ width: 56, height: 56, flexShrink: 0, bgcolor: 'primary.main', fontWeight: 600 }}
                   >
@@ -316,7 +344,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
                       <input
                         type="file"
                         hidden
-                        accept="image/*"
+                        accept="image/png,image/jpeg,image/webp"
                         onChange={e => {
                           const file = e.target.files?.[0];
                           if (file) handleAvatarUpload(file);
@@ -346,7 +374,12 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
                   fullWidth
                   label={t('profile.avatarUrl')}
                   value={formData.avatar_url}
-                  onChange={e => setFormData({ ...formData, avatar_url: e.target.value })}
+                  onChange={e => {
+                    const value = e.target.value;
+                    if (!value.trim() || isSafeAvatarUrl(value)) {
+                      setFormData({ ...formData, avatar_url: value });
+                    }
+                  }}
                   helperText={t('profile.avatarUrlHint')}
                   slotProps={{ htmlInput: { inputMode: 'url' } }}
                 />

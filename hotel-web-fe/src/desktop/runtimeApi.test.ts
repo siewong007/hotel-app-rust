@@ -54,6 +54,20 @@ describe('runtime API base resolution', () => {
     expect(invoke).toHaveBeenCalledWith('restart_app', { accessToken: null });
   });
 
+  it('ignores sessionStorage runtime API override in web builds and enforces loopback in Tauri', () => {
+    vi.stubEnv('VITE_APP_TARGET', 'web');
+    vi.stubEnv('VITE_API_URL', '');
+    window.sessionStorage.setItem('hotelRuntimeApiBaseUrl', 'https://attacker.example');
+    setRuntimeApiBaseUrl('https://attacker.example');
+    expect(getApiBaseUrl()).toBe('');
+
+    vi.stubEnv('VITE_APP_TARGET', 'tauri');
+    setRuntimeApiBaseUrl('https://attacker.example:3030');
+    expect(getApiBaseUrl()).toBe('');
+    setRuntimeApiBaseUrl('http://127.0.0.1:3030');
+    expect(getApiBaseUrl()).toBe('http://127.0.0.1:3030');
+  });
+
   it('uses the browser origin dynamically for a production web build without an override', () => {
     vi.stubEnv('VITE_APP_TARGET', 'web');
     vi.stubEnv('VITE_API_URL', '');

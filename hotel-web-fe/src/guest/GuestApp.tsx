@@ -8,9 +8,12 @@ import { queryClient } from '../api/queryClient';
 import { type ThemeMode } from '../theme';
 import { storage } from '../utils/storage';
 import { ApiNotificationHost } from '../components/common/ApiNotificationHost';
+import { SeasonalAmbientOverlay } from '../components/common/SeasonalAmbientOverlay';
 import { ConfirmProvider } from '../components/common/ConfirmProvider';
 import { I18nProvider } from '../i18n';
 import { ThemeModeContext } from '../router/ThemeModeContext';
+import { SeasonalThemeContext } from '../router/SeasonalThemeContext';
+import { useSeasonalThemeState } from '../hooks/useSeasonalThemeState';
 import { createGuestPortalTheme } from '../features/guest-portal/theme/guestPortalTheme';
 import {
   GUEST_THEME_STORAGE_KEY,
@@ -23,7 +26,7 @@ import {
 } from '../features/guest-portal/theme/guestThemePreference';
 import { guestRouter } from './guestRouter';
 
-export default function GuestApp() {
+function GuestAppShell() {
   // Guest-facing theming lives on its own storage key: 'system' is a valid
   // guest preference that the staff app's normalizeThemeMode must never see
   // (it would fold to dark). The legacy shared `themeMode` key seeds the
@@ -35,6 +38,7 @@ export default function GuestApp() {
     ),
   );
   const [systemDark, setSystemDark] = useState(systemPrefersDark);
+  const seasonalContextValue = useSeasonalThemeState({ refreshOnVisible: true });
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
@@ -46,7 +50,10 @@ export default function GuestApp() {
 
   const themeMode: ThemeMode =
     preference === 'system' ? (systemDark ? 'dark' : 'light') : preference;
-  const activeTheme = useMemo(() => createGuestPortalTheme(themeMode), [themeMode]);
+  const activeTheme = useMemo(
+    () => createGuestPortalTheme(themeMode, seasonalContextValue.seasonalTheme),
+    [themeMode, seasonalContextValue.seasonalTheme],
+  );
   const handlePreferenceChange = (next: GuestThemePreference) => {
     setPreference(next);
     storage.setItem(GUEST_THEME_STORAGE_KEY, next);
@@ -61,22 +68,31 @@ export default function GuestApp() {
   );
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <I18nProvider>
-        <ThemeProvider theme={activeTheme}>
-          <CssBaseline />
-          <AuthProvider>
-            <ApiNotificationHost />
-            <ThemeModeContext.Provider value={themeModeContextValue}>
+    <I18nProvider>
+      <ThemeProvider theme={activeTheme}>
+        <CssBaseline />
+        <AuthProvider>
+          <ApiNotificationHost />
+          <ThemeModeContext.Provider value={themeModeContextValue}>
+            <SeasonalThemeContext.Provider value={seasonalContextValue}>
               <GuestThemePreferenceContext.Provider value={guestThemeContextValue}>
                 <ConfirmProvider>
+                  <SeasonalAmbientOverlay />
                   <RouterProvider router={guestRouter} />
                 </ConfirmProvider>
               </GuestThemePreferenceContext.Provider>
-            </ThemeModeContext.Provider>
-          </AuthProvider>
-        </ThemeProvider>
-      </I18nProvider>
+            </SeasonalThemeContext.Provider>
+          </ThemeModeContext.Provider>
+        </AuthProvider>
+      </ThemeProvider>
+    </I18nProvider>
+  );
+}
+
+export default function GuestApp() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <GuestAppShell />
     </QueryClientProvider>
   );
 }

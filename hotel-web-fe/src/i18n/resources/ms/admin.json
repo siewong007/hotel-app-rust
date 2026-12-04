@@ -134,6 +134,39 @@
     },
     "glassBlur": "Kabur latar",
     "glassBlurHint": "Kesan kaca kabur di belakang pemberitahuan, dialog dan tindihan. Tetapkan kepada 0 untuk permukaan padat sepenuhnya. Disimpan secara tempatan dan digunakan serta-merta.",
+    "seasonalTheme": "Tema Bermusim",
+    "seasonalThemeHint": "Tukar palet dan kesan perayaan seluruh hotel merentasi kakitangan, desktop, portal tetamu dan halaman utama secara serta-merta.",
+    "seasonalThemeReadOnlyHint": "Tema bermusim aktif seluruh hotel. Pentadbir boleh menukar tetapan ini secara langsung.",
+    "seasonalEffects": "Animasi perayaan",
+    "seasonalEffectsHint": "Paparkan kesan bermusim halus (salji turun, cahaya pelita atau kilauan) pada peranti ini. Dimatikan secara automatik apabila Kurangkan Gerakan aktif.",
+    "seasonalReducedMotionHint": "Dijeda secara automatik kerana peranti anda memilih kurangkan gerakan.",
+    "seasons": {
+      "normal": {
+        "label": "Biasa (Klasik)",
+        "short": "Palet klasik hotel",
+        "description": "Tema asal hotel tanpa tindihan perayaan"
+      },
+      "christmas": {
+        "label": "Krismas",
+        "short": "Salji & dingin musim sejuk",
+        "description": "Palet biru dingin dengan salji turun lembut"
+      },
+      "hari_raya": {
+        "label": "Hari Raya Aidilfitri",
+        "short": "Zamrud & cahaya pelita",
+        "description": "Palet zamrud dan emas dengan kilauan pelita Aidilfitri"
+      },
+      "chinese_new_year": {
+        "label": "Tahun Baru Cina",
+        "short": "Merah tuah & emas diraja",
+        "description": "Palet merah dan emas dengan kelopak bunga plum"
+      },
+      "deepavali": {
+        "label": "Deepavali",
+        "short": "Ungu diraja & cahaya diya",
+        "description": "Palet ungu dan safron dengan kilauan pelita diya"
+      }
+    },
     "reportsTitle": "Tetapan Laporan",
     "fontPreset": "Praset Fon Laporan",
     "fontPresetCustom": "Tersuai",

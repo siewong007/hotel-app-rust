@@ -1041,6 +1041,8 @@
     "saveFailed": "無法儲存您的電子郵件偏好。",
     "savedDisabled": "{{topic}}郵件已停用。",
     "savedEnabled": "{{topic}}郵件已啟用。",
+    "seasonalEffects": "節日動畫效果",
+    "seasonalEffectsHint": "在此裝置上顯示柔和的節日氛圍效果（如飄雪或燈影）。",
     "subtitle": "您只會收到所選主題的電子郵件。所有選擇性通訊都需要您的訂閱。",
     "themeDark": "深色",
     "themeLight": "淺色",

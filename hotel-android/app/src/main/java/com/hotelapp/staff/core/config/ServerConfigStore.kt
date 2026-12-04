@@ -53,6 +53,20 @@ object ServerUrlNormalizer {
         if (!parsed.isHttps && !allowCleartext) {
             return Result.failure(IllegalArgumentException("Release builds require an https:// server URL."))
         }
+        if (!allowCleartext) {
+            val hostLower = parsed.host.trim('[', ']').lowercase()
+            val isLocalOrIp =
+                hostLower == "localhost" ||
+                    hostLower.endsWith(".localhost") ||
+                    hostLower.endsWith(".local") ||
+                    hostLower.matches(Regex("""\d{1,3}(\.\d{1,3}){3}""")) ||
+                    ':' in hostLower
+            if (isLocalOrIp) {
+                return Result.failure(
+                    IllegalArgumentException("Release builds require a public https:// domain name."),
+                )
+            }
+        }
 
         val defaultPort = if (parsed.isHttps) 443 else 80
         val portSuffix = if (parsed.port != defaultPort) ":${parsed.port}" else ""
@@ -102,7 +116,11 @@ class ServerConfigStore(context: Context) : ServerConfigGateway {
     }
 
     suspend fun loadInitial(): ServerConfig {
-        val prefs = dataStore.data.first()
+        var prefs = dataStore.data.first()
+        if (prefs.contains(KEY_RECENT_SEARCHES)) {
+            dataStore.edit { it.remove(KEY_RECENT_SEARCHES) }
+            prefs = dataStore.data.first()
+        }
         return applyPreferences(prefs)
     }
 
@@ -147,13 +165,12 @@ class ServerConfigStore(context: Context) : ServerConfigGateway {
     suspend fun addRecentSearch(query: String) {
         val cleaned = query.trim().replace("\n", " ")
         if (cleaned.length < 2) return
-        dataStore.edit { prefs ->
-            val existing = decodeLines(prefs[KEY_RECENT_SEARCHES])
-            val updated = (listOf(cleaned) + existing.filterNot { it.equals(cleaned, ignoreCase = true) }).take(8)
-            prefs[KEY_RECENT_SEARCHES] = updated.joinToString("\n")
+        _config.update { cur ->
+            val updated = (listOf(cleaned) + cur.recentSearches.filterNot {
+                it.equals(cleaned, ignoreCase = true)
+            }).take(8)
+            cur.copy(recentSearches = updated)
         }
-        val latest = dataStore.data.first()
-        applyPreferences(latest)
     }
 
     suspend fun clearRecentSearches() {
@@ -228,7 +245,7 @@ class ServerConfigStore(context: Context) : ServerConfigGateway {
             hotelName = prefs[KEY_HOTEL_NAME] ?: DEFAULT_HOTEL_NAME,
             currency = prefs[KEY_CURRENCY] ?: DEFAULT_CURRENCY,
             hotelTimezone = prefs[KEY_TIMEZONE] ?: DEFAULT_TIMEZONE,
-            recentSearches = decodeLines(prefs[KEY_RECENT_SEARCHES]),
+            recentSearches = _config.value.recentSearches,
             biometricLockEnabled = prefs[KEY_BIOMETRIC_LOCK] ?: false,
             osNotificationsEnabled = prefs[KEY_OS_NOTIFICATIONS] ?: false,
         )

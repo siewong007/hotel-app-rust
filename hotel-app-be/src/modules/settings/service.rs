@@ -10,23 +10,128 @@ use crate::core::settings_cache;
 use crate::models::AuditEvent;
 use crate::services::audit::AuditLog;
 
-/// Categories whose keys change authentication or account security. The
-/// generic `settings:update` grant covers business preferences; anything under
-/// an elevated category additionally requires `settings:manage`.
+/// Categories and individual keys whose edits alter authentication, eKYC gates,
+/// or financial/tax calculations. Both require elevated `settings:manage`.
 const ELEVATED_SETTING_CATEGORIES: &[&str] = &["security"];
+const ELEVATED_SETTING_KEYS: &[&str] = &[
+    "auto_checkin_requires_ekyc",
+    "service_tax_rate",
+    "tourism_tax_rate",
+];
 
-/// Update/reset guard for the target setting's category. Callers already
-/// passed `settings:update` at the route; this adds `settings:manage` for
-/// elevated categories once the row's category is known.
-async fn ensure_category_allowed(
+/// Update/reset guard for the target setting's category and key. Callers
+/// already passed `settings:update` at the route; this adds `settings:manage`
+/// for elevated categories or security/financial keys once the row is loaded.
+async fn ensure_setting_allowed(
     pool: &DbPool,
     user_id: i64,
+    key: &str,
     category: Option<&str>,
 ) -> Result<(), ApiError> {
-    if ELEVATED_SETTING_CATEGORIES.contains(&category.unwrap_or("general")) {
+    if ELEVATED_SETTING_CATEGORIES.contains(&category.unwrap_or("general"))
+        || ELEVATED_SETTING_KEYS.contains(&key)
+    {
         crate::core::middleware::check_permission(pool, user_id, "settings:manage").await?;
     }
     Ok(())
+}
+
+fn validate_setting_value(
+    key: &str,
+    value_type: Option<&str>,
+    raw: &str,
+) -> Result<String, ApiError> {
+    if raw.len() > 4096
+        || raw
+            .chars()
+            .any(|c| c == '\0' || (c.is_control() && !matches!(c, '\n' | '\r' | '\t')))
+    {
+        return Err(ApiError::BadRequest(format!(
+            "Setting '{key}' value exceeds limit or contains invalid control characters"
+        )));
+    }
+    let trimmed = raw.trim();
+    match value_type
+        .unwrap_or("string")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "boolean" => match trimmed.to_ascii_lowercase().as_str() {
+            "true" => Ok("true".to_string()),
+            "false" => Ok("false".to_string()),
+            _ => Err(ApiError::BadRequest(format!(
+                "Setting '{key}' must be a boolean ('true' or 'false')"
+            ))),
+        },
+        "number" | "integer" | "decimal" => {
+            let num: rust_decimal::Decimal = trimmed.parse().map_err(|_| {
+                ApiError::BadRequest(format!("Setting '{key}' must be a valid number"))
+            })?;
+            if num.is_sign_negative() {
+                return Err(ApiError::BadRequest(format!(
+                    "Setting '{key}' must not be negative"
+                )));
+            }
+            let integer_only = matches!(
+                key,
+                "max_login_attempts"
+                    | "session_timeout"
+                    | "session_max_active_per_user"
+                    | "session_idle_days"
+                    | "session_purge_expired_days"
+                    | "session_purge_revoked_days"
+                    | "require_two_factor_grace_days"
+                    | "pre_arrival_reminder_hours_before"
+                    | "unpaid_hold_release_hours"
+                    | "default_payment_terms_days"
+            ) || value_type.is_some_and(|vt| vt.eq_ignore_ascii_case("integer"));
+            if integer_only && !num.fract().is_zero() {
+                return Err(ApiError::BadRequest(format!(
+                    "Setting '{key}' must be a whole number"
+                )));
+            }
+            let max_i64 = |min: i64, max: i64| -> Result<(), ApiError> {
+                let val = i64::try_from(num).unwrap_or(i64::MAX);
+                if val < min || val > max {
+                    return Err(ApiError::BadRequest(format!(
+                        "Setting '{key}' must be between {min} and {max}"
+                    )));
+                }
+                Ok(())
+            };
+            match key {
+                "max_login_attempts" => max_i64(1, 50)?,
+                "session_timeout" => max_i64(60, 2_592_000)?,
+                "session_max_active_per_user" => max_i64(1, 100)?,
+                "session_idle_days"
+                | "session_purge_expired_days"
+                | "session_purge_revoked_days"
+                | "require_two_factor_grace_days" => max_i64(0, 3650)?,
+                "pre_arrival_reminder_hours_before" => max_i64(2, 168)?,
+                "unpaid_hold_release_hours" => max_i64(1, 720)?,
+                "service_tax_rate" if num > rust_decimal::Decimal::from(100) => {
+                    return Err(ApiError::BadRequest(
+                        "Setting 'service_tax_rate' must be between 0 and 100".to_string(),
+                    ));
+                }
+                "tourism_tax_rate" if num > rust_decimal::Decimal::from(1000) => {
+                    return Err(ApiError::BadRequest(
+                        "Setting 'tourism_tax_rate' must be between 0 and 1000".to_string(),
+                    ));
+                }
+                _ => {}
+            }
+            Ok(trimmed.to_string())
+        }
+        "json" => {
+            serde_json::from_str::<serde_json::Value>(trimmed).map_err(|_| {
+                ApiError::BadRequest(format!("Setting '{key}' must contain valid JSON"))
+            })?;
+            Ok(trimmed.to_string())
+        }
+        _ => Ok(raw.to_string()),
+    }
 }
 
 pub async fn list_system_settings(
@@ -53,6 +158,31 @@ pub const NEW_RESERVATION_VISIBLE_TIME_KEY: &str = "new_reservation_visible_time
 /// No existing setting is a morning "show new bookings" clock (check-in is
 /// 15:00, check-out 11:00, night audit 23:00), so the product default is 07:00.
 pub const DEFAULT_NEW_RESERVATION_VISIBLE_TIME: &str = "07:00";
+
+/// Hotel-wide seasonal theme across web interfaces.
+pub const SEASONAL_THEME_KEY: &str = "seasonal_theme";
+pub const DEFAULT_SEASONAL_THEME: &str = "normal";
+pub const ALLOWED_SEASONAL_THEMES: &[&str] = &[
+    "normal",
+    "christmas",
+    "hari_raya",
+    "chinese_new_year",
+    "deepavali",
+];
+
+/// Accept only registered seasonal theme identifiers (trimmed, lowercased).
+pub fn normalize_seasonal_theme(raw: &str) -> Result<String, ApiError> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    if ALLOWED_SEASONAL_THEMES.contains(&normalized.as_str()) {
+        Ok(normalized)
+    } else {
+        Err(ApiError::BadRequest(format!(
+            "Invalid seasonal theme '{}'. Expected one of: {}",
+            raw.trim(),
+            ALLOWED_SEASONAL_THEMES.join(", ")
+        )))
+    }
+}
 
 /// Accept `HH:MM` only, 00:00 through 23:59.
 pub fn normalize_clock_time(raw: &str) -> Result<String, ApiError> {
@@ -120,6 +250,9 @@ pub async fn update_system_setting(
     if key == NEW_RESERVATION_VISIBLE_TIME_KEY {
         input.value = normalize_clock_time(&input.value)?;
     }
+    if key == SEASONAL_THEME_KEY {
+        input.value = normalize_seasonal_theme(&input.value)?;
+    }
     if key == "timezone" {
         let tz = input.value.trim();
         let valid_tz: bool =
@@ -144,7 +277,8 @@ pub async fn update_system_setting(
     let existing = SettingsRepository::find_by_key(pool, key)
         .await?
         .ok_or_else(|| ApiError::NotFound(format!("Setting '{}' not found", key)))?;
-    ensure_category_allowed(pool, user_id, existing.category.as_deref()).await?;
+    ensure_setting_allowed(pool, user_id, key, existing.category.as_deref()).await?;
+    input.value = validate_setting_value(key, existing.value_type.as_deref(), &input.value)?;
     let old_value = Some(existing.value);
 
     let setting = SettingsRepository::update_value_by_user(pool, key, &input.value, user_id)
@@ -186,7 +320,7 @@ pub async fn reset_system_setting(
     let existing = SettingsRepository::find_by_key(pool, key)
         .await?
         .ok_or_else(|| ApiError::NotFound(format!("Setting '{}' not found", key)))?;
-    ensure_category_allowed(pool, user_id, existing.category.as_deref()).await?;
+    ensure_setting_allowed(pool, user_id, key, existing.category.as_deref()).await?;
     if existing.default_value.is_none() {
         return Err(ApiError::BadRequest(format!(
             "Setting '{key}' has no recorded default to reset to"
@@ -336,6 +470,31 @@ mod clock_time_tests {
     fn rejects_anything_that_is_not_hh_mm() {
         for raw in ["2pm", "14", "14:00:00", "24:00", "14:60", "9:00"] {
             assert!(normalize_clock_time(raw).is_err(), "{raw}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod seasonal_theme_tests {
+    use super::{ALLOWED_SEASONAL_THEMES, DEFAULT_SEASONAL_THEME, normalize_seasonal_theme};
+
+    #[test]
+    fn defaults_to_normal_and_accepts_all_registered_seasons() {
+        assert_eq!(DEFAULT_SEASONAL_THEME, "normal");
+        for season in ALLOWED_SEASONAL_THEMES {
+            assert_eq!(normalize_seasonal_theme(season).unwrap(), *season);
+        }
+        assert_eq!(
+            normalize_seasonal_theme("  Christmas ").unwrap(),
+            "christmas"
+        );
+        assert_eq!(normalize_seasonal_theme("HARI_RAYA").unwrap(), "hari_raya");
+    }
+
+    #[test]
+    fn rejects_unknown_seasonal_themes() {
+        for raw in ["", "halloween", "winter", "cny", "raya"] {
+            assert!(normalize_seasonal_theme(raw).is_err(), "{raw}");
         }
     }
 }

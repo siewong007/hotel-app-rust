@@ -93,6 +93,8 @@ required_payload=(
   database/patches/manifest.tsv
   database/patches/_begin.sql
   database/patches/_end.sql
+  database/patches/0002_seasonal_theme.sql
+  database/patches/0003_security_hardening.sql
   database/db-least-privilege.sql
 )
 for payload in "${required_payload[@]}"; do
@@ -324,6 +326,8 @@ install_release_files() {
   install -m 0644 "$RELEASE_DIR/database/patches/manifest.tsv" "$APP_DIR/database/patches/manifest.tsv"
   install -m 0644 "$RELEASE_DIR/database/patches/_begin.sql" "$APP_DIR/database/patches/_begin.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/_end.sql" "$APP_DIR/database/patches/_end.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0002_seasonal_theme.sql" "$APP_DIR/database/patches/0002_seasonal_theme.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0003_security_hardening.sql" "$APP_DIR/database/patches/0003_security_hardening.sql"
   install -m 0644 "$RELEASE_DIR/database/db-least-privilege.sql" "$APP_DIR/database/db-least-privilege.sql"
   # The backend image runs as uid/gid 1000. Bind-mounted application state must
   # stay writable by that non-root user across container replacements.
@@ -594,8 +598,21 @@ ensure_initial_admin_password() {
       --command "SELECT password_hash FROM users WHERE username = 'admin'" \
     | tr -d '[:space:]')
 
+  # Disable seeded superadmin if it still holds the public placeholder hash.
+  docker exec -i saliminn-staging-db \
+    psql -U hotel_admin -d hotel_management --tuples-only --no-align >/dev/null <<SQL
+UPDATE users
+   SET is_active = false, updated_at = CURRENT_TIMESTAMP
+ WHERE username = 'superadmin'
+   AND password_hash = '${placeholder_hash}'
+   AND is_active = true;
+SQL
+
   [[ -n "$current_hash" ]] || return 1
   if [[ "$current_hash" != "$placeholder_hash" ]]; then
+    if [[ -e "$ADMIN_PASSWORD_FILE" ]]; then
+      rm -f -- "$ADMIN_PASSWORD_FILE"
+    fi
     if [[ ! -f "$ADMIN_PASSWORD_MARKER" ]]; then
       log "Existing non-placeholder admin password was preserved"
       printf 'existing admin password preserved at %s\n' "$(date -u +%FT%TZ)" > "$ADMIN_PASSWORD_MARKER"
@@ -607,6 +624,7 @@ ensure_initial_admin_password() {
   password=$(openssl rand -hex 20) || return 1
   password_hash=$(printf '%s' "$password" | htpasswd -inBC 12 '' | tr -d ':\n') || return 1
   password_hash=${password_hash/#\$2y\$/\$2b\$}
+  [[ "$password_hash" =~ ^\$2[abxy]\$[0-9]{2}\$[A-Za-z0-9./]{53}$ ]] || return 1
 
   # Atomically publish and durably flush the credential before activating its
   # hash. A power loss after the database update must not make the only usable
@@ -623,11 +641,10 @@ ensure_initial_admin_password() {
   sync --file-system "$APP_DIR" || return 1
 
   updated=$(docker exec -i saliminn-staging-db \
-    psql -U hotel_admin -d hotel_management --tuples-only --no-align \
-      --set=password_hash="$password_hash" <<'SQL'
+    psql -U hotel_admin -d hotel_management --tuples-only --no-align <<SQL
 WITH changed AS (
     UPDATE users
-       SET password_hash = :'password_hash', updated_at = CURRENT_TIMESTAMP
+       SET password_hash = '${password_hash}', updated_at = CURRENT_TIMESTAMP
      WHERE username = 'admin'
      RETURNING 1
 )
@@ -704,8 +721,22 @@ staging.saliminn.my {
     # HTTP Basic Auth cannot sit in front of @backend without colliding with Bearer JWTs,
     # so operator deployments front staging with Cloudflare Access or supply EDGE_ACCESS_HEADER.
     __STAGING_EDGE_GUARD_BLOCK__
+    @backup_upload path /api/data-transfer/import/uploads
+    handle @backup_upload {
+        request_body {
+            max_size 260MB
+        }
+        reverse_proxy 127.0.0.1:3031 {
+            header_up X-Real-IP {client_ip}
+            header_up X-Forwarded-For {client_ip}
+        }
+    }
+
     @backend path /api /api/* /uploads /uploads/* /health /ws /ws/* /hotel.*
     handle @backend {
+        request_body {
+            max_size 15MB
+        }
         # Replace — never append to — any client-supplied X-Forwarded-For so
         # the backend's right-to-left parse sees only this proxy's view of the
         # peer. Appending would let one host rotate spoofed IPs per request
@@ -727,16 +758,29 @@ staging.saliminn.my {
 }
 CADDY
 
-  # Bake host-local basic-auth hash and optional edge-access guard into the generated site file.
+  # Bake host-local basic-auth hash and required edge-access guard into the generated site file.
   hash_file="$APP_DIR/basic-auth.hash"
+  [[ ! -L "$hash_file" ]] || die "Refusing symlinked $hash_file"
   if [[ ! -s "$hash_file" ]]; then
     die "missing $hash_file — create with: caddy hash-password --plaintext '…' > $hash_file"
   fi
-  HASH=$(tr -d '\n' < "$hash_file")
-  sed -i "s|__BASIC_AUTH_HASH_WILL_BE_SUBSTITUTED_AT_RUNTIME__|${HASH}|g" "$site_tmp"
+  hash_perm=$(ls -ld "$hash_file" | awk '{print $1}')
+  case "$hash_perm" in
+    -r--------*|-rw-------*|-rw-r-----*|-r--r-----*) ;;
+    *) die "Refusing overly permissive mode on $hash_file ($hash_perm; require 0600 or 0640)" ;;
+  esac
+  HASH=$(tr -d '\r\n' < "$hash_file")
+  [[ "$HASH" != *$'\n'* ]] || die "Invalid multi-line $hash_file"
+  STAGING_BASIC_AUTH_HASH="$HASH" python3 - "$site_tmp" <<'PY'
+import os, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+p.write_text(p.read_text().replace("__BASIC_AUTH_HASH_WILL_BE_SUBSTITUTED_AT_RUNTIME__", os.environ["STAGING_BASIC_AUTH_HASH"]))
+PY
 
   edge_secret_file="$APP_DIR/edge-secret.txt"
   if [[ -s "$edge_secret_file" ]]; then
+    [[ ! -L "$edge_secret_file" ]] || die "Refusing symlinked $edge_secret_file"
     EDGE_SECRET=$(tr -d '\r\n' < "$edge_secret_file")
     if [[ ! "$EDGE_SECRET" =~ ^[A-Za-z0-9._~+/=-]{16,256}$ ]]; then
       die "Invalid $edge_secret_file: must be 16-256 characters from [A-Za-z0-9._~+/=-]"
@@ -748,10 +792,15 @@ from pathlib import Path
 p = Path(sys.argv[1])
 p.write_text(p.read_text().replace("__STAGING_EDGE_GUARD_BLOCK__", os.environ["STAGING_EDGE_GUARD"]))
 PY
-  elif [[ "${STAGING_REQUIRE_EDGE_SECRET:-false}" == "true" ]]; then
-    die "STAGING_REQUIRE_EDGE_SECRET=true but missing $edge_secret_file"
+  elif [[ "${STAGING_REQUIRE_EDGE_SECRET:-true}" == "true" ]]; then
+    die "STAGING_REQUIRE_EDGE_SECRET=true (default) requires $edge_secret_file"
   else
-    sed -i "s|__STAGING_EDGE_GUARD_BLOCK__|    # Configure $edge_secret_file or Cloudflare Access to gate @backend routes on staging|g" "$site_tmp"
+    python3 - "$site_tmp" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+p.write_text(p.read_text().replace("__STAGING_EDGE_GUARD_BLOCK__", "    # Edge secret explicitly opted out via STAGING_REQUIRE_EDGE_SECRET=false"))
+PY
   fi
 
   if ! grep -Eq '^[[:space:]]*trusted_proxies[[:space:]]' "$CADDY_FILE"; then
@@ -777,6 +826,11 @@ GLOBAL
     else
       die "$CADDY_FILE already has a global options block without trusted_proxies; add Cloudflare trusted_proxies, trusted_proxies_strict, and client_ip_headers so {client_ip} resolves real client IPs"
     fi
+  else
+    grep -Eq '^[[:space:]]*trusted_proxies_strict\b' "$CADDY_FILE" \
+      || die "$CADDY_FILE defines trusted_proxies without trusted_proxies_strict"
+    grep -Eq 'client_ip_headers[[:space:]].*Cf-Connecting-Ip' "$CADDY_FILE" \
+      || die "$CADDY_FILE defines trusted_proxies without Cf-Connecting-Ip in client_ip_headers"
   fi
 
   if getent group caddy >/dev/null 2>&1; then

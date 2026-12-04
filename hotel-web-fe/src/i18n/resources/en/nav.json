@@ -209,9 +209,21 @@
     "switchLightMode": "Switch to light mode",
     "switchDarkMode": "Switch to dark mode",
     "themeHint": "Toggle staff workspace appearance",
+    "switchSeason": "Season: {{season}}",
+    "seasonHint": "Hot-swap hotel-wide seasonal theme",
     "footerNavigate": "Navigate",
     "footerSelect": "Open",
     "footerScope": "Cycle scope"
+  },
+  "topbar": {
+    "seasonalTheme": "Seasonal theme",
+    "seasonalEffects": "Festive animations"
+  },
+  "seasonalGreeting": {
+    "christmas": "Merry Christmas — Winter wonderland theme active",
+    "hari_raya": "Selamat Hari Raya Aidilfitri",
+    "chinese_new_year": "Gong Xi Fa Cai — Happy Lunar New Year",
+    "deepavali": "Happy Deepavali — Festival of Lights"
   },
   "mobile": {
     "primary": "Primary navigation",

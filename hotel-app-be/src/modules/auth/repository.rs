@@ -1130,7 +1130,7 @@ impl AuthRepository {
 }
 
 fn ensure_active_google_guest(user: &User) -> Result<(), ApiError> {
-    if user.is_active && user.user_type == Some(UserType::Guest) {
+    if user.is_active && !user.is_super_admin && user.user_type == Some(UserType::Guest) {
         Ok(())
     } else {
         Err(ApiError::Conflict(

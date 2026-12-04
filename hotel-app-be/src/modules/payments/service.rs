@@ -2156,14 +2156,29 @@ pub async fn capture_paypal_payment(
             log::error!(
                 "PayPal capture custom_id mismatch: expected {expected_custom_id}, got {other:?}"
             );
-            release_failed_paypal_payment(
+            // Funds are already captured at PayPal: never release/reopen the
+            // payment row. Flag for staff reconciliation instead.
+            AuditLog::log_event(
                 pool,
-                payment_id,
-                "PayPal order did not match the booking payment.",
+                AuditEvent {
+                    user_id: None,
+                    action: "paypal_capture_conflict",
+                    resource_type: "booking",
+                    resource_id: Some(booking.id),
+                    details: Some(serde_json::json!({
+                        "source": "paypal_capture",
+                        "payment_id": payment_id,
+                        "order_id": order_id,
+                        "expected_custom_id": expected_custom_id,
+                        "actual_custom_id": other,
+                        "reason": "custom_id_mismatch",
+                    })),
+                    ..Default::default()
+                },
             )
             .await?;
-            return Err(ApiError::BadRequest(
-                "PayPal order does not match this booking.".to_string(),
+            return Err(ApiError::Conflict(
+                "The captured PayPal payment reference does not match this booking. It has been flagged for hotel staff to review — please do not pay again.".to_string(),
             ));
         }
     }
@@ -4447,7 +4462,7 @@ where
     sqlx::query_as(
         "SELECT id, booking_id, COALESCE(status::text, 'pending'), amount FROM payments \
          WHERE metadata->>'group_payment_ref' = $1 AND payment_method = 'paypal' \
-         ORDER BY booking_id, id",
+         ORDER BY id ASC",
     )
     .bind(reference)
     .fetch_all(executor)
@@ -4660,6 +4675,16 @@ pub async fn capture_group_paypal_payment(
             "This PayPal payment is no longer available for capture.".to_string(),
         ));
     }
+    let Some(&(lead_payment_id, lead_booking_id, _, _)) = rows.first() else {
+        return Err(ApiError::BadRequest(
+            "PayPal group payment rows not found.".to_string(),
+        ));
+    };
+    if payment_id != lead_payment_id {
+        return Err(ApiError::BadRequest(
+            "PayPal capture must target the lead payment of this group.".to_string(),
+        ));
+    }
     if order_id.is_empty()
         || order_id.len() > 64
         || !order_id
@@ -4728,15 +4753,35 @@ pub async fn capture_group_paypal_payment(
             outcome.status
         )));
     }
-    let expected_custom_id = format!("{}:{}", review.booking_id, payment_id);
+    let expected_custom_id = format!("{lead_booking_id}:{lead_payment_id}");
     if outcome.custom_id.as_deref() != Some(expected_custom_id.as_str()) {
         log::error!(
             "Group PayPal capture custom_id mismatch: expected {expected_custom_id}, got {:?}",
             outcome.custom_id
         );
-        release_all("PayPal order did not match the booking payment.".to_string()).await?;
-        return Err(ApiError::BadRequest(
-            "PayPal order does not match this booking.".to_string(),
+        // Funds are already captured at PayPal: never release/reopen the group
+        // rows. Flag for staff reconciliation instead.
+        AuditLog::log_event(
+            pool,
+            AuditEvent {
+                user_id: None,
+                action: "paypal_capture_conflict",
+                resource_type: "booking_group",
+                resource_id: Some(group_id),
+                details: Some(serde_json::json!({
+                    "source": "paypal_capture",
+                    "order_id": order_id,
+                    "group_payment_ref": reference,
+                    "expected_custom_id": expected_custom_id,
+                    "actual_custom_id": outcome.custom_id,
+                    "reason": "custom_id_mismatch",
+                })),
+                ..Default::default()
+            },
+        )
+        .await?;
+        return Err(ApiError::Conflict(
+            "The captured PayPal payment reference does not match this booking group. It has been flagged for hotel staff to review — please do not pay again.".to_string(),
         ));
     }
     let expected: Decimal = rows.iter().map(|r| r.3).sum();

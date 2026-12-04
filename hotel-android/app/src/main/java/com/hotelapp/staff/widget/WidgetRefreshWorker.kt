@@ -70,6 +70,14 @@ class WidgetRefreshWorker(
             // Re-verify session principal & generation after async fetches so an in-flight
             // worker cannot overwrite a cleared widget after logout or server switch.
             val currentAuth = container.sessionManager.authState.value as? AuthState.Authenticated
+            if (container.serverConfigStore.config.value.biometricLockEnabled) {
+                clearWidget(
+                    applicationContext,
+                    container.localStore,
+                    container.serverConfigStore.config.value.hotelName,
+                )
+                return@coroutineScope
+            }
             if (currentAuth == null ||
                 container.sessionManager.currentGeneration() != startGeneration ||
                 currentAuth.session.user.id != startUserId ||

@@ -688,6 +688,7 @@ pub async fn apply_review_action(
     let action = validation::normalize_action(&input.action)?;
     let permission = validation::permission_for_action(action);
     check_permission(pool, actor_id, permission).await?;
+    check_permission(pool, actor_id, "ekyc:read").await?;
 
     if let Some(key) = input.idempotency_key.as_deref()
         && EkycRepository::idempotency_key_exists(pool, id, actor_id, key).await?

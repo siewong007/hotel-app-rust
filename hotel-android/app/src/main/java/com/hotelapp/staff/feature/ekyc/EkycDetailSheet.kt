@@ -44,7 +44,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.hotelapp.staff.BuildConfig
 import com.hotelapp.staff.core.auth.StaffSession
 import com.hotelapp.staff.core.design.FilterChipRow
@@ -499,6 +501,7 @@ fun EkycDetailSheet(
     if (activeDocumentKind != null) {
         AlertDialog(
             onDismissRequest = onDismissDocument,
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             shape = RoundedCornerShape(20.dp),
             containerColor = colors.surfaceOverlay,
             title = { Text("Document · ${StatusFormatter.humanize(activeDocumentKind)}", color = colors.textPrimary) },
@@ -572,6 +575,7 @@ fun EkycDetailSheet(
         var revealReason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { if (!isRevealing) showRevealDialog = false },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             shape = RoundedCornerShape(20.dp),
             containerColor = colors.surfaceOverlay,
             title = { Text("Reveal Sensitive PII", color = colors.textPrimary) },
@@ -666,6 +670,7 @@ fun EkycDetailSheet(
 
         AlertDialog(
             onDismissRequest = { if (!isMutating) actionDialogMode = null },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             shape = RoundedCornerShape(20.dp),
             containerColor = colors.surfaceOverlay,
             title = { Text(StatusFormatter.humanize(mode), color = colors.textPrimary) },

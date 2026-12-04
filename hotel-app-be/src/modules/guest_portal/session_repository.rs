@@ -152,26 +152,64 @@ impl GuestPortalSessionRepository {
         Ok(())
     }
 
-    /// Resolve the guest profile linked to an active guest user account.
+    /// Resolve the guest profile linked to an active, unlocked, non-deleted guest user account.
     pub async fn find_guest_id_for_authenticated_user(
         pool: &DbPool,
         user_id: i64,
     ) -> Result<Option<i64>, ApiError> {
-        let sql = "SELECT guest_id FROM users WHERE id = $1 AND user_type::text = 'guest' AND guest_id IS NOT NULL AND is_active = true";
-        sqlx::query_scalar(sql)
+        let now_sql = current_timestamp();
+        let sql = format!(
+            "SELECT guest_id FROM users \
+             WHERE id = {} AND user_type::text = 'guest' AND guest_id IS NOT NULL \
+               AND is_active = true AND deleted_at IS NULL \
+               AND ((COALESCE(is_locked, false) = false AND locked_until IS NULL) OR locked_until <= {now_sql})",
+            param!(1)
+        );
+        sqlx::query_scalar(sqlx::AssertSqlSafe(&*sql))
             .bind(user_id)
             .fetch_optional(pool)
             .await
             .map_err(|e| ApiError::Database(format!("Guest account lookup failed: {}", e)))
     }
 
-    /// Insert a new portal session storing only the token hash.
+    /// Insert a new portal session storing only the token hash, capped to at
+    /// most 10 active sessions per guest.
     pub async fn create_session(
         pool: &DbPool,
         guest_id: i64,
         token_hash: &str,
         expires_at: DateTime<Utc>,
     ) -> Result<(), ApiError> {
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|e| ApiError::Database(format!("Failed to start session tx: {}", e)))?;
+        let lock_sql = format!("SELECT id FROM guests WHERE id = {} FOR UPDATE", param!(1));
+        sqlx::query(sqlx::AssertSqlSafe(&*lock_sql))
+            .bind(guest_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| ApiError::Database(format!("Failed to lock guest for session: {}", e)))?;
+
+        let now_sql = current_timestamp();
+        let prune_sql = format!(
+            "DELETE FROM guest_portal_sessions \
+             WHERE guest_id = {p1} \
+               AND (expires_at <= {now_sql} \
+                    OR id NOT IN ( \
+                        SELECT id FROM guest_portal_sessions \
+                        WHERE guest_id = {p1} AND expires_at > {now_sql} \
+                        ORDER BY created_at DESC, id DESC \
+                        LIMIT 9 \
+                    ))",
+            p1 = param!(1),
+        );
+        sqlx::query(sqlx::AssertSqlSafe(&*prune_sql))
+            .bind(guest_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| ApiError::Database(format!("Failed to prune sessions: {}", e)))?;
+
         let sql = format!(
             "INSERT INTO guest_portal_sessions (guest_id, token_hash, expires_at) \
              VALUES ({}, {}, {})",
@@ -183,9 +221,12 @@ impl GuestPortalSessionRepository {
             .bind(guest_id)
             .bind(token_hash)
             .bind(expires_at)
-            .execute(pool)
+            .execute(&mut *tx)
             .await
             .map_err(|e| ApiError::Database(format!("Failed to create session: {}", e)))?;
+        tx.commit()
+            .await
+            .map_err(|e| ApiError::Database(format!("Failed to commit session: {}", e)))?;
         Ok(())
     }
 

@@ -11,6 +11,31 @@ import com.hotelapp.staff.data.dto.EkycSensitiveRevealRequestDto
 import com.hotelapp.staff.data.dto.EkycSensitiveRevealResponseDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+
+private const val MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
+
+private fun okhttp3.ResponseBody.readBoundedDocumentBytes(maxBytes: Int = MAX_DOCUMENT_BYTES): ByteArray {
+    val len = contentLength()
+    if (len > maxBytes) {
+        error("Document exceeds maximum allowed size of ${maxBytes / (1024 * 1024)} MB.")
+    }
+    byteStream().use { input ->
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        val out = ByteArrayOutputStream()
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                error("Document exceeds maximum allowed size of ${maxBytes / (1024 * 1024)} MB.")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+}
 
 interface EkycRepository {
     suspend fun dashboard(): Result<EkycDashboardMetricsDto>
@@ -61,7 +86,7 @@ class DefaultEkycRepository(
 
     override suspend fun fetchDocumentBytes(id: Long, kind: String): Result<ByteArray> = safeApiCall {
         withContext(Dispatchers.IO) {
-            api.document(id, kind).use { it.bytes() }
+            api.document(id, kind).use { it.readBoundedDocumentBytes() }
         }
     }
 

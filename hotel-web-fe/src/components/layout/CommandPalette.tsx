@@ -10,7 +10,10 @@ import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalance
 import AddIcon from '@mui/icons-material/Add';
 import AddTaskIcon from '@mui/icons-material/AddTask';
 import BookOnlineOutlinedIcon from '@mui/icons-material/BookOnlineOutlined';
+import AcUnitIcon from '@mui/icons-material/AcUnit';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import BuildIcon from '@mui/icons-material/Build';
+import CelebrationIcon from '@mui/icons-material/Celebration';
 import CleaningServicesOutlinedIcon from '@mui/icons-material/CleaningServicesOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import FlightLandIcon from '@mui/icons-material/FlightLand';
@@ -19,12 +22,20 @@ import HelpOutlineIcon from '@mui/icons-material/HelpOutlined';
 import HistoryIcon from '@mui/icons-material/History';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import MeetingRoomOutlinedIcon from '@mui/icons-material/MeetingRoomOutlined';
+import NightsStayIcon from '@mui/icons-material/NightsStay';
+import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import { useNavigate } from '../../router';
 import { ThemeModeContext } from '../../router/ThemeModeContext';
+import { useOptionalSeasonalTheme } from '../../router/SeasonalThemeContext';
+import {
+  SEASONAL_THEME_REGISTRY,
+  SEASONAL_THEMES,
+  type SeasonalTheme,
+} from '../../theme/seasons';
 import { useAuth } from '../../auth/AuthContext';
 import { useTranslation } from '../../i18n';
 import { storage } from '../../utils/storage';
@@ -54,10 +65,12 @@ export const useCommandPalette = () => {
 export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate();
   const themeCtx = React.useContext(ThemeModeContext);
+  const seasonalCtx = useOptionalSeasonalTheme();
   const { hasPermission, hasRole, getRoutePolicy, user } = useAuth();
   const isGuest = hasRole('guest') || user?.user_type === 'guest';
   const { navLabel: navLabelFor } = useRouteLabels();
   const { t: tNav, tOr } = useTranslation('nav');
+  const { t: tAdmin } = useTranslation('admin');
   const helpArticles = useHelpArticles();
   const visibleItems = React.useMemo(
     () =>
@@ -358,6 +371,45 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
         }
       }
 
+      if (
+        lowTerm.length > 0 &&
+        seasonalCtx.onSeasonalThemeChange &&
+        (hasPermission?.('settings:update') || hasPermission?.('settings:manage'))
+      ) {
+        const seasonIcons: Record<SeasonalTheme, React.ReactNode> = {
+          normal: <PaletteOutlinedIcon sx={{ fontSize: 16 }} />,
+          christmas: <AcUnitIcon sx={{ fontSize: 16 }} />,
+          hari_raya: <NightsStayIcon sx={{ fontSize: 16 }} />,
+          chinese_new_year: <CelebrationIcon sx={{ fontSize: 16 }} />,
+          deepavali: <AutoAwesomeIcon sx={{ fontSize: 16 }} />,
+        };
+        const seasonKeywords: Record<SeasonalTheme, string[]> = {
+          normal: ['season', 'theme', 'normal', 'classic', 'default'],
+          christmas: ['season', 'theme', 'festive', 'snow', 'christmas', 'xmas'],
+          hari_raya: ['season', 'theme', 'festive', 'raya', 'aidilfitri', 'hari'],
+          chinese_new_year: ['season', 'theme', 'festive', 'cny', 'chinese', 'lunar'],
+          deepavali: ['season', 'theme', 'festive', 'deepavali', 'diwali'],
+        };
+        const switchSeasonal = seasonalCtx.onSeasonalThemeChange;
+        for (const seasonId of SEASONAL_THEMES) {
+          const def = SEASONAL_THEME_REGISTRY[seasonId];
+          const seasonLabel = tAdmin(def.labelKey);
+          const actionTitle = tNav('palette.switchSeason', { season: seasonLabel });
+          const actionSubtitle = tNav('palette.seasonHint');
+          if (matchesAction(actionTitle, actionSubtitle, seasonKeywords[seasonId])) {
+            actionItems.push({
+              key: `act-season-${seasonId}`,
+              title: actionTitle,
+              subtitle: actionSubtitle,
+              icon: seasonIcons[seasonId],
+              action: () => {
+                void switchSeasonal(seasonId);
+              },
+            });
+          }
+        }
+      }
+
       if (actionItems.length > 0) {
         out.push({
           key: 'actions',
@@ -419,7 +471,7 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
     }
 
     return out;
-  }, [term, lowTerm, slash, scope, visibleRecents, serverGroups, visibleItems, dot, serverGroupIcon, renderNavIcon, isGuest, navLabelFor, helpArticles, themeCtx, tNav, tOr]);
+  }, [term, lowTerm, slash, scope, visibleRecents, serverGroups, visibleItems, dot, serverGroupIcon, renderNavIcon, isGuest, navLabelFor, helpArticles, themeCtx, seasonalCtx, hasPermission, tNav, tAdmin, tOr]);
 
   const flatItems = React.useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const safeActiveIndex = flatItems.length === 0 ? 0 : Math.min(activeIndex, flatItems.length - 1);

@@ -84,14 +84,29 @@ async fn access_snapshot(
 /// never cached (the answer is per-visitor).
 async fn session_hint(
     State(pool): State<DbPool>,
+    Extension(limiters): Extension<RateLimiters>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     jar: CookieJar,
-) -> impl axum::response::IntoResponse {
-    let token = jar.get(REFRESH_COOKIE).map(|c| c.value().to_string());
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    crate::core::middleware::validate_request_origin(&headers)?;
+    let ip = extract_client_ip(&headers, peer_addr);
+    let (allowed, retry_after) = limiters.refresh.check_with_retry(ip).await;
+    if !allowed {
+        return Err(ApiError::TooManyRequestsRetryAfter(
+            format!("Too many requests. Please try again in {retry_after} seconds."),
+            retry_after,
+        ));
+    }
+    let token = jar
+        .get(REFRESH_COOKIE)
+        .map(|c| c.value().to_string())
+        .filter(|t| t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()));
     let hint = super::service::session_hint(&pool, token.as_deref()).await;
-    (
+    Ok((
         [(axum::http::header::CACHE_CONTROL, "no-store, private")],
         Json(hint),
-    )
+    ))
 }
 
 async fn login(

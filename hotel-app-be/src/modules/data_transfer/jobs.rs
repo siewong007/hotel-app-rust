@@ -195,13 +195,56 @@ pub async fn stage_backup_upload(body: Body) -> Result<UploadResponse, StageUplo
     stage_backup_upload_to(body, &dir, MAX_UPLOAD_BYTES).await
 }
 
+const MAX_STAGED_UPLOADS_PER_USER: usize = 3;
+const MAX_TOTAL_STAGED_BYTES: u64 = 1024 * 1024 * 1024;
+
+fn total_staged_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let name = name.to_str()?;
+            if name.starts_with("upload-") && (name.ends_with(".json") || name.ends_with(".part")) {
+                entry.metadata().ok().map(|meta| meta.len())
+            } else {
+                None
+            }
+        })
+        .sum()
+}
+
 /// Stage an HTTP upload and bind its UUID to `owner_user_id` so other staff
 /// users cannot preview, execute, or discard another operator's staged file.
 pub async fn stage_backup_upload_for_user(
     owner_user_id: i64,
     body: Body,
 ) -> Result<UploadResponse, StageUploadError> {
-    let response = stage_backup_upload(body).await?;
+    let dir = staged_upload_dir();
+    sweep_staged_uploads(&dir);
+    {
+        let mut owners = lock_upload_owners();
+        owners.retain(|id, _| staged_upload_path(*id).exists());
+        let user_count = owners
+            .values()
+            .filter(|&&owner| owner == owner_user_id)
+            .count();
+        if user_count >= MAX_STAGED_UPLOADS_PER_USER {
+            return Err(StageUploadError::BadRequest(
+                "Too many pending backup uploads. Please discard or finish existing uploads before staging another."
+                    .to_string(),
+            ));
+        }
+    }
+    if total_staged_bytes(&dir) >= MAX_TOTAL_STAGED_BYTES {
+        return Err(StageUploadError::BadRequest(
+            "Backup upload staging capacity is full. Please try again after existing uploads are processed or cleared."
+                .to_string(),
+        ));
+    }
+    let response = stage_backup_upload_to(body, &dir, MAX_UPLOAD_BYTES).await?;
     record_upload_owner(response.upload_id, owner_user_id);
     Ok(response)
 }

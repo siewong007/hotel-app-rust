@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { getAccessToken } from '../auth/tokenStore';
 import { apiUrl } from '../desktop/runtimeApi';
 import { invalidateDomain, type ApiDomain } from '../api/queryInvalidation';
+import { applyPublicHotelSettings } from '../features/user/hooks/useSettingsQueries';
 
 const RECONNECT_BASE_MS = 3_000;
 const RECONNECT_MAX_MS = 30_000;
@@ -19,6 +20,7 @@ const KNOWN_DOMAINS = new Set<ApiDomain>([
   'support',
   'ekyc',
   'maintenance',
+  'settings',
 ]);
 
 /**
@@ -59,7 +61,11 @@ export function useDataChangeSocket(enabled: boolean): void {
           };
           if (event.event_type !== 'data_changed') return;
           if (event.domain && KNOWN_DOMAINS.has(event.domain as ApiDomain)) {
-            invalidateDomain(queryClient, event.domain as ApiDomain);
+            const domain = event.domain as ApiDomain;
+            invalidateDomain(queryClient, domain);
+            if (domain === 'settings') {
+              void applyPublicHotelSettings();
+            }
           }
         } catch {
           // Ignore malformed or newer server events.

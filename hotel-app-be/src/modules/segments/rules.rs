@@ -50,6 +50,20 @@ struct RawCondition {
     value: Option<JsonValue>,
 }
 
+/// Returns `true` when segment rules query sensitive DOB-derived fields
+/// (`age_years`), which must remain gated behind `guests:reveal`.
+pub fn rules_use_sensitive_pii(value: &JsonValue) -> bool {
+    let Ok(raw) = serde_json::from_value::<RawRules>(value.clone()) else {
+        return false;
+    };
+    raw.groups.iter().any(|group| {
+        group
+            .conditions
+            .iter()
+            .any(|condition| condition.field.trim() == "age_years")
+    })
+}
+
 const MAX_GROUPS: usize = 10;
 const MAX_CONDITIONS_PER_GROUP: usize = 20;
 const MAX_TOTAL_CONDITIONS: usize = 50;

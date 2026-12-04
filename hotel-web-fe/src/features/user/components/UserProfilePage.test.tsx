@@ -209,6 +209,36 @@ describe('UserProfilePage', () => {
     );
   });
 
+  it('requires step-up confirmation when a guest configures an email for the first time', async () => {
+    mocks.profile = {
+      data: { ...profile, user_type: 'guest', email: '', email_configured: false },
+      isPending: false,
+      isError: false,
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Profile' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), {
+      target: { value: 'guest@hotel.test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(mocks.updateProfileMutateAsync).not.toHaveBeenCalled();
+    expect(await screen.findByText('Confirm it is you')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Your password'), { target: { value: 'Secret123!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    await waitFor(() =>
+      expect(mocks.updateProfileMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: 'guest@hotel.test',
+          current_password: 'Secret123!',
+          totp_code: undefined,
+        }),
+      ),
+    );
+  });
+
   it('requires step-up confirmation before deleting a passkey', async () => {
     mocks.passkeys = {
       data: [{ id: 'pk-1', credential_id: 'cred-1', device_name: 'Desk Key', created_at: '2026-01-01T00:00:00Z' }],

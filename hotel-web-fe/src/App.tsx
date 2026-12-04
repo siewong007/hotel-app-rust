@@ -15,17 +15,24 @@ import { DesktopServiceGate } from './desktop/DesktopServiceGate';
 import { storage } from './utils/storage';
 import { ApiNotificationHost } from './components/common/ApiNotificationHost';
 import { RealtimeInvalidator } from './components/common/RealtimeInvalidator';
+import { SeasonalAmbientOverlay } from './components/common/SeasonalAmbientOverlay';
 import { ConfirmProvider } from './components/common/ConfirmProvider';
 import { I18nProvider } from './i18n';
 import { router } from './router/router';
 import { ThemeModeContext } from './router/ThemeModeContext';
+import { SeasonalThemeContext } from './router/SeasonalThemeContext';
 import { GlassBlurContext } from './router/GlassBlurContext';
+import { useSeasonalThemeState } from './hooks/useSeasonalThemeState';
 
-function App() {
+function AppShell() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(() =>
     normalizeThemeMode(storage.getItem<string>('themeMode'))
   );
-  const activeTheme = useMemo(() => createAppTheme(themeMode), [themeMode]);
+  const seasonalContextValue = useSeasonalThemeState({ enableAdminMutation: true });
+  const activeTheme = useMemo(
+    () => createAppTheme(themeMode, seasonalContextValue.seasonalTheme),
+    [themeMode, seasonalContextValue.seasonalTheme]
+  );
   const handleThemeModeChange = (mode: ThemeMode) => {
     setThemeMode(mode);
     storage.setItem('themeMode', mode);
@@ -52,25 +59,34 @@ function App() {
   );
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <I18nProvider>
-        <ThemeProvider theme={activeTheme}>
-          <CssBaseline />
-          <DesktopServiceGate>
-            <AuthProvider>
-              <RealtimeInvalidator />
-              <ApiNotificationHost />
-              <ThemeModeContext.Provider value={themeModeContextValue}>
+    <I18nProvider>
+      <ThemeProvider theme={activeTheme}>
+        <CssBaseline />
+        <DesktopServiceGate>
+          <AuthProvider>
+            <RealtimeInvalidator />
+            <ApiNotificationHost />
+            <ThemeModeContext.Provider value={themeModeContextValue}>
+              <SeasonalThemeContext.Provider value={seasonalContextValue}>
                 <GlassBlurContext.Provider value={glassBlurContextValue}>
                   <ConfirmProvider>
+                    <SeasonalAmbientOverlay />
                     <RouterProvider router={router} />
                   </ConfirmProvider>
                 </GlassBlurContext.Provider>
-              </ThemeModeContext.Provider>
-            </AuthProvider>
-          </DesktopServiceGate>
-        </ThemeProvider>
-      </I18nProvider>
+              </SeasonalThemeContext.Provider>
+            </ThemeModeContext.Provider>
+          </AuthProvider>
+        </DesktopServiceGate>
+      </ThemeProvider>
+    </I18nProvider>
+  );
+}
+
+function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AppShell />
     </QueryClientProvider>
   );
 }

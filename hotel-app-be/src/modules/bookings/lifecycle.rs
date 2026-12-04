@@ -3145,7 +3145,7 @@ pub async fn void_booking_tx(
             cancelled_at = CURRENT_TIMESTAMP,
             cancelled_by = $2
         WHERE id = $1
-          AND status != 'voided'
+          AND status NOT IN ('voided', 'comp_void')
     "#;
 
     let result = sqlx::query(update_booking_query)
@@ -3436,6 +3436,9 @@ pub async fn restore_complimentary_credits_tx(
     tx: &mut DbTransaction<'_>,
     booking: &Booking,
 ) -> Result<i32, ApiError> {
+    if matches!(booking.status.as_str(), "checked_out" | "comp_void") {
+        return Ok(0);
+    }
     let mut nights_credited = 0;
     if booking.is_complimentary == Some(true) {
         let is_ad_hoc_waiver: bool = sqlx::query_scalar(

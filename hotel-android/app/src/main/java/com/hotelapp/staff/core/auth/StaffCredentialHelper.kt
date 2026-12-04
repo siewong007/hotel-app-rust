@@ -149,7 +149,7 @@ class StaffCredentialHelper(context: Context) {
                 put("challenge", challengeUrl)
                 put("rpId", cleanRpId)
                 put("timeout", 60_000)
-                put("userVerification", "preferred")
+                put("userVerification", "required")
                 put(
                     "allowCredentials",
                     JsonArray(

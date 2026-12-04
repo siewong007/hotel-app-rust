@@ -5,7 +5,7 @@ import { createAppTheme, cssVarDeclarations, lightTokens } from '../../theme';
 
 // Module-level: the island's theme and var map are immutable, so building
 // them once avoids re-creating a full MUI theme per preview render.
-const PAPER_THEME = createAppTheme('light');
+const PAPER_THEME = createAppTheme('light', 'normal');
 const PAPER_VARS = cssVarDeclarations(lightTokens) as CSSProperties;
 
 interface PaperIslandProps extends BoxProps {
@@ -27,7 +27,7 @@ export function PaperIsland({ children, style, ...boxProps }: PaperIslandProps) 
     <ThemeProvider theme={PAPER_THEME}>
       {/* Caller styles merge over the var map — a `style` prop must augment
           the island, never replace the republished --hotel-* vars. */}
-      <Box style={{ ...PAPER_VARS, ...style }} {...boxProps}>{children}</Box>
+      <Box data-paper-island="true" style={{ ...PAPER_VARS, ...style }} {...boxProps}>{children}</Box>
     </ThemeProvider>
   );
 }

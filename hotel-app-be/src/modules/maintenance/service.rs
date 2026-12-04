@@ -136,6 +136,57 @@ pub async fn get_ticket(pool: &DbPool, ticket_id: i64) -> Result<MaintenanceTick
         .ok_or_else(|| ApiError::NotFound("Maintenance ticket not found".to_string()))
 }
 
+fn validate_ticket_images(
+    images: Option<serde_json::Value>,
+) -> Result<Option<serde_json::Value>, ApiError> {
+    let Some(value) = images else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(Some(value));
+    }
+    let items = value.as_array().ok_or_else(|| {
+        ApiError::BadRequest("Ticket images must be an array of image URLs".to_string())
+    })?;
+    if items.len() > 20 {
+        return Err(ApiError::BadRequest(
+            "A maintenance ticket may reference at most 20 images".to_string(),
+        ));
+    }
+    let mut normalized = Vec::with_capacity(items.len());
+    for item in items {
+        let raw = item.as_str().ok_or_else(|| {
+            ApiError::BadRequest("Each ticket image must be a URL string".to_string())
+        })?;
+        let trimmed = raw.trim();
+        if trimmed.is_empty()
+            || trimmed.len() > 512
+            || trimmed.chars().any(char::is_control)
+            || trimmed.contains('\\')
+        {
+            return Err(ApiError::BadRequest(
+                "Ticket image URL contains invalid characters or length".to_string(),
+            ));
+        }
+        let is_valid_upload =
+            trimmed.starts_with("/uploads/") && !trimmed.split('/').any(|seg| seg == "..");
+        let is_valid_https = reqwest::Url::parse(trimmed).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.host_str().is_some_and(|h| !h.is_empty())
+                && url.username().is_empty()
+                && url.password().is_none()
+        });
+        if !is_valid_upload && !is_valid_https {
+            return Err(ApiError::BadRequest(
+                "Ticket images must use /uploads/ paths or HTTPS URLs without credentials"
+                    .to_string(),
+            ));
+        }
+        normalized.push(serde_json::Value::String(trimmed.to_string()));
+    }
+    Ok(Some(serde_json::Value::Array(normalized)))
+}
+
 pub async fn create_ticket(
     pool: &DbPool,
     user_id: i64,
@@ -151,6 +202,7 @@ pub async fn create_ticket(
     validate_category(&category)?;
     let priority = input.priority.unwrap_or_else(|| "medium".to_string());
     validate_priority(&priority)?;
+    let images = validate_ticket_images(input.images)?;
 
     let title = Sanitizer::sanitize_text(&input.title).trim().to_string();
     if title.is_empty() {
@@ -184,7 +236,7 @@ pub async fn create_ticket(
             estimated_cost: input.estimated_cost,
             estimated_hours: input.estimated_hours,
             scheduled_date: input.scheduled_date,
-            images: input.images,
+            images,
         },
     )
     .await?;
@@ -274,6 +326,7 @@ pub async fn update_ticket(
     };
     let description = sanitize_optional_notes(input.description);
     let resolution_notes = sanitize_optional_notes(input.resolution_notes);
+    let images = validate_ticket_images(input.images)?;
 
     let patch = MaintenanceTicketPatch {
         title,
@@ -288,7 +341,7 @@ pub async fn update_ticket(
         actual_hours: input.actual_hours,
         scheduled_date: input.scheduled_date,
         resolution_notes,
-        images: input.images,
+        images,
         clear_assignee: input.clear_assignee.unwrap_or(false),
     };
 

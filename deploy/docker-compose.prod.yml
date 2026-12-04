@@ -64,6 +64,8 @@ services:
       - -c
       - log_min_duration_statement=500ms
       - -c
+      - log_parameter_max_length=0
+      - -c
       - log_temp_files=0
       # Bound a leaked transaction so it cannot pin locks and block autovacuum forever.
       # 5 minutes, not 60s: the data-transfer export path is deliberately allowed a

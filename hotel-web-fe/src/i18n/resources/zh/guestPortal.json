@@ -1052,6 +1052,8 @@
     "saveFailed": "暂时无法保存您的邮件偏好。",
     "savedDisabled": "{{topic}}邮件已关闭。",
     "savedEnabled": "{{topic}}邮件已开启。",
+    "seasonalEffects": "节日动画效果",
+    "seasonalEffectsHint": "在此设备上显示柔和的节日氛围效果（如飘雪或灯影）。",
     "subtitle": "您只会收到所选主题的邮件。所有可选通讯都需要您主动订阅。",
     "themeDark": "深色",
     "themeLight": "浅色",

@@ -287,7 +287,8 @@ const PaymentApprovalsPage: React.FC = () => {
     const url = URL.createObjectURL(receiptPreview.file);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `payment-receipt-${receiptPreview.bookingNumber}.${extension}`;
+    const safeBookingNumber = receiptPreview.bookingNumber.replace(/[^a-zA-Z0-9_-]/g, '_');
+    link.download = `payment-receipt-${safeBookingNumber}.${extension}`;
     document.body.appendChild(link);
     link.click();
     link.remove();

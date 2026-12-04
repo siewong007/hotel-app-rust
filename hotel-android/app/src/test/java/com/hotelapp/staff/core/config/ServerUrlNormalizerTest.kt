@@ -46,4 +46,19 @@ class ServerUrlNormalizerTest {
             ServerUrlNormalizer.normalize("http://10.0.2.2:3030/health", allowCleartext = true).getOrThrow(),
         )
     }
+
+    @Test
+    fun `rejects private IP literals and localhost in release mode`() {
+        for (unsafe in listOf(
+            "https://127.0.0.1",
+            "https://10.0.2.2:3030",
+            "https://192.168.1.10",
+            "https://172.16.0.5",
+            "https://169.254.169.254",
+            "https://localhost",
+            "https://[::1]",
+        )) {
+            assertTrue("expected rejection for $unsafe", ServerUrlNormalizer.normalize(unsafe, allowCleartext = false).isFailure)
+        }
+    }
 }

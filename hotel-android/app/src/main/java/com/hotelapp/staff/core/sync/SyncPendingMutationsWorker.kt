@@ -22,6 +22,11 @@ class SyncPendingMutationsWorker(
         val app = applicationContext as? HotelStaffApp ?: return Result.failure()
         val container = app.container
         container.serverConfigStore.loadInitial()
+        if (container.serverConfigStore.config.value.biometricLockEnabled &&
+            !container.hasUnlockedInProcess.value
+        ) {
+            return retryOrFail()
+        }
         if (container.sessionManager.authState.value is AuthState.Checking) {
             container.authRepository.restoreSession()
         }

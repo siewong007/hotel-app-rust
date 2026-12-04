@@ -166,6 +166,10 @@ export const RootLayout: React.FC = () => {
     );
   }
 
+  if (user?.user_type === 'guest' && pathname !== '/profile') {
+    return <CrossAppRedirect to="/guest-portal" />;
+  }
+
   return (
     <Box
       sx={{ display: 'flex', minHeight: '100vh', backgroundColor: 'background.default' }}

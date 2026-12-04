@@ -12,6 +12,7 @@ type StorageKey =
   | 'routePolicies'
   | 'themeMode'
   | 'guestThemeMode'
+  | 'seasonalEffectsEnabled'
   | 'glassBlur'
   | 'locale'
   | 'cmdRecents'

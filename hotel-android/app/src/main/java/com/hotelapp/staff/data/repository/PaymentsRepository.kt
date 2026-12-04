@@ -16,6 +16,31 @@ import com.hotelapp.staff.data.dto.RejectPaymentRequestDto
 import com.hotelapp.staff.data.dto.RequestPaymentReceiptRequestDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+
+private const val MAX_RECEIPT_BYTES = 20 * 1024 * 1024
+
+private fun okhttp3.ResponseBody.readBoundedBytes(maxBytes: Int = MAX_RECEIPT_BYTES): ByteArray {
+    val len = contentLength()
+    if (len > maxBytes) {
+        error("File exceeds maximum allowed size of ${maxBytes / (1024 * 1024)} MB.")
+    }
+    byteStream().use { input ->
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        val out = ByteArrayOutputStream()
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                error("File exceeds maximum allowed size of ${maxBytes / (1024 * 1024)} MB.")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+}
 
 interface PaymentsRepository {
     suspend fun bookingPayments(bookingId: Long): Result<List<BookingPaymentRecordDto>>
@@ -74,7 +99,7 @@ class DefaultPaymentsRepository(
             withContext(Dispatchers.IO) {
                 api.downloadReceipt(paymentId).use { body ->
                     val contentType = body.contentType()?.toString() ?: "application/octet-stream"
-                    PaymentReceiptFile(bytes = body.bytes(), contentType = contentType)
+                    PaymentReceiptFile(bytes = body.readBoundedBytes(), contentType = contentType)
                 }
             }
         }

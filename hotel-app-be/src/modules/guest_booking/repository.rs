@@ -923,7 +923,14 @@ impl GuestBookingRepository {
             total_amount,
             allocations,
         } = values;
-        let updated = sqlx::query("UPDATE vouchers SET status = 'redeemed', redeemed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND guest_id = $2 AND status = 'available'")
+        let updated = sqlx::query(
+            "UPDATE vouchers v \
+             SET status = 'redeemed', redeemed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP \
+             FROM promotions p \
+             WHERE v.id = $1 AND v.guest_id = $2 AND v.status = 'available' \
+               AND (v.expires_at IS NULL OR v.expires_at > CURRENT_TIMESTAMP) \
+               AND p.id = v.promotion_id AND p.status = 'published'",
+        )
         .bind(voucher.voucher_id)
         .bind(guest_id)
         .execute(&mut **tx)
@@ -1146,6 +1153,40 @@ impl GuestBookingRepository {
                 Err(ApiError::from(error))
             }
         }
+    }
+
+    pub async fn ensure_unpaid_hold_cap_tx(
+        tx: &mut DbTransaction<'_>,
+        guest_id: i64,
+        adding_rooms: i64,
+    ) -> Result<(), ApiError> {
+        const MAX_ACTIVE_UNPAID_HOLDS_PER_GUEST: i64 = 5;
+        if adding_rooms <= 0 {
+            return Ok(());
+        }
+        sqlx::query("SELECT id FROM guests WHERE id = $1 FOR UPDATE")
+            .bind(guest_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(ApiError::from)?;
+        let active_holds: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM bookings \
+             WHERE guest_id = $1 \
+               AND created_by IS NULL \
+               AND status IN ('pending', 'pending_payment') \
+               AND COALESCE(payment_status::text, 'unpaid') IN ('unpaid', 'unpaid_deposit') \
+               AND (pre_checkin_token_expires_at IS NULL OR pre_checkin_token_expires_at > CURRENT_TIMESTAMP)",
+        )
+        .bind(guest_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(ApiError::from)?;
+        if active_holds + adding_rooms > MAX_ACTIVE_UNPAID_HOLDS_PER_GUEST {
+            return Err(ApiError::TooManyRequests(
+                "You have too many unpaid reservation holds. Please complete payment or cancel an existing hold first.".to_string(),
+            ));
+        }
+        Ok(())
     }
 
     /// Attach a booking-scoped access token so an anonymous booker can pay and

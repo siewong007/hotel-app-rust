@@ -12,6 +12,7 @@ import { selectLang, type LangCode } from './content/lang';
 import { applyCopy } from './applyCopy';
 import { watchPlayFit } from './ui/headerFit';
 import { atmosphere, MODES, type Mode } from './atmosphere';
+import { seasonController, SEASONS, type Season } from './atmosphere/season';
 
 // The page's copy in the visitor's language before anything else runs (the
 // English static HTML stays the no-JS and crawler baseline; applyCopy.ts).
@@ -29,8 +30,13 @@ watchPlayFit();
 
 // Sibu's weather in the top bar, with the atmosphere selector (ui/WeatherChip.ts).
 // A shared ?atmo=night link shows that atmosphere for this visit only.
-const atmo = new URLSearchParams(location.search).get('atmo');
+const searchParams = new URLSearchParams(location.search);
+const atmo = searchParams.get('atmo');
 if (atmo && (MODES as readonly string[]).includes(atmo)) atmosphere.setMode(atmo as Mode, false);
+const seasonParam = searchParams.get('season');
+if (seasonParam && (SEASONS as readonly string[]).includes(seasonParam)) {
+  seasonController.setSeason(seasonParam as Season, false);
+}
 
 let started = false;
 const start = () => {
@@ -41,10 +47,14 @@ const start = () => {
   // first script and mounted before it, its code, DOM work and the bar's
   // re-fit were charged to the logo's paint (Lighthouse mobile LCP 2.4 →
   // 2.7 s, 2026-10-14)
-  Promise.all([copied, import('./ui/WeatherChip')])
-    .then(([, { mountWeatherChip }]) => mountWeatherChip(atmosphere))
+  Promise.all([copied, import('./ui/WeatherChip'), import('./ui/SeasonalGarland')])
+    .then(([, { mountWeatherChip }, { mountSeasonalGarland }]) => {
+      mountWeatherChip(atmosphere, undefined, seasonController);
+      mountSeasonalGarland(seasonController);
+    })
     .catch((err: unknown) => console.error(err)); // no chip: the page is whole without it
   atmosphere.start();
+  seasonController.start();
   copied.then(() => import('./film')).catch((err: unknown) => {
     // no film (offline mid-load, a blocked chunk): the poster and the page's
     // own sections stay, and the preloader steps aside

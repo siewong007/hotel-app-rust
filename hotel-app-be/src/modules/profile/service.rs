@@ -89,6 +89,14 @@ pub async fn update_user_profile_with_context(
                     "Your email is already configured and cannot be changed here".to_string(),
                 ));
             }
+            crate::modules::auth::service::ensure_step_up(
+                pool,
+                user_id,
+                current_password.as_deref(),
+                totp_code.as_deref(),
+            )
+            .await?;
+
             if UserRepository::email_exists_for_other_user(pool, user_id, &email).await? {
                 return Err(ApiError::Conflict(
                     "An account with this email already exists".to_string(),
@@ -101,6 +109,22 @@ pub async fn update_user_profile_with_context(
                     "Email has already been configured".to_string(),
                 ));
             }
+            if let Err(err) =
+                AuthService::revoke_other_user_tokens(pool, user_id, current_session_id).await
+            {
+                return Err(ApiError::Database(err.to_string()));
+            }
+            let _ = AuditLog::log_event(
+                pool,
+                AuditEvent {
+                    user_id: Some(user_id),
+                    action: "guest_profile_email_configured",
+                    resource_type: "user",
+                    resource_id: Some(user_id),
+                    ..Default::default()
+                },
+            )
+            .await;
             // The address is now on the account and unverified, so `login` will
             // refuse it until the guest clicks the link. Sending that link is
             // not optional decoration: without it, configuring an email locks

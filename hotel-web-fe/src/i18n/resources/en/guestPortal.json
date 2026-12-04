@@ -1052,6 +1052,8 @@
     "saveFailed": "We could not save your email preferences.",
     "savedDisabled": "{{topic}} emails disabled.",
     "savedEnabled": "{{topic}} emails enabled.",
+    "seasonalEffects": "Festive animations",
+    "seasonalEffectsHint": "Show subtle seasonal effects (such as snowfall or lantern glow) on this device.",
     "subtitle": "You only receive the email topics you choose. All optional communications require your opt-in.",
     "themeDark": "Dark",
     "themeLight": "Light",

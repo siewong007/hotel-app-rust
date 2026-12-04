@@ -68,4 +68,56 @@ describe('AppearanceCard', () => {
 
     expect(onGlassBlurChange).toHaveBeenCalledWith(4);
   });
+
+  it('renders all 5 seasonal themes and hot-swaps when admin clicks a season', () => {
+    const onSeasonalThemeChange = vi.fn();
+    const onEffectsEnabledChange = vi.fn();
+    render(
+      <AppearanceCard
+        themeMode="dark"
+        onThemeModeChange={vi.fn()}
+        glassBlur={10}
+        onGlassBlurChange={vi.fn()}
+        seasonalTheme="normal"
+        onSeasonalThemeChange={onSeasonalThemeChange}
+        canManageSeason
+        effectsEnabled
+        onEffectsEnabledChange={onEffectsEnabledChange}
+      />,
+    );
+
+    const normalBtn = screen.getByRole('button', { name: /Normal \(Classic\)/i });
+    const christmasBtn = screen.getByRole('button', { name: /Christmas/i });
+    expect(normalBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(christmasBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: /Hari Raya Aidilfitri/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Chinese New Year/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Deepavali/i })).toBeTruthy();
+
+    fireEvent.click(christmasBtn);
+    expect(onSeasonalThemeChange).toHaveBeenCalledWith('christmas');
+
+    fireEvent.click(screen.getByRole('switch', { name: /Festive animations/i }));
+    expect(onEffectsEnabledChange).toHaveBeenCalledWith(false);
+  });
+
+  it('disables seasonal switching when canManageSeason is false', () => {
+    const onSeasonalThemeChange = vi.fn();
+    render(
+      <AppearanceCard
+        themeMode="dark"
+        onThemeModeChange={vi.fn()}
+        glassBlur={10}
+        onGlassBlurChange={vi.fn()}
+        seasonalTheme="christmas"
+        onSeasonalThemeChange={onSeasonalThemeChange}
+        canManageSeason={false}
+      />,
+    );
+
+    const rayaBtn = screen.getByRole('button', { name: /Hari Raya Aidilfitri/i });
+    expect((rayaBtn as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(rayaBtn);
+    expect(onSeasonalThemeChange).not.toHaveBeenCalled();
+  });
 });

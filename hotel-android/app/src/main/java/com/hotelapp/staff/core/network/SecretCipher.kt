@@ -41,6 +41,7 @@ class AndroidKeystoreCipher(
     override fun decrypt(cipherText: ByteArray): ByteArray {
         if (cipherText.size < 2) error("Corrupt encrypted payload")
         val ivLen = cipherText[0].toInt() and 0xFF
+        if (ivLen != 12) error("Invalid IV length")
         if (cipherText.size <= 1 + ivLen) error("Truncated encrypted payload")
         val iv = cipherText.copyOfRange(1, 1 + ivLen)
         val encrypted = cipherText.copyOfRange(1 + ivLen, cipherText.size)
@@ -64,8 +65,7 @@ class AndroidKeystoreCipher(
     private fun isPermanentKeyCorruption(ex: Throwable): Boolean =
         ex is KeyPermanentlyInvalidatedException ||
             ex is UnrecoverableKeyException ||
-            ex is InvalidKeyException ||
-            ex is InvalidAlgorithmParameterException
+            ex is InvalidKeyException
 
     private fun encryptWithKey(plain: ByteArray, key: SecretKey): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)

@@ -9,7 +9,7 @@ import { UsersService } from '../api/users.service';
 import { storage } from '../utils/storage';
 import { replaceDocumentLocation } from '../utils/documentLocation';
 import { disableGoogleAutoSelect } from '../features/auth/components/GoogleSignInButton';
-import { setAccessToken, clearAccessToken } from './tokenStore';
+import { setAccessToken, clearAccessToken, getAccessToken, subscribeTokenRefresh } from './tokenStore';
 import { clearPortalToken } from '../features/guest-portal/api/portalTokenStore';
 import { clearBookingAccessToken } from '../features/guest-portal/api/bookingAccessTokenStore';
 import { clearNotificationHistory } from '../utils/notificationStore';
@@ -376,20 +376,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   }, [clearStoredAuth, queryClient, resetAuthState]);
 
   useEffect(() => {
-    const handleTokensRefreshed = (event: Event) => {
-      const detail = (event as CustomEvent<{ accessToken?: string }>).detail;
-      if (!detail?.accessToken) {
+    return subscribeTokenRefresh(() => {
+      const nextToken = getAccessToken();
+      if (!nextToken) {
         return;
       }
 
       setAuthState(prev => ({
         ...prev,
-        accessToken: detail.accessToken || prev.accessToken,
+        accessToken: nextToken || prev.accessToken,
       }));
-    };
-
-    window.addEventListener('auth:tokens-refreshed', handleTokensRefreshed);
-    return () => window.removeEventListener('auth:tokens-refreshed', handleTokensRefreshed);
+    });
   }, []);
 
   const register = useCallback(async (data: { username: string; email?: string; password: string; first_name: string; last_name: string; phone: string; address_line1?: string; consents: ConsentAcceptance[]; marketing_opt_in: boolean }, turnstileToken?: string) => {

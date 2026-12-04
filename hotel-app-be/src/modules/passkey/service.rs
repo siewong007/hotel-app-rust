@@ -209,8 +209,20 @@ pub async fn register_finish(
         .clone()
         .unwrap_or_else(|| format!("Passkey {}", chrono::Utc::now().format("%Y-%m-%d")));
 
-    PasskeyRepository::insert_passkey(
-        pool,
+    let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+        .bind(user.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(ApiError::from)?;
+    let current_count = PasskeyRepository::passkey_count_tx(&mut tx, user.id).await?;
+    if current_count >= 10 {
+        return Err(ApiError::BadRequest(
+            "Maximum of 10 passkeys allowed per user".to_string(),
+        ));
+    }
+    PasskeyRepository::insert_passkey_tx(
+        &mut tx,
         user.id,
         &credential_id_bytes,
         &public_key,
@@ -218,6 +230,7 @@ pub async fn register_finish(
         &device_name,
     )
     .await?;
+    tx.commit().await.map_err(ApiError::from)?;
 
     // Enrollment is the step that turns a stolen session into permanent
     // access, so it must be on the record even though nothing else in this

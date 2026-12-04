@@ -48,7 +48,7 @@ RUN find src -type f -exec touch {} + && \
 FROM debian:bookworm-slim
 
 # Install runtime dependencies
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     libpq5 \
     libssl3 \

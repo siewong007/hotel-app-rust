@@ -46,10 +46,7 @@ pub(crate) async fn ensure_step_up(
     password: Option<&str>,
     totp_code: Option<&str>,
 ) -> Result<(), ApiError> {
-    let stored_hash = AuthRepository::password_hash(pool, user_id)
-        .await
-        .ok()
-        .flatten();
+    let stored_hash = AuthRepository::password_hash(pool, user_id).await?;
     let (enabled, stored) = AuthRepository::two_factor_state(pool, user_id).await?;
     let two_factor_enabled = enabled.unwrap_or(false);
 
@@ -1155,7 +1152,17 @@ pub async fn session_hint(pool: &DbPool, refresh_token: Option<&str>) -> Session
     let Ok(Some(user)) = AuthRepository::find_user_by_id(pool, user_id).await else {
         return SessionHint::signed_out();
     };
-    if !user.is_active {
+    let skip_email_verification = crate::core::config::try_get()
+        .map(|cfg| cfg.skip_email_verification)
+        .unwrap_or(false);
+    let locked_until_active = user
+        .locked_until
+        .is_some_and(|until| until > chrono::Utc::now());
+    if !user.is_active
+        || user.is_locked
+        || locked_until_active
+        || (!user.is_verified && !skip_email_verification)
+    {
         return SessionHint::signed_out();
     }
     let account = match user.user_type {

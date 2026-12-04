@@ -228,11 +228,7 @@ pub struct InviteUserResponse {
 pub struct AcceptInviteInput {
     #[validate(length(min = 32, max = 255, message = "Invalid invite token"))]
     pub token: String,
-    #[validate(length(
-        min = 8,
-        max = 128,
-        message = "Password must be between 8 and 128 characters"
-    ))]
+    #[validate(length(min = 8, max = 72, message = "Password must be between 8 and 72 bytes"))]
     pub password: String,
 }
 
@@ -285,8 +281,8 @@ pub struct PasswordUpdateInput {
     pub current_password: String,
     #[validate(length(
         min = 8,
-        max = 128,
-        message = "New password must be between 8 and 128 characters"
+        max = 72,
+        message = "New password must be between 8 and 72 bytes"
     ))]
     pub new_password: String,
     pub totp_code: Option<String>,
@@ -303,11 +299,7 @@ pub struct UserCreateInput {
     pub username: String,
     #[validate(email(message = "Invalid email format"))]
     pub email: String,
-    #[validate(length(
-        min = 8,
-        max = 128,
-        message = "Password must be between 8 and 128 characters"
-    ))]
+    #[validate(length(min = 8, max = 72, message = "Password must be between 8 and 72 bytes"))]
     pub password: String,
     #[validate(length(max = 100, message = "Full name is too long"))]
     pub full_name: Option<String>,
@@ -332,10 +324,6 @@ pub struct UserUpdateInput {
     #[validate(length(max = 30, message = "Phone number is too long"))]
     pub phone: Option<String>,
     pub is_active: Option<bool>,
-    #[validate(length(
-        min = 8,
-        max = 128,
-        message = "Password must be between 8 and 128 characters"
-    ))]
+    #[validate(length(min = 8, max = 72, message = "Password must be between 8 and 72 bytes"))]
     pub password: Option<String>,
 }

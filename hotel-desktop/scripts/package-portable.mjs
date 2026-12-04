@@ -73,10 +73,24 @@ mkdirSync(outDir, { recursive: true });
 // name (`hotel-app-be` / `hotel-app-be.exe`) next to the desktop executable.
 // Stage the selected triple-suffixed binary under that runtime name before
 // archiving so portable builds launch just like bundled installers.
+const rustArch = { x64: 'x86_64', arm64: 'aarch64' }[arch()] ?? arch();
+const rustOsSuffix = { darwin: 'apple-darwin', linux: 'unknown-linux-gnu', win32: 'pc-windows-msvc' }[platform()] ?? platform();
+const expectedSidecarName = `hotel-app-be-${rustArch}-${rustOsSuffix}${exeSuffix}`;
+const selectedSidecar =
+  sidecars.find((entry) => entry === expectedSidecarName) ??
+  sidecars.find((entry) => entry.startsWith(`hotel-app-be-${rustArch}-`)) ??
+  null;
+if (!selectedSidecar) {
+  console.error(
+    `No host-matching sidecar (${expectedSidecarName}) found in ${sidecarDir}; found: ${sidecars.join(', ')}`,
+  );
+  process.exit(1);
+}
+
 const runtimeSidecarName = `hotel-app-be${exeSuffix}`;
 const stagingDir = mkdtempSync(join(tmpdir(), 'hotel-desktop-portable-'));
 try {
-  const sourceSidecar = join(sidecarDir, sidecars[0]);
+  const sourceSidecar = join(sidecarDir, selectedSidecar);
   const stagedSidecar = join(stagingDir, runtimeSidecarName);
   copyFileSync(sourceSidecar, stagedSidecar);
   if (!isWindows) {

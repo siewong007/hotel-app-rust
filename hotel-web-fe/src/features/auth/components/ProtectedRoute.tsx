@@ -15,7 +15,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   routeId,
   requiresPolicy = false,
 }) => {
-  const { isAuthenticated, isLoading, hasPermission, hasRole, getRoutePolicy } = useAuth();
+  const { user, isAuthenticated, isLoading, hasPermission, hasRole, getRoutePolicy } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -50,7 +50,9 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     return <Navigate to="/403" replace />;
   }
 
-  if (policy && !policyAdmits(policy, { hasPermission, hasRole })) {
+  const isSuperAdminOnRbac =
+    routeId === 'rbac' && Boolean(user?.is_super_admin || hasRole('super_admin'));
+  if (policy && !isSuperAdminOnRbac && !policyAdmits(policy, { hasPermission, hasRole })) {
     return <Navigate to="/403" replace />;
   }
 

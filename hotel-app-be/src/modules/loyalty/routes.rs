@@ -173,17 +173,26 @@ async fn loyalty_socket(
     State(pool): State<DbPool>,
     Extension(hub): Extension<crate::modules::loyalty::hub::LoyaltyHub>,
     limiters: Option<Extension<crate::core::rate_limiter::RateLimiters>>,
+    connect_info: Option<Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
     headers: HeaderMap,
     websocket: axum::extract::WebSocketUpgrade,
 ) -> Result<axum::response::Response, ApiError> {
-    handlers::loyalty_socket_handler(State(pool), Extension(hub), limiters, headers, websocket)
-        .await
+    handlers::loyalty_socket_handler(
+        State(pool),
+        Extension(hub),
+        limiters,
+        connect_info,
+        headers,
+        websocket,
+    )
+    .await
 }
 
 async fn guest_loyalty_socket(
     State(pool): State<DbPool>,
     Extension(hub): Extension<crate::modules::loyalty::hub::LoyaltyHub>,
     limiters: Option<Extension<crate::core::rate_limiter::RateLimiters>>,
+    connect_info: Option<Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
     headers: HeaderMap,
     websocket: axum::extract::WebSocketUpgrade,
 ) -> Result<axum::response::Response, ApiError> {
@@ -191,6 +200,7 @@ async fn guest_loyalty_socket(
         State(pool),
         Extension(hub),
         limiters,
+        connect_info,
         headers,
         websocket,
     )

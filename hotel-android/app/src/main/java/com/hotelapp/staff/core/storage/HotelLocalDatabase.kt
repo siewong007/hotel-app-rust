@@ -154,7 +154,7 @@ class HotelLocalDatabase(
                 put("payload_json", encodePayload(mutation.payloadJson))
                 put("created_at_ms", mutation.createdAtMs)
                 put("attempts", mutation.attempts)
-                put("last_error", mutation.lastError)
+                put("last_error", mutation.lastError?.let { encodePayload(it) })
             }
             writableDatabase.insertWithOnConflict("pending_mutations", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
@@ -189,7 +189,12 @@ class HotelLocalDatabase(
                         payloadJson = decoded,
                         createdAtMs = cursor.getLong(4),
                         attempts = cursor.getInt(5),
-                        lastError = if (cursor.isNull(6)) null else cursor.getString(6),
+                        lastError = if (cursor.isNull(6)) {
+                            null
+                        } else {
+                            val rawErr = cursor.getString(6)
+                            decodePayload(rawErr) ?: rawErr
+                        },
                         serverOrigin = cursor.getString(7),
                         userId = cursor.getLong(8),
                         sessionGeneration = cursor.getLong(9),
@@ -213,7 +218,7 @@ class HotelLocalDatabase(
         withContext(Dispatchers.IO) {
             writableDatabase.execSQL(
                 "UPDATE pending_mutations SET attempts = attempts + 1, last_error = ? WHERE id = ?",
-                arrayOf<Any>(error, id),
+                arrayOf<Any>(encodePayload(error), id),
             )
         }
     }

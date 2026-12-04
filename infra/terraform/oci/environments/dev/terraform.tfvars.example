@@ -15,7 +15,7 @@ ssh_public_keys = [
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIReplaceWithYourPublicKey hotel-dev"
 ]
 ssh_ingress_cidrs = ["203.0.113.10/32"]
-web_ingress_cidrs = ["0.0.0.0/0"]
+web_ingress_cidrs = ["203.0.113.10/32"]
 
 # One free-tier-shaped Ampere A1 Flex VM. Capacity is not guaranteed.
 shape         = "VM.Standard.A1.Flex"

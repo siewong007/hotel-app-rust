@@ -212,20 +212,34 @@ impl TeamRepository {
     /// True when the user currently leads this team and the team is active
     /// (an expired membership or inactive/deleted team does not lead anything).
     pub async fn is_lead(pool: &DbPool, team_id: i64, user_id: i64) -> Result<bool, ApiError> {
-        sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS ( \
-                SELECT 1 FROM team_members tm \
-                JOIN teams t ON t.id = tm.team_id \
-                WHERE tm.team_id = $1 AND tm.user_id = $2 AND tm.is_lead \
-                  AND t.is_active = true AND t.deleted_at IS NULL \
-                  AND (tm.expires_at IS NULL OR tm.expires_at > CURRENT_TIMESTAMP) \
-             )",
+        Ok(Self::lead_expires_at(pool, team_id, user_id)
+            .await?
+            .is_some())
+    }
+
+    /// Returns `None` if `user_id` is not an active lead on an active/non-deleted
+    /// team, or `Some(expires_at)` where `Some(None)` denotes a permanent lead.
+    pub async fn lead_expires_at(
+        pool: &DbPool,
+        team_id: i64,
+        user_id: i64,
+    ) -> Result<Option<Option<chrono::DateTime<chrono::Utc>>>, ApiError> {
+        let row = sqlx::query_as::<_, (Option<chrono::DateTime<chrono::Utc>>,)>(
+            "SELECT tm.expires_at \
+             FROM team_members tm \
+             JOIN teams t ON t.id = tm.team_id \
+             WHERE tm.team_id = $1 AND tm.user_id = $2 AND tm.is_lead \
+               AND t.is_active = true AND t.deleted_at IS NULL \
+               AND (tm.expires_at IS NULL OR tm.expires_at > CURRENT_TIMESTAMP) \
+             LIMIT 1",
         )
         .bind(team_id)
         .bind(user_id)
-        .fetch_one(pool)
+        .fetch_optional(pool)
         .await
-        .map_err(|e| ApiError::Database(e.to_string()))
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+
+        Ok(row.map(|(expires_at,)| expires_at))
     }
 
     pub async fn role_ids(pool: &DbPool, team_id: i64) -> Result<Vec<i64>, ApiError> {

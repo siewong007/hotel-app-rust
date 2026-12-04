@@ -44,8 +44,18 @@ variable "ssh_ingress_cidrs" {
   default     = []
 
   validation {
-    condition     = alltrue([for cidr in var.ssh_ingress_cidrs : cidr != "0.0.0.0/0" && cidr != "::/0"])
-    error_message = "ssh_ingress_cidrs must not allow unrestricted SSH from 0.0.0.0/0 or ::/0."
+    condition = alltrue([
+      for cidr in var.ssh_ingress_cidrs : (
+        cidr != "0.0.0.0/0" && cidr != "::/0" &&
+        can(regex("/", cidr)) &&
+        (
+          can(cidrnetmask(cidr))
+            ? tonumber(split("/", cidr)[1]) >= 24
+            : tonumber(split("/", cidr)[1]) >= 64
+        )
+      )
+    ])
+    error_message = "ssh_ingress_cidrs must restrict SSH to IPv4 /24+ or IPv6 /64+ CIDRs."
   }
 }
 

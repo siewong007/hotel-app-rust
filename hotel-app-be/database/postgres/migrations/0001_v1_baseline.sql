@@ -113,6 +113,7 @@ CREATE TYPE public.usertype AS ENUM (
 
 CREATE FUNCTION public.auto_check_in_reservations(p_date date) RETURNS integer
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     v_count INTEGER;
@@ -160,6 +161,7 @@ COMMENT ON FUNCTION public.auto_check_in_reservations(p_date date) IS 'Auto-chec
 
 CREATE FUNCTION public.calculate_booking_total(p_room_rate numeric, p_nights integer, p_tax_rate numeric DEFAULT 0.10, p_discount numeric DEFAULT 0) RETURNS TABLE(subtotal numeric, tax numeric, total numeric)
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     RETURN QUERY
@@ -177,6 +179,7 @@ $$;
 
 CREATE FUNCTION public.calculate_booking_total_extended(p_room_rate numeric, p_nights integer, p_tax_rate numeric DEFAULT 0.10, p_discount numeric DEFAULT 0, p_tourism_tax_per_night numeric DEFAULT 0, p_is_tourist boolean DEFAULT false, p_extra_bed_charge numeric DEFAULT 0, p_late_checkout_penalty numeric DEFAULT 0) RETURNS TABLE(subtotal numeric, service_tax numeric, tourism_tax numeric, extra_bed_total numeric, penalty_total numeric, total numeric)
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     v_room_subtotal DECIMAL;
@@ -198,6 +201,7 @@ $$;
 
 CREATE FUNCTION public.cleanup_expired_challenges() RETURNS void
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     DELETE FROM passkey_challenges WHERE expires_at < CURRENT_TIMESTAMP;
@@ -211,6 +215,7 @@ $$;
 
 CREATE FUNCTION public.cleanup_expired_sessions() RETURNS void
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     UPDATE user_sessions
@@ -229,7 +234,7 @@ $$;
 
 CREATE FUNCTION public.enforce_booking_tourism_tax() RETURNS trigger
     LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $_$
 DECLARE
     v_is_tourist BOOLEAN := false;
@@ -275,7 +280,7 @@ $_$;
 
 CREATE FUNCTION public.ensure_audit_logs_partition(p_month date) RETURNS void
     LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     SET "TimeZone" TO 'UTC'
     AS $$
 DECLARE
@@ -348,7 +353,7 @@ COMMENT ON FUNCTION public.ensure_audit_logs_partition(p_month date) IS 'Idempot
 
 CREATE FUNCTION public.ensure_audit_logs_truncate_guards() RETURNS integer
     LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     partition_row record;
@@ -400,7 +405,7 @@ COMMENT ON FUNCTION public.ensure_audit_logs_truncate_guards() IS 'Adds the stat
 
 CREATE FUNCTION public.prevent_audit_log_mutation() RETURNS trigger
     LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     -- Escape hatch for fixture cleanup only: integration tests set this GUC
@@ -442,7 +447,7 @@ COMMENT ON FUNCTION public.prevent_audit_log_mutation() IS 'Trigger body that ma
 
 CREATE FUNCTION public.hotel_currency() RETURNS character varying
     LANGUAGE sql STABLE
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
     SELECT COALESCE(
         (SELECT upper(btrim(s.value))
@@ -461,7 +466,7 @@ $$;
 
 CREATE FUNCTION public.fill_booking_currency() RETURNS trigger
     LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     IF NEW.currency IS NULL OR btrim(NEW.currency) = '' THEN
@@ -478,7 +483,7 @@ $$;
 
 CREATE FUNCTION public.fill_currency_from_booking() RETURNS trigger
     LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     IF NEW.currency IS NULL OR btrim(NEW.currency) = '' THEN
@@ -498,7 +503,7 @@ $$;
 
 CREATE FUNCTION public.gen_uuidv7() RETURNS uuid
     LANGUAGE sql
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$SELECT pg_catalog.uuidv7()$$;
 
 
@@ -515,6 +520,7 @@ COMMENT ON FUNCTION public.gen_uuidv7() IS 'Time-ordered native UUIDv7 for the P
 
 CREATE FUNCTION public.generate_folio_number() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     v_id_text TEXT;
@@ -547,6 +553,7 @@ $$;
 
 CREATE FUNCTION public.generate_invoice_number() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     v_prefix TEXT;
@@ -586,6 +593,7 @@ $$;
 
 CREATE FUNCTION public.get_unposted_bookings(p_audit_date date) RETURNS TABLE(booking_id bigint, booking_number character varying, guest_name text, room_number character varying, check_in_date date, check_out_date date, status character varying, total_amount numeric)
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     RETURN QUERY
@@ -624,6 +632,7 @@ $$;
 
 CREATE FUNCTION public.increment_failed_login(user_email character varying) RETURNS void
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     UPDATE users
@@ -647,6 +656,7 @@ $$;
 
 CREATE FUNCTION public.reconcile_room_holds(p_room_id bigint DEFAULT NULL::bigint) RETURNS TABLE(room_id bigint, room_number character varying, old_status character varying, new_status character varying)
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     v_room RECORD;
@@ -740,6 +750,7 @@ COMMENT ON FUNCTION public.reconcile_room_holds(p_room_id bigint) IS 'Recomputes
 
 CREATE FUNCTION public.reset_failed_login(user_email character varying) RETURNS void
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     UPDATE users
@@ -758,6 +769,7 @@ $$;
 
 CREATE FUNCTION public.run_night_audit(p_audit_date date, p_user_id bigint) RETURNS bigint
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     v_audit_run_id BIGINT;
@@ -1075,6 +1087,7 @@ $$;
 
 CREATE FUNCTION public.sync_all_room_statuses(p_user_id bigint DEFAULT NULL::bigint) RETURNS TABLE(room_id bigint, room_number character varying, old_status character varying, new_status character varying)
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     v_room RECORD;
@@ -1137,7 +1150,7 @@ $$;
 
 CREATE FUNCTION public.sync_booking_payment_status() RETURNS trigger
     LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     v_booking_id BIGINT;
@@ -1204,6 +1217,7 @@ COMMENT ON FUNCTION public.sync_booking_payment_status() IS 'Trigger function th
 
 CREATE FUNCTION public.sync_room_status_with_booking() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     v_current_room_status VARCHAR(20);
@@ -1284,6 +1298,7 @@ $$;
 
 CREATE FUNCTION public.update_customer_ledger_timestamp() RETURNS trigger
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     NEW.updated_at = CURRENT_TIMESTAMP;
@@ -1298,6 +1313,7 @@ $$;
 
 CREATE FUNCTION public.update_room_status(p_room_id bigint, p_new_status character varying, p_notes text DEFAULT NULL::text, p_user_id bigint DEFAULT NULL::bigint, p_start_date timestamp with time zone DEFAULT NULL::timestamp with time zone, p_end_date timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS void
     LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     v_old_status VARCHAR(20);
@@ -1339,7 +1355,7 @@ $$;
 
 CREATE FUNCTION public.update_updated_at_column() RETURNS trigger
     LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 BEGIN
     NEW.updated_at = CURRENT_TIMESTAMP;
@@ -1354,7 +1370,7 @@ $$;
 
 CREATE FUNCTION public.validate_booking_occupancy() RETURNS trigger
     LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE v_max_occupancy INTEGER; v_total_guests INTEGER;
 BEGIN
@@ -1374,7 +1390,7 @@ $$;
 
 CREATE FUNCTION public.validate_room_status_transition(p_room_id bigint, p_new_status character varying, p_user_id bigint DEFAULT NULL::bigint) RETURNS boolean
     LANGUAGE plpgsql
-    SET search_path TO 'pg_catalog', 'public'
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
 DECLARE
     v_current_status VARCHAR(20);
@@ -4829,6 +4845,18 @@ ALTER TABLE public.rate_plans ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
+-- Name: refresh_token_history; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.refresh_token_history (
+    token_hash text NOT NULL,
+    session_id uuid NOT NULL,
+    user_id bigint NOT NULL,
+    rotated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
 -- Name: refresh_tokens; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6758,6 +6786,14 @@ ALTER TABLE ONLY public.rate_plans
 
 
 --
+-- Name: refresh_token_history refresh_token_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refresh_token_history
+    ADD CONSTRAINT refresh_token_history_pkey PRIMARY KEY (token_hash);
+
+
+--
 -- Name: refresh_tokens refresh_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8355,6 +8391,13 @@ CREATE INDEX idx_rate_plans_dates ON public.rate_plans USING btree (valid_from, 
 --
 
 CREATE INDEX idx_rate_plans_type ON public.rate_plans USING btree (plan_type);
+
+
+--
+-- Name: idx_refresh_token_history_session_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_refresh_token_history_session_id ON public.refresh_token_history USING btree (session_id);
 
 
 --
@@ -10733,6 +10776,22 @@ ALTER TABLE ONLY public.promotions
 
 ALTER TABLE ONLY public.rate_plans
     ADD CONSTRAINT rate_plans_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: refresh_token_history refresh_token_history_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refresh_token_history
+    ADD CONSTRAINT refresh_token_history_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.refresh_tokens(id) ON DELETE CASCADE;
+
+
+--
+-- Name: refresh_token_history refresh_token_history_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.refresh_token_history
+    ADD CONSTRAINT refresh_token_history_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 
 --

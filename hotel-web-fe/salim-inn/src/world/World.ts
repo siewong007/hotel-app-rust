@@ -18,7 +18,10 @@ import { StreetLights } from './StreetLights';
 import { CornerCanopy } from './CornerCanopy';
 import { WalkRings } from './WalkRings';
 import { Rain } from './Rain';
+import { SeasonalParticles } from './SeasonalParticles';
+import { SeasonalWorldDecor } from './SeasonalWorldDecor';
 import { NO_WEATHER, type Look } from '../atmosphere';
+import { SEASONS, type Season } from '../atmosphere/season';
 import type { Trading } from '../atmosphere/hours';
 import { Lobby } from '../interiors/Lobby';
 import { ReservationCounter } from '../interiors/ReservationCounter';
@@ -83,6 +86,33 @@ function seenAt(spans: [number, number][], p: number): boolean {
   for (let i = 0; i < spans.length; i++) if (p >= spans[i][0] && p <= spans[i][1]) return true;
   return false;
 }
+const SEASONAL_MOOD: Record<Exclude<Season, 'normal'>, { fog: THREE.Color; sky: THREE.Color; ground: THREE.Color; blend: number }> = {
+  christmas: {
+    fog: new THREE.Color(0x162a42),
+    sky: new THREE.Color(0x6da6d4),
+    ground: new THREE.Color(0x28384a),
+    blend: 0.16,
+  },
+  hari_raya: {
+    fog: new THREE.Color(0x0f2a20),
+    sky: new THREE.Color(0x52a882),
+    ground: new THREE.Color(0x3a3220),
+    blend: 0.16,
+  },
+  chinese_new_year: {
+    fog: new THREE.Color(0x2b1216),
+    sky: new THREE.Color(0xd17e58),
+    ground: new THREE.Color(0x4a261e),
+    blend: 0.16,
+  },
+  deepavali: {
+    fog: new THREE.Color(0x211232),
+    sky: new THREE.Color(0xa674cc),
+    ground: new THREE.Color(0x4a3220),
+    blend: 0.16,
+  },
+};
+
 const LOOK_KEYS = Object.keys(NO_WEATHER) as (keyof Look)[];
 /** What the sky's baked reflections depend on (World.rebakeSky). */
 const skySignature = (l: Look) => [l.day, l.night, l.cloud, l.rain, l.storm].map((v) => v.toFixed(2)).join(',');
@@ -189,6 +219,10 @@ export class World {
   private readonly trading: Trading = { hotel: 1, mart: 1, shops: 1 };
   private readonly tradingTarget: Trading = { hotel: 1, mart: 1, shops: 1 };
   rain!: Rain;
+  seasonalParticles!: SeasonalParticles;
+  seasonalDecor!: SeasonalWorldDecor;
+  private activeSeason: Season = 'normal';
+  private seasonEffects = true;
   /** World-y threshold below which the hero's windows are lit. */
   readonly salimLevels = { value: 99 };
 
@@ -267,6 +301,14 @@ export class World {
     const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.rain = new Rain(still ? 0 : tier.name === 'high' ? 6000 : tier.name === 'medium' ? 3500 : 0);
     s.add(this.rain.lines);
+    this.seasonalParticles = new SeasonalParticles(
+      still ? 0 : tier.name === 'high' ? 2400 : tier.name === 'medium' ? 1200 : 0,
+    );
+    s.add(this.seasonalParticles.points);
+    this.seasonalDecor = new SeasonalWorldDecor(
+      still ? 0 : tier.name === 'high' ? 1 : tier.name === 'medium' ? 0.65 : 0,
+    );
+    s.add(this.seasonalDecor.group);
 
     // The interior's frame: built after the first frame (buildInterior), but
     // placed now, last in the scene, so its meshes come after the exterior's
@@ -390,13 +432,15 @@ export class World {
    *  first use. Roots holding lights would count them twice: pass lightless
    *  roots (the exterior's, the interior parts' content groups). */
   private compileRoot(renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.WebGLRenderTarget, root: THREE.Object3D, interiorLights: boolean): Promise<unknown> {
-    const was = this.interior.visible, raining = this.rain.lines.visible;
+    const was = this.interior.visible, raining = this.rain.lines.visible, seasonal = this.seasonalParticles.points.visible;
     renderer.setRenderTarget(target);
     this.interior.visible = interiorLights;
     this.rain.lines.visible = true; // compiled with the rest, though it may never fall
+    this.seasonalParticles.points.visible = true;
     const done = renderer.compileAsync(root, camera, this.scene);
     this.interior.visible = was;
     this.rain.lines.visible = raining;
+    this.seasonalParticles.points.visible = seasonal;
     renderer.setRenderTarget(null);
     return done;
   }
@@ -497,6 +541,8 @@ export class World {
   applyTier(t: Tier): void {
     this.atmosphere.setShadowResolution(t.shadowMap);
     this.rain.enabled = t.name !== 'low';
+    this.seasonalParticles.enabled = t.name !== 'low';
+    this.seasonalDecor.enabled = t.name !== 'low';
     this.trees.setFarVisible(t.farTrees && !this.inside);
     this.trees.setLodScale(t.lodScale);
     this.parking.setLodScale(t.lodScale);
@@ -506,7 +552,7 @@ export class World {
   /** Something on screen moves by itself: the cloud deck drifts, rain falls,
    *  a room type is changing over. No frame is settled then (film.ts). */
   animating(): boolean {
-    return this.atmosphere.clouds.visible || this.rain.lines.visible || this.room?.transitioning === true;
+    return this.atmosphere.clouds.visible || this.rain.lines.visible || this.seasonalParticles.points.visible || this.seasonalDecor.isAnimating() || this.room?.transitioning === true;
   }
 
   /** What the scene draws beyond the timeline and the camera, for a settled
@@ -521,6 +567,7 @@ export class World {
   settleKey(key: FrameKey, shadowsLive: boolean): void {
     for (const k of LOOK_KEYS) key.add(this.look[k]);
     for (const k of TRADE_KEYS) key.add(this.trading[k]);
+    key.add(SEASONS.indexOf(this.activeSeason)).add(this.seasonEffects ? 1 : 0);
     key.add(this.downOn).add(shadowsLive ? 1 : 0);
     key.add(GLOBAL.uDusk.value).add(GLOBAL.uLights.value).add(GLOBAL.uCity.value).add(GLOBAL.uWet.value);
     const { sun, hemi, fog } = this.atmosphere;
@@ -543,6 +590,15 @@ export class World {
    *  from the room door to the window, the beds (CameraRig.subject). */
   subject(p: number): THREE.Vector3 | null {
     return this.room && p > DOOR_OPEN[1] && p < 0.9 ? this.room.bedCentre(this.subjectAt) : null;
+  }
+
+  /** Active hotel-wide seasonal theme and local device effects preference. */
+  setSeason(season: Season, effectsEnabled: boolean): void {
+    this.activeSeason = season;
+    this.seasonEffects = effectsEnabled;
+    this.seasonalParticles.setSeason(season, effectsEnabled);
+    this.seasonalDecor.setSeason(season, effectsEnabled);
+    sceneEdits.bump();
   }
 
   /** The atmosphere to draw (atmosphere/index.ts). It is eased in over a few
@@ -635,17 +691,28 @@ export class World {
     GLOBAL.uTime.value += dt;
     this.atmosphere.setDusk(d);
     this.atmosphere.setWeather(this.look);
+    const indoors = ramp(p, 0.556, 0.582) * (1 - ramp(p, 0.878, 0.9));
+    if (this.activeSeason !== 'normal' && this.seasonEffects) {
+      const mood = SEASONAL_MOOD[this.activeSeason];
+      const w = mood.blend * (1 - indoors);
+      if (w > 0.001) {
+        this.atmosphere.fog.color.lerp(mood.fog, w);
+        this.atmosphere.hemi.color.lerp(mood.sky, w);
+        this.atmosphere.hemi.groundColor.lerp(mood.ground, w);
+      }
+    }
     // indoors the low sun through the entrance glazing drew a hard, bright
     // patch across the lobby wall; the interior is lit by its own lamps.
     // Upstairs it goes out: nothing indoors casts into its map (buildInterior)
     // and the map is held from the lobby door (film.ts), so its sliver came
     // through the room window unshadowed and lit the wardrobe's chrome pull
     // like a lamp
-    const indoors = ramp(p, 0.556, 0.582) * (1 - ramp(p, 0.878, 0.9));
     // rain falls from the cloud deck down: none round the camera above it
     // (the opening looks down on the deck), thinning out as it climbs to it
     const belowCloud = 1 - ramp(camera.position.y, CLOUD_ALT - 300, CLOUD_ALT - 50);
     this.rain.update(dt, camera, this.look.rain * (1 - indoors) * belowCloud);
+    this.seasonalParticles.update(dt, camera, (1 - indoors) * belowCloud);
+    this.seasonalDecor.update(dt, (1 - indoors) * belowCloud, GLOBAL.uDusk.value);
     this.atmosphere.sun.intensity *= 1 - (0.85 + 0.15 * ramp(p, 0.72, 0.75)) * indoors;
     // doorway (ch. 4 → 5) and window (ch. 7): the environment dips to nothing,
     // swaps between the dusk sky and the room, and comes back up

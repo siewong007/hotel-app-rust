@@ -13,6 +13,7 @@ use super::models;
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
 use crate::core::middleware::{require_auth, require_permission_helper};
+use crate::core::rate_limiter::limit_staff_admin;
 use axum::{
     Router,
     extract::{Path, Query, State},
@@ -34,6 +35,7 @@ pub fn routes() -> Router<DbPool> {
             delete(remove_member),
         )
         .route("/teams/{team_id}/roles", put(replace_team_roles))
+        .route_layer(axum::middleware::from_fn(limit_staff_admin))
 }
 
 async fn list_teams(

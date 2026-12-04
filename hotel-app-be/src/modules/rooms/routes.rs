@@ -204,7 +204,8 @@ async fn get_room_reviews(
     headers: HeaderMap,
     path: Path<String>,
 ) -> Result<Json<Vec<models::GuestReview>>, ApiError> {
-    require_permission_helper(&pool, &headers, "rooms:read").await?;
+    let user_id = require_permission_helper(&pool, &headers, "rooms:read").await?;
+    crate::core::middleware::reject_guest_only(&pool, user_id).await?;
     handlers::get_room_reviews_handler(State(pool), path).await
 }
 

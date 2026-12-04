@@ -12,15 +12,48 @@ import {
   type ThemeMode,
 } from './tokens';
 
+import {
+  DEFAULT_SEASONAL_THEME,
+  normalizeSeasonalEffectsEnabled,
+  normalizeSeasonalTheme,
+  resolveGuestBrandAccent,
+  resolveGuestTokens,
+  resolveStaffTokens,
+  SEASONAL_EFFECTS_STORAGE_KEY,
+  SEASONAL_THEME_REGISTRY,
+  SEASONAL_THEMES,
+  type GuestBrandAccent,
+  type SeasonalEffectKind,
+  type SeasonalTheme,
+  type SeasonalThemeDefinition,
+} from './seasons';
+
 export {
   darkTokens,
+  DEFAULT_SEASONAL_THEME,
   lightTokens,
+  normalizeSeasonalEffectsEnabled,
+  normalizeSeasonalTheme,
   normalizeThemeMode,
   paperTokens,
+  resolveGuestBrandAccent,
+  resolveGuestTokens,
+  resolveStaffTokens,
+  SEASONAL_EFFECTS_STORAGE_KEY,
+  SEASONAL_THEME_REGISTRY,
+  SEASONAL_THEMES,
   statusToneVars,
   tokensFor,
 };
-export type { DesignTokens, StatusTone, ThemeMode };
+export type {
+  DesignTokens,
+  GuestBrandAccent,
+  SeasonalEffectKind,
+  SeasonalTheme,
+  SeasonalThemeDefinition,
+  StatusTone,
+  ThemeMode,
+};
 
 /**
  * Absolute neutral ramp (bluish greys) for legacy `grey[n]` consumers. These
@@ -802,6 +835,9 @@ export interface HotelThemeOptions {
   /** Serif display headings — the hospitality signature used on guest-facing
    *  surfaces (portal, auth). Staff screens stay on Inter. */
   displaySerif?: boolean;
+  /** Explicit light/dark mode — required so seasonal light palettes (which are
+   *  new token objects, not `=== lightTokens`) resolve `palette.mode = 'light'`. */
+  mode?: ThemeMode;
 }
 
 /** Shared builder: staff app and guest-facing surfaces consume the same
@@ -810,13 +846,14 @@ export const createHotelTheme = (
   t: DesignTokens,
   options: HotelThemeOptions = {},
 ): Theme => {
+  const isLight = (options.mode ?? (t === lightTokens ? 'light' : 'dark')) === 'light';
   const displayFamily = options.displaySerif ? SERIF_STACK : SANS_STACK;
   const displayWeight = options.displaySerif ? 700 : 650;
 
   return createTheme({
     breakpoints: { values: { ...BREAKPOINT_VALUES } },
     palette: {
-      mode: t === lightTokens ? 'light' : 'dark',
+      mode: isLight ? 'light' : 'dark',
       primary: {
         main: t.primary.main,
         light: t.primary.hover,
@@ -843,35 +880,34 @@ export const createHotelTheme = (
         hover: t.surfaces.hover,
         selected: t.surfaces.active,
         disabled: t.text.disabled,
-        disabledBackground:
-          t === lightTokens
-            ? 'rgba(28, 30, 36, 0.08)'
-            : 'rgba(233, 234, 240, 0.10)',
+        disabledBackground: isLight
+          ? 'rgba(28, 30, 36, 0.08)'
+          : 'rgba(233, 234, 240, 0.10)',
         focus: t.surfaces.hover,
       },
       success: {
         main: t.status.success.fg,
         light: t.status.success.fg,
         dark: t.status.success.fg,
-        contrastText: t === lightTokens ? '#FFFFFF' : '#0C1410',
+        contrastText: isLight ? '#FFFFFF' : '#0C1410',
       },
       warning: {
         main: t.status.warning.fg,
         light: t.status.warning.fg,
         dark: t.status.warning.fg,
-        contrastText: t === lightTokens ? '#FFFFFF' : '#171006',
+        contrastText: isLight ? '#FFFFFF' : '#171006',
       },
       error: {
         main: t.status.danger.fg,
         light: t.status.danger.fg,
         dark: t.status.danger.fg,
-        contrastText: t === lightTokens ? '#FFFFFF' : '#1A0B0A',
+        contrastText: isLight ? '#FFFFFF' : '#1A0B0A',
       },
       info: {
         main: t.status.info.fg,
         light: t.status.info.fg,
         dark: t.status.info.fg,
-        contrastText: t === lightTokens ? '#FFFFFF' : '#0C131C',
+        contrastText: isLight ? '#FFFFFF' : '#0C131C',
       },
     },
     typography: {
@@ -892,7 +928,10 @@ export const createHotelTheme = (
   });
 };
 
-export const createAppTheme = (themeMode: ThemeMode = 'dark'): Theme =>
-  createHotelTheme(tokensFor(themeMode));
+export const createAppTheme = (
+  themeMode: ThemeMode = 'dark',
+  seasonalTheme: SeasonalTheme = DEFAULT_SEASONAL_THEME,
+): Theme =>
+  createHotelTheme(resolveStaffTokens(themeMode, seasonalTheme), { mode: themeMode });
 
 export const theme = createAppTheme('dark');

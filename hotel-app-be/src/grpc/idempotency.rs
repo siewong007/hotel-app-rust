@@ -19,6 +19,7 @@ use tonic::{Response, Status};
 
 const TTL: Duration = Duration::from_secs(60 * 60);
 const MAX_ENTRIES: usize = 10_000;
+const MAX_ENTRIES_PER_USER: usize = 512;
 const MAX_REQUEST_ID_BYTES: usize = 128;
 const INFLIGHT_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -169,6 +170,26 @@ impl IdempotencyCache {
         bytes: Vec<u8>,
         fingerprint: Fingerprint,
     ) {
+        let user_id = key.0;
+        let user_count = entries.keys().filter(|k| k.0 == user_id).count();
+        if user_count >= MAX_ENTRIES_PER_USER {
+            entries.retain(|k, entry| k.0 != user_id || entry.created_at.elapsed() < TTL);
+            let mut user_entries: Vec<(CacheKey, Instant)> = entries
+                .iter()
+                .filter(|(k, _)| k.0 == user_id)
+                .map(|(k, v)| (k.clone(), v.created_at))
+                .collect();
+            if user_entries.len() >= MAX_ENTRIES_PER_USER {
+                user_entries.sort_by_key(|(_, at)| *at);
+                let remove_count = user_entries
+                    .len()
+                    .saturating_sub(MAX_ENTRIES_PER_USER - 1)
+                    .max(1);
+                for (old_key, _) in user_entries.into_iter().take(remove_count) {
+                    entries.remove(&old_key);
+                }
+            }
+        }
         if entries.len() >= MAX_ENTRIES {
             entries.retain(|_, entry| entry.created_at.elapsed() < TTL);
             if entries.len() >= MAX_ENTRIES
@@ -315,6 +336,29 @@ mod tests {
         let mut entries = HashMap::new();
         for i in 0..=(MAX_ENTRIES + 5) {
             let key_hash: [u8; 32] = Sha256::digest(format!("req-{i}").as_bytes()).into();
+            let user_id = (i / (MAX_ENTRIES_PER_USER / 2)) as i64 + 1;
+            IdempotencyCache::insert_entry(
+                &mut entries,
+                (user_id, "Op".to_string(), key_hash),
+                vec![1],
+                [0u8; 32],
+            );
+        }
+        assert!(entries.len() <= MAX_ENTRIES);
+    }
+
+    #[test]
+    fn per_user_cap_evicts_only_noisy_users_entries() {
+        let mut entries = HashMap::new();
+        let victim_hash: [u8; 32] = Sha256::digest(b"victim").into();
+        IdempotencyCache::insert_entry(
+            &mut entries,
+            (2, "Op".to_string(), victim_hash),
+            vec![9],
+            [0u8; 32],
+        );
+        for i in 0..=(MAX_ENTRIES_PER_USER + 25) {
+            let key_hash: [u8; 32] = Sha256::digest(format!("noisy-{i}").as_bytes()).into();
             IdempotencyCache::insert_entry(
                 &mut entries,
                 (1, "Op".to_string(), key_hash),
@@ -322,7 +366,9 @@ mod tests {
                 [0u8; 32],
             );
         }
-        assert!(entries.len() <= MAX_ENTRIES);
+        let user1_count = entries.keys().filter(|k| k.0 == 1).count();
+        assert!(user1_count <= MAX_ENTRIES_PER_USER);
+        assert!(entries.contains_key(&(2, "Op".to_string(), victim_hash)));
     }
 
     #[tokio::test]
