@@ -218,6 +218,7 @@ pub const EXCLUDED_TABLES: &[(&str, &str)] = &[
     ("public.team_roles", "credentials_and_auth_state"),
     ("public.user_guests", "credentials_and_auth_state"),
     ("public.refresh_tokens", "session_or_token_material"),
+    ("public.refresh_token_history", "session_or_token_material"),
     ("public.user_sessions", "session_or_token_material"),
     ("public.passkeys", "session_or_token_material"),
     ("public.passkey_challenges", "session_or_token_material"),
@@ -1092,8 +1093,8 @@ mod tests {
                 "'{name}' is both transferable and excluded"
             );
         }
-        // The 35 tables outside the business-data set.
-        assert_eq!(EXCLUDED_TABLES.len(), 35);
+        // The 36 tables outside the business-data set.
+        assert_eq!(EXCLUDED_TABLES.len(), 36);
     }
 
     #[test]
@@ -1128,10 +1129,14 @@ mod tests {
         uncarried.sort_unstable();
         assert_eq!(
             uncarried,
-            vec!["public.audit_logs_default", "public.consumed_oauth_tokens",],
-            "the system scope must carry every excluded table except ephemeral OAuth tokens and the audit partition child"
+            vec![
+                "public.audit_logs_default",
+                "public.consumed_oauth_tokens",
+                "public.refresh_token_history",
+            ],
+            "the system scope must carry every excluded table except ephemeral replay-detection tables and the audit partition child"
         );
-        assert_eq!(carried.len(), EXCLUDED_TABLES.len() - 2);
+        assert_eq!(carried.len(), EXCLUDED_TABLES.len() - 3);
     }
 
     #[test]
