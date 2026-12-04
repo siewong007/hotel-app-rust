@@ -1215,6 +1215,28 @@ GLOBAL
       die "$CADDY_FILE already has a global options block without trusted_proxies; add Cloudflare trusted_proxies, trusted_proxies_strict, and client_ip_headers so {client_ip} resolves real client IPs"
     fi
   else
+    if ! grep -Eq '^[[:space:]]*trusted_proxies_strict\b' "$CADDY_FILE" \
+      || ! grep -Eq '^[[:space:]]*client_ip_headers[[:space:]]' "$CADDY_FILE"; then
+      local caddy_main_tmp add_strict=0 add_headers=0
+      grep -Eq '^[[:space:]]*trusted_proxies_strict\b' "$CADDY_FILE" || add_strict=1
+      grep -Eq '^[[:space:]]*client_ip_headers[[:space:]]' "$CADDY_FILE" || add_headers=1
+      caddy_main_tmp=$(mktemp "$APP_DIR/.Caddyfile.global.XXXXXX")
+      awk -v add_strict="$add_strict" -v add_headers="$add_headers" '
+        !inserted && /^[[:space:]]*trusted_proxies[[:space:]]/ {
+          print
+          match($0, /^[[:space:]]*/)
+          indent = substr($0, 1, RLENGTH)
+          if (add_strict) print indent "trusted_proxies_strict"
+          if (add_headers) print indent "client_ip_headers Cf-Connecting-Ip X-Forwarded-For"
+          inserted = 1
+          next
+        }
+        { print }
+      ' "$CADDY_FILE" > "$caddy_main_tmp"
+      install -m 0644 "$caddy_main_tmp" "$CADDY_FILE"
+      rm -f "$caddy_main_tmp"
+      log "Upgraded $CADDY_FILE servers block with trusted_proxies_strict / client_ip_headers"
+    fi
     grep -Eq '^[[:space:]]*trusted_proxies_strict\b' "$CADDY_FILE" \
       || die "$CADDY_FILE defines trusted_proxies without trusted_proxies_strict"
     grep -Eq 'client_ip_headers[[:space:]].*Cf-Connecting-Ip' "$CADDY_FILE" \
