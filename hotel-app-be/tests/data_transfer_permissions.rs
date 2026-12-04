@@ -1035,26 +1035,6 @@ async fn execute_enforces_file_and_mode_permissions() {
         "onConflict=update must require override"
     );
 
-    // `mode: "restore"` -> `restore` permission, checked before step-up.
-    let restore_upload = fixture
-        .stage_upload_as(
-            WORKER_ID,
-            v1_document(&[V1Entity {
-                name: "public.amenities",
-                primary_key: &["id"],
-                rows: vec![],
-            }]),
-        )
-        .await;
-    let (status, _) = fixture
-        .execute(WORKER_ID, &restore_upload, "restore", None, None)
-        .await;
-    assert_eq!(
-        status,
-        StatusCode::FORBIDDEN,
-        "restore must require data_transfer:restore"
-    );
-
     // Preview surfaces the requirement up front — the import holder gets a
     // 200 that names `data_transfer:import_sensitive` for the sensitive file.
     let (status, body) = fixture
@@ -1112,6 +1092,41 @@ async fn execute_enforces_file_and_mode_permissions() {
         wait_for_job(job.unwrap()).await.status,
         ImportJobState::Succeeded
     );
+
+    // `mode: "restore"` -> `restore` permission, checked before step-up.
+    // Staged after the previous uploads have been consumed so the worker stays
+    // within the per-user pending upload cap (MAX_STAGED_UPLOADS_PER_USER).
+    let restore_upload = fixture
+        .stage_upload_as(
+            WORKER_ID,
+            v1_document(&[V1Entity {
+                name: "public.amenities",
+                primary_key: &["id"],
+                rows: vec![],
+            }]),
+        )
+        .await;
+    let (status, _) = fixture
+        .execute(WORKER_ID, &restore_upload, "restore", None, None)
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "restore must require data_transfer:restore"
+    );
+
+    // The denied restore left its staged file behind — the uploader discards it.
+    let status = fixture
+        .status(
+            "DELETE",
+            &format!("/api/data-transfer/import/uploads/{restore_upload}"),
+            Some(WORKER_ID),
+            &[],
+            &[],
+            IP_EXECUTE,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
 
     // Restore is exercised against a MISSING upload: enforcement runs first
     // (fail-closed sensitive -> import_sensitive already held -> restore perm
@@ -1180,19 +1195,6 @@ async fn execute_enforces_file_and_mode_permissions() {
         StatusCode::NOT_FOUND,
         "past every gate, the missing upload answers 404"
     );
-
-    // The denied restore left its staged file behind — the uploader discards it.
-    let status = fixture
-        .status(
-            "DELETE",
-            &format!("/api/data-transfer/import/uploads/{restore_upload}"),
-            Some(WORKER_ID),
-            &[],
-            &[],
-            IP_EXECUTE,
-        )
-        .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
 
     fixture.revoke_all(WORKER_ID).await;
     Fixture::cleanup(&fixture.pool).await;
