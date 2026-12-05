@@ -100,58 +100,94 @@ pub async fn queue_paid_online_booking_room_assignment(
         ],
     );
     let room = format!("{} ({})", assignment.room_number, assignment.room_type_name);
-    let details = email_layout::details_table(&[
+    let stay_in = locale.format_date(assignment.check_in_date);
+    let stay_out = locale.format_date(assignment.check_out_date);
+    let preheader = locale.format(
+        "email.roomAssigned.preheader",
+        &[
+            ("room", &assignment.room_number),
+            ("hotel", &hotel),
+            ("booking", &assignment.booking_number),
+        ],
+    );
+    let vars = std::collections::HashMap::from([
+        ("guest_name".to_string(), assignment.guest_name.clone()),
+        ("hotel_name".to_string(), hotel.clone()),
         (
-            locale.message("email.labels.booking"),
-            &assignment.booking_number,
+            "booking_number".to_string(),
+            assignment.booking_number.clone(),
         ),
-        (locale.message("email.labels.room"), &room),
-        (locale.message("email.labels.stay"), &stay),
+        ("room_number".to_string(), assignment.room_number.clone()),
+        (
+            "room_type_name".to_string(),
+            assignment.room_type_name.clone(),
+        ),
+        ("check_in_date".to_string(), stay_in.clone()),
+        ("check_out_date".to_string(), stay_out.clone()),
+        ("portal_url".to_string(), portal.clone()),
     ]);
-    let inner_html = format!(
-        "<p>{}</p><p>{}</p>{}<p>{}</p>",
-        locale.format(
-            "email.greeting",
-            &[("name", &html_escape(&assignment.guest_name))]
-        ),
-        locale.message("email.roomAssigned.bodyHtml"),
-        details,
-        locale.message("email.roomAssigned.portalNote"),
-    );
-    let inner_text = format!(
-        "{}\n{}",
-        locale.format("email.greeting", &[("name", &assignment.guest_name)]),
-        locale.format(
-            "email.roomAssigned.bodyText",
-            &[
-                ("booking", &assignment.booking_number),
-                ("room", &assignment.room_number),
-                ("roomType", &assignment.room_type_name),
-                ("from", &locale.format_date(assignment.check_in_date)),
-                ("to", &locale.format_date(assignment.check_out_date)),
-            ],
-        ),
-    );
-    let rendered = email_layout::render(GuestEmail {
-        locale,
-        preheader: &locale.format(
-            "email.roomAssigned.preheader",
-            &[
-                ("room", &assignment.room_number),
-                ("hotel", &hotel),
-                ("booking", &assignment.booking_number),
-            ],
-        ),
-        heading: locale.message("email.roomAssigned.heading"),
-        inner_html: &inner_html,
-        inner_text: &inner_text,
-        cta: Some(Cta {
-            label: locale.message("email.cta.viewBooking"),
-            url: &portal,
-        }),
-    });
-    let body_html = rendered.html;
-    let body_text = rendered.text;
+    let (subject, body_html, body_text) =
+        crate::modules::communications::transactional_templates::resolve_override_or_default(
+            pool,
+            "room_assigned",
+            locale,
+            &vars,
+            &preheader,
+            locale.message("email.roomAssigned.heading"),
+            Some(
+                crate::modules::communications::transactional_templates::OverrideCta {
+                    label: locale.message("email.cta.viewBooking"),
+                    url: &portal,
+                },
+            ),
+            || {
+                let details = email_layout::details_table(&[
+                    (
+                        locale.message("email.labels.booking"),
+                        &assignment.booking_number,
+                    ),
+                    (locale.message("email.labels.room"), &room),
+                    (locale.message("email.labels.stay"), &stay),
+                ]);
+                let inner_html = format!(
+                    "<p>{}</p><p>{}</p>{}<p>{}</p>",
+                    locale.format(
+                        "email.greeting",
+                        &[("name", &html_escape(&assignment.guest_name))]
+                    ),
+                    locale.message("email.roomAssigned.bodyHtml"),
+                    details,
+                    locale.message("email.roomAssigned.portalNote"),
+                );
+                let inner_text = format!(
+                    "{}\n{}",
+                    locale.format("email.greeting", &[("name", &assignment.guest_name)]),
+                    locale.format(
+                        "email.roomAssigned.bodyText",
+                        &[
+                            ("booking", &assignment.booking_number),
+                            ("room", &assignment.room_number),
+                            ("roomType", &assignment.room_type_name),
+                            ("from", &stay_in),
+                            ("to", &stay_out),
+                        ],
+                    ),
+                );
+                let rendered = email_layout::render(GuestEmail {
+                    locale,
+                    preheader: &preheader,
+                    heading: locale.message("email.roomAssigned.heading"),
+                    inner_html: &inner_html,
+                    inner_text: &inner_text,
+                    cta: Some(Cta {
+                        label: locale.message("email.cta.viewBooking"),
+                        url: &portal,
+                    }),
+                });
+                (subject, rendered.html, rendered.text)
+            },
+        )
+        .await;
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     CommunicationsRepository::insert_delivery_tx(
@@ -1506,52 +1542,82 @@ pub async fn queue_checkout_receipt_email(
     let total = receipt.total_label();
     let paid_label = receipt.paid_label();
     let balance_label = receipt.balance_label();
-    let rows = receipt.detail_rows(invoice_number);
-    let row_refs: Vec<(&str, &str)> = rows
-        .iter()
-        .map(|(label, value)| (*label, value.as_str()))
-        .collect();
-    let details = email_layout::details_table(&row_refs);
-    let inner_html = format!(
-        "<p>{}</p><p>{}</p>{}<p>{}</p>",
-        locale.format(
-            "email.greeting",
-            &[("name", &html_escape(&source.guest_name))]
-        ),
-        locale.message("email.receipt.bodyHtml"),
-        details,
-        locale.message("email.receipt.portalNote"),
+    let preheader = locale.format(
+        "email.receipt.preheader",
+        &[("hotel", &hotel), ("booking", booking_number)],
     );
-    let inner_text = locale.format(
-        "email.receipt.bodyText",
-        &[
-            ("name", &source.guest_name),
-            ("booking", booking_number),
-            ("invoice", invoice_number),
-            ("stay", &stay),
-            ("total", &total),
-            ("paid", &paid_label),
-            ("balance", &balance_label),
-        ],
-    );
-    let rendered = email_layout::render(GuestEmail {
-        locale,
-        preheader: &locale.format(
-            "email.receipt.preheader",
-            &[("hotel", &hotel), ("booking", booking_number)],
-        ),
-        heading: locale.message("email.receipt.heading"),
-        inner_html: &inner_html,
-        inner_text: &inner_text,
-        cta: Some(Cta {
-            label: locale.message("email.cta.viewBooking"),
-            url: &portal,
-        }),
-    });
+    let vars = std::collections::HashMap::from([
+        ("guest_name".to_string(), source.guest_name.clone()),
+        ("hotel_name".to_string(), hotel.clone()),
+        ("booking_number".to_string(), booking_number.to_string()),
+        ("invoice_number".to_string(), invoice_number.to_string()),
+        ("stay_range".to_string(), stay.clone()),
+        ("total_amount".to_string(), total.clone()),
+        ("paid_total".to_string(), paid_label.clone()),
+        ("balance".to_string(), balance_label.clone()),
+        ("portal_url".to_string(), portal.clone()),
+    ]);
+    let (subject, rendered_html, body_text) =
+        crate::modules::communications::transactional_templates::resolve_override_or_default(
+            pool,
+            "checkout_receipt",
+            locale,
+            &vars,
+            &preheader,
+            locale.message("email.receipt.heading"),
+            Some(
+                crate::modules::communications::transactional_templates::OverrideCta {
+                    label: locale.message("email.cta.viewBooking"),
+                    url: &portal,
+                },
+            ),
+            || {
+                let rows = receipt.detail_rows(invoice_number);
+                let row_refs: Vec<(&str, &str)> = rows
+                    .iter()
+                    .map(|(label, value)| (*label, value.as_str()))
+                    .collect();
+                let details = email_layout::details_table(&row_refs);
+                let inner_html = format!(
+                    "<p>{}</p><p>{}</p>{}<p>{}</p>",
+                    locale.format(
+                        "email.greeting",
+                        &[("name", &html_escape(&source.guest_name))]
+                    ),
+                    locale.message("email.receipt.bodyHtml"),
+                    details,
+                    locale.message("email.receipt.portalNote"),
+                );
+                let inner_text = locale.format(
+                    "email.receipt.bodyText",
+                    &[
+                        ("name", &source.guest_name),
+                        ("booking", booking_number),
+                        ("invoice", invoice_number),
+                        ("stay", &stay),
+                        ("total", &total),
+                        ("paid", &paid_label),
+                        ("balance", &balance_label),
+                    ],
+                );
+                let rendered = email_layout::render(GuestEmail {
+                    locale,
+                    preheader: &preheader,
+                    heading: locale.message("email.receipt.heading"),
+                    inner_html: &inner_html,
+                    inner_text: &inner_text,
+                    cta: Some(Cta {
+                        label: locale.message("email.cta.viewBooking"),
+                        url: &portal,
+                    }),
+                });
+                (subject, rendered.html, rendered.text)
+            },
+        )
+        .await;
     let footer =
         crate::modules::communications::scheduler::unsubscribe_footer_html(source.guest_id, locale);
-    let body_html_with_footer = format!("{}{footer}", rendered.html);
-    let body_text = rendered.text;
+    let body_html_with_footer = format!("{rendered_html}{footer}");
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     CommunicationsRepository::insert_delivery_tx(
@@ -2470,17 +2536,15 @@ async fn apply_webhook_capture_completed(
         // marked failed after a non-COMPLETED synchronous response). Staff
         // must reconcile; silently un-failing a payment is not this system's
         // call to make.
-        audit_paypal_webhook(
+        return flag_paypal_webhook_conflict(
             pool,
             event,
-            "paypal_webhook_conflict",
             &format!(
                 "Capture completed at PayPal but the local payment is '{}'.",
                 review.status
             ),
         )
-        .await?;
-        return Ok(PaypalWebhookApplyOutcome::ConflictFlagged);
+        .await;
     }
 
     // Verify against the payment row's own amount — the amount the PayPal
@@ -2488,14 +2552,8 @@ async fn apply_webhook_capture_completed(
     // edited while the order was outstanding. Currency still comes from the
     // booking (payments do not store one).
     let Ok(expected_amount) = Decimal::from_str_exact(review.amount.trim()) else {
-        audit_paypal_webhook(
-            pool,
-            event,
-            "paypal_webhook_conflict",
-            "Stored payment amount is unparseable.",
-        )
-        .await?;
-        return Ok(PaypalWebhookApplyOutcome::ConflictFlagged);
+        return flag_paypal_webhook_conflict(pool, event, "Stored payment amount is unparseable.")
+            .await;
     };
     let booking = GuestPortalRepository::find_booking_by_id(pool, event.booking_id).await?;
     let echoed = super::paypal_client::PaypalCaptureOutcome {
@@ -2516,8 +2574,7 @@ async fn apply_webhook_capture_completed(
         );
         // Unlike the synchronous path, the capture has already settled — do
         // NOT mark the payment failed; flag it for staff instead.
-        audit_paypal_webhook(pool, event, "paypal_webhook_conflict", &reason).await?;
-        return Ok(PaypalWebhookApplyOutcome::ConflictFlagged);
+        return flag_paypal_webhook_conflict(pool, event, &reason).await;
     }
 
     match complete_and_confirm(
@@ -2553,27 +2610,23 @@ async fn apply_webhook_capture_completed(
                 .await?;
                 Ok(PaypalWebhookApplyOutcome::AlreadyApplied)
             } else {
-                audit_paypal_webhook(
+                flag_paypal_webhook_conflict(
                     pool,
                     event,
-                    "paypal_webhook_conflict",
                     "Payment left pending concurrently with a completed capture.",
                 )
-                .await?;
-                Ok(PaypalWebhookApplyOutcome::ConflictFlagged)
+                .await
             }
         }
         Err(ApiError::Conflict(_)) => {
             // A different completed payment already covers this booking, yet
             // PayPal verified a second settled capture: possible double charge.
-            audit_paypal_webhook(
+            flag_paypal_webhook_conflict(
                 pool,
                 event,
-                "paypal_webhook_conflict",
                 "Booking already has a different completed payment; possible double capture.",
             )
-            .await?;
-            Ok(PaypalWebhookApplyOutcome::ConflictFlagged)
+            .await
         }
         Err(error) => Err(error),
     }
@@ -2604,25 +2657,21 @@ async fn apply_webhook_capture_denied(
                 // The payment left pending/processing between our read and the
                 // update — most likely completed concurrently, which now
                 // disagrees with a verified denial. Flag it, don't guess.
-                audit_paypal_webhook(
+                flag_paypal_webhook_conflict(
                     pool,
                     event,
-                    "paypal_webhook_conflict",
                     "Payment changed state concurrently; denial was not applied.",
                 )
-                .await?;
-                Ok(PaypalWebhookApplyOutcome::ConflictFlagged)
+                .await
             }
         }
         "completed" => {
-            audit_paypal_webhook(
+            flag_paypal_webhook_conflict(
                 pool,
                 event,
-                "paypal_webhook_conflict",
                 "Capture denied at PayPal but the local payment is completed.",
             )
-            .await?;
-            Ok(PaypalWebhookApplyOutcome::ConflictFlagged)
+            .await
         }
         other => {
             audit_paypal_webhook(
@@ -2635,6 +2684,36 @@ async fn apply_webhook_capture_denied(
             Ok(PaypalWebhookApplyOutcome::AlreadyApplied)
         }
     }
+}
+
+/// Record an audit entry, staff notification, and external alert whenever a
+/// verified PayPal webhook conflicts with local payment state.
+async fn flag_paypal_webhook_conflict(
+    pool: &DbPool,
+    event: &PaypalWebhookEvent,
+    reason: &str,
+) -> Result<PaypalWebhookApplyOutcome, ApiError> {
+    audit_paypal_webhook(pool, event, "paypal_webhook_conflict", reason).await?;
+    let booking_subject = event.booking_id.to_string();
+    crate::modules::system::notifications::notify_staff(
+        pool,
+        crate::modules::system::notifications::StaffNotificationDraft {
+            audience_permission: "payments:read",
+            kind: "paypal_webhook_conflict",
+            subject: Some(&booking_subject),
+            title: "PayPal webhook conflict requires review",
+            body: Some(reason),
+        },
+    )
+    .await;
+    crate::core::alerting::emit_alert(
+        crate::core::alerting::AlertSeverity::Critical,
+        "paypal_webhook_conflict",
+        &format!("PayPal webhook conflict on booking #{}", event.booking_id),
+        reason,
+        &format!("paypal_webhook_conflict:{}", event.event_id),
+    );
+    Ok(PaypalWebhookApplyOutcome::ConflictFlagged)
 }
 
 /// One audit row per webhook delivery outcome, carrying full provenance so
@@ -2945,14 +3024,58 @@ async fn queue_payment_receipt_request_notification(
     let default_message = locale.message("email.receiptRequest.defaultMessage");
     let message = message.unwrap_or(default_message);
     let fallback_name = locale.message("email.fallback.guest");
+    let resolved_guest_name = guest_name.unwrap_or(fallback_name);
     let access_token = issue_anonymous_receipt_upload_token(pool, guest_id, booking_id).await;
-    let (subject, body_html, body_text) = receipt_request_mail(
-        guest_name.unwrap_or(fallback_name),
-        booking,
-        message,
-        access_token.as_deref(),
-        locale,
+    let hotel = email_layout::hotel_display_name();
+    let preheader = locale.format(
+        "email.receiptRequest.preheader",
+        &[("hotel", &hotel), ("booking", booking)],
     );
+    let has_token = access_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let cta_url = match has_token {
+        Some(token) => email_layout::absolute_url(&format!("/guest-checkin/form?token={token}")),
+        None => email_layout::absolute_url("/portal"),
+    };
+    let cta_label = if has_token.is_some() {
+        locale.message("email.cta.uploadReceipt")
+    } else {
+        locale.message("email.cta.portal")
+    };
+    let vars = std::collections::HashMap::from([
+        ("guest_name".to_string(), resolved_guest_name.to_string()),
+        ("hotel_name".to_string(), hotel),
+        ("booking_number".to_string(), booking.to_string()),
+        ("staff_message".to_string(), message.to_string()),
+        ("cta_url".to_string(), cta_url.clone()),
+    ]);
+    let (subject, body_html, body_text) =
+        crate::modules::communications::transactional_templates::resolve_override_or_default(
+            pool,
+            "payment_receipt_request",
+            locale,
+            &vars,
+            &preheader,
+            locale.message("email.receiptRequest.heading"),
+            Some(
+                crate::modules::communications::transactional_templates::OverrideCta {
+                    label: cta_label,
+                    url: &cta_url,
+                },
+            ),
+            || {
+                receipt_request_mail(
+                    resolved_guest_name,
+                    booking,
+                    message,
+                    access_token.as_deref(),
+                    locale,
+                )
+            },
+        )
+        .await;
     let mut tx = match pool.begin().await {
         Ok(tx) => tx,
         Err(error) => {
@@ -3198,40 +3321,89 @@ async fn queue_payment_rejected_notification(
         ),
     };
 
-    let inner_html = format!(
-        "<p>{}</p><p>{}</p>{}{}{}",
-        locale.format("email.greeting", &[("name", &html_escape(guest_name))]),
-        locale.format(
-            "email.paymentRejected.bodyHtml",
-            &[("booking", &html_escape(booking_number))],
-        ),
-        details,
-        action_html,
-        seal_html,
+    let preheader = locale.format(
+        "email.paymentRejected.preheader",
+        &[("hotel", &hotel), ("booking", booking_number)],
     );
-    let inner_text = locale.format(
-        "email.paymentRejected.bodyText",
-        &[
-            ("name", guest_name),
-            ("booking", booking_number),
-            ("reason", reason),
-            ("action", &action_text),
-            ("seal", &seal_text),
-        ],
-    );
-    let rendered = email_layout::render(GuestEmail {
-        locale,
-        preheader: &locale.format(
-            "email.paymentRejected.preheader",
-            &[("hotel", &hotel), ("booking", booking_number)],
+    let recovery_cta_url = recovery
+        .as_ref()
+        .map(|link| link.url.clone())
+        .unwrap_or_else(|| portal.clone());
+    let recovery_cta_label = if recovery.is_some() {
+        locale.message("email.cta.completePayment")
+    } else {
+        locale.message("email.cta.portal")
+    };
+    let vars = std::collections::HashMap::from([
+        ("guest_name".to_string(), guest_name.to_string()),
+        ("hotel_name".to_string(), hotel.clone()),
+        ("booking_number".to_string(), booking_number.to_string()),
+        ("reason".to_string(), reason.to_string()),
+        (
+            "link_valid_until".to_string(),
+            expiry_label.as_deref().unwrap_or("-").to_string(),
         ),
-        heading: locale.message("email.paymentRejected.heading"),
-        inner_html: &inner_html,
-        inner_text: &inner_text,
-        cta: Some(cta),
-    });
-    let body_html = rendered.html;
-    let body_text = rendered.text;
+        ("cta_url".to_string(), recovery_cta_url.clone()),
+    ]);
+    let (subject, rendered_html, rendered_text) =
+        crate::modules::communications::transactional_templates::resolve_override_or_default(
+            pool,
+            "payment_rejected",
+            locale,
+            &vars,
+            &preheader,
+            locale.message("email.paymentRejected.heading"),
+            Some(
+                crate::modules::communications::transactional_templates::OverrideCta {
+                    label: recovery_cta_label,
+                    url: &recovery_cta_url,
+                },
+            ),
+            || {
+                let inner_html = format!(
+                    "<p>{}</p><p>{}</p>{}{}{}",
+                    locale.format("email.greeting", &[("name", &html_escape(guest_name))]),
+                    locale.format(
+                        "email.paymentRejected.bodyHtml",
+                        &[("booking", &html_escape(booking_number))],
+                    ),
+                    details,
+                    action_html,
+                    seal_html,
+                );
+                let inner_text = locale.format(
+                    "email.paymentRejected.bodyText",
+                    &[
+                        ("name", guest_name),
+                        ("booking", booking_number),
+                        ("reason", reason),
+                        ("action", &action_text),
+                        ("seal", &seal_text),
+                    ],
+                );
+                let rendered = email_layout::render(GuestEmail {
+                    locale,
+                    preheader: &preheader,
+                    heading: locale.message("email.paymentRejected.heading"),
+                    inner_html: &inner_html,
+                    inner_text: &inner_text,
+                    cta: Some(cta),
+                });
+                (subject, rendered.html, rendered.text)
+            },
+        )
+        .await;
+    // Ensure the anti-phishing identity seal is always present even when a custom override is active.
+    let body_html = if rendered_html.contains(&seal_html) {
+        rendered_html
+    } else {
+        format!("{rendered_html}{seal_html}")
+    };
+    let body_text = if rendered_text.contains(&seal_text) {
+        rendered_text
+    } else {
+        format!("{rendered_text}\n\n{seal_text}")
+    };
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     CommunicationsRepository::insert_delivery_tx(
@@ -4891,14 +5063,12 @@ async fn apply_webhook_group_capture_completed(
         return Ok(PaypalWebhookApplyOutcome::AlreadyApplied);
     }
     if rows.is_empty() || rows.iter().any(|r| r.2 != "pending" && r.2 != "processing") {
-        audit_paypal_webhook(
+        return flag_paypal_webhook_conflict(
             pool,
             event,
-            "paypal_webhook_conflict",
             "Capture completed at PayPal but the group's local payments are not all pending.",
         )
-        .await?;
-        return Ok(PaypalWebhookApplyOutcome::ConflictFlagged);
+        .await;
     }
     let expected: Decimal = rows.iter().map(|r| r.3).sum();
     let booking = GuestPortalRepository::find_booking_by_id(pool, event.booking_id).await?;
@@ -4909,8 +5079,7 @@ async fn apply_webhook_group_capture_completed(
         captured_currency: event.captured_currency.clone(),
     };
     if let Err(reason) = verify_captured_amount(&echoed, expected, booking_currency(&booking)) {
-        audit_paypal_webhook(pool, event, "paypal_webhook_conflict", &reason).await?;
-        return Ok(PaypalWebhookApplyOutcome::ConflictFlagged);
+        return flag_paypal_webhook_conflict(pool, event, &reason).await;
     }
     match complete_group_paypal(pool, reference).await {
         Ok(()) => {
@@ -4925,26 +5094,25 @@ async fn apply_webhook_group_capture_completed(
         }
         Err(ApiError::BadRequest(_)) => {
             let now = group_paypal_rows(pool, reference).await?;
-            let (action, reason, outcome) = if now.iter().all(|r| r.2 == "completed") {
-                (
+            if now.iter().all(|r| r.2 == "completed") {
+                audit_paypal_webhook(
+                    pool,
+                    event,
                     "paypal_webhook_duplicate",
                     "Group payment was completed concurrently.",
-                    PaypalWebhookApplyOutcome::AlreadyApplied,
                 )
+                .await?;
+                Ok(PaypalWebhookApplyOutcome::AlreadyApplied)
             } else {
-                (
-                    "paypal_webhook_conflict",
+                flag_paypal_webhook_conflict(
+                    pool,
+                    event,
                     "Group payment changed state concurrently with a completed capture.",
-                    PaypalWebhookApplyOutcome::ConflictFlagged,
                 )
-            };
-            audit_paypal_webhook(pool, event, action, reason).await?;
-            Ok(outcome)
+                .await
+            }
         }
-        Err(ApiError::Conflict(reason)) => {
-            audit_paypal_webhook(pool, event, "paypal_webhook_conflict", &reason).await?;
-            Ok(PaypalWebhookApplyOutcome::ConflictFlagged)
-        }
+        Err(ApiError::Conflict(reason)) => flag_paypal_webhook_conflict(pool, event, &reason).await,
         Err(other) => Err(other),
     }
 }

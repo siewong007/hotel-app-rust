@@ -3197,7 +3197,11 @@ CREATE TABLE public.email_templates (
     variables jsonb,
     is_active boolean DEFAULT true,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    locale character varying(10) DEFAULT 'en'::character varying NOT NULL,
+    category character varying(20) DEFAULT 'campaign'::character varying NOT NULL,
+    CONSTRAINT email_templates_category_check CHECK (((category)::text = ANY ((ARRAY['campaign'::character varying, 'transactional'::character varying])::text[]))),
+    CONSTRAINT email_templates_locale_check CHECK (((locale)::text = ANY ((ARRAY['en'::character varying, 'ms'::character varying, 'zh'::character varying, 'zh-TW'::character varying])::text[])))
 );
 
 
@@ -6282,11 +6286,11 @@ ALTER TABLE ONLY public.email_suppressions
 
 
 --
--- Name: email_templates email_templates_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: email_templates email_templates_code_locale_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.email_templates
-    ADD CONSTRAINT email_templates_code_key UNIQUE (code);
+    ADD CONSTRAINT email_templates_code_locale_key UNIQUE (code, locale);
 
 
 --

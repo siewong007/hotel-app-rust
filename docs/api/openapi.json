@@ -50,6 +50,18 @@
       "GET": {},
       "POST": {}
     },
+    "/api/admin/communications/templates/catalog": {
+      "GET": {}
+    },
+    "/api/admin/communications/templates/preview": {
+      "POST": {}
+    },
+    "/api/admin/communications/templates/{code}/{locale}/override": {
+      "DELETE": {}
+    },
+    "/api/admin/communications/templates/{code}/{locale}/test-send": {
+      "POST": {}
+    },
     "/api/admin/communications/templates/{id}": {
       "PUT": {}
     },
@@ -1190,6 +1202,9 @@
       "POST": {}
     },
     "/api/support/conversations/{id}/messages": {
+      "POST": {}
+    },
+    "/api/system/alerts/test": {
       "POST": {}
     },
     "/api/system/health": {

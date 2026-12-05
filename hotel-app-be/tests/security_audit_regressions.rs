@@ -1399,6 +1399,8 @@ async fn m03_communications_sanitizes_html_and_enforces_variable_allowlist() {
         body_html: "<p>Secret {{internal_admin_token}}</p>".into(),
         body_text: None,
         variables: Some(vec!["internal_admin_token".into()]),
+        locale: None,
+        category: None,
         is_active: Some(true),
     });
     assert!(
@@ -1413,6 +1415,8 @@ async fn m03_communications_sanitizes_html_and_enforces_variable_allowlist() {
         body_html: "<p>Booking {{booking_number}} confirmed</p>".into(),
         body_text: None,
         variables: Some(vec!["guest_name".into(), "booking_number".into()]),
+        locale: None,
+        category: None,
         is_active: Some(true),
     });
     assert!(ok.is_ok(), "allowlisted variables must validate cleanly");

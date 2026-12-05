@@ -659,7 +659,15 @@
     "backgroundJobs": "Tugasan latar belakang",
     "jobsNotInstalledStart": "Pemantauan tugasan belum dipasang pada pangkalan data ini — jadual ",
     "jobsNotInstalledEnd": " tiba dengan tampalan migrasinya. Gelung masih berjalan; ia hanya tidak direkodkan.",
-    "noJobRuns": "Tiada larian tugasan direkodkan lagi."
+    "noJobRuns": "Tiada larian tugasan direkodkan lagi.",
+    "alertWebhook": "Webhook makluman operasi",
+    "alertWebhookConfigured": "Dikonfigurasi",
+    "alertWebhookNotConfigured": "Tidak dikonfigurasi",
+    "alertWebhookHint": "Menghantar kegagalan operasi kritikal (ralat tugas, konflik webhook PayPal, kegagalan e-mel kekal) ke URL webhook yang dikonfigurasi.",
+    "sendTestAlert": "Hantar makluman ujian",
+    "sendingTestAlert": "Menghantar…",
+    "testAlertSuccess": "Makluman ujian operasi berjaya dihantar.",
+    "testAlertError": "Gagal menghantar makluman ujian operasi."
   },
   "complimentary": {
     "title": "Pengurusan Percuma",

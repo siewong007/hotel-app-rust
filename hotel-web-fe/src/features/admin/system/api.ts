@@ -9,6 +9,10 @@ export function getSystemHealth(): Promise<SystemHealthResponse> {
   return api.get('system/health').json<SystemHealthResponse>();
 }
 
+export function sendTestAlert(): Promise<{ sent: boolean }> {
+  return api.post('system/alerts/test').json<{ sent: boolean }>();
+}
+
 export function getJobFailures(): Promise<JobRunRow[]> {
   return api.get('system/jobs/failures').json<JobRunRow[]>();
 }

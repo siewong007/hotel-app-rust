@@ -11,10 +11,15 @@ const mocks = vi.hoisted(() => ({
     isFetching: false,
     refetch: vi.fn(),
   },
+  sendTestAlert: vi.fn(),
 }));
 
 vi.mock('./hooks', () => ({
   useSystemHealth: () => mocks.health,
+  useSendTestAlert: () => ({
+    mutateAsync: mocks.sendTestAlert,
+    isPending: false,
+  }),
 }));
 
 import SystemHealthPage from './SystemHealthPage';
@@ -47,10 +52,12 @@ const healthy: SystemHealthResponse = {
     },
   ],
   job_runs_enabled: true,
+  alert_webhook_configured: true,
 };
 
 describe('SystemHealthPage', () => {
   beforeEach(() => {
+    mocks.sendTestAlert.mockReset().mockResolvedValue({ sent: true });
     mocks.health = {
       data: healthy,
       isPending: false,

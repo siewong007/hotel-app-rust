@@ -253,6 +253,8 @@ jobs:
             "$bundle_dir/database/patches/0002_seasonal_theme.sql"
           cp hotel-app-be/database/postgres/patches/0003_security_hardening.sql \
             "$bundle_dir/database/patches/0003_security_hardening.sql"
+          cp hotel-app-be/database/postgres/patches/0004_notifications_v2_email_templates.sql \
+            "$bundle_dir/database/patches/0004_notifications_v2_email_templates.sql"
           cp deploy/db-least-privilege.sql "$bundle_dir/database/db-least-privilege.sql"
           (
             cd "$bundle_dir"
@@ -271,6 +273,7 @@ jobs:
               database/patches/_end.sql \
               database/patches/0002_seasonal_theme.sql \
               database/patches/0003_security_hardening.sql \
+              database/patches/0004_notifications_v2_email_templates.sql \
               database/db-least-privilege.sql \
               > SHA256SUMS
           )

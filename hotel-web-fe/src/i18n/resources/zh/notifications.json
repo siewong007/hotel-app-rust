@@ -94,7 +94,9 @@
     "maintenanceHighTitle": "高优先级维修工单",
     "maintenanceBody": "维修工单 {{ticket}} 需要立即处理。",
     "onlineBookingTitle": "新在线预订",
-    "onlineBookingBody": "已创建在线预订 {{booking}}。"
+    "onlineBookingBody": "已创建在线预订 {{booking}}。",
+    "paypalWebhookConflictTitle": "PayPal Webhook 冲突需要审核",
+    "paypalWebhookConflictBody": "已验证的 PayPal Webhook 与预订 #{{booking}} 的本地付款记录冲突。"
   },
   "meta": "{{priority}} 优先级 · {{time}}",
   "tier": {

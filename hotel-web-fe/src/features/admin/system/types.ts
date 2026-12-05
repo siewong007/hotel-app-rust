@@ -44,6 +44,7 @@ export interface SystemHealthResponse {
   email_queue: EmailQueueHealth;
   jobs: JobHealth[];
   job_runs_enabled: boolean;
+  alert_webhook_configured?: boolean;
 }
 
 export type StaffNotificationPriority = 'urgent' | 'high' | 'normal';

@@ -180,6 +180,12 @@ services:
       SMTP_FROM_EMAIL: "${SMTP_FROM_EMAIL:-}"
       SMTP_FROM_NAME: "${SMTP_FROM_NAME:-Salim Inn}"
       SMTP_SECURITY: "${SMTP_SECURITY:-starttls}"
+      # External operational alerting webhook (Slack/Discord/generic JSON).
+      # Optional: unset keeps alerts in-app only (staff_notifications). Non-dev
+      # environments require https:// and non-private targets.
+      ALERT_WEBHOOK_URL: "${ALERT_WEBHOOK_URL:-${SALIMINN_ALERT_WEBHOOK:-}}"
+      ALERT_WEBHOOK_COOLDOWN_SECS: "${ALERT_WEBHOOK_COOLDOWN_SECS:-3600}"
+      ALERT_WEBHOOK_FORMAT: "${ALERT_WEBHOOK_FORMAT:-text}"
     volumes:
       # These bind mounts survive image/container replacement. eKYC documents
       # are private and remain accessible only through authenticated handlers.

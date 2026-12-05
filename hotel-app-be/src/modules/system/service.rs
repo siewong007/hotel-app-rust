@@ -45,7 +45,41 @@ pub async fn system_health(pool: &DbPool) -> Result<SystemHealthResponse, ApiErr
         email_queue: repository::email_queue_health(pool).await?,
         jobs,
         job_runs_enabled,
+        alert_webhook_configured: crate::core::config::try_get()
+            .is_some_and(|c| c.alert_webhook.is_configured()),
     })
+}
+
+pub async fn send_test_alert(
+    pool: &DbPool,
+    actor_id: i64,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+) -> Result<(), ApiError> {
+    let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = $1")
+        .bind(actor_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(ApiError::from)?
+        .unwrap_or_else(|| format!("user#{actor_id}"));
+
+    crate::core::alerting::send_test_alert(&username).await?;
+
+    let _ = crate::services::audit::AuditLog::log_event(
+        pool,
+        crate::models::AuditEvent {
+            user_id: Some(actor_id),
+            action: "system.alert_test",
+            resource_type: "system_alerts",
+            resource_id: None,
+            details: Some(serde_json::json!({ "actor": username })),
+            ip_address,
+            user_agent,
+        },
+    )
+    .await;
+
+    Ok(())
 }
 
 /// Recent failed iterations across all loops.

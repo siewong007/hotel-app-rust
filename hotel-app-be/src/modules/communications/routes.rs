@@ -45,6 +45,22 @@ pub fn routes() -> Router<DbPool> {
             get(handlers::list_templates_handler).post(handlers::create_template_handler),
         )
         .route(
+            "/admin/communications/templates/catalog",
+            get(handlers::list_template_catalog_handler),
+        )
+        .route(
+            "/admin/communications/templates/preview",
+            post(handlers::preview_template_handler),
+        )
+        .route(
+            "/admin/communications/templates/{code}/{locale}/test-send",
+            post(handlers::test_send_template_handler),
+        )
+        .route(
+            "/admin/communications/templates/{code}/{locale}/override",
+            delete(handlers::reset_template_override_handler),
+        )
+        .route(
             "/admin/communications/templates/{id}",
             put(handlers::update_template_handler),
         )

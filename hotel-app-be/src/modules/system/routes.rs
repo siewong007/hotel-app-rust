@@ -6,11 +6,12 @@
 
 use axum::{
     Router,
-    extract::{Path, State},
+    extract::{ConnectInfo, Path, State},
     http::HeaderMap,
     response::Json,
     routing::{get, post},
 };
+use std::net::SocketAddr;
 
 use super::handlers;
 use super::models;
@@ -21,6 +22,7 @@ use crate::core::middleware::{require_auth, require_permission_helper};
 pub fn routes() -> Router<DbPool> {
     Router::new()
         .route("/system/health", get(get_system_health))
+        .route("/system/alerts/test", post(send_test_alert))
         .route("/system/jobs/failures", get(get_job_failures))
         .route("/system/notifications", get(get_my_notifications))
         .route(
@@ -39,6 +41,20 @@ async fn get_system_health(
 ) -> Result<Json<models::SystemHealthResponse>, ApiError> {
     require_permission_helper(&pool, &headers, "settings:manage").await?;
     handlers::get_system_health_handler(State(pool)).await
+}
+
+async fn send_test_alert(
+    State(pool): State<DbPool>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let actor_id = require_permission_helper(&pool, &headers, "settings:manage").await?;
+    let ip_address = Some(crate::routes::extract_client_ip(&headers, peer_addr).to_string());
+    let user_agent = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(ToOwned::to_owned);
+    handlers::send_test_alert_handler(State(pool), actor_id, ip_address, user_agent).await
 }
 
 async fn get_job_failures(

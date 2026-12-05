@@ -659,7 +659,15 @@
     "backgroundJobs": "后台任务",
     "jobsNotInstalledStart": "此数据库尚未安装任务监控——",
     "jobsNotInstalledEnd": " 表将随其迁移补丁一同到来。任务循环仍在运行，只是未被记录。",
-    "noJobRuns": "暂无任务运行记录。"
+    "noJobRuns": "暂无任务运行记录。",
+    "alertWebhook": "运维告警 Webhook",
+    "alertWebhookConfigured": "已配置",
+    "alertWebhookNotConfigured": "未配置",
+    "alertWebhookHint": "将关键运维故障（后台任务失败、PayPal Webhook 冲突、邮件永久投递失败）发送至已配置的 Webhook URL。",
+    "sendTestAlert": "发送测试告警",
+    "sendingTestAlert": "正在发送…",
+    "testAlertSuccess": "测试运维告警发送成功。",
+    "testAlertError": "发送测试运维告警失败。"
   },
   "complimentary": {
     "title": "免费房管理",

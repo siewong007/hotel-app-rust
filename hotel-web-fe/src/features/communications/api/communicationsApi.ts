@@ -12,7 +12,12 @@ import type {
   PreviewResponse,
   SuppressionInput,
   SuppressionListResponse,
+  TemplateCategory,
   TemplateInput,
+  TemplateLocale,
+  TemplatePreviewInput,
+  TemplatePreviewResponse,
+  TransactionalTemplateCatalogEntry,
 } from '../types';
 
 function toSearchParams(values?: Record<string, unknown>): URLSearchParams | undefined {
@@ -85,8 +90,51 @@ export const CommunicationsApi = {
       .json<AudienceCount>();
   },
 
-  listTemplates(): Promise<EmailTemplate[]> {
-    return api.get('admin/communications/templates').json<EmailTemplate[]>();
+  listTemplates(params?: {
+    category?: TemplateCategory;
+    locale?: TemplateLocale | string;
+  }): Promise<EmailTemplate[]> {
+    return api
+      .get('admin/communications/templates', { searchParams: toSearchParams(params) })
+      .json<EmailTemplate[]>();
+  },
+
+  listTemplateCatalog(locale?: TemplateLocale | string): Promise<TransactionalTemplateCatalogEntry[]> {
+    return api
+      .get('admin/communications/templates/catalog', {
+        searchParams: toSearchParams(locale ? { locale } : undefined),
+      })
+      .json<TransactionalTemplateCatalogEntry[]>();
+  },
+
+  previewTemplate(input: TemplatePreviewInput): Promise<TemplatePreviewResponse> {
+    return api
+      .post('admin/communications/templates/preview', { json: input })
+      .json<TemplatePreviewResponse>();
+  },
+
+  testSendTemplate(
+    code: string,
+    locale: TemplateLocale | string,
+    recipientEmail: string,
+  ): Promise<{ status: string }> {
+    return api
+      .post(
+        `admin/communications/templates/${encodeURIComponent(code)}/${encodeURIComponent(locale)}/test-send`,
+        { json: { recipient_email: recipientEmail } },
+      )
+      .json<{ status: string }>();
+  },
+
+  resetTemplateOverride(
+    code: string,
+    locale: TemplateLocale | string,
+  ): Promise<{ status: string }> {
+    return api
+      .delete(
+        `admin/communications/templates/${encodeURIComponent(code)}/${encodeURIComponent(locale)}/override`,
+      )
+      .json<{ status: string }>();
   },
 
   createTemplate(input: TemplateInput): Promise<EmailTemplate> {

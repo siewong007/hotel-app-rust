@@ -1459,19 +1459,23 @@ pub async fn create(
         .as_deref()
         .filter(|value| !value.trim().is_empty())
     {
-        let (subject, body_html, body_text) = portal_booking_mail(PortalBookingMail {
-            guest_name: &contact.nick_name,
-            booking_number: &booking_number,
-            room_type_name: &quote.room_type_name,
-            check_in: quote.check_in_date,
-            check_out: quote.check_out_date,
-            currency: &quote.currency,
-            total: quote.total_amount,
-            settled_by_credits,
-            anonymous: false,
-            access_token: None,
-            locale,
-        });
+        let (subject, body_html, body_text) = portal_booking_mail_resolved(
+            pool,
+            PortalBookingMail {
+                guest_name: &contact.nick_name,
+                booking_number: &booking_number,
+                room_type_name: &quote.room_type_name,
+                check_in: quote.check_in_date,
+                check_out: quote.check_out_date,
+                currency: &quote.currency,
+                total: quote.total_amount,
+                settled_by_credits,
+                anonymous: false,
+                access_token: None,
+                locale,
+            },
+        )
+        .await;
         CommunicationsRepository::insert_delivery_tx(
             &mut tx,
             DeliveryValues {
@@ -1781,19 +1785,23 @@ pub async fn create_anonymous(
 
     // The booking number and email are the only way back to this booking once
     // the access token lapses, so the confirmation must always carry both.
-    let (subject, body_html, body_text) = portal_booking_mail(PortalBookingMail {
-        guest_name: &guest.nick_name,
-        booking_number: &booking_number,
-        room_type_name: &quote.room_type_name,
-        check_in: quote.check_in_date,
-        check_out: quote.check_out_date,
-        currency: &quote.currency,
-        total: quote.total_amount,
-        settled_by_credits: false,
-        anonymous: true,
-        access_token: Some(&access_token),
-        locale,
-    });
+    let (subject, body_html, body_text) = portal_booking_mail_resolved(
+        pool,
+        PortalBookingMail {
+            guest_name: &guest.nick_name,
+            booking_number: &booking_number,
+            room_type_name: &quote.room_type_name,
+            check_in: quote.check_in_date,
+            check_out: quote.check_out_date,
+            currency: &quote.currency,
+            total: quote.total_amount,
+            settled_by_credits: false,
+            anonymous: true,
+            access_token: Some(&access_token),
+            locale,
+        },
+    )
+    .await;
     CommunicationsRepository::insert_delivery_tx(
         &mut tx,
         DeliveryValues {
@@ -1877,6 +1885,7 @@ fn money_label(currency: &str, amount: Decimal) -> String {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct PortalBookingMail<'a> {
     pub(super) guest_name: &'a str,
     pub(super) booking_number: &'a str,
@@ -1892,6 +1901,78 @@ pub(super) struct PortalBookingMail<'a> {
     pub(super) access_token: Option<&'a str>,
     /// Resolved from the guest's `language_preference` chain by the caller.
     pub(super) locale: crate::core::i18n::Locale,
+}
+
+pub(super) async fn portal_booking_mail_resolved(
+    pool: &DbPool,
+    mail: PortalBookingMail<'_>,
+) -> (String, String, String) {
+    let hotel = email_layout::hotel_display_name();
+    let stay_in = mail.locale.format_date(mail.check_in);
+    let stay_out = mail.locale.format_date(mail.check_out);
+    let total_label = money_label(mail.currency, mail.total);
+    let view_url = email_layout::absolute_url("/portal");
+    let pay_url = match mail
+        .access_token
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(token) => email_layout::absolute_url(&format!("/guest-checkin/form?token={}", token)),
+        None => email_layout::absolute_url("/guest-checkin"),
+    };
+    let (preheader, heading, cta_label, cta_url) = if mail.settled_by_credits {
+        (
+            mail.locale.format(
+                "email.bookingConfirmed.preheader",
+                &[("hotel", &hotel), ("booking", mail.booking_number)],
+            ),
+            mail.locale.message("email.bookingConfirmed.heading"),
+            mail.locale.message("email.cta.viewBooking"),
+            view_url,
+        )
+    } else {
+        (
+            mail.locale.format(
+                "email.portalBooking.pendingPreheader",
+                &[("hotel", &hotel), ("booking", mail.booking_number)],
+            ),
+            mail.locale.message("email.portalBooking.pendingHeading"),
+            mail.locale.message("email.cta.completePayment"),
+            if mail.anonymous { pay_url } else { view_url },
+        )
+    };
+    let vars = std::collections::HashMap::from([
+        ("guest_name".to_string(), mail.guest_name.to_string()),
+        ("hotel_name".to_string(), hotel),
+        (
+            "booking_number".to_string(),
+            mail.booking_number.to_string(),
+        ),
+        (
+            "room_type_name".to_string(),
+            mail.room_type_name.to_string(),
+        ),
+        ("check_in_date".to_string(), stay_in),
+        ("check_out_date".to_string(), stay_out),
+        ("total_amount".to_string(), total_label),
+        ("cta_url".to_string(), cta_url.clone()),
+    ]);
+    crate::modules::communications::transactional_templates::resolve_override_or_default(
+        pool,
+        "portal_booking_received",
+        mail.locale,
+        &vars,
+        &preheader,
+        heading,
+        Some(
+            crate::modules::communications::transactional_templates::OverrideCta {
+                label: cta_label,
+                url: &cta_url,
+            },
+        ),
+        || portal_booking_mail(mail),
+    )
+    .await
 }
 
 pub(super) fn portal_booking_mail(mail: PortalBookingMail<'_>) -> (String, String, String) {

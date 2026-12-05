@@ -359,51 +359,88 @@ async fn queue_confirmation_for(
         &[("hotel", &hotel), ("booking", booking)],
     );
     let portal = email_layout::absolute_url("/portal");
-    // Values interpolated into the HTML body are escaped first; catalog
-    // entries are developer-authored and carry their own markup.
-    let inner_html = format!(
-        "<p>{}</p><p>{}</p>{}<p>{}</p>",
-        locale.format(
-            "email.greeting",
-            &[("name", &html_escape(&source.guest_name(locale)))]
-        ),
-        locale.format(
-            "email.bookingConfirmed.bodyHtml",
-            &[("booking", &html_escape(booking))]
-        ),
-        source.stay_block_html(locale),
-        locale.message("email.bookingConfirmed.portalNote"),
-    );
-    let inner_text = format!(
-        "{}\n{}\n{}\n{}",
-        locale.format("email.greeting", &[("name", &source.guest_name(locale))]),
-        locale.format("email.bookingConfirmed.bodyText", &[("booking", booking)]),
-        source.stay_block_text(locale),
-        locale.message("email.bookingConfirmed.portalNote"),
-    );
+    let stay_in = locale.format_date(source.check_in_date);
+    let stay_out = locale.format_date(source.check_out_date);
+    let total_label = source.money(source.total_amount);
     let preheader = locale.format(
         "email.bookingConfirmed.preheader",
         &[("hotel", &hotel), ("booking", booking)],
     );
-    let rendered = email_layout::render(GuestEmail {
-        locale,
-        preheader: &preheader,
-        heading: locale.message("email.bookingConfirmed.heading"),
-        inner_html: &inner_html,
-        inner_text: &inner_text,
-        cta: Some(Cta {
-            label: locale.message("email.cta.viewBooking"),
-            url: &portal,
-        }),
-    });
+    let vars = std::collections::HashMap::from([
+        ("guest_name".to_string(), source.guest_name(locale)),
+        ("hotel_name".to_string(), hotel.clone()),
+        ("booking_number".to_string(), booking.to_string()),
+        (
+            "room_type_name".to_string(),
+            source.room_type.as_deref().unwrap_or("-").to_string(),
+        ),
+        (
+            "room_number".to_string(),
+            source.room_number.as_deref().unwrap_or("-").to_string(),
+        ),
+        ("check_in_date".to_string(), stay_in),
+        ("check_out_date".to_string(), stay_out),
+        ("total_amount".to_string(), total_label),
+        ("portal_url".to_string(), portal.clone()),
+    ]);
+    let (subject, body_html, body_text) =
+        crate::modules::communications::transactional_templates::resolve_override_or_default(
+            pool,
+            "booking_confirmation",
+            locale,
+            &vars,
+            &preheader,
+            locale.message("email.bookingConfirmed.heading"),
+            Some(
+                crate::modules::communications::transactional_templates::OverrideCta {
+                    label: locale.message("email.cta.viewBooking"),
+                    url: &portal,
+                },
+            ),
+            || {
+                let inner_html = format!(
+                    "<p>{}</p><p>{}</p>{}<p>{}</p>",
+                    locale.format(
+                        "email.greeting",
+                        &[("name", &html_escape(&source.guest_name(locale)))]
+                    ),
+                    locale.format(
+                        "email.bookingConfirmed.bodyHtml",
+                        &[("booking", &html_escape(booking))]
+                    ),
+                    source.stay_block_html(locale),
+                    locale.message("email.bookingConfirmed.portalNote"),
+                );
+                let inner_text = format!(
+                    "{}\n{}\n{}\n{}",
+                    locale.format("email.greeting", &[("name", &source.guest_name(locale))]),
+                    locale.format("email.bookingConfirmed.bodyText", &[("booking", booking)]),
+                    source.stay_block_text(locale),
+                    locale.message("email.bookingConfirmed.portalNote"),
+                );
+                let rendered = email_layout::render(GuestEmail {
+                    locale,
+                    preheader: &preheader,
+                    heading: locale.message("email.bookingConfirmed.heading"),
+                    inner_html: &inner_html,
+                    inner_text: &inner_text,
+                    cta: Some(Cta {
+                        label: locale.message("email.cta.viewBooking"),
+                        url: &portal,
+                    }),
+                });
+                (subject, rendered.html, rendered.text)
+            },
+        )
+        .await;
 
     queue(
         pool,
         source.guest_id,
         recipient,
         &subject,
-        &rendered.html,
-        &rendered.text,
+        &body_html,
+        &body_text,
         idempotency_key,
     )
     .await
@@ -543,71 +580,104 @@ async fn queue_payment_confirmed(
     let paid_label = source.money(paid);
     let balance_label = source.money(balance);
     let amount_label = source.money(amount);
-    let extra = email_layout::details_table(&[
-        (locale.message("email.labels.payment"), &amount_label),
-        (locale.message("email.labels.method"), &method),
-        (locale.message("email.labels.paymentsReceived"), &paid_label),
-        (locale.message("email.labels.balance"), &balance_label),
-    ]);
-    let inner_html = format!(
-        "<p>{}</p><p>{}</p>{}{}<p>{}</p>",
-        locale.format(
-            "email.greeting",
-            &[("name", &html_escape(&source.guest_name(locale)))]
-        ),
-        locale.format(
-            "email.paymentConfirmed.bodyHtml",
-            &[
-                ("amount", &html_escape(&amount_label)),
-                ("method", &html_escape(&method)),
-                ("booking", &html_escape(booking)),
-            ]
-        ),
-        source.stay_block_html(locale),
-        extra,
-        closing,
-    );
-    let inner_text = format!(
-        "{}\n{}\n{}\n{}: {}\n{}: {}\n{}",
-        locale.format("email.greeting", &[("name", &source.guest_name(locale))]),
-        locale.format(
-            "email.paymentConfirmed.bodyText",
-            &[
-                ("amount", &amount_label),
-                ("method", &method),
-                ("booking", booking),
-            ]
-        ),
-        source.stay_block_text(locale),
-        locale.message("email.labels.paymentsReceived"),
-        paid_label,
-        locale.message("email.labels.balance"),
-        balance_label,
-        closing,
-    );
+    let stay_in = locale.format_date(source.check_in_date);
+    let stay_out = locale.format_date(source.check_out_date);
     let preheader = locale.format(
         "email.paymentConfirmed.preheader",
         &[("hotel", &hotel), ("booking", booking)],
     );
-    let rendered = email_layout::render(GuestEmail {
-        locale,
-        preheader: &preheader,
-        heading: locale.message("email.paymentConfirmed.heading"),
-        inner_html: &inner_html,
-        inner_text: &inner_text,
-        cta: Some(Cta {
-            label: cta_label,
-            url: &cta_url,
-        }),
-    });
+    let vars = std::collections::HashMap::from([
+        ("guest_name".to_string(), source.guest_name(locale)),
+        ("hotel_name".to_string(), hotel.clone()),
+        ("booking_number".to_string(), booking.to_string()),
+        ("amount".to_string(), amount_label.clone()),
+        ("method".to_string(), method.clone()),
+        ("paid_total".to_string(), paid_label.clone()),
+        ("balance".to_string(), balance_label.clone()),
+        ("check_in_date".to_string(), stay_in),
+        ("check_out_date".to_string(), stay_out),
+        ("cta_url".to_string(), cta_url.clone()),
+    ]);
+    let (subject, body_html, body_text) =
+        crate::modules::communications::transactional_templates::resolve_override_or_default(
+            pool,
+            "payment_confirmed",
+            locale,
+            &vars,
+            &preheader,
+            locale.message("email.paymentConfirmed.heading"),
+            Some(
+                crate::modules::communications::transactional_templates::OverrideCta {
+                    label: cta_label,
+                    url: &cta_url,
+                },
+            ),
+            || {
+                let extra = email_layout::details_table(&[
+                    (locale.message("email.labels.payment"), &amount_label),
+                    (locale.message("email.labels.method"), &method),
+                    (locale.message("email.labels.paymentsReceived"), &paid_label),
+                    (locale.message("email.labels.balance"), &balance_label),
+                ]);
+                let inner_html = format!(
+                    "<p>{}</p><p>{}</p>{}{}<p>{}</p>",
+                    locale.format(
+                        "email.greeting",
+                        &[("name", &html_escape(&source.guest_name(locale)))]
+                    ),
+                    locale.format(
+                        "email.paymentConfirmed.bodyHtml",
+                        &[
+                            ("amount", &html_escape(&amount_label)),
+                            ("method", &html_escape(&method)),
+                            ("booking", &html_escape(booking)),
+                        ]
+                    ),
+                    source.stay_block_html(locale),
+                    extra,
+                    closing,
+                );
+                let inner_text = format!(
+                    "{}\n{}\n{}\n{}: {}\n{}: {}\n{}",
+                    locale.format("email.greeting", &[("name", &source.guest_name(locale))]),
+                    locale.format(
+                        "email.paymentConfirmed.bodyText",
+                        &[
+                            ("amount", &amount_label),
+                            ("method", &method),
+                            ("booking", booking),
+                        ]
+                    ),
+                    source.stay_block_text(locale),
+                    locale.message("email.labels.paymentsReceived"),
+                    paid_label,
+                    locale.message("email.labels.balance"),
+                    balance_label,
+                    closing,
+                );
+                let rendered = email_layout::render(GuestEmail {
+                    locale,
+                    preheader: &preheader,
+                    heading: locale.message("email.paymentConfirmed.heading"),
+                    inner_html: &inner_html,
+                    inner_text: &inner_text,
+                    cta: Some(Cta {
+                        label: cta_label,
+                        url: &cta_url,
+                    }),
+                });
+                (subject, rendered.html, rendered.text)
+            },
+        )
+        .await;
 
     queue(
         pool,
         source.guest_id,
         recipient,
         &subject,
-        &rendered.html,
-        &rendered.text,
+        &body_html,
+        &body_text,
         idempotency_key,
     )
     .await

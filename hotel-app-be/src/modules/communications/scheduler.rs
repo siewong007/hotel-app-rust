@@ -188,62 +188,95 @@ pub async fn tick_pre_arrival_reminders(pool: &DbPool) -> Result<usize, ApiError
             booking.room_number.as_deref().unwrap_or("-"),
             booking.room_type_name.as_deref().unwrap_or("-"),
         );
-        let details = email_layout::details_table(&[
-            (
-                locale.message("email.labels.booking"),
-                &booking.booking_number,
-            ),
-            (locale.message("email.labels.room"), &room),
-            (locale.message("email.labels.checkIn"), &stay_in),
-            (locale.message("email.labels.checkOut"), &stay_out),
-        ]);
-        let inner_html = format!(
-            "<p>{}</p><p>{}</p>{}<p>{}</p>",
-            locale.format(
-                "email.greeting",
-                &[("name", &html_escape(&booking.guest_name))]
-            ),
-            locale.format(
-                "email.preArrival.bodyHtml",
-                &[
-                    ("booking", &html_escape(&booking.booking_number)),
-                    ("checkIn", &html_escape(&stay_in)),
-                ],
-            ),
-            details,
-            locale.message("email.preArrival.checkInNote"),
-        );
-        let inner_text = locale.format(
-            "email.preArrival.bodyText",
+        let preheader = locale.format(
+            "email.preArrival.preheader",
             &[
-                ("name", &booking.guest_name),
+                ("hotel", &hotel),
                 ("booking", &booking.booking_number),
                 ("checkIn", &stay_in),
-                ("room", &room),
-                ("checkOut", &stay_out),
             ],
         );
-        let rendered = email_layout::render(GuestEmail {
-            locale,
-            preheader: &locale.format(
-                "email.preArrival.preheader",
-                &[
-                    ("hotel", &hotel),
-                    ("booking", &booking.booking_number),
-                    ("checkIn", &stay_in),
-                ],
+        let vars = std::collections::HashMap::from([
+            ("guest_name".to_string(), booking.guest_name.clone()),
+            ("hotel_name".to_string(), hotel.clone()),
+            ("booking_number".to_string(), booking.booking_number.clone()),
+            (
+                "room_number".to_string(),
+                booking.room_number.as_deref().unwrap_or("-").to_string(),
             ),
-            heading: locale.message("email.preArrival.heading"),
-            inner_html: &inner_html,
-            inner_text: &inner_text,
-            cta: Some(Cta {
-                label: locale.message("email.preArrival.cta"),
-                url: &checkin,
-            }),
-        });
+            (
+                "room_type_name".to_string(),
+                booking.room_type_name.as_deref().unwrap_or("-").to_string(),
+            ),
+            ("check_in_date".to_string(), stay_in.clone()),
+            ("check_out_date".to_string(), stay_out.clone()),
+            ("checkin_url".to_string(), checkin.clone()),
+        ]);
+        let (subject, rendered_html, body_text) =
+            super::transactional_templates::resolve_override_or_default(
+                pool,
+                "pre_arrival_reminder",
+                locale,
+                &vars,
+                &preheader,
+                locale.message("email.preArrival.heading"),
+                Some(super::transactional_templates::OverrideCta {
+                    label: locale.message("email.preArrival.cta"),
+                    url: &checkin,
+                }),
+                || {
+                    let details = email_layout::details_table(&[
+                        (
+                            locale.message("email.labels.booking"),
+                            &booking.booking_number,
+                        ),
+                        (locale.message("email.labels.room"), &room),
+                        (locale.message("email.labels.checkIn"), &stay_in),
+                        (locale.message("email.labels.checkOut"), &stay_out),
+                    ]);
+                    let inner_html = format!(
+                        "<p>{}</p><p>{}</p>{}<p>{}</p>",
+                        locale.format(
+                            "email.greeting",
+                            &[("name", &html_escape(&booking.guest_name))]
+                        ),
+                        locale.format(
+                            "email.preArrival.bodyHtml",
+                            &[
+                                ("booking", &html_escape(&booking.booking_number)),
+                                ("checkIn", &html_escape(&stay_in)),
+                            ],
+                        ),
+                        details,
+                        locale.message("email.preArrival.checkInNote"),
+                    );
+                    let inner_text = locale.format(
+                        "email.preArrival.bodyText",
+                        &[
+                            ("name", &booking.guest_name),
+                            ("booking", &booking.booking_number),
+                            ("checkIn", &stay_in),
+                            ("room", &room),
+                            ("checkOut", &stay_out),
+                        ],
+                    );
+                    let rendered = email_layout::render(GuestEmail {
+                        locale,
+                        preheader: &preheader,
+                        heading: locale.message("email.preArrival.heading"),
+                        inner_html: &inner_html,
+                        inner_text: &inner_text,
+                        cta: Some(Cta {
+                            label: locale.message("email.preArrival.cta"),
+                            url: &checkin,
+                        }),
+                    });
+                    (subject, rendered.html, rendered.text)
+                },
+            )
+            .await;
         let footer = unsubscribe_footer_html(booking.guest_id, locale);
-        let body_html = format!("{}{footer}", rendered.html);
-        let body_text = rendered.text;
+        let body_html = format!("{rendered_html}{footer}");
 
         let mut tx = pool.begin().await.map_err(ApiError::from)?;
         let Some(_delivery_id) = Repo::insert_delivery_tx(
@@ -522,53 +555,83 @@ async fn issue_birthday_voucher(
         &locale.format("email.birthday.subject", &[("hotel", hotel_name)]),
     );
     let portal = email_layout::absolute_url("/portal");
-    let details = email_layout::details_table(&[
-        (locale.message("email.birthday.giftLabel"), &gift),
-        (locale.message("email.birthday.codeLabel"), &code),
-        (locale.message("email.birthday.validUntil"), &expiry_text),
+    let preheader = locale.format("email.birthday.preheader", &[("hotel", hotel_name)]);
+    let guest_full_name = crate::modules::guests::models::display_guest_name(
+        &guest.first_name,
+        Some(&guest.first_name),
+        None,
+    );
+    let vars = std::collections::HashMap::from([
+        ("first_name".to_string(), guest.first_name.clone()),
+        ("guest_name".to_string(), guest_full_name),
+        ("hotel_name".to_string(), hotel_name.to_string()),
+        ("gift_name".to_string(), gift.clone()),
+        ("voucher_code".to_string(), code.clone()),
+        ("valid_until".to_string(), expiry_text.clone()),
+        ("portal_url".to_string(), portal.clone()),
     ]);
-    let inner_html = format!(
-        "<p>{}</p>\
-         <p>{}</p>\
-         {details}\
-         <p>{}</p>\
-         <p>{}<br>{}</p>",
-        locale.format(
-            "email.greeting",
-            &[("name", &html_escape(&guest.first_name))]
-        ),
-        locale.message("email.birthday.bodyHtml"),
-        locale.message("email.birthday.walletNote"),
-        locale.message("email.birthday.signoff"),
-        html_escape(hotel_name),
-    );
-    let inner_text = locale.format(
-        "email.birthday.bodyText",
-        &[
-            ("name", &guest.first_name),
-            ("gift", &gift),
-            ("code", &code),
-            ("expiry", &expiry_text),
-            ("hotel", hotel_name),
-        ],
-    );
-    let rendered = email_layout::render(GuestEmail {
-        locale,
-        preheader: &locale.format("email.birthday.preheader", &[("hotel", hotel_name)]),
-        heading: locale.message("email.birthday.heading"),
-        inner_html: &inner_html,
-        inner_text: &inner_text,
-        cta: Some(Cta {
-            label: locale.message("email.birthday.cta"),
-            url: &portal,
-        }),
-    });
+    let (subject, rendered_html, body_text) =
+        super::transactional_templates::resolve_override_or_default(
+            pool,
+            "birthday_voucher",
+            locale,
+            &vars,
+            &preheader,
+            locale.message("email.birthday.heading"),
+            Some(super::transactional_templates::OverrideCta {
+                label: locale.message("email.birthday.cta"),
+                url: &portal,
+            }),
+            || {
+                let details = email_layout::details_table(&[
+                    (locale.message("email.birthday.giftLabel"), &gift),
+                    (locale.message("email.birthday.codeLabel"), &code),
+                    (locale.message("email.birthday.validUntil"), &expiry_text),
+                ]);
+                let inner_html = format!(
+                    "<p>{}</p>\
+                     <p>{}</p>\
+                     {details}\
+                     <p>{}</p>\
+                     <p>{}<br>{}</p>",
+                    locale.format(
+                        "email.greeting",
+                        &[("name", &html_escape(&guest.first_name))]
+                    ),
+                    locale.message("email.birthday.bodyHtml"),
+                    locale.message("email.birthday.walletNote"),
+                    locale.message("email.birthday.signoff"),
+                    html_escape(hotel_name),
+                );
+                let inner_text = locale.format(
+                    "email.birthday.bodyText",
+                    &[
+                        ("name", &guest.first_name),
+                        ("gift", &gift),
+                        ("code", &code),
+                        ("expiry", &expiry_text),
+                        ("hotel", hotel_name),
+                    ],
+                );
+                let rendered = email_layout::render(GuestEmail {
+                    locale,
+                    preheader: &preheader,
+                    heading: locale.message("email.birthday.heading"),
+                    inner_html: &inner_html,
+                    inner_text: &inner_text,
+                    cta: Some(Cta {
+                        label: locale.message("email.birthday.cta"),
+                        url: &portal,
+                    }),
+                });
+                (subject, rendered.html, rendered.text)
+            },
+        )
+        .await;
     let body_html = format!(
-        "{}{}",
-        rendered.html,
+        "{rendered_html}{}",
         unsubscribe_footer_html(guest.id, locale)
     );
-    let body_text = rendered.text;
 
     AuditLog::log_event_tx(
         &mut tx,

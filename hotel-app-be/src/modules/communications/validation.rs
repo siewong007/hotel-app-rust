@@ -66,6 +66,8 @@ pub struct TemplateDraft {
     pub body_html: String,
     pub body_text: Option<String>,
     pub variables: Vec<String>,
+    pub locale: String,
+    pub category: String,
     pub is_active: bool,
 }
 
@@ -76,7 +78,7 @@ pub struct SuppressionDraft {
     pub notes: Option<String>,
 }
 
-fn sanitize_required_header_line(
+pub(super) fn sanitize_required_header_line(
     value: &str,
     field: &str,
     min: usize,
@@ -206,6 +208,10 @@ pub fn sanitize_email_html(html: &str) -> String {
         .to_string()
 }
 
+pub(super) fn validate_body_without_header_drop(value: &str) -> Result<String, ApiError> {
+    validate_body(value, "body_html")
+}
+
 fn validate_body(value: &str, field: &str) -> Result<String, ApiError> {
     let sanitized = sanitize_email_html(value).trim().to_string();
     if sanitized.is_empty() {
@@ -310,6 +316,19 @@ pub fn validate_campaign_input(input: CampaignInput) -> Result<CampaignDraft, Ap
     })
 }
 
+pub const TEMPLATE_CATEGORIES: [&str; 2] = ["campaign", "transactional"];
+
+pub fn validate_template_category(raw: Option<&str>) -> Result<String, ApiError> {
+    let category = raw.unwrap_or("campaign").trim().to_ascii_lowercase();
+    if TEMPLATE_CATEGORIES.contains(&category.as_str()) {
+        Ok(category)
+    } else {
+        Err(ApiError::BadRequest(format!(
+            "Unsupported template category '{category}'; expected 'campaign' or 'transactional'"
+        )))
+    }
+}
+
 pub fn validate_template_input(input: TemplateInput) -> Result<TemplateDraft, ApiError> {
     let code = input.code.trim().to_ascii_lowercase();
     if code.is_empty() || code.chars().count() > 50 || !is_identifier(&code) {
@@ -317,26 +336,98 @@ pub fn validate_template_input(input: TemplateInput) -> Result<TemplateDraft, Ap
             "Template code must be lowercase letters, digits, or underscores (max 50)".to_string(),
         ));
     }
-    let variables = input.variables.unwrap_or_default();
-    for variable in &variables {
-        if !is_identifier(variable)
-            || variable.chars().count() > 50
-            || !ALLOWED_TEMPLATE_VARIABLES.contains(&variable.as_str())
-        {
-            return Err(ApiError::BadRequest(format!(
-                "Invalid or unsupported template variable name: {variable}"
-            )));
+    let category = validate_template_category(input.category.as_deref())?;
+    let locale =
+        super::transactional_templates::validate_supported_locale(input.locale.as_deref())?
+            .as_str()
+            .to_string();
+
+    let variables = if category == "transactional" {
+        let catalog_allowed = super::transactional_templates::allowed_variables_for(&code)
+            .ok_or_else(|| {
+                ApiError::BadRequest(format!("Unknown transactional template code '{code}'"))
+            })?;
+        match input.variables {
+            Some(list) => {
+                for variable in &list {
+                    if !catalog_allowed.contains(variable) {
+                        return Err(ApiError::BadRequest(format!(
+                            "Variable '{variable}' is not allowed for transactional template '{code}'"
+                        )));
+                    }
+                }
+                if list.is_empty() {
+                    catalog_allowed
+                } else {
+                    list
+                }
+            }
+            None => catalog_allowed,
         }
+    } else {
+        let list = input.variables.unwrap_or_default();
+        for variable in &list {
+            if !is_identifier(variable)
+                || variable.chars().count() > 50
+                || !ALLOWED_TEMPLATE_VARIABLES.contains(&variable.as_str())
+            {
+                return Err(ApiError::BadRequest(format!(
+                    "Invalid or unsupported template variable name: {variable}"
+                )));
+            }
+        }
+        list
+    };
+
+    let subject = sanitize_required_header_line(&input.subject, "subject", 1, 255)?;
+    let body_html = validate_body(&input.body_html, "body_html")?;
+    let body_text = sanitize_optional_text(input.body_text, "body_text", MAX_BODY_CHARS)?;
+
+    let validation_allowed: Vec<String> = if category == "transactional" || !variables.is_empty() {
+        variables.clone()
+    } else {
+        ALLOWED_TEMPLATE_VARIABLES
+            .iter()
+            .map(|v| (*v).to_string())
+            .collect()
+    };
+    validate_placeholder_tokens(&subject, &validation_allowed)?;
+    validate_placeholder_tokens(&body_html, &validation_allowed)?;
+    if let Some(text) = body_text.as_deref() {
+        validate_placeholder_tokens(text, &validation_allowed)?;
     }
+
     Ok(TemplateDraft {
         code,
         name: sanitize_required_text(&input.name, "name", 1, 100)?,
-        subject: sanitize_required_header_line(&input.subject, "subject", 1, 255)?,
-        body_html: validate_body(&input.body_html, "body_html")?,
-        body_text: sanitize_optional_text(input.body_text, "body_text", MAX_BODY_CHARS)?,
+        subject,
+        body_html,
+        body_text,
         variables,
+        locale,
+        category,
         is_active: input.is_active.unwrap_or(true),
     })
+}
+
+fn validate_placeholder_tokens(text: &str, allowed: &[String]) -> Result<(), ApiError> {
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            return Err(ApiError::BadRequest(
+                "Unterminated template variable".to_string(),
+            ));
+        };
+        let name = after[..end].trim();
+        if !allowed.iter().any(|item| item == name) {
+            return Err(ApiError::BadRequest(format!(
+                "Unknown template variable: {name}"
+            )));
+        }
+        rest = &after[end + 2..];
+    }
+    Ok(())
 }
 
 pub fn validate_suppression_input(input: SuppressionInput) -> Result<SuppressionDraft, ApiError> {
@@ -376,6 +467,25 @@ pub fn render_template(
     vars: &HashMap<String, String>,
     allowed: &[String],
 ) -> Result<String, ApiError> {
+    render_template_with(body, vars, allowed, true)
+}
+
+/// Substitutes `{{variable}}` tokens in plain-text subjects and `body_text`
+/// without HTML-escaping `&`, `<`, `'`, etc.
+pub fn render_template_plain(
+    text: &str,
+    vars: &HashMap<String, String>,
+    allowed: &[String],
+) -> Result<String, ApiError> {
+    render_template_with(text, vars, allowed, false)
+}
+
+fn render_template_with(
+    body: &str,
+    vars: &HashMap<String, String>,
+    allowed: &[String],
+    escape_values: bool,
+) -> Result<String, ApiError> {
     let mut rendered = String::with_capacity(body.len());
     let mut rest = body;
     while let Some(start) = rest.find("{{") {
@@ -397,7 +507,11 @@ pub fn render_template(
                 "Missing value for template variable: {name}"
             )));
         };
-        rendered.push_str(&html_escape(value));
+        if escape_values {
+            rendered.push_str(&html_escape(value));
+        } else {
+            rendered.push_str(value);
+        }
         rest = &after[end + 2..];
     }
     rendered.push_str(rest);

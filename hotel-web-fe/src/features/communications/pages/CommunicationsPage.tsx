@@ -8,10 +8,8 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   MenuItem,
   Stack,
-  Switch,
   Tab,
   Table,
   TableBody,
@@ -33,12 +31,11 @@ import { TableScroll } from '../../../components/data-table/TableScroll';
 import { PromotionsApi } from '../../promotions/api/promotionsApi';
 import { SegmentsApi } from '../../segments/api';
 import { CommunicationsApi } from '../api';
+import { TemplatesTab } from '../components/TemplatesTab';
 import type {
   CampaignInput,
   EmailCampaign,
-  EmailTemplate,
   PreviewResponse,
-  TemplateInput,
 } from '../types';
 
 const STATUS_COLORS: Record<string, 'default' | 'info' | 'warning' | 'success' | 'error'> = {
@@ -625,241 +622,6 @@ function CampaignsTab() {
           <Button onClick={() => setDeliveriesFor(null)}>{t('common:actions.close')}</Button>
         </DialogActions>
       </Dialog>
-    </Box>
-  );
-}
-
-const EMPTY_TEMPLATE: TemplateInput = {
-  code: '',
-  name: '',
-  subject: '',
-  body_html: '',
-  variables: [],
-};
-
-function TemplatesTab() {
-  const { t } = useTranslation('communications');
-  const isPhone = useIsPhone();
-  const queryClient = useQueryClient();
-  const { error, setError, capture } = useErrorText();
-  const [editor, setEditor] = useState<{ id: number | null; input: TemplateInput } | null>(null);
-  const templates = useQuery({
-    queryKey: ['communications', 'templates'],
-    queryFn: () => CommunicationsApi.listTemplates(),
-  });
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ['communications', 'templates'] });
-  const save = useMutation({
-    mutationFn: ({ id, input }: { id: number | null; input: TemplateInput }) =>
-      id === null
-        ? CommunicationsApi.createTemplate(input)
-        : CommunicationsApi.updateTemplate(id, input),
-    onSuccess: () => {
-      invalidate();
-      setEditor(null);
-    },
-    onError: capture,
-  });
-  const deactivate = useMutation({
-    mutationFn: (id: number) => CommunicationsApi.deactivateTemplate(id),
-    onSuccess: invalidate,
-    onError: capture,
-  });
-
-  return (
-    <Box>
-      <Stack
-        direction="row"
-        sx={{
-          justifyContent: "space-between",
-          mb: 2
-        }}>
-        <Typography variant="h6">{t('templates.title')}</Typography>
-        <Button variant="contained" onClick={() => setEditor({ id: null, input: EMPTY_TEMPLATE })}>
-          {t('templates.new')}
-        </Button>
-      </Stack>
-      {error && (
-        <Alert severity="error" onClose={() => setError(null)} sx={{ mb: 2 }}>
-          {error}
-        </Alert>
-      )}
-      {isPhone ? (
-        <Box>
-          {(templates.data ?? []).map((tpl: EmailTemplate) => (
-            <Box
-              key={tpl.id}
-              sx={{ borderBottom: '1px solid', borderColor: 'divider' }}
-            >
-              <MobileCardRow
-                title={tpl.name}
-                subtitle={tpl.code}
-                meta={
-                  tpl.variables.length
-                    ? t('templates.variablesLine', { vars: tpl.variables.join(', ') })
-                    : t('templates.noVariables')
-                }
-                status={
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    label={tpl.is_active ? t('templates.active') : t('templates.inactive')}
-                    color={tpl.is_active ? 'success' : 'default'}
-                  />
-                }
-                footer={
-                  <>
-                    <Button
-                      size="small"
-                      onClick={() =>
-                        setEditor({
-                          id: tpl.id,
-                          input: {
-                            code: tpl.code,
-                            name: tpl.name,
-                            subject: tpl.subject,
-                            body_html: tpl.body_html,
-                            body_text: tpl.body_text,
-                            variables: tpl.variables,
-                            is_active: tpl.is_active,
-                          },
-                        })
-                      }
-                    >
-                      {t('common:actions.edit')}
-                    </Button>
-                    {tpl.is_active && (
-                      <Button size="small" color="error" onClick={() => deactivate.mutate(tpl.id)}>
-                        {t('templates.deactivate')}
-                      </Button>
-                    )}
-                  </>
-                }
-              />
-            </Box>
-          ))}
-        </Box>
-      ) : (
-      <TableScroll>
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('templates.colCode')}</TableCell>
-              <TableCell>{t('templates.colName')}</TableCell>
-              <TableCell>{t('templates.colVariables')}</TableCell>
-              <TableCell>{t('templates.colActive')}</TableCell>
-              <TableCell align="right">{t('templates.colActions')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {(templates.data ?? []).map((tpl: EmailTemplate) => (
-              <TableRow key={tpl.id} hover>
-                <TableCell>{tpl.code}</TableCell>
-                <TableCell>{tpl.name}</TableCell>
-                <TableCell>{tpl.variables.join(', ') || '—'}</TableCell>
-                <TableCell>{tpl.is_active ? t('common:actions.yes') : t('common:actions.no')}</TableCell>
-                <TableCell align="right">
-                  <Button
-                    size="small"
-                    onClick={() =>
-                      setEditor({
-                        id: tpl.id,
-                        input: {
-                          code: tpl.code,
-                          name: tpl.name,
-                          subject: tpl.subject,
-                          body_html: tpl.body_html,
-                          body_text: tpl.body_text,
-                          variables: tpl.variables,
-                          is_active: tpl.is_active,
-                        },
-                      })
-                    }
-                  >
-                    {t('common:actions.edit')}
-                  </Button>
-                  {tpl.is_active && (
-                    <Button size="small" color="error" onClick={() => deactivate.mutate(tpl.id)}>
-                      {t('templates.deactivate')}
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableScroll>
-      )}
-      {editor && (
-        <Dialog open onClose={() => setEditor(null)} fullWidth maxWidth="md">
-          <DialogTitle>{editor.id === null ? t('templates.new') : t('templates.edit')}</DialogTitle>
-          <DialogContent>
-            <Stack spacing={2} sx={{ mt: 1 }}>
-              <TextField
-                label={t('templates.colCode')}
-                value={editor.input.code}
-                onChange={(e) =>
-                  setEditor({ ...editor, input: { ...editor.input, code: e.target.value } })
-                }
-                helperText={t('templates.codeHelp')}
-              />
-              <TextField
-                label={t('templates.colName')}
-                value={editor.input.name}
-                onChange={(e) =>
-                  setEditor({ ...editor, input: { ...editor.input, name: e.target.value } })
-                }
-              />
-              <TextField
-                label={t('templates.subject')}
-                value={editor.input.subject}
-                onChange={(e) =>
-                  setEditor({ ...editor, input: { ...editor.input, subject: e.target.value } })
-                }
-              />
-              <TextField
-                label={t('templates.variables')}
-                value={(editor.input.variables ?? []).join(', ')}
-                onChange={(e) =>
-                  setEditor({
-                    ...editor,
-                    input: {
-                      ...editor.input,
-                      variables: e.target.value
-                        .split(',')
-                        .map((v) => v.trim())
-                        .filter(Boolean),
-                    },
-                  })
-                }
-                helperText={t('templates.variablesHelp')}
-              />
-              <TextField
-                label={t('campaigns.bodyHtml')}
-                value={editor.input.body_html}
-                onChange={(e) =>
-                  setEditor({ ...editor, input: { ...editor.input, body_html: e.target.value } })
-                }
-                multiline
-                minRows={8}
-              />
-            </Stack>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setEditor(null)}>{t('common:actions.close')}</Button>
-            <Button
-              variant="contained"
-              disabled={save.isPending}
-              onClick={() => {
-                setError(null);
-                save.mutate({ id: editor.id, input: editor.input });
-              }}
-            >
-              {t('common:actions.save')}
-            </Button>
-          </DialogActions>
-        </Dialog>
-      )}
     </Box>
   );
 }

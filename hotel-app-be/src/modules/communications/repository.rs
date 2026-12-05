@@ -43,7 +43,7 @@ const SUPPRESSION_COLUMNS: &str = r#"
 "#;
 
 const TEMPLATE_COLUMNS: &str = r#"
-    id, code, name, subject, body_html, body_text, variables, is_active,
+    id, code, name, subject, body_html, body_text, variables, locale, category, is_active,
     created_at, updated_at
 "#;
 
@@ -180,6 +180,12 @@ fn template_from_row(row: &DbRow) -> EmailTemplate {
         body_html: row.try_get("body_html").unwrap_or_default(),
         body_text: row.try_get("body_text").ok().flatten(),
         variables: template_variables(row),
+        locale: row
+            .try_get::<String, _>("locale")
+            .unwrap_or_else(|_| "en".to_string()),
+        category: row
+            .try_get::<String, _>("category")
+            .unwrap_or_else(|_| "campaign".to_string()),
         is_active: get_bool(row, "is_active"),
         created_at: required_timestamp(row, "created_at"),
         updated_at: required_timestamp(row, "updated_at"),
@@ -417,10 +423,22 @@ impl CommunicationsRepository {
     // Templates
     // ------------------------------------------------------------------
 
-    pub async fn list_templates(pool: &DbPool) -> Result<Vec<EmailTemplate>, ApiError> {
-        let sql =
-            "SELECT {COLS} FROM email_templates ORDER BY code".replace("{COLS}", TEMPLATE_COLUMNS);
+    pub async fn list_templates(
+        pool: &DbPool,
+        category: Option<&str>,
+        locale: Option<&str>,
+    ) -> Result<Vec<EmailTemplate>, ApiError> {
+        let sql = r#"
+            SELECT {COLS}
+            FROM email_templates
+            WHERE ($1::text IS NULL OR category = $1)
+              AND ($2::text IS NULL OR locale = $2)
+            ORDER BY category, code, locale
+        "#
+        .replace("{COLS}", TEMPLATE_COLUMNS);
         let rows = query(sqlx::AssertSqlSafe(&*sql))
+            .bind(category)
+            .bind(locale)
             .fetch_all(pool)
             .await
             .map_err(ApiError::from)?;
@@ -438,14 +456,39 @@ impl CommunicationsRepository {
         Ok(row.as_ref().map(template_from_row))
     }
 
-    pub async fn get_template_by_code(
+    pub async fn get_template_by_code_and_locale(
         pool: &DbPool,
         code: &str,
+        locale: &str,
     ) -> Result<Option<EmailTemplate>, ApiError> {
-        let sql = "SELECT {COLS} FROM email_templates WHERE code = $1"
+        let sql = "SELECT {COLS} FROM email_templates WHERE code = $1 AND locale = $2"
             .replace("{COLS}", TEMPLATE_COLUMNS);
         let row = query(sqlx::AssertSqlSafe(&*sql))
             .bind(code)
+            .bind(locale)
+            .fetch_optional(pool)
+            .await
+            .map_err(ApiError::from)?;
+        Ok(row.as_ref().map(template_from_row))
+    }
+
+    pub async fn get_active_transactional_template(
+        pool: &DbPool,
+        code: &str,
+        locale: &str,
+    ) -> Result<Option<EmailTemplate>, ApiError> {
+        let sql = r#"
+            SELECT {COLS}
+            FROM email_templates
+            WHERE code = $1
+              AND locale = $2
+              AND category = 'transactional'
+              AND is_active = true
+        "#
+        .replace("{COLS}", TEMPLATE_COLUMNS);
+        let row = query(sqlx::AssertSqlSafe(&*sql))
+            .bind(code)
+            .bind(locale)
             .fetch_optional(pool)
             .await
             .map_err(ApiError::from)?;
@@ -461,8 +504,8 @@ impl CommunicationsRepository {
         query_scalar(
             r#"
                 INSERT INTO email_templates
-                    (code, name, subject, body_html, body_text, variables, is_active)
-                VALUES ($1, $2, $3, $4, $5, CAST($6 AS JSONB), $7)
+                    (code, name, subject, body_html, body_text, variables, locale, category, is_active)
+                VALUES ($1, $2, $3, $4, $5, CAST($6 AS JSONB), $7, $8, $9)
                 RETURNING id
             "#,
         )
@@ -472,6 +515,8 @@ impl CommunicationsRepository {
         .bind(&draft.body_html)
         .bind(&draft.body_text)
         .bind(variables_json)
+        .bind(&draft.locale)
+        .bind(&draft.category)
         .bind(draft.is_active)
         .fetch_one(&mut **tx)
         .await
@@ -489,9 +534,10 @@ impl CommunicationsRepository {
             r#"
                 UPDATE email_templates SET
                     code = $1, name = $2, subject = $3, body_html = $4,
-                    body_text = $5, variables = CAST($6 AS JSONB), is_active = $7,
+                    body_text = $5, variables = CAST($6 AS JSONB),
+                    locale = $7, category = $8, is_active = $9,
                     updated_at = CURRENT_TIMESTAMP
-                WHERE id = $8
+                WHERE id = $10
             "#,
         )
         .bind(&draft.code)
@@ -500,12 +546,35 @@ impl CommunicationsRepository {
         .bind(&draft.body_html)
         .bind(&draft.body_text)
         .bind(variables_json)
+        .bind(&draft.locale)
+        .bind(&draft.category)
         .bind(draft.is_active)
         .bind(id)
         .execute(&mut **tx)
         .await
         .map_err(ApiError::from)?;
         Ok(result.rows_affected() > 0)
+    }
+
+    pub async fn delete_transactional_override_tx(
+        tx: &mut DbTransaction<'_>,
+        code: &str,
+        locale: &str,
+    ) -> Result<Option<i64>, ApiError> {
+        query_scalar(
+            r#"
+                DELETE FROM email_templates
+                WHERE code = $1
+                  AND locale = $2
+                  AND category = 'transactional'
+                RETURNING id
+            "#,
+        )
+        .bind(code)
+        .bind(locale)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(ApiError::from)
     }
 
     pub async fn set_template_active_tx(

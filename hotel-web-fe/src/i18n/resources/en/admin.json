@@ -665,7 +665,15 @@
     "backgroundJobs": "Background jobs",
     "jobsNotInstalledStart": "Job monitoring is not installed on this database yet — the ",
     "jobsNotInstalledEnd": " table arrives with its migration patch. Loops still run; they are simply not recorded.",
-    "noJobRuns": "No job runs recorded yet."
+    "noJobRuns": "No job runs recorded yet.",
+    "alertWebhook": "Operational alert webhook",
+    "alertWebhookConfigured": "Configured",
+    "alertWebhookNotConfigured": "Not configured",
+    "alertWebhookHint": "Dispatches critical operational failures (job errors, PayPal webhook conflicts, permanent email failures) to the configured webhook URL.",
+    "sendTestAlert": "Send test alert",
+    "sendingTestAlert": "Sending…",
+    "testAlertSuccess": "Test operational alert dispatched successfully.",
+    "testAlertError": "Failed to send test operational alert."
   },
   "complimentary": {
     "title": "Complimentary Management",

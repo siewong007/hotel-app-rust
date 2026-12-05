@@ -94,7 +94,9 @@
     "maintenanceHighTitle": "Tiket penyelenggaraan keutamaan tinggi",
     "maintenanceBody": "Tiket penyelenggaraan {{ticket}} memerlukan perhatian segera.",
     "onlineBookingTitle": "Tempahan dalam talian baharu",
-    "onlineBookingBody": "Tempahan dalam talian {{booking}} telah dibuat."
+    "onlineBookingBody": "Tempahan dalam talian {{booking}} telah dibuat.",
+    "paypalWebhookConflictTitle": "Konflik webhook PayPal memerlukan semakan",
+    "paypalWebhookConflictBody": "Webhook PayPal yang disahkan bercanggah dengan rekod bayaran tempatan bagi tempahan #{{booking}}."
   },
   "meta": "Prioriti {{priority}} · {{time}}",
   "tier": {
