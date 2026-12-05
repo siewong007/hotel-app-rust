@@ -781,6 +781,65 @@ describe('CheckoutInvoiceModal deposit display + forfeit', () => {
     expect(Object.keys(mocks.updatePayment.mock.calls[0][1])).toEqual(['payment_method']);
   });
 
+  // The desk keyed RM145 for a collection that was actually RM105. The pencil
+  // edits the amount in place; method and date stay locked, and Save stays
+  // disabled until the reason is long enough to audit.
+  it('lets staff correct a posted bill payment from RM145 to RM105 with a reason', async () => {
+    mocks.payments = [{
+      id: 8,
+      payment_status: 'completed',
+      payment_type: 'booking',
+      total_amount: 145,
+      payment_method: 'Cash',
+      notes: 'EXTEND 4/12',
+      payment_date: '2026-12-04T04:00:00.000Z',
+    }];
+    mocks.updatePayment.mockReset().mockResolvedValue({
+      id: 8,
+      payment_status: 'completed',
+      payment_type: 'booking',
+      total_amount: 105,
+      payment_method: 'Cash',
+      notes: 'EXTEND 4/12',
+    });
+    renderModal(false, { deposit_paid: false, total_amount: 500 });
+    const dialog = await screen.findByRole('dialog');
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit payment' }));
+    const amount = (await within(dialog).findAllByLabelText('Amount') as HTMLInputElement[])
+      .find((input) => input.value === '145');
+    expect(amount).toBeTruthy();
+    expect(within(dialog).queryByLabelText('Reason for amount change')).toBeNull();
+    expect(
+      within(dialog).getAllByRole('combobox').some((el) => el.getAttribute('aria-disabled') === 'true'),
+    ).toBe(true);
+    expect(
+      (within(dialog).getAllByLabelText('Payment Date') as HTMLInputElement[]).some((input) => input.disabled),
+    ).toBe(true);
+
+    fireEvent.change(amount!, { target: { value: '105' } });
+    const save = within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    const reason = within(dialog).getByLabelText(/Reason for amount change/);
+    fireEvent.change(reason, { target: { value: 'ok' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(reason, { target: { value: '  keyed 145, collected 105  ' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+
+    await waitFor(() => expect(mocks.updatePayment).toHaveBeenCalledTimes(1));
+    expect(mocks.updatePayment).toHaveBeenCalledWith(8, {
+      amount: 105,
+      notes: 'EXTEND 4/12',
+      amount_change_reason: 'keyed 145, collected 105',
+    });
+    expect(Object.keys(mocks.updatePayment.mock.calls[0][1])).toEqual([
+      'amount',
+      'notes',
+      'amount_change_reason',
+    ]);
+  });
+
   it('routes Cancel uncollected deposit through voidPayment (with the reason) for each held deposit row', async () => {
     mocks.hasPermission.mockImplementation((p: string) => p === 'payments:delete');
     // After the void, the rows come back voided → the card flips to the

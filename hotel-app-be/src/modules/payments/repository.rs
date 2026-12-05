@@ -2369,6 +2369,85 @@ impl PaymentRepository {
         Ok(rows.iter().map(row_mappers::row_to_invoice).collect())
     }
 
+    /// Whether a posted amount must not be rewritten in place: a gateway
+    /// capture (the processor's amount is authoritative) or one room's share
+    /// of a group collection (the shares are one payment).
+    async fn payment_amount_locks_tx(
+        tx: &mut DbTransaction<'_>,
+        payment_id: i64,
+    ) -> Result<(bool, bool), ApiError> {
+        let sql = format!(
+            "SELECT \
+                (NULLIF(BTRIM(COALESCE(gateway_payment_intent_id, '')), '') IS NOT NULL \
+                 OR NULLIF(BTRIM(COALESCE(gateway_charge_id, '')), '') IS NOT NULL), \
+                (NULLIF(BTRIM(COALESCE(metadata->>'group_payment_ref', '')), '') IS NOT NULL) \
+             FROM payments WHERE id = {}",
+            crate::param!(1)
+        );
+        sqlx::query_as::<_, (bool, bool)>(sqlx::AssertSqlSafe(&*sql))
+            .bind(payment_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(ApiError::from)
+    }
+
+    /// Keep a materialized invoice's settlement in step with the payments
+    /// ledger. `balance_due` is generated from `paid_amount`. Void invoices
+    /// are left alone; a paid invoice that is no longer covered drops back
+    /// to issued, and an underpaid one that becomes covered is marked paid.
+    pub async fn refresh_booking_invoice_settlement_tx(
+        tx: &mut DbTransaction<'_>,
+        booking_id: i64,
+    ) -> Result<(), ApiError> {
+        let now = crate::core::sql_compat::current_timestamp();
+        let booking = crate::param!(1);
+        let sql = format!(
+            r#"
+            UPDATE invoices AS i
+            SET paid_amount = LEAST(GREATEST(net.paid, 0), i.total_amount),
+                status = CASE
+                    WHEN i.status IN ('void', 'refunded') THEN i.status
+                    WHEN net.paid >= i.total_amount AND i.total_amount > 0 THEN 'paid'
+                    WHEN i.status = 'paid' THEN 'issued'
+                    ELSE i.status
+                END,
+                paid_at = CASE
+                    WHEN i.status IN ('void', 'refunded') THEN i.paid_at
+                    WHEN net.paid >= i.total_amount AND i.total_amount > 0
+                        THEN COALESCE(i.paid_at, {now})
+                    WHEN i.status = 'paid' THEN NULL
+                    ELSE i.paid_at
+                END,
+                updated_at = {now}
+            FROM (
+                SELECT
+                    COALESCE(SUM(amount) FILTER (
+                        WHERE status = 'completed'
+                          AND COALESCE(payment_type, 'booking') NOT IN
+                              ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+                    ), 0)
+                    - COALESCE(SUM(amount) FILTER (
+                        WHERE status <> 'void'
+                          AND COALESCE(payment_type, 'booking') = 'refund'
+                          AND COALESCE(notes, '') LIKE 'Room charge refunded%'
+                    ), 0) AS paid
+                FROM payments
+                WHERE booking_id = {booking}
+            ) AS net
+            WHERE i.booking_id = {booking}
+              AND i.status <> 'void'
+            "#,
+            now = now,
+            booking = booking,
+        );
+        sqlx::query(sqlx::AssertSqlSafe(&*sql))
+            .bind(booking_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(ApiError::from)?;
+        Ok(())
+    }
+
     pub async fn update_payment_tx(
         tx: &mut DbTransaction<'_>,
         booking_id: i64,
@@ -2408,17 +2487,19 @@ impl PaymentRepository {
         .map_err(ApiError::from)?
         .ok_or_else(|| ApiError::NotFound("Payment not found".to_string()))?;
 
-        // Posted and terminal rows are immutable financial records. A
-        // completed payment's amount/method/date can never be rewritten —
-        // corrections go through a void + re-record so the ledger keeps both
-        // sides. The one exception is the method on completed
-        // deposit/deposit_forfeited rows: deposits are collateral, not bill
-        // settlement, and with in-house deposit voids guarded a method edit
-        // is the only honest correction path for a wrong tender. Refund
-        // markers belong to the refund workflow (void via
-        // revert_deposit_refund). Notes and transaction_reference stay
-        // editable: they carry no money and reference edits are what keep the
-        // idempotency-dedup machinery consistent.
+        // Posted and terminal rows are financial records. Method and payment
+        // date on a completed payment stay immutable — those corrections
+        // still go through a void + re-record so a tender or business-day
+        // change keeps both sides. The amount of a completed bill payment
+        // (booking / service / damage) is the exception: a mis-keyed figure
+        // is corrected in place, with a staff reason and an audit row that
+        // keeps the old amount. The night-audit journal reads `payments.amount`
+        // live, so the corrected figure is what that business day reports.
+        // Deposit and deposit_forfeited amounts stay immutable (collateral,
+        // not bill settlement); their method remains editable while the
+        // business day is open. Refund markers belong to the refund workflow.
+        // Notes and transaction_reference stay editable: they carry no money
+        // and reference edits keep the idempotency-dedup machinery consistent.
         let existing_status = existing.payment_status.as_deref().unwrap_or_default();
         let existing_type = existing.payment_type.as_deref().unwrap_or("booking");
         if existing_type == "refund" {
@@ -2524,11 +2605,10 @@ impl PaymentRepository {
         };
         let final_payment_date = request.payment_date.as_deref().or(preserved_requested_date);
 
-        // A posted payment's financial fields can never change — the sole
-        // exception is the method on deposit-like rows (see below).
         // Resubmitting the same value is a no-op, not a mutation, so it stays
         // permitted — callers like the invoice edit form send the whole
-        // record.
+        // record. A posted bill payment's amount may change (mis-key
+        // correction). Method and date may not. Deposit amounts may not.
         if existing_status == "completed" {
             let amount_changed = request.amount.is_some() && final_amount != existing_amount;
             let method_changed =
@@ -2537,15 +2617,48 @@ impl PaymentRepository {
                 && final_payment_date != existing.payment_date.as_deref();
             // Deposit rows are collateral, not bill settlement — and with
             // in-house deposit voids guarded, a method edit is the only
-            // honest correction path. Amount/date stay immutable on every
-            // posted type; method stays immutable on bill-settling types.
+            // honest correction path for a wrong tender. Amount and date stay
+            // immutable on deposit types; method stays immutable on
+            // bill-settling types.
             let deposit_like = matches!(existing_type, "deposit" | "deposit_forfeited");
-            if amount_changed || date_changed || (method_changed && !deposit_like) {
+            let bill_amount_correctable = matches!(existing_type, "booking" | "service" | "damage");
+            if date_changed || (method_changed && !deposit_like) {
                 return Err(ApiError::BadRequest(
-                    "Amount, method and payment date are immutable once a payment is posted — \
+                    "Payment method and payment date are immutable once a payment is posted — \
                      void the payment and record a new one instead"
                         .to_string(),
                 ));
+            }
+            if amount_changed && !bill_amount_correctable {
+                return Err(ApiError::BadRequest(
+                    "Deposit amounts cannot be changed — they are collateral, not a bill \
+                     payment. Refund, forfeit, or void the deposit instead"
+                        .to_string(),
+                ));
+            }
+            if amount_changed && bill_amount_correctable {
+                let status = Self::booking_status_for_payment_tx(tx, booking_id).await?;
+                if matches!(status.as_str(), "voided" | "comp_void" | "no_show") {
+                    return Err(ApiError::BadRequest(format!(
+                        "Cannot change a payment amount on a booking in '{status}' status"
+                    )));
+                }
+                let (gateway_captured, group_collection) =
+                    Self::payment_amount_locks_tx(tx, payment_id).await?;
+                if gateway_captured {
+                    return Err(ApiError::BadRequest(
+                        "This payment was captured by the payment gateway. Void it and record \
+                         a new payment instead of changing the captured amount"
+                            .to_string(),
+                    ));
+                }
+                if group_collection {
+                    return Err(ApiError::BadRequest(
+                        "This payment is part of a group collection. Void it and record the \
+                         group payment again instead of changing one room's amount"
+                            .to_string(),
+                    ));
+                }
             }
             if method_changed && deposit_like {
                 let days = Self::payment_business_days_tx(tx, payment_id).await?;
@@ -2605,12 +2718,12 @@ impl PaymentRepository {
             );
         }
 
-        // Amount edits only reach here on non-posted rows (pending /
-        // processing / failed — completed rows were rejected above). They must
-        // still be positive, and for room-charge payments must not exceed the
-        // live outstanding balance. `summary.total_paid` counts only completed
-        // rows, so it excludes the row under edit for every status that can
-        // reach this point.
+        // Amount edits must stay positive. Room-charge payments (booking)
+        // must not exceed the live outstanding bill. `net_room_paid` counts
+        // completed rows, so a pending/processing/failed row is not in that
+        // sum, while a completed row already is and has to be added back —
+        // otherwise a downward correction of a settled payment is capped at
+        // the balance remaining *after* the wrong amount.
         if request.amount.is_some() {
             if final_amount <= Decimal::ZERO {
                 return Err(ApiError::BadRequest(
@@ -2620,7 +2733,14 @@ impl PaymentRepository {
             if final_payment_type == "booking"
                 && let Some(summary) = Self::workflow_summary_row(&mut **tx, booking_id).await?
             {
-                let balance = summary.billable_total() - summary.net_room_paid();
+                let already_counted = if existing_status == "completed" {
+                    existing_amount
+                } else {
+                    Decimal::ZERO
+                };
+                let balance = (summary.billable_total() - summary.net_room_paid()
+                    + already_counted)
+                    .max(Decimal::ZERO);
                 if final_amount > balance + Decimal::new(5, 3) {
                     return Err(ApiError::BadRequest(format!(
                         "Payment amount cannot exceed the outstanding booking total of {balance}"

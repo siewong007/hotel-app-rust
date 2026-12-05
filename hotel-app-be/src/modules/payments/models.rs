@@ -428,6 +428,11 @@ pub struct UpdatePaymentRequest {
     pub notes: Option<String>,
     /// Payment date override (YYYY-MM-DD). Updates created_at to this date.
     pub payment_date: Option<String>,
+    /// Required only when the amount of a posted (completed) bill payment
+    /// actually changes. Stored on the audit row with the old and new
+    /// amounts — not written onto the payment's own notes.
+    #[serde(default)]
+    pub amount_change_reason: Option<String>,
 }
 
 // This manual `FromRow` is currently unreachable (no `query_as::<_, Payment>`
