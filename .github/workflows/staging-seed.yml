@@ -1,0 +1,117 @@
+name: Seed staging dataset
+
+# Runs the `/app/seed` binary inside `saliminn-staging-backend` over the
+# internal Docker network (`hotel_admin`), with zero published PostgreSQL ports.
+# Only operates on `saliminn-staging-backend`; never touches production.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Seed action"
+        type: choice
+        options: ["all", "frontdesk", "basic", "reset"]
+        default: "all"
+      confirm:
+        description: "Type SEED-STAGING to confirm wiping/reseeding the 800000-899999 staging band"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: saliminn-staging
+  cancel-in-progress: false
+
+env:
+  VPS_HOST: 162.19.81.122
+  VPS_PORT: "20049"
+  VPS_USER: root
+  VPS_HOST_KEY: "[162.19.81.122]:20049 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIxenH95jfg3hxfkumJpZJyV7phwCNDrXrAL0wUXnta9"
+
+jobs:
+  seed:
+    name: "Seed staging (${{ inputs.mode }})"
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    steps:
+      - name: Validate confirmation and inputs
+        shell: bash
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          MODE: ${{ inputs.mode }}
+          SEED_STAFF_PASSWORD: ${{ secrets.STAGING_SEED_STAFF_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRM" = "SEED-STAGING" || {
+            echo "::error::Confirmation must equal SEED-STAGING"; exit 1;
+          }
+          case "$MODE" in
+            all|frontdesk|basic|reset) ;;
+            *) echo "::error::Invalid mode: $MODE"; exit 64 ;;
+          esac
+          if [[ "$MODE" != "reset" && ${#SEED_STAFF_PASSWORD} -lt 12 ]]; then
+            echo "::error::Secret STAGING_SEED_STAFF_PASSWORD (min 12 chars) is required"; exit 1
+          fi
+
+      - name: Configure pinned SSH access
+        shell: bash
+        env:
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$VPS_SSH_PRIVATE_KEY"
+          install -m 0600 /dev/null "$RUNNER_TEMP/vps-key"
+          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/vps-key"
+          install -m 0600 /dev/null "$RUNNER_TEMP/vps-known-hosts"
+          printf '%s\n' "$VPS_HOST_KEY" > "$RUNNER_TEMP/vps-known-hosts"
+          ssh-keygen -lf "$RUNNER_TEMP/vps-known-hosts" \
+            | grep -Fq 'SHA256:HV6OszvuYmwmWRLEY7z7jm8GojWZJppJlDBHIhJVUxw'
+
+      - name: Execute /app/seed inside saliminn-staging-backend
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+          SEED_STAFF_PASSWORD: ${{ secrets.STAGING_SEED_STAFF_PASSWORD }}
+        run: |
+          set -euo pipefail
+          remote_script='
+            set -euo pipefail
+            IFS= read -r SEED_PW || true
+            mode="${1:-}"
+            case "$mode" in
+              all)       seed_args="--all" ;;
+              frontdesk) seed_args="--scenario frontdesk" ;;
+              basic)     seed_args="--scenario basic" ;;
+              reset)     seed_args="--reset" ;;
+              *) echo "invalid mode: $mode" >&2; exit 64 ;;
+            esac
+            if [[ -e /etc/envctl/frozen/saliminn-staging ]]; then
+              echo "saliminn-staging is frozen; unfreeze with Staging power first" >&2
+              exit 1
+            fi
+            if [[ "$(docker inspect -f "{{.State.Running}}" saliminn-staging-backend 2>/dev/null || true)" != "true" ]]; then
+              echo "saliminn-staging-backend is not running" >&2
+              exit 1
+            fi
+            if ! docker exec saliminn-staging-backend test -x /app/seed; then
+              echo "/app/seed missing from saliminn-staging-backend; deploy a build with INCLUDE_SEED_BIN=true first" >&2
+              exit 1
+            fi
+            set +x
+            source /opt/saliminn-staging/secrets.env
+            test -n "${POSTGRES_PASSWORD:-}"
+            # shellcheck disable=SC2086
+            docker exec \
+              -e APP_ENV=staging \
+              -e DATABASE_URL="postgres://hotel_admin:${POSTGRES_PASSWORD}@postgres:5432/hotel_management" \
+              -e SEED_STAFF_PASSWORD="$SEED_PW" \
+              saliminn-staging-backend /app/seed $seed_args
+          '
+          printf '%s\n' "$SEED_STAFF_PASSWORD" | ssh \
+            -i "$RUNNER_TEMP/vps-key" -p "$VPS_PORT" -o BatchMode=yes -o ConnectTimeout=15 \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/vps-known-hosts" \
+            "$VPS_USER@$VPS_HOST" \
+            "bash -c $(printf '%q' "$remote_script") _ $(printf '%q' "$MODE")"

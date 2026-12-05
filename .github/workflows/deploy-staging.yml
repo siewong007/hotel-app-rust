@@ -177,6 +177,7 @@ jobs:
       # production workflow reads TURNSTILE_SITE_KEY only, which stays unset
       # until staging has proved the widget actually works in a real browser.
       TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY_STAGING || vars.TURNSTILE_SITE_KEY || secrets.TURNSTILE_SITE_KEY }}
+      GRPC_CONTEXTS_STAGING: ${{ vars.VITE_GRPC_CONTEXTS_STAGING || 'rooms,housekeeping,maintenance,guests' }}
 
     steps:
       - name: Check out the selected commit
@@ -199,6 +200,7 @@ jobs:
           docker build \
             --platform linux/amd64 \
             --pull \
+            --build-arg INCLUDE_SEED_BIN=true \
             --label "org.opencontainers.image.revision=$DEPLOY_SHA" \
             --tag "saliminn-backend:$DEPLOY_SHA" \
             hotel-app-be
@@ -208,6 +210,7 @@ jobs:
             --build-arg VITE_API_URL= \
             --build-arg VITE_GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
             --build-arg VITE_TURNSTILE_SITE_KEY="$TURNSTILE_SITE_KEY" \
+            --build-arg VITE_GRPC_CONTEXTS="$GRPC_CONTEXTS_STAGING" \
             --label "org.opencontainers.image.revision=$DEPLOY_SHA" \
             --tag "saliminn-frontend:$DEPLOY_SHA" \
             hotel-web-fe

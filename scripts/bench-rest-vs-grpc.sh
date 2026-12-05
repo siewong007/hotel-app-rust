@@ -40,6 +40,11 @@ if [ -z "${TOKEN:-}" ]; then
     exit 2
 fi
 
+extra_headers=()
+if [ -n "${STAGING_ACCESS_HEADER:-}" ]; then
+    extra_headers+=(-H "X-Staging-Access: $STAGING_ACCESS_HEADER")
+fi
+
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
 
@@ -51,27 +56,31 @@ if command -v hey >/dev/null; then
     run_rest() {
         hey -n "$TOTAL" -c "$CONCURRENCY" -m GET \
             -H "Authorization: Bearer $TOKEN" \
+            "${extra_headers[@]}" \
             "$BASE_URL/api/rooms"
     }
     run_grpc() {
         hey -n "$TOTAL" -c "$CONCURRENCY" -m POST \
             -H "Authorization: Bearer $TOKEN" \
+            "${extra_headers[@]}" \
             -H 'Content-Type: application/grpc-web' -H 'X-Grpc-Web: 1' \
             -D "$workdir/list_rooms.bin" \
             "$BASE_URL/hotel.rooms.v1.RoomService/ListRooms"
     }
 elif command -v vegeta >/dev/null; then
-    cat > "$workdir/rest.target" <<EOF
-GET $BASE_URL/api/rooms
-Authorization: Bearer $TOKEN
-EOF
-    cat > "$workdir/grpc.target" <<EOF
-POST $BASE_URL/hotel.rooms.v1.RoomService/ListRooms
-Authorization: Bearer $TOKEN
-Content-Type: application/grpc-web
-X-Grpc-Web: 1
-@$workdir/list_rooms.bin
-EOF
+    {
+        echo "GET $BASE_URL/api/rooms"
+        echo "Authorization: Bearer $TOKEN"
+        [ -n "${STAGING_ACCESS_HEADER:-}" ] && echo "X-Staging-Access: $STAGING_ACCESS_HEADER"
+    } > "$workdir/rest.target"
+    {
+        echo "POST $BASE_URL/hotel.rooms.v1.RoomService/ListRooms"
+        echo "Authorization: Bearer $TOKEN"
+        [ -n "${STAGING_ACCESS_HEADER:-}" ] && echo "X-Staging-Access: $STAGING_ACCESS_HEADER"
+        echo "Content-Type: application/grpc-web"
+        echo "X-Grpc-Web: 1"
+        echo "@$workdir/list_rooms.bin"
+    } > "$workdir/grpc.target"
     run_rest() {
         vegeta attack -targets="$workdir/rest.target" \
             -rate="$CONCURRENCY" -duration="$((TOTAL / CONCURRENCY))s" \
@@ -97,10 +106,11 @@ echo
 # Response-size comparison: one request each, bytes on the wire.
 echo "=== response sizes (single call) ==="
 rest_bytes=$(curl -s -o /dev/null -w '%{size_download}' \
-    -H "Authorization: Bearer $TOKEN" "$BASE_URL/api/rooms")
+    -H "Authorization: Bearer $TOKEN" "${extra_headers[@]}" "$BASE_URL/api/rooms")
 grpc_bytes=$(curl -s -o /dev/null -w '%{size_download}' \
     -X POST "$BASE_URL/hotel.rooms.v1.RoomService/ListRooms" \
     -H "Authorization: Bearer $TOKEN" \
+    "${extra_headers[@]}" \
     -H 'Content-Type: application/grpc-web' -H 'X-Grpc-Web: 1' \
     --data-binary @"$workdir/list_rooms.bin")
 printf 'REST JSON:      %8s bytes\ngRPC-Web proto: %8s bytes\n' "$rest_bytes" "$grpc_bytes"

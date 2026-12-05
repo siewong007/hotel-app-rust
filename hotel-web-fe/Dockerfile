@@ -38,12 +38,16 @@ ARG VITE_GOOGLE_CLIENT_ID
 # mistake that silently disables the protection -- the backend refuses to boot
 # on it rather than serving an open door.
 ARG VITE_TURNSTILE_SITE_KEY
+# Comma-separated bounded contexts routed via Connect/gRPC-Web (`rooms,housekeeping,maintenance,guests`).
+# Empty by default (REST everywhere).
+ARG VITE_GRPC_CONTEXTS=
 
 # Set environment variables for build
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_ENVIRONMENT=$VITE_ENVIRONMENT
 ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
 ENV VITE_TURNSTILE_SITE_KEY=$VITE_TURNSTILE_SITE_KEY
+ENV VITE_GRPC_CONTEXTS=$VITE_GRPC_CONTEXTS
 ENV NODE_ENV=production
 
 # Build the application
