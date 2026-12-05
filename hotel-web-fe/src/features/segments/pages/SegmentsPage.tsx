@@ -15,11 +15,6 @@ import {
   Paper,
   Skeleton,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
   TextField,
   Typography,
 } from '@mui/material';
@@ -28,9 +23,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import EmptyState from '../../../components/common/EmptyState';
 import PageHeader from '../../../components/common/PageHeader';
+import { DataTable, type ColumnDef } from '../../../components/data-table/DataTable';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
-import { TableScroll } from '../../../components/data-table/TableScroll';
-import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useConfirm } from '../../../components/common/ConfirmProvider';
 import { useAuth } from '../../../auth/AuthContext';
 import { formatHotelDate } from '../../../utils/date';
@@ -59,7 +53,6 @@ const describeRules = (t: UseTranslationResult['t'], s: SegmentSummary): string 
 const SegmentsPage = () => {
   const { t } = useTranslation('segments');
   const { hasPermission } = useAuth();
-  const isPhone = useIsPhone();
   const confirm = useConfirm();
   const queryClient = useQueryClient();
   const canManage = hasPermission('segments:manage');
@@ -151,36 +144,87 @@ const SegmentsPage = () => {
             <MenuItem value="inactive">{t('page.filterInactive')}</MenuItem>
           </TextField>
         </Stack>
-        {segments.isLoading ? (
-          <Skeleton variant="rectangular" height={200} />
-        ) : (segments.data?.items.length ?? 0) === 0 ? (
-          <EmptyState
-            title={t('page.emptyTitle')}
-            description={t('page.emptyDescription')}
-          />
-        ) : isPhone ? (
-          <Box>
-            {(segments.data?.items ?? []).map((s) => (
-              <MobileCardRow
-                key={s.id}
-                title={s.name}
-                subtitle={s.description || describeRules(t, s)}
-                meta={t('page.cardMeta', { count: s.member_count, date: formatHotelDate(s.updated_at) })}
-                status={
-                  <Chip
-                    size="small"
-                    label={s.is_active ? t('page.filterActive') : t('page.filterInactive')}
-                    color={s.is_active ? 'success' : 'default'}
-                  />
-                }
-                footer={
-                  <>
+        <DataTable
+          data={segments.data?.items ?? []}
+          loading={segments.isLoading}
+          loadingRowCount={5}
+          getRowId={(s) => String(s.id)}
+          tableProps={{ size: 'small' }}
+          containerProps={{ component: Box, sx: { overflowX: 'auto', borderRadius: 0 } }}
+          getRowProps={() => ({ hover: true })}
+          mobileCardFlush
+          emptyMessage={
+            <EmptyState
+              title={t('page.emptyTitle')}
+              description={t('page.emptyDescription')}
+            />
+          }
+          columns={[
+            {
+              accessorKey: 'name',
+              header: t('common:field.name'),
+              cell: ({ row }) => (
+                <>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                    {row.original.name}
+                  </Typography>
+                  {row.original.description && (
+                    <Typography variant="caption" color="text.secondary">
+                      {row.original.description}
+                    </Typography>
+                  )}
+                </>
+              ),
+            },
+            {
+              id: 'rules',
+              header: t('page.colRules'),
+              accessorFn: (s) => describeRules(t, s),
+              cell: ({ row }) => (
+                <Typography variant="caption" color="text.secondary">
+                  {describeRules(t, row.original)}
+                </Typography>
+              ),
+            },
+            {
+              accessorKey: 'member_count',
+              header: t('page.colMembers'),
+            },
+            {
+              id: 'status',
+              header: t('common:field.status'),
+              accessorFn: (s) => (s.is_active ? 1 : 0),
+              cell: ({ row }) => (
+                <Chip
+                  size="small"
+                  label={row.original.is_active ? t('page.filterActive') : t('page.filterInactive')}
+                  color={row.original.is_active ? 'success' : 'default'}
+                />
+              ),
+            },
+            {
+              accessorKey: 'updated_at',
+              header: t('page.colUpdated'),
+              cell: ({ row }) => formatHotelDate(row.original.updated_at),
+            },
+            {
+              id: 'actions',
+              header: t('common:field.actions'),
+              enableSorting: false,
+              meta: { align: 'right', stopRowClick: true },
+              cell: ({ row }) => {
+                const s = row.original;
+                return (
+                  <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
                     <Button size="small" onClick={() => setPreviewFor(s)}>
                       {t('page.preview')}
                     </Button>
                     {canManage && (
                       <>
-                        <Button size="small" onClick={() => setEditor({ open: true, segment: s })}>
+                        <Button
+                          size="small"
+                          onClick={() => setEditor({ open: true, segment: s })}
+                        >
                           {t('common:actions.edit')}
                         </Button>
                         <Button
@@ -212,101 +256,67 @@ const SegmentsPage = () => {
                         </Button>
                       </>
                     )}
-                  </>
-                }
-              />
-            ))}
-          </Box>
-        ) : (
-          <TableScroll>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('common:field.name')}</TableCell>
-                  <TableCell>{t('page.colRules')}</TableCell>
-                  <TableCell>{t('page.colMembers')}</TableCell>
-                  <TableCell>{t('common:field.status')}</TableCell>
-                  <TableCell>{t('page.colUpdated')}</TableCell>
-                  <TableCell align="right">{t('common:field.actions')}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {(segments.data?.items ?? []).map((s) => (
-                  <TableRow key={s.id} hover>
-                    <TableCell>
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                        {s.name}
-                      </Typography>
-                      {s.description && (
-                        <Typography variant="caption" color="text.secondary">
-                          {s.description}
-                        </Typography>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="caption" color="text.secondary">
-                        {describeRules(t, s)}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>{s.member_count}</TableCell>
-                    <TableCell>
-                      <Chip
+                  </Stack>
+                );
+              },
+            },
+          ] as ColumnDef<SegmentSummary>[]}
+          renderMobileCard={(s) => (
+            <MobileCardRow
+              title={s.name}
+              subtitle={s.description || describeRules(t, s)}
+              meta={t('page.cardMeta', { count: s.member_count, date: formatHotelDate(s.updated_at) })}
+              status={
+                <Chip
+                  size="small"
+                  label={s.is_active ? t('page.filterActive') : t('page.filterInactive')}
+                  color={s.is_active ? 'success' : 'default'}
+                />
+              }
+              footer={
+                <>
+                  <Button size="small" onClick={() => setPreviewFor(s)}>
+                    {t('page.preview')}
+                  </Button>
+                  {canManage && (
+                    <>
+                      <Button size="small" onClick={() => setEditor({ open: true, segment: s })}>
+                        {t('common:actions.edit')}
+                      </Button>
+                      <Button
                         size="small"
-                        label={s.is_active ? t('page.filterActive') : t('page.filterInactive')}
-                        color={s.is_active ? 'success' : 'default'}
-                      />
-                    </TableCell>
-                    <TableCell>{formatHotelDate(s.updated_at)}</TableCell>
-                    <TableCell align="right">
-                      <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-                        <Button size="small" onClick={() => setPreviewFor(s)}>
-                          {t('page.preview')}
-                        </Button>
-                        {canManage && (
-                          <>
-                            <Button
-                              size="small"
-                              onClick={() => setEditor({ open: true, segment: s })}
-                            >
-                              {t('common:actions.edit')}
-                            </Button>
-                            <Button
-                              size="small"
-                              onClick={() => toggleActive.mutate(s)}
-                              disabled={toggleActive.isPending}
-                            >
-                              {s.is_active ? t('page.deactivate') : t('page.activate')}
-                            </Button>
-                            <Button
-                              size="small"
-                              color="error"
-                              disabled={remove.isPending}
-                              onClick={async () => {
-                                if (
-                                  !(await confirm({
-                                    title: t('page.deleteTitle'),
-                                    message: t('page.deleteConfirm', { name: s.name }),
-                                    confirmText: t('common:actions.delete'),
-                                    severity: 'warning',
-                                  }))
-                                ) {
-                                  return;
-                                }
-                                remove.mutate(s.id);
-                              }}
-                            >
-                              {t('common:actions.delete')}
-                            </Button>
-                          </>
-                        )}
-                      </Stack>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableScroll>
-        )}
+                        onClick={() => toggleActive.mutate(s)}
+                        disabled={toggleActive.isPending}
+                      >
+                        {s.is_active ? t('page.deactivate') : t('page.activate')}
+                      </Button>
+                      <Button
+                        size="small"
+                        color="error"
+                        disabled={remove.isPending}
+                        onClick={async () => {
+                          if (
+                            !(await confirm({
+                              title: t('page.deleteTitle'),
+                              message: t('page.deleteConfirm', { name: s.name }),
+                              confirmText: t('common:actions.delete'),
+                              severity: 'warning',
+                            }))
+                          ) {
+                            return;
+                          }
+                          remove.mutate(s.id);
+                        }}
+                      >
+                        {t('common:actions.delete')}
+                      </Button>
+                    </>
+                  )}
+                </>
+              }
+            />
+          )}
+        />
       </Paper>
 
       {editor.open && (

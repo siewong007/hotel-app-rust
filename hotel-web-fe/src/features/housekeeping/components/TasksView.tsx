@@ -12,12 +12,6 @@ import {
   Select,
   Skeleton,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   TextField,
   Tooltip,
   Typography,
@@ -34,6 +28,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import { useMemo, useState } from 'react';
 import EmptyState from '../../../components/common/EmptyState';
 import StatusChip from '../../../components/common/StatusChip';
+import { DataTable, type ColumnDef } from '../../../components/data-table/DataTable';
 import { formatHotelDate, formatHotelDateTime, toHotelDateString } from '../../../utils/date';
 import { statusLabel } from '../../../i18n/statusLabel';
 import { useTranslation } from '../../../i18n/useTranslation';
@@ -318,13 +313,106 @@ export default function TasksView({ roomById, actions, quick, onQuickChange, ...
                     : t('tasks.emptyDefault')
           }
         />
-      ) : isMobile ? (
-        <Stack spacing={1.5}>
-          {tasks.map((task) => (
-            <Box
-              key={task.id}
-              sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1.5 }}
-            >
+      ) : (
+        <DataTable
+          data={tasks}
+          getRowId={(task) => String(task.id)}
+          isMobile={isMobile}
+          mobileCardFlush
+          tableProps={{ size: 'small', 'aria-label': t('tasks.tableAria') }}
+          containerProps={{
+            sx: {
+              border: '1px solid',
+              borderColor: 'divider',
+              borderRadius: 1,
+              overflowX: 'auto',
+            },
+          }}
+          getRowProps={() => ({ hover: true })}
+          columns={[
+            {
+              accessorKey: 'room_number',
+              header: t('tasks.colRoom'),
+              cell: ({ row }) => {
+                const task = row.original;
+                return (
+                  <Button
+                    size="small"
+                    variant="text"
+                    sx={{ p: 0, minWidth: 0, fontWeight: 700 }}
+                    onClick={() => viewRoom(task)}
+                    disabled={!roomById.has(task.room_id)}
+                    aria-label={t('tasks.roomDetailsAria', { room: task.room_number })}
+                  >
+                    {task.room_number}
+                  </Button>
+                );
+              },
+            },
+            {
+              id: 'task_type',
+              header: t('tasks.colTask'),
+              accessorFn: (task) => statusLabel(t, 'task_type', task.task_type),
+            },
+            {
+              accessorKey: 'priority',
+              header: t('tasks.colPriority'),
+              cell: ({ row }) => (
+                <StatusChip
+                  status={row.original.priority}
+                  domain="priority"
+                  tone={PRIORITY_META[row.original.priority as HousekeepingPriority]?.tone ?? 'neutral'}
+                />
+              ),
+            },
+            {
+              accessorKey: 'status',
+              header: t('tasks.colStatus'),
+              cell: ({ row }) => <StatusChip status={row.original.status} domain="housekeeping" />,
+            },
+            {
+              id: 'assigned_to_name',
+              header: t('tasks.colAssignedTo'),
+              accessorFn: (task) => task.assigned_to_name ?? '—',
+            },
+            {
+              accessorKey: 'scheduled_date',
+              header: t('tasks.colScheduled'),
+              cell: ({ row }) => {
+                const task = row.original;
+                const overdue = isTaskOverdue(task);
+                return task.scheduled_date ? (
+                  <Typography
+                    variant="body2"
+                    sx={{ color: overdue ? 'error.main' : 'text.primary', fontWeight: overdue ? 700 : 400 }}
+                  >
+                    {formatHotelDate(task.scheduled_date)}
+                    {overdue ? t('tasks.overdueSuffix') : ''}
+                  </Typography>
+                ) : (
+                  '—'
+                );
+              },
+            },
+            {
+              accessorKey: 'updated_at',
+              header: t('tasks.colUpdated'),
+              cell: ({ row }) => formatHotelDateTime(row.original.updated_at),
+            },
+            ...(ctx.canUpdate
+              ? [
+                  {
+                    id: 'actions',
+                    header: t('tasks.colActions'),
+                    enableSorting: false,
+                    meta: { align: 'right', stopRowClick: true },
+                    cell: ({ row }) => <TaskActions task={row.original} actions={actions} ctx={ctx} />,
+                  } satisfies ColumnDef<HousekeepingTask>,
+                ]
+              : []),
+          ] as ColumnDef<HousekeepingTask>[]}
+          renderMobileCard={(task) => (
+            <Box sx={{ p: 1.5 }}>
               <Stack spacing={1}>
                 <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
                   <Typography variant="subtitle2">{t('card.roomN', { number: task.room_number })}</Typography>
@@ -345,77 +433,8 @@ export default function TasksView({ roomById, actions, quick, onQuickChange, ...
                 <TaskActions task={task} actions={actions} ctx={ctx} />
               </Stack>
             </Box>
-          ))}
-        </Stack>
-      ) : (
-        <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
-          <Table size="small" aria-label={t('tasks.tableAria')}>
-            <TableHead>
-              <TableRow>
-                <TableCell>{t('tasks.colRoom')}</TableCell>
-                <TableCell>{t('tasks.colTask')}</TableCell>
-                <TableCell>{t('tasks.colPriority')}</TableCell>
-                <TableCell>{t('tasks.colStatus')}</TableCell>
-                <TableCell>{t('tasks.colAssignedTo')}</TableCell>
-                <TableCell>{t('tasks.colScheduled')}</TableCell>
-                <TableCell>{t('tasks.colUpdated')}</TableCell>
-                {ctx.canUpdate ? <TableCell align="right">{t('tasks.colActions')}</TableCell> : null}
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {tasks.map((task) => {
-                const overdue = isTaskOverdue(task);
-                return (
-                  <TableRow key={task.id} hover>
-                    <TableCell>
-                      <Button
-                        size="small"
-                        variant="text"
-                        sx={{ p: 0, minWidth: 0, fontWeight: 700 }}
-                        onClick={() => viewRoom(task)}
-                        disabled={!roomById.has(task.room_id)}
-                        aria-label={t('tasks.roomDetailsAria', { room: task.room_number })}
-                      >
-                        {task.room_number}
-                      </Button>
-                    </TableCell>
-                    <TableCell>{statusLabel(t, 'task_type', task.task_type)}</TableCell>
-                    <TableCell>
-                      <StatusChip
-                        status={task.priority}
-                        domain="priority"
-                        tone={PRIORITY_META[task.priority as HousekeepingPriority]?.tone ?? 'neutral'}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <StatusChip status={task.status} domain="housekeeping" />
-                    </TableCell>
-                    <TableCell>{task.assigned_to_name ?? '—'}</TableCell>
-                    <TableCell>
-                      {task.scheduled_date ? (
-                        <Typography
-                          variant="body2"
-                          sx={{ color: overdue ? 'error.main' : 'text.primary', fontWeight: overdue ? 700 : 400 }}
-                        >
-                          {formatHotelDate(task.scheduled_date)}
-                          {overdue ? t('tasks.overdueSuffix') : ''}
-                        </Typography>
-                      ) : (
-                        '—'
-                      )}
-                    </TableCell>
-                    <TableCell>{formatHotelDateTime(task.updated_at)}</TableCell>
-                    {ctx.canUpdate ? (
-                      <TableCell align="right">
-                        <TaskActions task={task} actions={actions} ctx={ctx} />
-                      </TableCell>
-                    ) : null}
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </TableContainer>
+          )}
+        />
       )}
     </Stack>
   );

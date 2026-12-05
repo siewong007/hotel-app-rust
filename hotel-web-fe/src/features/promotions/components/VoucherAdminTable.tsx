@@ -7,23 +7,14 @@ import {
   Box,
   Chip,
   IconButton,
-  Paper,
-  Skeleton,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
   TablePagination,
-  TableRow,
   Tooltip,
   Typography,
-  useMediaQuery,
-  useTheme,
 } from '@mui/material';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import EmptyState from '../../../components/common/EmptyState';
+import { DataTable, type ColumnDef } from '../../../components/data-table/DataTable';
 import { useTranslation } from '../../../i18n';
 import type { Voucher } from '../types';
 import {
@@ -50,7 +41,6 @@ interface VoucherAdminTableProps {
   onPageSizeChange: (pageSize: number) => void;
 }
 
-const COLUMN_COUNT = 8;
 const SKELETON_ROWS = 5;
 
 function CodeCell({ voucher }: { voucher: Voucher }) {
@@ -141,11 +131,7 @@ function VoucherCardItem({
       }}
       sx={{
         p: 2,
-        borderBottom: 1,
-        borderColor: 'divider',
         cursor: 'pointer',
-        '&:last-child': { borderBottom: 0 },
-        '&:hover': { bgcolor: 'action.hover' },
         '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
       }}
     >
@@ -193,193 +179,141 @@ export function VoucherAdminTable({
   onPageSizeChange,
 }: VoucherAdminTableProps) {
   const { t, tOr } = useTranslation('promotions');
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
-  const emptyState = (
-    <EmptyState
-      icon={<ConfirmationNumberOutlinedIcon />}
-      title={t('vouchers.empty')}
-      description={t('vouchers.emptyHint')}
-    />
+  const columns = useMemo<ColumnDef<Voucher>[]>(
+    () => [
+      {
+        id: 'code',
+        header: t('vouchers.colVoucher'),
+        accessorFn: (row) => voucherCodeLabel(row),
+        cell: ({ row }) => <CodeCell voucher={row.original} />,
+      },
+      {
+        accessorKey: 'promotion_name',
+        header: t('vouchers.colOffer'),
+        cell: ({ row }) => (
+          <>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              {row.original.promotion_name}
+            </Typography>
+            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+              {row.original.promotion_slug}
+            </Typography>
+          </>
+        ),
+      },
+      {
+        id: 'guest',
+        header: t('vouchers.colGuest'),
+        accessorFn: (row) => guestDisplayName(row, t),
+        cell: ({ row }) => (
+          <Typography variant="body2">{guestDisplayName(row.original, t)}</Typography>
+        ),
+      },
+      {
+        id: 'status',
+        header: t('vouchers.colStatus'),
+        accessorFn: (row) => voucherDisplayStatus(row),
+        cell: ({ row }) => <VoucherStatusChip voucher={row.original} />,
+      },
+      {
+        accessorKey: 'expires_at',
+        header: t('vouchers.colExpires'),
+        cell: ({ row }) => <ExpiryCell voucher={row.original} />,
+      },
+      {
+        id: 'source',
+        header: t('vouchers.colSource'),
+        accessorFn: (row) => voucherSourceLabel(row.source, tOr),
+        cell: ({ row }) => (
+          <Typography variant="body2">{voucherSourceLabel(row.original.source, tOr)}</Typography>
+        ),
+      },
+      {
+        accessorKey: 'created_at',
+        header: t('vouchers.colIssued'),
+        cell: ({ row }) => (
+          <Typography variant="body2">
+            {formatPromotionDate(row.original.created_at) ?? '—'}
+          </Typography>
+        ),
+      },
+      {
+        id: 'actions',
+        header: t('vouchers.colActions'),
+        enableSorting: false,
+        meta: { align: 'right', stopRowClick: true },
+        cell: ({ row }) => {
+          const voucher = row.original;
+          const displayCode = voucherCodeLabel(voucher);
+          const canRevoke =
+            canManage &&
+            voucher.status === 'available' &&
+            voucherDisplayStatus(voucher) !== 'expired';
+          return (
+            <Stack direction="row" spacing={0.25} sx={{ justifyContent: 'flex-end' }}>
+              <Tooltip title={t('vouchers.viewDetails')}>
+                <IconButton
+                  size="small"
+                  aria-label={t('vouchers.viewVoucherAria', { code: displayCode })}
+                  onClick={() => onView(voucher)}
+                >
+                  <VisibilityOutlinedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              {canRevoke ? (
+                <Tooltip title={t('vouchers.revokeVoucher')}>
+                  <IconButton
+                    size="small"
+                    color="error"
+                    disabled={isRevoking}
+                    aria-label={t('vouchers.revokeVoucher')}
+                    onClick={() => onRevoke(voucher.id, displayCode)}
+                  >
+                    <BlockIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              ) : null}
+            </Stack>
+          );
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canManage, isRevoking, onRevoke, onView, t],
   );
-
-  const pagination = (
-    <TablePagination
-      component="div"
-      count={total}
-      page={page}
-      rowsPerPage={pageSize}
-      rowsPerPageOptions={[10, 25, 50]}
-      onPageChange={(_, nextPage) => onPageChange(nextPage)}
-      onRowsPerPageChange={(event) =>
-        onPageSizeChange(Number(event.target.value))
-      }
-    />
-  );
-
-  if (isMobile) {
-    return (
-      <>
-        <Box aria-busy={isLoading || undefined}>
-          {isLoading ? (
-            Array.from({ length: 4 }).map((_, index) => (
-              <Paper
-                key={`voucher-loading-${index}`}
-                variant="outlined"
-                sx={{ p: 2, mb: 1 }}
-              >
-                <Skeleton variant="text" width="55%" sx={{ fontSize: '1rem' }} />
-                <Skeleton variant="text" width="80%" />
-                <Skeleton variant="text" width="40%" />
-              </Paper>
-            ))
-          ) : vouchers.length === 0 ? (
-            emptyState
-          ) : (
-            vouchers.map((voucher) => (
-              <VoucherCardItem
-                key={voucher.id}
-                voucher={voucher}
-                onView={onView}
-              />
-            ))
-          )}
-        </Box>
-        {pagination}
-      </>
-    );
-  }
 
   return (
     <>
-      <TableContainer>
-        <Table size="small" sx={{ minWidth: 960 }} aria-busy={isLoading || undefined}>
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('vouchers.colVoucher')}</TableCell>
-              <TableCell>{t('vouchers.colOffer')}</TableCell>
-              <TableCell>{t('vouchers.colGuest')}</TableCell>
-              <TableCell>{t('vouchers.colStatus')}</TableCell>
-              <TableCell>{t('vouchers.colExpires')}</TableCell>
-              <TableCell>{t('vouchers.colSource')}</TableCell>
-              <TableCell>{t('vouchers.colIssued')}</TableCell>
-              <TableCell align="right">{t('vouchers.colActions')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {isLoading ? (
-              Array.from({ length: SKELETON_ROWS }).map((_, rowIndex) => (
-                <TableRow key={`voucher-loading-${rowIndex}`}>
-                  {Array.from({ length: COLUMN_COUNT }).map((_, colIndex) => (
-                    <TableCell key={`voucher-loading-cell-${colIndex}`}>
-                      <Skeleton
-                        variant="text"
-                        width={`${88 - ((rowIndex + colIndex) % 3) * 16}%`}
-                        sx={{ fontSize: '0.9rem' }}
-                      />
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            ) : vouchers.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={COLUMN_COUNT} sx={{ borderBottom: 0 }}>
-                  {emptyState}
-                </TableCell>
-              </TableRow>
-            ) : (
-              vouchers.map((voucher) => {
-                const displayCode = voucherCodeLabel(voucher);
-                const canRevoke =
-                  canManage &&
-                  voucher.status === 'available' &&
-                  voucherDisplayStatus(voucher) !== 'expired';
-                return (
-                  <TableRow
-                    key={voucher.id}
-                    hover
-                    onClick={() => onView(voucher)}
-                    sx={{ cursor: 'pointer' }}
-                  >
-                    <TableCell>
-                      <CodeCell voucher={voucher} />
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                        {voucher.promotion_name}
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        sx={{ color: 'text.secondary' }}
-                      >
-                        {voucher.promotion_slug}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">
-                        {guestDisplayName(voucher, t)}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <VoucherStatusChip voucher={voucher} />
-                    </TableCell>
-                    <TableCell>
-                      <ExpiryCell voucher={voucher} />
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">
-                        {voucherSourceLabel(voucher.source, tOr)}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">
-                        {formatPromotionDate(voucher.created_at) ?? '—'}
-                      </Typography>
-                    </TableCell>
-                    <TableCell
-                      align="right"
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      <Stack
-                        direction="row"
-                        spacing={0.25}
-                        sx={{ justifyContent: 'flex-end' }}
-                      >
-                        <Tooltip title={t('vouchers.viewDetails')}>
-                          <IconButton
-                            size="small"
-                            aria-label={t('vouchers.viewVoucherAria', { code: displayCode })}
-                            onClick={() => onView(voucher)}
-                          >
-                            <VisibilityOutlinedIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                        {canRevoke ? (
-                          <Tooltip title={t('vouchers.revokeVoucher')}>
-                            <IconButton
-                              size="small"
-                              color="error"
-                              disabled={isRevoking}
-                              aria-label={t('vouchers.revokeVoucher')}
-                              onClick={() =>
-                                onRevoke(voucher.id, displayCode)
-                              }
-                            >
-                              <BlockIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        ) : null}
-                      </Stack>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
-      {pagination}
+      <DataTable
+        data={vouchers}
+        columns={columns}
+        loading={isLoading}
+        loadingRowCount={SKELETON_ROWS}
+        getRowId={(row) => String(row.id)}
+        tableProps={{ size: 'small', sx: { minWidth: 960 } }}
+        containerProps={{ component: Box, sx: { overflowX: 'auto', borderRadius: 0 } }}
+        getRowProps={() => ({ hover: true })}
+        onRowClick={onView}
+        emptyMessage={
+          <EmptyState
+            icon={<ConfirmationNumberOutlinedIcon />}
+            title={t('vouchers.empty')}
+            description={t('vouchers.emptyHint')}
+          />
+        }
+        mobileCardFlush
+        renderMobileCard={(voucher) => <VoucherCardItem voucher={voucher} onView={onView} />}
+      />
+      <TablePagination
+        component="div"
+        count={total}
+        page={page}
+        rowsPerPage={pageSize}
+        rowsPerPageOptions={[10, 25, 50]}
+        onPageChange={(_, nextPage) => onPageChange(nextPage)}
+        onRowsPerPageChange={(event) => onPageSizeChange(Number(event.target.value))}
+      />
     </>
   );
 }

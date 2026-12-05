@@ -11,13 +11,7 @@ import {
   DialogContent,
   DialogTitle,
   Paper,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
   TablePagination,
-  TableRow,
   Tab,
   Tabs,
   TextField,
@@ -31,7 +25,7 @@ import { PaymentApprovalsService, PendingPaymentEntry } from '../../../api';
 import { formatCurrency } from '../../../utils/currency';
 import { formatStatusLabel } from '../../../utils/formatters';
 import { useAuth } from '../../../auth/AuthContext';
-import { useIsPhone } from '../../../hooks/useIsPhone';
+import { DataTable, type ColumnDef } from '../../../components/data-table/DataTable';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import { LogoLoader } from '../../../components';
 import PageHeader from '../../../components/common/PageHeader';
@@ -70,7 +64,6 @@ function statusColor(status: string): 'default' | 'warning' | 'success' | 'error
 const PaymentApprovalsPage: React.FC = () => {
   const { t, tOr } = useTranslation('admin');
   const { hasPermission } = useAuth();
-  const isPhone = useIsPhone();
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [view, setView] = useState<'pending' | 'history'>('pending');
@@ -360,144 +353,136 @@ const PaymentApprovalsPage: React.FC = () => {
         <LogoLoader variant="page" />
       ) : items.length === 0 ? (
         <Alert severity="info">{view === 'pending' ? t('paymentApprovals.empty.pending') : t('paymentApprovals.empty.history')}</Alert>
-      ) : isPhone ? (
-        <Paper variant="outlined" component="div" sx={{ overflow: 'hidden' }}>
-          {items.map((entry) => {
-            const isPaypal = entry.payment_method === 'paypal';
-            const isBusy =
-              (approveMutation.isPending && approveMutation.variables === entry.id) ||
-              (rejectMutation.isPending && rejectMutation.variables?.paymentId === entry.id) ||
-              (receiptMutation.isPending && receiptMutation.variables?.paymentId === entry.id);
-            return (
-              <MobileCardRow
-                key={entry.id}
-                title={entry.guest_name ?? entry.booking_number ?? `#${entry.booking_id}`}
-                subtitle={`${entry.booking_number ?? `#${entry.booking_id}`} · ${formatCurrency(entry.amount)} · ${tOr(`finance:ledger.paymentMethod.${entry.payment_method}`, formatStatusLabel(entry.payment_method))}`}
-                meta={[
-                  formatStay(entry),
-                  entry.room_number ? t('paymentApprovals.roomLabel', { room: entry.room_number }) : null,
-                  t('paymentApprovals.submittedAt', { at: formatHotelDateTime(entry.created_at) }),
-                  view === 'history' && entry.processed_at
-                    ? t('paymentApprovals.reviewedAt', { at: formatHotelDateTime(entry.processed_at) })
-                    : null,
-                ].filter(Boolean).join(' · ')}
-                status={
-                  <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5 }}>
-                    <Chip label={statusLabel(t, 'payment', entry.status)} size="small" color={statusColor(entry.status)} />
-                    {renderBookingStatus(entry)}
-                  </Box>
-                }
-                footer={
-                  <>
-                    {entry.receipt_file_available ? (
-                      <Button
-                        size="small"
-                        startIcon={<DescriptionOutlinedIcon />}
-                        onClick={() => void handleViewReceipt(entry)}
-                      >
-                        {t('paymentApprovals.receipt')}
-                      </Button>
-                    ) : null}
-                    {view !== 'history' ? (
-                      <>
-                        {!isPaypal ? (
-                          <Button
-                            size="small"
-                            color="success"
-                            variant="outlined"
-                            startIcon={
-                              isBusy && approveMutation.isPending ? (
-                                <CircularProgress size={16} color="inherit" />
-                              ) : (
-                                <CheckCircleOutlineIcon />
-                              )
-                            }
-                            disabled={isBusy}
-                            onClick={() => openApproveDialog(entry)}
-                          >
-                            {t('paymentApprovals.approve')}
-                          </Button>
-                        ) : null}
-                        {entry.payment_method === 'bank_transfer' ? (
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            startIcon={<UploadFileOutlinedIcon />}
-                            disabled={isBusy}
-                            onClick={() => openReceiptDialog(entry)}
-                          >
-                            {entry.receipt_uploaded ? t('paymentApprovals.receiptUploaded') : entry.receipt_requested ? t('paymentApprovals.requestAgain') : t('paymentApprovals.requestReceipt')}
-                          </Button>
-                        ) : null}
-                        {renderRejectButton(entry, isBusy, isPaypal)}
-                      </>
-                    ) : null}
-                  </>
-                }
-              />
-            );
-          })}
-          {paginationEl}
-        </Paper>
       ) : (
-        <TableContainer component={Paper} variant="outlined">
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell>{t('paymentApprovals.col.booking')}</TableCell>
-                <TableCell>{t('paymentApprovals.col.guest')}</TableCell>
-                <TableCell>{t('paymentApprovals.col.stay')}</TableCell>
-                <TableCell>{t('paymentApprovals.col.room')}</TableCell>
-                <TableCell>{t('paymentApprovals.col.bookingStatus')}</TableCell>
-                <TableCell align="right">{t('common:field.amount')}</TableCell>
-                <TableCell>{t('paymentApprovals.col.method')}</TableCell>
-                <TableCell>{t('paymentApprovals.col.submitted')}</TableCell>
-                <TableCell>{t('common:field.status')}</TableCell>
-                {view === 'history' ? <TableCell>{t('paymentApprovals.col.reviewed')}</TableCell> : null}
-                <TableCell>{t('paymentApprovals.receipt')}</TableCell>
-                <TableCell align="right">{t('common:field.actions')}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {items.map((entry) => {
-                const isPaypal = entry.payment_method === 'paypal';
-                const isBusy =
-                  (approveMutation.isPending && approveMutation.variables === entry.id) ||
-                  (rejectMutation.isPending && rejectMutation.variables?.paymentId === entry.id) ||
-                  (receiptMutation.isPending && receiptMutation.variables?.paymentId === entry.id);
-                return (
-                  <TableRow key={entry.id} hover>
-                    <TableCell>{entry.booking_number ?? `#${entry.booking_id}`}</TableCell>
-                    <TableCell>{entry.guest_name ?? '—'}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatStay(entry)}</TableCell>
-                    <TableCell>{entry.room_number ?? '—'}</TableCell>
-                    <TableCell>{renderBookingStatus(entry) ?? '—'}</TableCell>
-                    <TableCell align="right">{formatCurrency(entry.amount)}</TableCell>
-                    <TableCell>{tOr(`finance:ledger.paymentMethod.${entry.payment_method}`, formatStatusLabel(entry.payment_method))}</TableCell>
-                    <TableCell>{formatHotelDateTime(entry.created_at)}</TableCell>
-                    <TableCell>
-                      <Chip
-                        label={statusLabel(t, 'payment', entry.status)}
-                        size="small"
-                        color={statusColor(entry.status)}
-                      />
-                    </TableCell>
-                    {view === 'history' ? (
-                      <TableCell>
-                        {entry.processed_at ? formatHotelDateTime(entry.processed_at) : '—'}
-                        {entry.processed_by_name ? <Typography variant="caption" sx={{
-                          display: "block"
-                        }}>{entry.processed_by_name}</Typography> : null}
-                        {entry.decision_reason ? <Typography variant="caption" sx={{
-                          display: "block"
-                        }}>{entry.decision_reason}</Typography> : null}
-                      </TableCell>
-                    ) : null}
-                    <TableCell>
-                      {entry.receipt_file_available ? <Button size="small" startIcon={<DescriptionOutlinedIcon />} onClick={() => void handleViewReceipt(entry)}>{t('common:actions.view')}</Button> : '—'}
-                    </TableCell>
-                    <TableCell align="right">
-                      {view === 'history' ? '—' : <>
+        <Paper variant="outlined" component="div" sx={{ overflow: 'hidden' }}>
+          <DataTable
+            data={items}
+            getRowId={(entry) => String(entry.id)}
+            getRowProps={() => ({ hover: true })}
+            containerProps={{ component: Box, sx: { overflowX: 'auto', borderRadius: 0 } }}
+            mobileCardFlush
+            columns={[
+              {
+                id: 'booking',
+                header: t('paymentApprovals.col.booking'),
+                accessorFn: (entry) => entry.booking_number ?? `#${entry.booking_id}`,
+              },
+              {
+                id: 'guest',
+                header: t('paymentApprovals.col.guest'),
+                accessorFn: (entry) => entry.guest_name ?? '—',
+              },
+              {
+                id: 'stay',
+                header: t('paymentApprovals.col.stay'),
+                accessorFn: (entry) => formatStay(entry),
+                cell: ({ row }) => (
+                  <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
+                    {formatStay(row.original)}
+                  </Box>
+                ),
+              },
+              {
+                id: 'room',
+                header: t('paymentApprovals.col.room'),
+                accessorFn: (entry) => entry.room_number ?? '—',
+              },
+              {
+                id: 'bookingStatus',
+                header: t('paymentApprovals.col.bookingStatus'),
+                accessorFn: (entry) => entry.booking_status ?? '',
+                cell: ({ row }) => renderBookingStatus(row.original) ?? '—',
+              },
+              {
+                id: 'amount',
+                header: t('common:field.amount'),
+                accessorFn: (entry) => Number(entry.amount) || 0,
+                meta: { align: 'right' },
+                cell: ({ row }) => formatCurrency(row.original.amount),
+              },
+              {
+                id: 'method',
+                header: t('paymentApprovals.col.method'),
+                accessorFn: (entry) =>
+                  tOr(
+                    `finance:ledger.paymentMethod.${entry.payment_method}`,
+                    formatStatusLabel(entry.payment_method),
+                  ),
+              },
+              {
+                accessorKey: 'created_at',
+                header: t('paymentApprovals.col.submitted'),
+                cell: ({ row }) => formatHotelDateTime(row.original.created_at),
+              },
+              {
+                accessorKey: 'status',
+                header: t('common:field.status'),
+                cell: ({ row }) => (
+                  <Chip
+                    label={statusLabel(t, 'payment', row.original.status)}
+                    size="small"
+                    color={statusColor(row.original.status)}
+                  />
+                ),
+              },
+              ...(view === 'history'
+                ? [
+                    {
+                      accessorKey: 'processed_at',
+                      header: t('paymentApprovals.col.reviewed'),
+                      cell: ({ row }) => {
+                        const entry = row.original;
+                        return (
+                          <>
+                            {entry.processed_at ? formatHotelDateTime(entry.processed_at) : '—'}
+                            {entry.processed_by_name ? (
+                              <Typography variant="caption" sx={{ display: 'block' }}>
+                                {entry.processed_by_name}
+                              </Typography>
+                            ) : null}
+                            {entry.decision_reason ? (
+                              <Typography variant="caption" sx={{ display: 'block' }}>
+                                {entry.decision_reason}
+                              </Typography>
+                            ) : null}
+                          </>
+                        );
+                      },
+                    } satisfies ColumnDef<PendingPaymentEntry>,
+                  ]
+                : []),
+              {
+                id: 'receipt',
+                header: t('paymentApprovals.receipt'),
+                enableSorting: false,
+                cell: ({ row }) =>
+                  row.original.receipt_file_available ? (
+                    <Button
+                      size="small"
+                      startIcon={<DescriptionOutlinedIcon />}
+                      onClick={() => void handleViewReceipt(row.original)}
+                    >
+                      {t('common:actions.view')}
+                    </Button>
+                  ) : (
+                    '—'
+                  ),
+              },
+              {
+                id: 'actions',
+                header: t('common:field.actions'),
+                enableSorting: false,
+                meta: { align: 'right', stopRowClick: true },
+                cell: ({ row }) => {
+                  const entry = row.original;
+                  const isPaypal = entry.payment_method === 'paypal';
+                  const isBusy =
+                    (approveMutation.isPending && approveMutation.variables === entry.id) ||
+                    (rejectMutation.isPending && rejectMutation.variables?.paymentId === entry.id) ||
+                    (receiptMutation.isPending && receiptMutation.variables?.paymentId === entry.id);
+                  if (view === 'history') return '—';
+                  return (
+                    <>
                       {!isPaypal ? (
                         <Button
                           size="small"
@@ -518,29 +503,104 @@ const PaymentApprovalsPage: React.FC = () => {
                         </Button>
                       ) : null}
                       {entry.payment_method === 'bank_transfer' ? (
-                        <>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            startIcon={<UploadFileOutlinedIcon />}
-                            disabled={isBusy}
-                            onClick={() => openReceiptDialog(entry)}
-                            sx={{ mr: 1 }}
-                          >
-                            {entry.receipt_uploaded ? t('paymentApprovals.receiptUploaded') : entry.receipt_requested ? t('paymentApprovals.requestAgain') : t('paymentApprovals.requestReceipt')}
-                          </Button>
-                        </>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          startIcon={<UploadFileOutlinedIcon />}
+                          disabled={isBusy}
+                          onClick={() => openReceiptDialog(entry)}
+                          sx={{ mr: 1 }}
+                        >
+                          {entry.receipt_uploaded
+                            ? t('paymentApprovals.receiptUploaded')
+                            : entry.receipt_requested
+                              ? t('paymentApprovals.requestAgain')
+                              : t('paymentApprovals.requestReceipt')}
+                        </Button>
                       ) : null}
                       {renderRejectButton(entry, isBusy, isPaypal)}
-                      </>}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+                    </>
+                  );
+                },
+              },
+            ] as ColumnDef<PendingPaymentEntry>[]}
+            renderMobileCard={(entry) => {
+              const isPaypal = entry.payment_method === 'paypal';
+              const isBusy =
+                (approveMutation.isPending && approveMutation.variables === entry.id) ||
+                (rejectMutation.isPending && rejectMutation.variables?.paymentId === entry.id) ||
+                (receiptMutation.isPending && receiptMutation.variables?.paymentId === entry.id);
+              return (
+                <MobileCardRow
+                  title={entry.guest_name ?? entry.booking_number ?? `#${entry.booking_id}`}
+                  subtitle={`${entry.booking_number ?? `#${entry.booking_id}`} · ${formatCurrency(entry.amount)} · ${tOr(`finance:ledger.paymentMethod.${entry.payment_method}`, formatStatusLabel(entry.payment_method))}`}
+                  meta={[
+                    formatStay(entry),
+                    entry.room_number ? t('paymentApprovals.roomLabel', { room: entry.room_number }) : null,
+                    t('paymentApprovals.submittedAt', { at: formatHotelDateTime(entry.created_at) }),
+                    view === 'history' && entry.processed_at
+                      ? t('paymentApprovals.reviewedAt', { at: formatHotelDateTime(entry.processed_at) })
+                      : null,
+                  ].filter(Boolean).join(' · ')}
+                  status={
+                    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5 }}>
+                      <Chip label={statusLabel(t, 'payment', entry.status)} size="small" color={statusColor(entry.status)} />
+                      {renderBookingStatus(entry)}
+                    </Box>
+                  }
+                  footer={
+                    <>
+                      {entry.receipt_file_available ? (
+                        <Button
+                          size="small"
+                          startIcon={<DescriptionOutlinedIcon />}
+                          onClick={() => void handleViewReceipt(entry)}
+                        >
+                          {t('paymentApprovals.receipt')}
+                        </Button>
+                      ) : null}
+                      {view !== 'history' ? (
+                        <>
+                          {!isPaypal ? (
+                            <Button
+                              size="small"
+                              color="success"
+                              variant="outlined"
+                              startIcon={
+                                isBusy && approveMutation.isPending ? (
+                                  <CircularProgress size={16} color="inherit" />
+                                ) : (
+                                  <CheckCircleOutlineIcon />
+                                )
+                              }
+                              disabled={isBusy}
+                              onClick={() => openApproveDialog(entry)}
+                            >
+                              {t('paymentApprovals.approve')}
+                            </Button>
+                          ) : null}
+                          {entry.payment_method === 'bank_transfer' ? (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              startIcon={<UploadFileOutlinedIcon />}
+                              disabled={isBusy}
+                              onClick={() => openReceiptDialog(entry)}
+                            >
+                              {entry.receipt_uploaded ? t('paymentApprovals.receiptUploaded') : entry.receipt_requested ? t('paymentApprovals.requestAgain') : t('paymentApprovals.requestReceipt')}
+                            </Button>
+                          ) : null}
+                          {renderRejectButton(entry, isBusy, isPaypal)}
+                        </>
+                      ) : null}
+                    </>
+                  }
+                />
+              );
+            }}
+          />
           {paginationEl}
-        </TableContainer>
+        </Paper>
       )}
       <ApprovePaymentDialog
         entry={approveTarget}

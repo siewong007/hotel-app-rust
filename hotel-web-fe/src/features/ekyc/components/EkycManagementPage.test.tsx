@@ -393,8 +393,7 @@ describe('EkycManagementPage', () => {
       erasure_reason: 'Guest withdrawal request #42',
     };
     rerender(<EkycManagementPage />);
-    const updatedDialog = await screen.findByRole('dialog');
-    expect(within(updatedDialog).queryByRole('button', { name: /Erase personal data/i })).toBeNull();
-    expect(await within(updatedDialog).findByText(/Guest withdrawal request #42/)).toBeTruthy();
+    expect(await within(detailDialog).findByText(/Guest withdrawal request #42/)).toBeTruthy();
+    expect(within(detailDialog).queryByRole('button', { name: /Erase personal data/i })).toBeNull();
   });
 });

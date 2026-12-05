@@ -1,23 +1,11 @@
-import React from 'react';
-import {
-  Box,
-  Card,
-  CardContent,
-  CardHeader,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material';
+import React, { useMemo } from 'react';
+import { Box, Card, CardContent, CardHeader, Typography } from '@mui/material';
 
+import { DataTable, type ColumnDef } from '../../../components/data-table/DataTable';
+import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import { formatCurrency } from '../../../utils/currency';
 import { formatStatusLabel } from '../../../utils/formatters';
 import { useTranslation } from '../../../i18n';
-import { useIsPhone } from '../../../hooks/useIsPhone';
-import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import type { RevenueChannelMix } from '../types';
 
 interface ChannelMixTableProps {
@@ -27,72 +15,80 @@ interface ChannelMixTableProps {
 /** Booking-creation-date attribution: which channels produced the revenue. */
 const ChannelMixTable: React.FC<ChannelMixTableProps> = ({ channels }) => {
   const { t, tOr } = useTranslation('revenue');
-  const isPhone = useIsPhone();
+
+  const columns = useMemo<ColumnDef<RevenueChannelMix>[]>(
+    () => [
+      {
+        accessorKey: 'channel_name',
+        header: t('channels.colChannel'),
+      },
+      {
+        id: 'channel_type',
+        header: t('common:field.type'),
+        accessorFn: (row) =>
+          tOr(`channelTypes.${row.channel_type}`, formatStatusLabel(row.channel_type)),
+      },
+      {
+        accessorKey: 'bookings',
+        header: t('channels.colBookings'),
+        meta: { align: 'right' },
+      },
+      {
+        id: 'net_revenue',
+        header: t('channels.colNetRevenue'),
+        accessorFn: (row) => Number.parseFloat(row.net_revenue) || 0,
+        meta: { align: 'right' },
+        cell: ({ row }) =>
+          formatCurrency(Number.parseFloat(row.original.net_revenue) || 0),
+      },
+      {
+        id: 'share_pct',
+        header: t('channels.colShare'),
+        accessorFn: (row) => Number.parseFloat(row.share_pct) || 0,
+        meta: { align: 'right' },
+        cell: ({ row }) =>
+          `${(Number.parseFloat(row.original.share_pct) || 0).toFixed(1)}%`,
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [t],
+  );
 
   return (
     <Card>
-      <CardHeader
-        title={t('channels.title')}
-        subheader={t('channels.subtitle')}
-      />
-      <CardContent sx={isPhone ? { px: 0, '&:last-child': { pb: 1 } } : undefined}>
-        {channels.length === 0 ? (
-          <Typography color="text.secondary" sx={isPhone ? { px: 2 } : undefined}>
-            {t('channels.empty')}
-          </Typography>
-        ) : isPhone ? (
-          <Box>
-            {channels.map((channel) => (
-              <Box
-                key={channel.channel_id ?? 'direct'}
-                sx={{ borderBottom: '1px solid', borderColor: 'divider' }}
-              >
-                <MobileCardRow
-                  title={channel.channel_name}
-                  subtitle={tOr(`channelTypes.${channel.channel_type}`, formatStatusLabel(channel.channel_type))}
-                  meta={t('channels.mobileMeta', {
-                    count: channel.bookings,
-                    revenue: formatCurrency(Number.parseFloat(channel.net_revenue) || 0),
-                  })}
-                  status={
-                    <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                      {(Number.parseFloat(channel.share_pct) || 0).toFixed(1)}%
-                    </Typography>
-                  }
-                />
-              </Box>
-            ))}
-          </Box>
-        ) : (
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('channels.colChannel')}</TableCell>
-                  <TableCell>{t('common:field.type')}</TableCell>
-                  <TableCell align="right">{t('channels.colBookings')}</TableCell>
-                  <TableCell align="right">{t('channels.colNetRevenue')}</TableCell>
-                  <TableCell align="right">{t('channels.colShare')}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {channels.map((channel) => (
-                  <TableRow key={channel.channel_id ?? 'direct'}>
-                    <TableCell>{channel.channel_name}</TableCell>
-                    <TableCell>{tOr(`channelTypes.${channel.channel_type}`, formatStatusLabel(channel.channel_type))}</TableCell>
-                    <TableCell align="right">{channel.bookings}</TableCell>
-                    <TableCell align="right">
-                      {formatCurrency(Number.parseFloat(channel.net_revenue) || 0)}
-                    </TableCell>
-                    <TableCell align="right">
-                      {(Number.parseFloat(channel.share_pct) || 0).toFixed(1)}%
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
+      <CardHeader title={t('channels.title')} subheader={t('channels.subtitle')} />
+      <CardContent sx={{ px: { xs: 0, sm: 2 }, '&:last-child': { pb: { xs: 1, sm: 2 } } }}>
+        <DataTable
+          data={channels}
+          columns={columns}
+          getRowId={(row) => String(row.channel_id ?? 'direct')}
+          tableProps={{ size: 'small' }}
+          containerProps={{ component: Box, sx: { overflowX: 'auto', borderRadius: 0 } }}
+          emptyMessage={
+            <Typography color="text.secondary" sx={{ px: 2 }}>
+              {t('channels.empty')}
+            </Typography>
+          }
+          mobileCardFlush
+          renderMobileCard={(channel) => (
+            <MobileCardRow
+              title={channel.channel_name}
+              subtitle={tOr(
+                `channelTypes.${channel.channel_type}`,
+                formatStatusLabel(channel.channel_type),
+              )}
+              meta={t('channels.mobileMeta', {
+                count: channel.bookings,
+                revenue: formatCurrency(Number.parseFloat(channel.net_revenue) || 0),
+              })}
+              status={
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  {(Number.parseFloat(channel.share_pct) || 0).toFixed(1)}%
+                </Typography>
+              }
+            />
+          )}
+        />
       </CardContent>
     </Card>
   );
