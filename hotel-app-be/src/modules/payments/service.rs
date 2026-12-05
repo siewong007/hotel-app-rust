@@ -997,6 +997,20 @@ pub async fn get_user_invoices(pool: &DbPool, user_id: i64) -> Result<Vec<Invoic
     PaymentRepository::find_user_invoices(pool, user_id).await
 }
 
+fn payment_amounts_differ(before: &str, after: &str) -> bool {
+    match (before.parse::<Decimal>(), after.parse::<Decimal>()) {
+        (Ok(left), Ok(right)) => left != right,
+        _ => before != after,
+    }
+}
+
+/// Room-charge rows are what the invoice's `paid_amount` and loyalty awards
+/// follow. Service and damage payments are folio lines too, but they are
+/// excluded from that settlement sum.
+fn settles_guest_bill(payment_type: Option<&str>) -> bool {
+    matches!(payment_type.unwrap_or("booking"), "booking")
+}
+
 pub async fn update_payment(
     pool: &DbPool,
     user_id: i64,
@@ -1009,6 +1023,77 @@ pub async fn update_payment(
     let (before, row) =
         PaymentRepository::update_payment_tx(&mut tx, booking_id, payment_id, &request).await?;
     recompute_payment_status_tx(&mut tx, booking_id).await?;
+
+    let amount_changed = payment_amounts_differ(&before.total_amount, &row.total_amount);
+    // A posted amount correction is a change to the books. The reason is
+    // mandatory, and the audit row is written in this transaction so the
+    // correction cannot commit without the old amount, the new amount, and
+    // who changed it. Pending rows stay editable without a reason.
+    let posted_correction = amount_changed && before.payment_status.as_deref() == Some("completed");
+    let amount_change_reason = if posted_correction {
+        Some(required_staff_reason(
+            request.amount_change_reason.as_deref(),
+            "An amount-change reason",
+        )?)
+    } else {
+        None
+    };
+    if posted_correction && settles_guest_bill(row.payment_type.as_deref()) {
+        PaymentRepository::refresh_booking_invoice_settlement_tx(&mut tx, booking_id).await?;
+        // Points already awarded on the old amount are reversed here and
+        // re-awarded from the corrected amount after commit. In-house stays
+        // have nothing to reverse; the award below no-ops until checkout.
+        crate::modules::loyalty::service::reverse_payment_points_tx(
+            &mut tx,
+            payment_id,
+            Some(user_id),
+            amount_change_reason
+                .as_deref()
+                .unwrap_or("payment amount corrected"),
+        )
+        .await?;
+    }
+
+    let mut details = serde_json::json!({
+        "booking_id": row.booking_id,
+        "before": {
+            "amount": before.total_amount,
+            "payment_method": before.payment_method,
+            "payment_type": before.payment_type,
+            "status": before.payment_status,
+            "transaction_reference": before.transaction_reference,
+            "notes": before.notes,
+            "payment_date": before.payment_date,
+        },
+        "after": {
+            "amount": row.total_amount,
+            "payment_method": row.payment_method,
+            "payment_type": row.payment_type,
+            "status": row.payment_status,
+            "transaction_reference": row.transaction_reference,
+            "notes": row.notes,
+            "payment_date": row.payment_date,
+        },
+    });
+    if amount_changed {
+        details["previous_amount"] = serde_json::json!(before.total_amount);
+        details["new_amount"] = serde_json::json!(row.total_amount);
+    }
+    if let Some(reason) = amount_change_reason.as_deref() {
+        details["amount_change_reason"] = serde_json::json!(reason);
+    }
+    AuditLog::log_event_tx(
+        &mut tx,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "payment_updated",
+            resource_type: "payment",
+            resource_id: Some(row.id),
+            details: Some(details),
+            ..Default::default()
+        },
+    )
+    .await?;
     tx.commit().await.map_err(ApiError::from)?;
     try_queue_paid_online_booking_room_assignment(pool, row.booking_id).await;
     if let Err(err) = crate::modules::loyalty::service::award_eligible_booking_points(
@@ -1025,39 +1110,6 @@ pub async fn update_payment(
             err
         );
     }
-
-    let _ = AuditLog::log_event(
-        pool,
-        AuditEvent {
-            user_id: Some(user_id),
-            action: "payment_updated",
-            resource_type: "payment",
-            resource_id: Some(row.id),
-            details: Some(serde_json::json!({
-                "booking_id": row.booking_id,
-                "before": {
-                    "amount": before.total_amount,
-                    "payment_method": before.payment_method,
-                    "payment_type": before.payment_type,
-                    "status": before.payment_status,
-                    "transaction_reference": before.transaction_reference,
-                    "notes": before.notes,
-                    "payment_date": before.payment_date,
-                },
-                "after": {
-                    "amount": row.total_amount,
-                    "payment_method": row.payment_method,
-                    "payment_type": row.payment_type,
-                    "status": row.payment_status,
-                    "transaction_reference": row.transaction_reference,
-                    "notes": row.notes,
-                    "payment_date": row.payment_date,
-                },
-            })),
-            ..Default::default()
-        },
-    )
-    .await;
 
     Ok(row.into_response())
 }

@@ -221,6 +221,7 @@ async fn pending_room_payment_cannot_be_retendered() {
         transaction_reference: None,
         notes: None,
         payment_date: None,
+        amount_change_reason: None,
     };
     assert_bad_request(
         payments::update_payment(&pool, ACTOR, payment_id, update("Cash")).await,

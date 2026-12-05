@@ -44,7 +44,7 @@ import { queryKeys } from '../../../api/queryKeys';
 import { useCheckoutInvoiceData } from '../hooks/useCheckoutInvoiceData';
 import { useDepositResolution } from '../hooks/useDepositResolution';
 import { calculateChargesFromInputs, emptyCharges, ChargesBreakdown } from '../utils/chargesCalculation';
-import { isDepositLikePayment, settledPaymentsTotal } from '../utils/payments';
+import { isDepositLikePayment, isValidStaffReason, settledPaymentsTotal } from '../utils/payments';
 import type { CheckoutPaymentRecord } from '../types';
 import CheckoutInvoicePrintView from './CheckoutInvoicePrintView';
 import GroupReceiptButton from './GroupReceiptButton';
@@ -60,7 +60,7 @@ import RoomPaymentMethodSelect, { getRoomMethodContext } from '../../bookings/co
 import ReasonDialog from './ReasonDialog';
 import type { DepositForfeitInput, DepositRefundInput } from './DepositSection';
 import { formatHotelDate, formatHotelDateTime, formatLocalDate, parseLocalDate, addLocalDays, toHotelDateString } from '../../../utils/date';
-import { divideMoney, isGreaterMoney, isPositiveMoney, subtractMoney, sumMoney, toMoneyNumber } from '../../../utils/money';
+import { compareMoney, divideMoney, isGreaterMoney, isPositiveMoney, subtractMoney, sumMoney, toMoneyNumber } from '../../../utils/money';
 import { escapeHtml } from '../../admin/components/CustomerLedger/customerLedgerPrint';
 import { formatStatusLabel } from '../../../utils/formatters';
 import { getIdempotencyAttempt, type IdempotencyAttempt } from '../../../utils/idempotency';
@@ -192,6 +192,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
   const [editReference, setEditReference] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editDate, setEditDate] = useState('');
+  const [editAmountReason, setEditAmountReason] = useState('');
   const [updatingPayment, setUpdatingPayment] = useState(false);
   const [deletingPaymentId, setDeletingPaymentId] = useState<number | null>(null);
 
@@ -455,6 +456,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
     setEditReference(payment.transaction_reference || '');
     setEditNotes(payment.notes || '');
     setEditDate(formatPaymentDateForInput(payment));
+    setEditAmountReason('');
   };
 
   const handleCancelEdit = () => {
@@ -464,15 +466,19 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
     setEditReference('');
     setEditNotes('');
     setEditDate('');
+    setEditAmountReason('');
   };
 
   const handleUpdatePayment = async () => {
     if (!editingPayment) return;
     // Deposit-like rows admit only a method correction — their amount and
     // date are immutable once posted, so the positive-amount gate applies
-    // just to the full edit form.
+    // just to the full edit form. A posted bill payment's amount can change,
+    // and that change needs a staff reason.
     const depositLike = isDepositLikePayment(editingPayment);
+    const amountChanged = compareMoney(editAmount, editingPayment.total_amount) !== 0;
     if (!depositLike && !isPositiveMoney(editAmount)) return;
+    if (!isLedgerView && !depositLike && amountChanged && !isValidStaffReason(editAmountReason)) return;
     try {
       setUpdatingPayment(true);
       if (isLedgerView && ledger) {
@@ -494,13 +500,20 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
         setPayments(prev => prev.map(p => p.id === editingPayment.id ? updatedPayment : p));
         invalidateInvoiceState();
       } else {
-        const updatedPayment = await InvoicesService.updatePayment(editingPayment.id, {
-          amount: editAmount,
-          payment_method: editMethod,
-          transaction_reference: editReference || undefined,
-          notes: editNotes || undefined,
-          payment_date: editDate || undefined,
-        });
+        // Method and date stay immutable on a posted bill payment, so they
+        // are not sent — a round-tripped date or tender would 400 the whole
+        // correction. Notes and reference stay editable. The reason travels
+        // only when the amount actually changes.
+        const correction: {
+          amount: number;
+          transaction_reference?: string;
+          notes?: string;
+          amount_change_reason?: string;
+        } = { amount: editAmount };
+        if (editReference) correction.transaction_reference = editReference;
+        if (editNotes) correction.notes = editNotes;
+        if (amountChanged) correction.amount_change_reason = editAmountReason.trim();
+        const updatedPayment = await InvoicesService.updatePayment(editingPayment.id, correction);
         setPayments(prev => prev.map(p => p.id === editingPayment.id ? updatedPayment : p));
         invalidateInvoiceState();
       }
@@ -1510,12 +1523,13 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                               />
                             </Grid>
                             <Grid size={{ xs: 12, sm: 4 }}>
-                              <FormControl fullWidth size="small">
+                              <FormControl fullWidth size="small" disabled={!isLedgerView}>
                                 <InputLabel>{t('checkout.field.method')}</InputLabel>
                                 <Select
                                   value={editMethod}
                                   label={t('checkout.field.method')}
                                   onChange={(e) => setEditMethod(e.target.value)}
+                                  disabled={!isLedgerView}
                                 >
                                   {hotelSettings.payment_methods.map((method) => (
                                     <MenuItem key={method} value={method}>{method}</MenuItem>
@@ -1531,6 +1545,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                                 fullWidth
                                 value={editDate}
                                 onChange={(e) => setEditDate(e.target.value)}
+                                disabled={!isLedgerView}
                                 slotProps={{
                                   inputLabel: { shrink: true }
                                 }}
@@ -1554,7 +1569,30 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                                 onChange={(e) => setEditNotes(e.target.value)}
                               />
                             </Grid>
+                            {!isLedgerView && compareMoney(editAmount, p.total_amount) !== 0 && (
+                              <Grid size={12}>
+                                <TextField
+                                  label={t('checkout.amountChangeReason')}
+                                  size="small"
+                                  fullWidth
+                                  required
+                                  value={editAmountReason}
+                                  onChange={(e) => setEditAmountReason(e.target.value)}
+                                  error={editAmountReason.trim().length > 0 && !isValidStaffReason(editAmountReason)}
+                                  helperText={
+                                    editAmountReason.trim().length > 0 && !isValidStaffReason(editAmountReason)
+                                      ? t('reason.tooShort', { min: 3 })
+                                      : t('checkout.postedAmountReasonHelp')
+                                  }
+                                />
+                              </Grid>
+                            )}
                           </Grid>
+                          {!isLedgerView && (
+                            <Typography variant="caption" sx={{ display: 'block', mb: 1, color: 'text.secondary' }}>
+                              {t('checkout.postedMethodDateLocked')}
+                            </Typography>
+                          )}
                           <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
                             <Button
                               size="small"
@@ -1565,7 +1603,11 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                               size="small"
                               variant="contained"
                               onClick={handleUpdatePayment}
-                              disabled={updatingPayment || !isPositiveMoney(editAmount)}
+                              disabled={
+                                updatingPayment
+                                || !isPositiveMoney(editAmount)
+                                || (!isLedgerView && compareMoney(editAmount, p.total_amount) !== 0 && !isValidStaffReason(editAmountReason))
+                              }
                             >
                               {updatingPayment ? t('common:state.saving') : t('common:actions.save')}
                             </Button>
@@ -1617,6 +1659,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                                 sx={{ minWidth: 'auto', p: 0.5 }}
                                 onClick={() => handleStartEdit(p)}
                                 disabled={deletingPaymentId === p.id || (!!editingPayment && editingPayment.id !== p.id)}
+                                aria-label={t('checkout.editPayment')}
                               >
                                 <EditIcon fontSize="small" />
                               </Button>

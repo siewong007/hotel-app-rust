@@ -43,7 +43,11 @@
     "duration": "期間",
     "early": "提早",
     "earlyCheckoutTag": "（提早退房）",
+    "editPayment": "編輯付款",
     "editRates": "編輯房價",
+    "amountChangeReason": "金額更正原因",
+    "postedAmountReasonHelp": "必填。原金額、新金額、原因與操作者會寫入稽核日誌。",
+    "postedMethodDateLocked": "已入帳的付款無法更改方式與日期。如需更正，請作廢後重新登記。",
     "errors": {
       "voidPayment": "作廢付款失敗",
       "processCheckout": "處理退房失敗",
