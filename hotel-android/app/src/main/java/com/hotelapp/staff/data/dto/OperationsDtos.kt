@@ -122,3 +122,104 @@ data class GuestRelationsOverviewDto(
     val reviews: OverviewReviewSectionDto? = null,
     @SerialName("follow_ups") val followUps: OverviewFollowUpSectionDto = OverviewFollowUpSectionDto(),
 )
+
+@Serializable
+data class RevenueBreakdownItemDto(
+    val category: String = "",
+    val count: Int = 0,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    val amount: BigDecimal = BigDecimal.ZERO,
+)
+
+@Serializable
+data class NightAuditRunWithUserDto(
+    val id: Long,
+    @SerialName("audit_date") val auditDate: String = "",
+    @SerialName("run_at") val runAt: String = "",
+    @SerialName("run_by_username") val runByUsername: String? = null,
+    val status: String = "",
+    @SerialName("total_bookings_posted") val totalBookingsPosted: Int = 0,
+    @SerialName("total_checkins") val totalCheckins: Int = 0,
+    @SerialName("total_checkouts") val totalCheckouts: Int = 0,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("total_revenue") val totalRevenue: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("occupancy_rate") val occupancyRate: BigDecimal = BigDecimal.ZERO,
+    @SerialName("rooms_available") val roomsAvailable: Int = 0,
+    @SerialName("rooms_occupied") val roomsOccupied: Int = 0,
+    @SerialName("rooms_reserved") val roomsReserved: Int = 0,
+    @SerialName("rooms_maintenance") val roomsMaintenance: Int = 0,
+    @SerialName("rooms_dirty") val roomsDirty: Int = 0,
+    val notes: String? = null,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("payment_method_breakdown") val paymentMethodBreakdown: List<RevenueBreakdownItemDto> = emptyList(),
+    @SerialName("booking_channel_breakdown") val bookingChannelBreakdown: List<RevenueBreakdownItemDto> = emptyList(),
+)
+
+@Serializable
+data class NightAuditListResponseDto(
+    val data: List<NightAuditRunWithUserDto> = emptyList(),
+    val total: Long = 0,
+    val page: Long = 1,
+    @SerialName("page_size") val pageSize: Long = 20,
+)
+
+@Serializable
+data class RunNightAuditRequestDto(
+    @SerialName("audit_date") val auditDate: String,
+    val notes: String? = null,
+    val force: Boolean = false,
+)
+
+@Serializable
+data class NightAuditResponseDto(
+    val success: Boolean = true,
+    @SerialName("audit_run") val auditRun: NightAuditRunWithUserDto,
+    val message: String = "",
+)
+
+@Serializable
+data class PostedBookingDetailDto(
+    @SerialName("booking_id") val bookingId: Long,
+    @SerialName("booking_number") val bookingNumber: String = "",
+    @SerialName("guest_name") val guestName: String = "",
+    @SerialName("room_number") val roomNumber: String = "",
+    @SerialName("room_type") val roomType: String = "",
+    @SerialName("check_in_date") val checkInDate: String = "",
+    @SerialName("check_out_date") val checkOutDate: String = "",
+    val nights: Int = 0,
+    val status: String = "",
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("total_amount") val totalAmount: BigDecimal = BigDecimal.ZERO,
+    @SerialName("payment_status") val paymentStatus: String? = null,
+)
+
+@Serializable
+data class JournalEntryDto(
+    @SerialName("booking_number") val bookingNumber: String = "",
+    @SerialName("room_number") val roomNumber: String = "",
+    @SerialName("entry_type") val entryType: String = "",
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    val debit: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    val credit: BigDecimal = BigDecimal.ZERO,
+    val description: String? = null,
+)
+
+@Serializable
+data class JournalSectionDto(
+    @SerialName("entry_type") val entryType: String = "",
+    @SerialName("display_name") val displayName: String = "",
+    val entries: List<JournalEntryDto> = emptyList(),
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("total_debit") val totalDebit: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("total_credit") val totalCredit: BigDecimal = BigDecimal.ZERO,
+)
+
+@Serializable
+data class AuditDetailsResponseDto(
+    @SerialName("audit_run") val auditRun: NightAuditRunWithUserDto,
+    @SerialName("posted_bookings") val postedBookings: List<PostedBookingDetailDto> = emptyList(),
+    @SerialName("journal_sections") val journalSections: List<JournalSectionDto> = emptyList(),
+)

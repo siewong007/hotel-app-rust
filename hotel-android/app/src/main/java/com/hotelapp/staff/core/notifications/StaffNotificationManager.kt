@@ -132,7 +132,7 @@ class StaffNotificationManager(
                     CHANNEL_URGENT,
                     "Guest support alert",
                     "A guest support request needs staff attention.",
-                    "hotelstaff://dashboard",
+                    "hotelstaff://support",
                 )
             }
             "notifications" -> {

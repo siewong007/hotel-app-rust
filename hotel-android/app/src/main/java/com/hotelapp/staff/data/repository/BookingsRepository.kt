@@ -13,6 +13,10 @@ import com.hotelapp.staff.data.dto.BookingWithDetailsDto
 import com.hotelapp.staff.data.dto.CheckInAdvisoryDto
 import com.hotelapp.staff.data.dto.CheckInRequestDto
 import com.hotelapp.staff.data.dto.CreateBookingRequestDto
+import com.hotelapp.staff.data.dto.CreateGroupBookingRequestDto
+import com.hotelapp.staff.data.dto.GroupActionRequestDto
+import com.hotelapp.staff.data.dto.GroupActionResultDto
+import com.hotelapp.staff.data.dto.GroupBookingResponseDto
 import com.hotelapp.staff.data.dto.GroupPayRequestDto
 import com.hotelapp.staff.data.dto.NewReservationsResponseDto
 import com.hotelapp.staff.data.dto.PaginatedResponseDto
@@ -30,6 +34,8 @@ interface BookingsRepository {
         view: String? = null,
     ): Result<PaginatedResponseDto<BookingWithDetailsDto>>
     suspend fun createBooking(request: CreateBookingRequestDto): Result<BookingDto>
+    suspend fun createGroupBooking(request: CreateGroupBookingRequestDto): Result<GroupBookingResponseDto> =
+        Result.failure(UnsupportedOperationException("Group booking creation not supported."))
     suspend fun detail(id: Long): Result<BookingWithDetailsDto>
     suspend fun timeline(id: Long): Result<List<BookingTimelineEntryDto>>
     suspend fun checkinAdvisory(id: Long): Result<CheckInAdvisoryDto>
@@ -44,6 +50,12 @@ interface BookingsRepository {
         Result.failure(UnsupportedOperationException("Reactivate booking not supported."))
     suspend fun groupReactivate(id: Long): Result<Unit> =
         Result.failure(UnsupportedOperationException("Group reactivate not supported."))
+    suspend fun groupCheckIn(id: Long): Result<GroupActionResultDto> =
+        Result.failure(UnsupportedOperationException("Group check-in not supported."))
+    suspend fun groupCheckOut(id: Long): Result<GroupActionResultDto> =
+        Result.failure(UnsupportedOperationException("Group check-out not supported."))
+    suspend fun groupCancel(id: Long, reason: String? = null): Result<GroupActionResultDto> =
+        Result.failure(UnsupportedOperationException("Group cancel not supported."))
 }
 
 class DefaultBookingsRepository(
@@ -69,6 +81,10 @@ class DefaultBookingsRepository(
 
     override suspend fun createBooking(request: CreateBookingRequestDto): Result<BookingDto> = safeApiCall {
         api.create(request)
+    }
+
+    override suspend fun createGroupBooking(request: CreateGroupBookingRequestDto): Result<GroupBookingResponseDto> = safeApiCall {
+        api.createGroup(request)
     }
 
     override suspend fun detail(id: Long): Result<BookingWithDetailsDto> = safeApiCall { api.get(id) }
@@ -110,5 +126,20 @@ class DefaultBookingsRepository(
     override suspend fun groupReactivate(id: Long): Result<Unit> = safeApiCall {
         api.groupReactivate(id)
         Unit
+    }
+
+    override suspend fun groupCheckIn(id: Long): Result<GroupActionResultDto> = safeApiCall {
+        api.groupCheckIn(id)
+    }
+
+    override suspend fun groupCheckOut(id: Long): Result<GroupActionResultDto> = safeApiCall {
+        api.groupCheckOut(id)
+    }
+
+    override suspend fun groupCancel(id: Long, reason: String?): Result<GroupActionResultDto> = safeApiCall {
+        api.groupCancel(
+            id = id,
+            body = GroupActionRequestDto(reason = reason?.trim()?.takeIf { it.isNotEmpty() }),
+        )
     }
 }

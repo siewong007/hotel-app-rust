@@ -29,6 +29,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Build
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -215,6 +217,8 @@ fun MoreScreen(
     onShowMessage: (String) -> Unit = {},
     onOpenPendingPayments: () -> Unit = {},
     onOpenEkycQueue: () -> Unit = {},
+    onOpenSupport: () -> Unit = {},
+    onOpenNightAudit: () -> Unit = {},
     pendingSyncCount: Int = 0,
     onSyncNow: () -> Unit = {},
     staffNotificationManager: StaffNotificationManager? = null,
@@ -261,6 +265,8 @@ fun MoreScreen(
     val canReadGuests = session.hasPermission("guests:read")
     val canReadPayments = session.hasPermission("payments:read")
     val canReadEkyc = session.hasPermission("ekyc:read")
+    val canReadSupport = session.hasPermission("support:read")
+    val canReadNightAudit = session.hasPermission("night_audit:read")
     val displayName = session.user.fullName?.takeIf { it.isNotBlank() } ?: session.user.username
 
     LaunchedEffect(sessionsState.revokeNotice, showSessionsSheet) {
@@ -322,7 +328,7 @@ fun MoreScreen(
             }
         }
 
-        if (canReadMaintenance || canReadGuests || canReadPayments || canReadEkyc) {
+        if (canReadMaintenance || canReadGuests || canReadPayments || canReadEkyc || canReadSupport || canReadNightAudit) {
             HotelCard(contentPadding = PaddingValues(vertical = 8.dp)) {
                 Text(
                     text = "Operations",
@@ -367,6 +373,26 @@ fun MoreScreen(
                         title = "eKYC Verification Queue",
                         subtitle = "Review guest identity documents & risk flags",
                         onClick = onOpenEkycQueue,
+                    )
+                    added = true
+                }
+                if (canReadSupport) {
+                    if (added) HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(horizontal = 14.dp))
+                    MoreRowItem(
+                        icon = Icons.Outlined.SupportAgent,
+                        title = "Support Inbox",
+                        subtitle = "Guest messages, assignments & SLA queue",
+                        onClick = onOpenSupport,
+                    )
+                    added = true
+                }
+                if (canReadNightAudit) {
+                    if (added) HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(horizontal = 14.dp))
+                    MoreRowItem(
+                        icon = Icons.AutoMirrored.Outlined.EventNote,
+                        title = "Night Audit",
+                        subtitle = "Daily close preview, history & journal",
+                        onClick = onOpenNightAudit,
                     )
                 }
             }

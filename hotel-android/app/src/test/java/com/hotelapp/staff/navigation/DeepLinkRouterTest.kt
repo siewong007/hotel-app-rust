@@ -25,6 +25,9 @@ class DeepLinkRouterTest {
         assertEquals(SearchRoute, DeepLinkRouter.parse("hotelstaff://search"))
         assertEquals(PendingPaymentsRoute, DeepLinkRouter.parse("hotelstaff://payments/pending"))
         assertEquals(EkycQueueRoute, DeepLinkRouter.parse("hotelstaff://ekyc"))
+        assertEquals(SupportRoute(null), DeepLinkRouter.parse("hotelstaff://support"))
+        assertEquals(SupportRoute(42L), DeepLinkRouter.parse("hotelstaff://support/42"))
+        assertEquals(NightAuditRoute, DeepLinkRouter.parse("hotelstaff://night-audit"))
         assertEquals(MoreRoute, DeepLinkRouter.parse("hotelstaff://more"))
     }
 
@@ -79,11 +82,17 @@ class DeepLinkRouterTest {
             "bookings:read",
             "ekyc:read",
             "payments:read",
+            "support:read",
+            "night_audit:read",
             superAdmin = true,
         )
         assertTrue(DeepLinkRouter.canAccess(BookingDetailRoute(9L), superAdmin))
         assertTrue(DeepLinkRouter.canAccess(EkycQueueRoute, superAdmin))
         assertTrue(DeepLinkRouter.canAccess(PendingPaymentsRoute, superAdmin))
+        assertTrue(DeepLinkRouter.canAccess(SupportRoute(42L), superAdmin))
+        assertTrue(DeepLinkRouter.canAccess(NightAuditRoute, superAdmin))
+        assertFalse(DeepLinkRouter.canAccess(SupportRoute(), hk))
+        assertFalse(DeepLinkRouter.canAccess(NightAuditRoute, ekyc))
 
         val emptySuperAdmin = sessionWith("super_admin", superAdmin = true)
         assertFalse(DeepLinkRouter.canAccess(BookingDetailRoute(9L), emptySuperAdmin))

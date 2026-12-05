@@ -14,6 +14,7 @@ import com.hotelapp.staff.data.dto.CheckInGuestUpdateDto
 import com.hotelapp.staff.data.dto.CheckInPaymentRecordDto
 import com.hotelapp.staff.data.dto.CheckInRequestDto
 import com.hotelapp.staff.data.dto.ForfeitDepositRequestDto
+import com.hotelapp.staff.data.dto.GroupActionResultDto
 import com.hotelapp.staff.data.dto.GroupPayRequestDto
 import com.hotelapp.staff.data.dto.InvoiceDto
 import com.hotelapp.staff.data.dto.PaymentWorkflowSummaryDto
@@ -535,6 +536,61 @@ class BookingDetailViewModel(
                 val msg = err.message ?: "Unable to reactivate booking."
                 _uiState.update { it.copy(isSubmittingAction = false, actionError = msg) }
             }
+        }
+    }
+
+    fun groupCheckIn(onSuccess: () -> Unit = {}) {
+        performGroupAction(
+            verb = "check-in",
+            call = { id -> repository.groupCheckIn(id) },
+            onSuccess = onSuccess,
+        )
+    }
+
+    fun groupCheckOut(onSuccess: () -> Unit = {}) {
+        performGroupAction(
+            verb = "check-out",
+            call = { id -> repository.groupCheckOut(id) },
+            onSuccess = onSuccess,
+        )
+    }
+
+    fun groupCancel(reason: String? = null, onSuccess: () -> Unit = {}) {
+        performGroupAction(
+            verb = "cancellation",
+            call = { id -> repository.groupCancel(id, reason?.trim()?.takeIf { it.isNotEmpty() }) },
+            onSuccess = onSuccess,
+        )
+    }
+
+    private fun performGroupAction(
+        verb: String,
+        call: suspend (Long) -> Result<GroupActionResultDto>,
+        onSuccess: () -> Unit,
+    ) {
+        if (_uiState.value.isSubmittingAction) return
+        val targetId = bookingId
+        _uiState.update { it.copy(isSubmittingAction = true, actionError = null, actionNotice = null) }
+        viewModelScope.launch {
+            call(targetId)
+                .onSuccess { res ->
+                    val msg = buildString {
+                        append("Group $verb complete: ${res.processed.size} room(s) processed")
+                        if (res.skipped.isNotEmpty()) {
+                            append(", ${res.skipped.size} skipped")
+                        }
+                        append(".")
+                    }
+                    _uiState.update { it.copy(isSubmittingAction = false, actionError = null, actionNotice = msg) }
+                    _effects.trySend(BookingDetailEffect.ShowMessage(msg))
+                    onBookingMutated?.invoke()
+                    refresh(silent = true)
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Group $verb failed."
+                    _uiState.update { it.copy(isSubmittingAction = false, actionError = msg) }
+                }
         }
     }
 

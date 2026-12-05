@@ -309,3 +309,33 @@ data class GroupPayRequestDto(
     @SerialName("transaction_reference") val transactionReference: String? = null,
     val notes: String? = null,
 )
+
+@Serializable
+data class CreateGroupBookingRequestDto(
+    val bookings: List<CreateBookingRequestDto>,
+)
+
+@Serializable
+data class GroupBookingResponseDto(
+    val group: BookingGroupDto,
+    val bookings: List<BookingDto> = emptyList(),
+)
+
+@Serializable
+data class GroupActionRequestDto(
+    val reason: String? = null,
+)
+
+@Serializable
+data class SkippedRoomDto(
+    @SerialName("booking_id") val bookingId: Long,
+    val status: String,
+)
+
+@Serializable
+data class GroupActionResultDto(
+    @SerialName("booking_group_id") val bookingGroupId: Long,
+    val action: String,
+    val processed: List<Long> = emptyList(),
+    val skipped: List<SkippedRoomDto> = emptyList(),
+)

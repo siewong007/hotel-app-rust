@@ -9,6 +9,10 @@ import com.hotelapp.staff.data.dto.BookingWithDetailsDto
 import com.hotelapp.staff.data.dto.CheckInAdvisoryDto
 import com.hotelapp.staff.data.dto.CheckInRequestDto
 import com.hotelapp.staff.data.dto.CreateBookingRequestDto
+import com.hotelapp.staff.data.dto.CreateGroupBookingRequestDto
+import com.hotelapp.staff.data.dto.GroupActionRequestDto
+import com.hotelapp.staff.data.dto.GroupActionResultDto
+import com.hotelapp.staff.data.dto.GroupBookingResponseDto
 import com.hotelapp.staff.data.dto.GroupPayRequestDto
 import com.hotelapp.staff.data.dto.NewReservationsResponseDto
 import com.hotelapp.staff.data.dto.PaginatedResponseDto
@@ -39,6 +43,9 @@ interface BookingsApi {
 
     @POST("/api/bookings")
     suspend fun create(@Body body: CreateBookingRequestDto): BookingDto
+
+    @POST("/api/bookings/group")
+    suspend fun createGroup(@Body body: CreateGroupBookingRequestDto): GroupBookingResponseDto
 
     @GET("/api/bookings/{id}")
     suspend fun get(@Path("id") id: Long): BookingWithDetailsDto
@@ -84,4 +91,16 @@ interface BookingsApi {
         @Path("id") id: Long,
         @Body body: GroupPayRequestDto,
     ): JsonElement
+
+    @POST("/api/bookings/{id}/group/checkin")
+    suspend fun groupCheckIn(@Path("id") id: Long): GroupActionResultDto
+
+    @POST("/api/bookings/{id}/group/checkout")
+    suspend fun groupCheckOut(@Path("id") id: Long): GroupActionResultDto
+
+    @POST("/api/bookings/{id}/group/cancel")
+    suspend fun groupCancel(
+        @Path("id") id: Long,
+        @Body body: GroupActionRequestDto = GroupActionRequestDto(),
+    ): GroupActionResultDto
 }
