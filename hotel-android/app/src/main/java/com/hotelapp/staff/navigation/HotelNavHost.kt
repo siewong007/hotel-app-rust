@@ -151,6 +151,8 @@ import com.hotelapp.staff.feature.maintenance.MaintenanceViewModel
 import com.hotelapp.staff.data.dto.StaffNotificationItemDto
 import com.hotelapp.staff.feature.more.MoreScreen
 import com.hotelapp.staff.feature.more.MoreViewModel
+import com.hotelapp.staff.feature.nightaudit.NightAuditScreen
+import com.hotelapp.staff.feature.nightaudit.NightAuditViewModel
 import com.hotelapp.staff.feature.notifications.NotificationsModalSheet
 import com.hotelapp.staff.feature.notifications.NotificationsViewModel
 import com.hotelapp.staff.feature.notifications.effectivePriority
@@ -162,6 +164,8 @@ import com.hotelapp.staff.feature.rooms.RoomsViewModel
 import com.hotelapp.staff.feature.search.SearchScreen
 import com.hotelapp.staff.feature.search.SearchViewModel
 import com.hotelapp.staff.feature.server.ServerConfigScreen
+import com.hotelapp.staff.feature.support.SupportInboxScreen
+import com.hotelapp.staff.feature.support.SupportViewModel
 import com.hotelapp.staff.widget.WidgetRefreshWorker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -417,6 +421,23 @@ private fun AuthenticatedNavHost(
                     navController.navigate(EkycQueueRoute) { launchSingleTop = true }
                 } else {
                     showMessage("Your role does not have permission to review eKYC applications.")
+                }
+            }
+            category == "support" ||
+                kind in setOf(
+                    "guest_support_conversation",
+                    "guest_support_message",
+                    "support_sla_breached",
+                    "support_sla_at_risk",
+                ) ||
+                kind.startsWith("support_") -> {
+                if (session.hasPermission("support:read")) {
+                    val convId = extractPositiveIdFromActionUrl(item.actionUrl, "support", "conversation_id")
+                        ?: extractPositiveIdFromActionUrl(item.actionUrl, "conversations", "id")
+                    notificationsViewModel.markRead(item.id)
+                    navController.navigate(SupportRoute(convId)) { launchSingleTop = true }
+                } else {
+                    showMessage("Your role does not have permission to open support conversations.")
                 }
             }
             category == "maintenance" || kind in setOf("maintenance_critical", "maintenance_high") -> {
@@ -913,6 +934,7 @@ private fun AuthenticatedNavHost(
                                             serverConfigStore = container.serverConfigStore,
                                             onBack = null,
                                             onOpenGuest = { guestId -> navController.navigate(GuestDetailRoute(guestId)) },
+                                            onOpenBookingDetail = { targetId -> selectedBookingId = targetId },
                                         )
                                     }
                                 }
@@ -973,6 +995,7 @@ private fun AuthenticatedNavHost(
                         serverConfigStore = container.serverConfigStore,
                         onBack = { navController.popBackStack() },
                         onOpenGuest = { guestId -> navController.navigate(GuestDetailRoute(guestId)) },
+                        onOpenBookingDetail = { id -> navController.navigate(BookingDetailRoute(id)) },
                     )
                 }
 
@@ -1025,6 +1048,8 @@ private fun AuthenticatedNavHost(
                         onShowMessage = showMessage,
                         onOpenPendingPayments = { navController.navigate(PendingPaymentsRoute) },
                         onOpenEkycQueue = { navController.navigate(EkycQueueRoute) },
+                        onOpenSupport = { navController.navigate(SupportRoute()) },
+                        onOpenNightAudit = { navController.navigate(NightAuditRoute) },
                         pendingSyncCount = pendingSyncCount,
                         onSyncNow = { container.triggerSyncNow() },
                         staffNotificationManager = container.staffNotificationManager,
@@ -1112,6 +1137,51 @@ private fun AuthenticatedNavHost(
                     EkycQueueScreen(
                         session = session,
                         viewModel = vm,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable<SupportRoute>(
+                    enterTransition = { detailEnter },
+                    exitTransition = { detailExit },
+                    popEnterTransition = { detailPopEnter },
+                    popExitTransition = { detailPopExit },
+                ) { entry ->
+                    val route = entry.toRoute<SupportRoute>()
+                    val vm = rememberViewModel(key = "support_${session.user.id}_${route.conversationId ?: 0L}") {
+                        SupportViewModel(
+                            session = session,
+                            repository = container.supportRepository,
+                            realtimeSocketClient = container.realtimeSocketClient,
+                            initialConversationId = route.conversationId,
+                            sessionProvider = { currentSession },
+                        )
+                    }
+                    SupportInboxScreen(
+                        session = session,
+                        viewModel = vm,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable<NightAuditRoute>(
+                    enterTransition = { detailEnter },
+                    exitTransition = { detailExit },
+                    popEnterTransition = { detailPopEnter },
+                    popExitTransition = { detailPopExit },
+                ) {
+                    val vm = rememberViewModel(key = "night_audit_${session.user.id}") {
+                        NightAuditViewModel(
+                            session = session,
+                            repository = container.operationsRepository,
+                            hotelTimezoneProvider = { container.serverConfigStore.config.value.hotelTimezone },
+                            sessionProvider = { currentSession },
+                        )
+                    }
+                    NightAuditScreen(
+                        session = session,
+                        viewModel = vm,
+                        serverConfigStore = container.serverConfigStore,
                         onBack = { navController.popBackStack() },
                     )
                 }

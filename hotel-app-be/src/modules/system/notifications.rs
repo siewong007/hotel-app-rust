@@ -203,6 +203,21 @@ pub fn derive_meta(
             action_label_key: Some("inspectJobs"),
             requires_action: true,
         },
+        "paypal_webhook_conflict" => {
+            let action_url = match clean_subject {
+                Some(id) if id.bytes().all(|b| b.is_ascii_digit()) => {
+                    Some(format!("/bookings/{id}"))
+                }
+                _ => Some("/payment-approvals".to_string()),
+            };
+            NotificationMeta {
+                priority: "urgent",
+                category: "payments",
+                action_url,
+                action_label_key: Some("reviewPayment"),
+                requires_action: true,
+            }
+        }
         _ => NotificationMeta {
             priority: "normal",
             category: category_for_permission(audience_permission),
@@ -534,5 +549,20 @@ mod tests {
         assert_eq!(fallback.category, "housekeeping");
         assert_eq!(fallback.priority, "normal");
         assert_eq!(fallback.action_url, None);
+
+        let webhook_conflict = derive_meta(
+            "payments:read",
+            "paypal_webhook_conflict",
+            Some("802101"),
+            "PayPal webhook conflict requires review",
+        );
+        assert_eq!(webhook_conflict.priority, "urgent");
+        assert_eq!(webhook_conflict.category, "payments");
+        assert_eq!(
+            webhook_conflict.action_url.as_deref(),
+            Some("/bookings/802101")
+        );
+        assert_eq!(webhook_conflict.action_label_key, Some("reviewPayment"));
+        assert!(webhook_conflict.requires_action);
     }
 }

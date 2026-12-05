@@ -2,16 +2,20 @@ package com.hotelapp.staff.testutil
 
 import com.hotelapp.staff.core.auth.SessionManager
 import com.hotelapp.staff.core.auth.StaffSession
+import com.hotelapp.staff.core.network.GenericApiException
 import com.hotelapp.staff.core.network.RealtimeSocketClient
 import com.hotelapp.staff.data.dto.AssignableStaffMemberDto
+import com.hotelapp.staff.data.dto.AuditDetailsResponseDto
 import com.hotelapp.staff.data.dto.BookingBoardSummaryDto
 import com.hotelapp.staff.data.dto.BookingDto
 import com.hotelapp.staff.data.dto.BookingGroupDetailDto
+import com.hotelapp.staff.data.dto.BookingGroupDto
 import com.hotelapp.staff.data.dto.BookingTimelineEntryDto
 import com.hotelapp.staff.data.dto.BookingWithDetailsDto
 import com.hotelapp.staff.data.dto.CheckInAdvisoryDto
 import com.hotelapp.staff.data.dto.CheckInRequestDto
 import com.hotelapp.staff.data.dto.CreateBookingRequestDto
+import com.hotelapp.staff.data.dto.CreateGroupBookingRequestDto
 import com.hotelapp.staff.data.dto.CreateHousekeepingTaskRequestDto
 import com.hotelapp.staff.data.dto.CreateMaintenanceTicketRequestDto
 import com.hotelapp.staff.data.dto.EkycAdminListResponseDto
@@ -22,13 +26,20 @@ import com.hotelapp.staff.data.dto.EkycReviewActionRequestDto
 import com.hotelapp.staff.data.dto.EkycSensitiveRevealResponseDto
 import com.hotelapp.staff.data.dto.ForfeitDepositRequestDto
 import com.hotelapp.staff.data.dto.GlobalSearchResponseDto
+import com.hotelapp.staff.data.dto.GroupActionResultDto
+import com.hotelapp.staff.data.dto.GroupBookingResponseDto
 import com.hotelapp.staff.data.dto.GroupPayRequestDto
+import com.hotelapp.staff.data.dto.GuestRelationsOverviewDto
 import com.hotelapp.staff.data.dto.HousekeepingBoardResponseDto
 import com.hotelapp.staff.data.dto.HousekeepingTaskDto
 import com.hotelapp.staff.data.dto.HousekeepingTaskListResponseDto
 import com.hotelapp.staff.data.dto.MaintenanceTicketDto
 import com.hotelapp.staff.data.dto.MaintenanceTicketListResponseDto
 import com.hotelapp.staff.data.dto.NewReservationsResponseDto
+import com.hotelapp.staff.data.dto.NightAuditListResponseDto
+import com.hotelapp.staff.data.dto.NightAuditPreviewDto
+import com.hotelapp.staff.data.dto.NightAuditResponseDto
+import com.hotelapp.staff.data.dto.NightAuditRunWithUserDto
 import com.hotelapp.staff.data.dto.PaginatedResponseDto
 import com.hotelapp.staff.data.dto.PasskeyAllowCredentialDto
 import com.hotelapp.staff.data.dto.PasskeyLoginFinishRequestDto
@@ -41,7 +52,18 @@ import com.hotelapp.staff.data.dto.RecordPaymentRequestDto
 import com.hotelapp.staff.data.dto.RefundDepositRequestDto
 import com.hotelapp.staff.data.dto.RoomDetailedStatusDto
 import com.hotelapp.staff.data.dto.RoomWithOccupancyDto
+import com.hotelapp.staff.data.dto.RunNightAuditRequestDto
+import com.hotelapp.staff.data.dto.SkippedRoomDto
 import com.hotelapp.staff.data.dto.StaffNotificationsResponseDto
+import com.hotelapp.staff.data.dto.SupportActionRequestDto
+import com.hotelapp.staff.data.dto.SupportAgentDto
+import com.hotelapp.staff.data.dto.SupportConversationDetailDto
+import com.hotelapp.staff.data.dto.SupportConversationDto
+import com.hotelapp.staff.data.dto.SupportConversationListResponseDto
+import com.hotelapp.staff.data.dto.SupportConversationSummaryDto
+import com.hotelapp.staff.data.dto.SupportMessageDto
+import com.hotelapp.staff.data.dto.SupportMessageRequestDto
+import com.hotelapp.staff.data.dto.SupportQueueMetricsDto
 import com.hotelapp.staff.data.dto.UpdateHousekeepingTaskRequestDto
 import com.hotelapp.staff.data.dto.UpdateMaintenanceTicketRequestDto
 import com.hotelapp.staff.data.dto.UserSessionInfoDto
@@ -52,9 +74,11 @@ import com.hotelapp.staff.data.repository.EkycRepository
 import com.hotelapp.staff.data.repository.HousekeepingRepository
 import com.hotelapp.staff.data.repository.MaintenanceRepository
 import com.hotelapp.staff.data.repository.NotificationsRepository
+import com.hotelapp.staff.data.repository.OperationsRepository
 import com.hotelapp.staff.data.repository.PaymentsRepository
 import com.hotelapp.staff.data.repository.RoomsRepository
 import com.hotelapp.staff.data.repository.SearchRepository
+import com.hotelapp.staff.data.repository.SupportRepository
 import okhttp3.OkHttpClient
 import java.math.BigDecimal
 
@@ -81,6 +105,8 @@ object TestFixtures {
             "guests:read",
             "payments:read", "payments:create", "payments:approve",
             "ekyc:read", "ekyc:review", "ekyc:approve", "ekyc:reject", "ekyc:request_resubmission", "ekyc:escalate",
+            "support:read", "support:write", "support:assign", "support:escalate", "support:manage",
+            "night_audit:read", "night_audit:execute",
         ),
     )
 
@@ -155,6 +181,34 @@ class FakeBookingsRepository : BookingsRepository {
     var lastVoidReason: String? = null
     val reactivateCalls = mutableListOf<Long>()
     val groupReactivateCalls = mutableListOf<Long>()
+    var groupCheckInResult: Result<GroupActionResultDto> = Result.success(
+        GroupActionResultDto(
+            bookingGroupId = 10L,
+            action = "checkin",
+            processed = listOf(101L, 102L),
+            skipped = listOf(SkippedRoomDto(103L, "checked_in")),
+        ),
+    )
+    var groupCheckOutResult: Result<GroupActionResultDto> = Result.success(
+        GroupActionResultDto(
+            bookingGroupId = 10L,
+            action = "checkout",
+            processed = listOf(101L, 102L),
+            skipped = emptyList(),
+        ),
+    )
+    var groupCancelResult: Result<GroupActionResultDto> = Result.success(
+        GroupActionResultDto(
+            bookingGroupId = 10L,
+            action = "cancel",
+            processed = listOf(101L, 102L),
+            skipped = emptyList(),
+        ),
+    )
+    val groupCheckInCalls = mutableListOf<Long>()
+    val groupCheckOutCalls = mutableListOf<Long>()
+    val groupCancelCalls = mutableListOf<Pair<Long, String?>>()
+    val createGroupCalls = mutableListOf<CreateGroupBookingRequestDto>()
 
     override suspend fun summary(): Result<BookingBoardSummaryDto> = Result.success(BookingBoardSummaryDto())
     override suspend fun newReservations(): Result<NewReservationsResponseDto> = Result.success(NewReservationsResponseDto())
@@ -185,6 +239,44 @@ class FakeBookingsRepository : BookingsRepository {
     override suspend fun groupReactivate(id: Long): Result<Unit> {
         groupReactivateCalls.add(id)
         return groupReactivateResult
+    }
+    override suspend fun createGroupBooking(request: CreateGroupBookingRequestDto): Result<GroupBookingResponseDto> {
+        createGroupCalls.add(request)
+        return Result.success(
+            GroupBookingResponseDto(
+                group = BookingGroupDto(
+                    id = 10L,
+                    groupNumber = "GRP-10",
+                    status = "confirmed",
+                    paymentStatus = "unpaid",
+                    roomCount = request.bookings.size,
+                    totalAmount = BigDecimal("400.00"),
+                ),
+                bookings = request.bookings.mapIndexed { idx, item ->
+                    BookingDto(
+                        id = 500L + idx,
+                        bookingNumber = "BK-${500 + idx}",
+                        guestId = item.guestId,
+                        roomId = item.roomId,
+                        checkInDate = item.checkInDate,
+                        checkOutDate = item.checkOutDate,
+                        status = "confirmed",
+                    )
+                },
+            ),
+        )
+    }
+    override suspend fun groupCheckIn(id: Long): Result<GroupActionResultDto> {
+        groupCheckInCalls.add(id)
+        return groupCheckInResult
+    }
+    override suspend fun groupCheckOut(id: Long): Result<GroupActionResultDto> {
+        groupCheckOutCalls.add(id)
+        return groupCheckOutResult
+    }
+    override suspend fun groupCancel(id: Long, reason: String?): Result<GroupActionResultDto> {
+        groupCancelCalls.add(id to reason)
+        return groupCancelResult
     }
 }
 
@@ -395,5 +487,187 @@ class FakeNotificationsRepository : NotificationsRepository {
             }
         }
         return markAllReadResult
+    }
+}
+
+class FakeSupportRepository : SupportRepository {
+    val sampleConversation = SupportConversationDto(
+        id = 42L,
+        conversationNumber = "SUP-0042",
+        guestId = 10L,
+        guestName = "Amina Rahman",
+        roomNumber = "204",
+        bookingReference = "BK-101",
+        category = "general",
+        status = "open",
+        priority = "normal",
+        queue = "front_desk",
+        version = 3L,
+        lastActivityAt = "2026-12-05T10:00:00Z",
+    )
+    val sampleSummary = SupportConversationSummaryDto(
+        id = 42L,
+        conversationNumber = "SUP-0042",
+        guestId = 10L,
+        guestName = "Amina Rahman",
+        roomNumber = "204",
+        bookingReference = "BK-101",
+        category = "general",
+        status = "open",
+        priority = "normal",
+        queue = "front_desk",
+        lastMessagePreview = "Need extra towels please",
+        lastActivityAt = "2026-12-05T10:00:00Z",
+        version = 3L,
+    )
+    var listResult: Result<SupportConversationListResponseDto> = Result.success(
+        SupportConversationListResponseDto(
+            items = listOf(sampleSummary),
+            total = 1L,
+            metrics = SupportQueueMetricsDto(totalOpen = 1L, unassigned = 1L, waitingForStaff = 1L),
+        ),
+    )
+    var detailResult: Result<SupportConversationDetailDto> = Result.success(
+        SupportConversationDetailDto(
+            conversation = sampleConversation,
+            messages = listOf(
+                SupportMessageDto(
+                    id = 1L,
+                    conversationId = 42L,
+                    authorType = "guest",
+                    authorName = "Amina Rahman",
+                    body = "Need extra towels please",
+                    createdAt = "2026-12-05T10:00:00Z",
+                ),
+            ),
+        ),
+    )
+    var agentsResult: Result<List<SupportAgentDto>> = Result.success(
+        listOf(SupportAgentDto(id = 7L, name = "Mei Ling", isAvailable = true)),
+    )
+    var sendMessageResult: Result<SupportConversationDetailDto>? = null
+    var applyActionResult: Result<SupportConversationDetailDto>? = null
+    val listQueries = mutableListOf<Triple<String?, String?, String?>>()
+    val detailCalls = mutableListOf<Long>()
+    val sentMessages = mutableListOf<Pair<Long, SupportMessageRequestDto>>()
+    val appliedActions = mutableListOf<Pair<Long, SupportActionRequestDto>>()
+
+    fun failNextMessageWith409() {
+        sendMessageResult = Result.failure(GenericApiException("Version mismatch", statusCode = 409))
+    }
+
+    override suspend fun list(
+        queue: String?,
+        status: String?,
+        priority: String?,
+        search: String?,
+        page: Long,
+        pageSize: Long,
+    ): Result<SupportConversationListResponseDto> {
+        listQueries.add(Triple(queue, status, search))
+        return listResult
+    }
+
+    override suspend fun detail(id: Long): Result<SupportConversationDetailDto> {
+        detailCalls.add(id)
+        return detailResult
+    }
+
+    override suspend fun agents(): Result<List<SupportAgentDto>> = agentsResult
+
+    override suspend fun sendMessage(
+        id: Long,
+        request: SupportMessageRequestDto,
+    ): Result<SupportConversationDetailDto> {
+        sentMessages.add(id to request)
+        sendMessageResult?.let { return it }
+        val base = detailResult.getOrThrow()
+        val updated = base.copy(
+            conversation = base.conversation.copy(version = base.conversation.version + 1),
+            messages = base.messages + SupportMessageDto(
+                id = 99L,
+                conversationId = id,
+                authorType = "staff",
+                authorName = "Admin Staff",
+                body = request.message,
+                createdAt = "2026-12-05T10:01:00Z",
+            ),
+        )
+        detailResult = Result.success(updated)
+        return Result.success(updated)
+    }
+
+    override suspend fun applyAction(
+        id: Long,
+        request: SupportActionRequestDto,
+    ): Result<SupportConversationDetailDto> {
+        appliedActions.add(id to request)
+        applyActionResult?.let { return it }
+        val base = detailResult.getOrThrow()
+        val updated = base.copy(
+            conversation = base.conversation.copy(
+                version = base.conversation.version + 1,
+                status = if (request.action == "resolve") "resolved" else base.conversation.status,
+            ),
+        )
+        detailResult = Result.success(updated)
+        return Result.success(updated)
+    }
+}
+
+class FakeOperationsRepository : OperationsRepository {
+    val sampleRun = NightAuditRunWithUserDto(
+        id = 55L,
+        auditDate = "2026-12-05",
+        runByUsername = "admin",
+        status = "completed",
+        totalBookingsPosted = 6,
+        totalRevenue = BigDecimal("1850.00"),
+        occupancyRate = BigDecimal("75.0"),
+    )
+    var previewResult: Result<NightAuditPreviewDto> = Result.success(
+        NightAuditPreviewDto(
+            auditDate = "2026-12-05",
+            canRun = true,
+            alreadyRun = false,
+            totalUnposted = 3,
+            estimatedRevenue = BigDecimal("920.00"),
+        ),
+    )
+    var listResult: Result<NightAuditListResponseDto> = Result.success(
+        NightAuditListResponseDto(data = listOf(sampleRun), total = 1L),
+    )
+    var detailsResult: Result<AuditDetailsResponseDto> = Result.success(
+        AuditDetailsResponseDto(auditRun = sampleRun),
+    )
+    var runResult: Result<NightAuditResponseDto> = Result.success(
+        NightAuditResponseDto(
+            success = true,
+            auditRun = sampleRun,
+            message = "Night audit completed.",
+        ),
+    )
+    val previewDates = mutableListOf<String>()
+    val runRequests = mutableListOf<RunNightAuditRequestDto>()
+    var listCalls = 0
+
+    override suspend fun nightAuditPreview(date: String): Result<NightAuditPreviewDto> {
+        previewDates.add(date)
+        return previewResult
+    }
+
+    override suspend fun guestRelationsOverview(): Result<GuestRelationsOverviewDto> =
+        Result.success(GuestRelationsOverviewDto())
+
+    override suspend fun listNightAudits(page: Int, pageSize: Int): Result<NightAuditListResponseDto> {
+        listCalls += 1
+        return listResult
+    }
+
+    override suspend fun nightAuditDetails(id: Long): Result<AuditDetailsResponseDto> = detailsResult
+
+    override suspend fun runNightAudit(request: RunNightAuditRequestDto): Result<NightAuditResponseDto> {
+        runRequests.add(request)
+        return runResult
     }
 }

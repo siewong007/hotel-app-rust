@@ -72,6 +72,9 @@ export interface HotelSettings {
   max_login_attempts: number; // Failed login attempts before lockout
   totp_issuer_name: string; // Issuer shown in authenticator apps; empty falls back to hotel_name
   passkey_relying_party_name: string; // Display name shown by passkey authenticators; empty falls back to hotel_name
+  retention_ekyc_days: number; // PDPA auto-erasure window in days (0 = disabled, min 30)
+  retention_inactive_guest_days: number; // PDPA inactive guest anonymization in days (0 = disabled, min 90)
+  retention_audit_log_months: number; // Audit log partition retention in months (0 = disabled, min 12)
   support_enabled: boolean; // Whether guests can start support conversations in the portal
   guest_booking_cancellation_enabled: boolean;
   support_categories: string[]; // Guest-selectable support intake categories
@@ -123,6 +126,9 @@ const DEFAULT_SETTINGS: HotelSettings = {
   max_login_attempts: 5,
   totp_issuer_name: '', // Empty means the backend uses hotel_name
   passkey_relying_party_name: '', // Empty means the backend uses hotel_name
+  retention_ekyc_days: 0,
+  retention_inactive_guest_days: 0,
+  retention_audit_log_months: 0,
   support_enabled: true,
   guest_booking_cancellation_enabled: false,
   support_categories: ['booking', 'stay', 'billing', 'loyalty', 'technical', 'other'],
@@ -218,6 +224,11 @@ const normalizePositiveInteger = (raw: unknown, fallback: number): number => {
   return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : fallback;
 };
 
+const normalizeNonNegativeInteger = (raw: unknown, fallback: number): number => {
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : fallback;
+};
+
 const normalizeBoolean = (raw: unknown, fallback: boolean): boolean => {
   if (typeof raw === 'boolean') return raw;
   if (typeof raw !== 'string') return fallback;
@@ -284,6 +295,18 @@ export const getHotelSettings = (): HotelSettings => {
           Math.max(reportBaseFontSize - 2, REPORT_FONT_SIZE_MIN)
         ),
         max_login_attempts: Number(merged.max_login_attempts) || DEFAULT_SETTINGS.max_login_attempts,
+        retention_ekyc_days: normalizeNonNegativeInteger(
+          merged.retention_ekyc_days,
+          DEFAULT_SETTINGS.retention_ekyc_days
+        ),
+        retention_inactive_guest_days: normalizeNonNegativeInteger(
+          merged.retention_inactive_guest_days,
+          DEFAULT_SETTINGS.retention_inactive_guest_days
+        ),
+        retention_audit_log_months: normalizeNonNegativeInteger(
+          merged.retention_audit_log_months,
+          DEFAULT_SETTINGS.retention_audit_log_months
+        ),
         new_reservation_visible_time: normalizeClockTime(merged.new_reservation_visible_time),
         default_locale: matchLocale(merged.default_locale) ?? DEFAULT_SETTINGS.default_locale,
         seasonal_theme: normalizeSeasonalTheme(merged.seasonal_theme),

@@ -48,6 +48,12 @@ data object PendingPaymentsRoute
 @Serializable
 data object EkycQueueRoute
 
+@Serializable
+data class SupportRoute(val conversationId: Long? = null)
+
+@Serializable
+data object NightAuditRoute
+
 object DeepLinkRouter {
     private val ALLOWED_BOOKING_VIEWS = setOf(
         "all",
@@ -103,6 +109,10 @@ object DeepLinkRouter {
                 DashboardRoute
             }
             "ekyc" -> EkycQueueRoute
+            "support" -> SupportRoute(
+                conversationId = segments.firstOrNull()?.toLongOrNull()?.takeIf { it > 0L },
+            )
+            "night-audit", "night_audit" -> NightAuditRoute
             "more" -> MoreRoute
             else -> null
         }
@@ -125,6 +135,8 @@ fun StaffSession.canAccessDestination(destination: Any): Boolean =
         GuestsRoute, is GuestDetailRoute -> hasPermission("guests:read")
         PendingPaymentsRoute -> hasPermission("payments:read")
         EkycQueueRoute -> hasPermission("ekyc:read")
+        is SupportRoute -> hasPermission("support:read")
+        NightAuditRoute -> hasPermission("night_audit:read")
         SearchRoute -> hasAnyPermission("bookings:read", "guests:read", "rooms:read", "ledgers:read")
         else -> false
     }

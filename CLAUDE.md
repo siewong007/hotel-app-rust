@@ -2,7 +2,7 @@
 
 Routing index for coding agents. Hard budget: **≤150 lines**, index/routing only — detail goes to
 `.claude/refs/` (on demand), `.claude/rules/` (auto-loaded, keep lean), or `docs/`. Do not add
-here without removing something. Facts verified `2026-12-05` against `master`.
+here without removing something. Facts verified `2026-12-05`.
 **What deploys is `origin/master`, not an uncommitted tree** — confirm with `git show origin/master:<path>`.
 Line anchors rot; Grep first. This volume path has a trailing space — quote paths in shell.
 
@@ -49,14 +49,15 @@ bun run typecheck && bun run lint:strict && bun run test && bun run build
 # hotel-desktop/
 bun run dev | build | build:fast | desktop:prepare:force | sync:resources | test:scripts
 # hotel-android/
-./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --console=plain
+# hotel-android/
+./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease --console=plain
 ```
 
 Root `Makefile`: `dev-be`, `lint`, `format`, `typecheck`, `test`, `build`, `install-hooks`, `check-all`, `test-all`, `db-*`, `sync-proto`, `docs-check`.
 
 ## Database — PostgreSQL only
 
-`make db-baseline` initializes an empty DB **once** (`0001_v1_baseline.sql` + `seed.sql`); `make db-seed` populates deterministic demo data (`cargo run --bin seed -- --list`; refuses production); `make db-patch` converges a V1 DB, and the backend refuses startup until matched (`core/schema_catalog.rs`). Only `database/postgres/patches/` (`manifest.tsv`, generation 1, head v3: `0002`–`0003` after folding 0002–0038 on `2026-11-29`) executes via `apply-patches.sh` and `src-tauri/src/postgres/patches.rs` — details in `hotel-app-be/database/README.md`.
+`make db-baseline` initializes an empty DB **once** (`0001_v1_baseline.sql` + `seed.sql`); `make db-seed` populates deterministic demo data (`cargo run --bin seed -- --list`; refuses production); `make db-patch` converges a V1 DB, and the backend refuses startup until matched (`core/schema_catalog.rs`). Only `database/postgres/patches/` (`manifest.tsv`, generation 1, head v6: `0002`–`0006` after folding 0002–0038 on `2026-11-29`) executes via `apply-patches.sh` and `src-tauri/src/postgres/patches.rs` — details in `hotel-app-be/database/README.md`.
 
 - **PG19 Beta 4 reverted SQL/PGQ and `SPLIT/MERGE PARTITION`** — pre-fold patches 0015/0016 removed both (now in baseline); apply on `19beta3` before GA dump-and-restore (`docs/guides/deployment.md`).
 - **Nothing discovers loose SQL.** Register every `000N_*.sql` in `patches/manifest.tsv`, `deploy/deploy.sh`, `deploy/deploy-staging.sh`, and both `.github/workflows/deploy*.yml` (`tests/postgres_patch_catalog.rs` checks parity).
@@ -75,14 +76,14 @@ Root `Makefile`: `dev-be`, `lint`, `format`, `typecheck`, `test`, `build`, `inst
 ## Frontend & Android
 
 - **Web (`hotel-web-fe`)**: 26 features (`src/features/`), 24 `src/api/*.service.ts` wrapping `ky` in `src/api/client.ts` (never raw `fetch`), TanStack Query (no client store). Register pages in `src/routes/` and `src/navigation/routeRegistry.tsx` (53 routes).
-- Vite proxies `/api`, `/uploads`, `/health`, `/ws`, `/hotel.` (`PROXY_PREFIXES` must match `ROOT_API_PREFIXES` in `runtimeApi.ts`; `origin-parity.test.mjs` checks). `deploy/Caddyfile` and `deploy{,-staging}.sh` route `/hotel.`, while gRPC flags remain opt-in outside dev.
-- ESLint `lint:strict` bans `toISOString().split/.slice` (`utils/date.ts`), `*.response.json()` (`readErrorData`), and `replace(/_/g,' ')` (`formatStatusLabel`). UI uses `--hotel-*` tokens (`src/theme/tokens.ts`); `Intl`-based i18n across 30 namespaces.
-- **Android (`hotel-android`)**: 13 features (`feature/`), 13 Retrofit APIs, 12 repositories, Android Keystore `EncryptedCookieJar`, `BiometricPrompt` cold lock, Credential Manager passkeys, guest-only guard, SQLite offline cache + WorkManager, Glance widget, `PrintManager`.
+- Vite proxies `/api`, `/uploads`, `/health`, `/ws`, `/hotel.` (`PROXY_PREFIXES` must match `ROOT_API_PREFIXES` in `runtimeApi.ts`; `origin-parity.test.mjs` checks). `deploy/Caddyfile` and `deploy/deploy{,-staging}.sh` route `/hotel.`; staging enables `VITE_GRPC_CONTEXTS=rooms,housekeeping`, while prod keeps flags off by default.
+- ESLint `lint:strict` bans `toISOString().split/.slice` (`utils/date.ts`), `*.response.json()` (`readErrorData`), and `replace(/_/g,' ')` (`formatStatusLabel`). UI uses `--hotel-*` tokens (`src/theme/tokens.ts`) and shared `DataTable`; `Intl`-based i18n spans 30 namespaces.
+- **Android (`hotel-android`)**: 15 features (`feature/`), 14 Retrofit APIs, 13 repositories, Android Keystore `EncryptedCookieJar`, `BiometricPrompt` cold lock, Credential Manager passkeys, guest-only guard, SQLite offline sync + Glance widget, `PrintManager`, group bookings, support inbox (409 conflict reload), night audit, env-driven release signing.
 
 ## Testing & CI
 
-Backend: 84 files in `tests/` (80 read `DATABASE_URL`; skip = PASS in 0.00s — judge by wall-clock, 0 `#[ignore]`). Frontend: 354 Vitest files (20 in `salim-inn/`). Android: 33 test files (113 tests incl. 2 env-gated in `LiveBackendE2eTest`).
-`ci.yml` runs 9 jobs (secrets/audit, Markdown link check, proto, DB/proto mirrors, FE, BE, PG suite, desktop placeholder builds). `android-ci.yml` runs unit tests, lint, and debug/release APKs. `deploy.yml` triggers only from green `master` CI (`staging-power.yml` controls non-prod VPS freeze).
+Backend: 86 files in `tests/` (judge live PG suites by wall-clock, 0 `#[ignore]`). Frontend: 359 Vitest files (incl. 17 in `salim-inn/`) + Playwright desktop/mobile E2E (`hotel-web-fe/e2e/`). Android: 35 suites / 120 tests (118 offline + 2 env-gated `LiveBackendE2eTest`).
+`ci.yml` covers secrets/audit, Markdown link check, proto, DB/proto mirrors, FE, BE, PG suite + restored-DB smoke, desktop placeholder builds, and Playwright E2E. `android-ci.yml` runs unit tests, lint, APKs, and `bundleRelease`. `deploy.yml` triggers only from green `master` CI (`staging-power.yml` controls non-prod VPS freeze).
 Never read real `.env` files into docs/logs. Required prod backend vars: `DATABASE_URL`, `JWT_SECRET` (≥32 chars), `TOTP_ENCRYPTION_KEY`, `ALLOWED_ORIGINS` (HTTPS, non-localhost), `PASSKEY_RP_ID`.
 
 ## Changing existing behavior

@@ -1,23 +1,10 @@
-import {
-  Box,
-  Chip,
-  IconButton,
-  Paper,
-  Stack,
-  Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-  Tooltip,
-} from '@mui/material';
+import { useMemo } from 'react';
+import { Box, Chip, IconButton, Stack, Switch, Tooltip } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 
+import { DataTable, type ColumnDef } from '../../../components/data-table/DataTable';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
-import { TableScroll } from '../../../components/data-table/TableScroll';
-import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useTranslation } from '../../../i18n/useTranslation';
 import { formatStatusLabel } from '../../../utils/formatters';
 import { useRatePlans, useRateRoomTypes } from '../../rates/hooks/useRatePlans';
@@ -43,7 +30,6 @@ export const PricingRulesTable = ({
   onDelete,
 }: Props) => {
   const { t, tOr } = useTranslation('channels');
-  const isPhone = useIsPhone();
   const roomTypes = useRateRoomTypes();
   const plans = useRatePlans();
 
@@ -61,147 +47,166 @@ export const PricingRulesTable = ({
     return PERCENT_RULE_TYPES.has(rule.rule_type) ? `${value}%` : String(value);
   };
 
-  if (isPhone) {
-    return (
-      <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
-        {rules.map((rule) => {
-          const bounds =
-            rule.min_price !== null || rule.max_price !== null
-              ? ` · ${t('rules.columns.bounds')}: ${rule.min_price ?? '—'}/${rule.max_price ?? '—'}`
-              : '';
+  const columns = useMemo<ColumnDef<ChannelPricingRule>[]>(
+    () => [
+      {
+        id: 'type',
+        header: t('rules.columns.type'),
+        accessorFn: (row) => tOr(`ruleTypes.${row.rule_type}`, formatStatusLabel(row.rule_type)),
+      },
+      {
+        id: 'value',
+        header: t('rules.columns.value'),
+        accessorFn: (row) => valueLabel(row),
+      },
+      {
+        id: 'roomType',
+        header: t('rules.columns.roomType'),
+        accessorFn: (row) => roomTypeName(row.room_type_id),
+      },
+      {
+        id: 'ratePlan',
+        header: t('rules.columns.ratePlan'),
+        accessorFn: (row) => planName(row.rate_plan_id),
+      },
+      {
+        id: 'window',
+        header: t('rules.columns.window'),
+        accessorFn: (row) => `${row.effective_from} → ${row.effective_to ?? t('rules.openEnded')}`,
+      },
+      {
+        id: 'bounds',
+        header: t('rules.columns.bounds'),
+        accessorFn: (row) =>
+          row.min_price !== null || row.max_price !== null
+            ? `${row.min_price ?? '—'} / ${row.max_price ?? '—'}`
+            : '—',
+      },
+      {
+        accessorKey: 'priority',
+        header: t('rules.columns.priority'),
+      },
+      {
+        id: 'status',
+        header: t('rules.columns.status'),
+        accessorFn: (row) => (row.is_active ? 1 : 0),
+        cell: ({ row }) => (
+          <Chip
+            size="small"
+            label={row.original.is_active ? t('status.active') : t('status.inactive')}
+            color={row.original.is_active ? 'success' : 'default'}
+            variant={row.original.is_active ? 'filled' : 'outlined'}
+          />
+        ),
+      },
+      {
+        id: 'actions',
+        header: t('rules.columns.actions'),
+        enableSorting: false,
+        meta: { align: 'right', stopRowClick: true },
+        cell: ({ row }) => {
+          const rule = row.original;
           return (
-            <Box
-              key={rule.id}
-              sx={{ borderBottom: '1px solid', borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}
-            >
-              <MobileCardRow
-                title={`${tOr(`ruleTypes.${rule.rule_type}`, formatStatusLabel(rule.rule_type))} · ${valueLabel(rule)}`}
-                subtitle={`${roomTypeName(rule.room_type_id)} · ${planName(rule.rate_plan_id)}`}
-                wrapSubtitle
-                meta={`${rule.effective_from} → ${rule.effective_to ?? t('rules.openEnded')}${bounds} · ${t('rules.columns.priority')}: ${rule.priority}`}
-                wrapMeta
-                onClick={canWrite ? () => onEdit(rule) : undefined}
-                status={
-                  <Chip
-                    size="small"
-                    label={rule.is_active ? t('status.active') : t('status.inactive')}
-                    color={rule.is_active ? 'success' : 'default'}
-                    variant={rule.is_active ? 'filled' : 'outlined'}
-                  />
-                }
-                footer={
-                  canWrite || canManage ? (
-                    <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', width: '100%' }}>
-                      {canWrite && (
-                        <>
-                          <Switch
-                            size="small"
-                            checked={rule.is_active}
-                            onChange={(event) => onToggleActive(rule, event.target.checked)}
-                            slotProps={{ input: { 'aria-label': rule.is_active ? t('rules.disable') : t('rules.enable') } }}
-                          />
-                          <IconButton
-                            size="small"
-                            aria-label={t('list.edit')}
-                            onClick={() => onEdit(rule)}
-                            sx={{ minWidth: 44, minHeight: 44 }}
-                          >
-                            <EditIcon fontSize="small" />
-                          </IconButton>
-                        </>
-                      )}
-                      {canManage && (
-                        <IconButton
-                          size="small"
-                          aria-label={t('common:actions.delete')}
-                          onClick={() => onDelete(rule)}
-                          sx={{ minWidth: 44, minHeight: 44 }}
-                        >
-                          <DeleteIcon fontSize="small" />
-                        </IconButton>
-                      )}
-                    </Stack>
-                  ) : undefined
-                }
-              />
-            </Box>
+            <>
+              {canWrite && (
+                <>
+                  <Tooltip title={t('list.edit')}>
+                    <IconButton size="small" onClick={() => onEdit(rule)}>
+                      <EditIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title={rule.is_active ? t('rules.disable') : t('rules.enable')}>
+                    <Switch
+                      size="small"
+                      checked={rule.is_active}
+                      onChange={(event) => onToggleActive(rule, event.target.checked)}
+                    />
+                  </Tooltip>
+                </>
+              )}
+              {canManage && (
+                <Tooltip title={t('common:actions.delete')}>
+                  <IconButton size="small" onClick={() => onDelete(rule)}>
+                    <DeleteIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              )}
+            </>
           );
-        })}
-      </Paper>
-    );
-  }
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canWrite, canManage, onEdit, onToggleActive, onDelete, plans.data, roomTypes.data, t],
+  );
 
   return (
-    <TableScroll stickyFirstColumn>
-      <Table size="small">
-        <TableHead>
-          <TableRow>
-            <TableCell>{t('rules.columns.type')}</TableCell>
-            <TableCell>{t('rules.columns.value')}</TableCell>
-            <TableCell>{t('rules.columns.roomType')}</TableCell>
-            <TableCell>{t('rules.columns.ratePlan')}</TableCell>
-            <TableCell>{t('rules.columns.window')}</TableCell>
-            <TableCell>{t('rules.columns.bounds')}</TableCell>
-            <TableCell>{t('rules.columns.priority')}</TableCell>
-            <TableCell>{t('rules.columns.status')}</TableCell>
-            <TableCell align="right">{t('rules.columns.actions')}</TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {rules.map((rule) => (
-            <TableRow key={rule.id} hover>
-              <TableCell>
-                {tOr(`ruleTypes.${rule.rule_type}`, formatStatusLabel(rule.rule_type))}
-              </TableCell>
-              <TableCell>{valueLabel(rule)}</TableCell>
-              <TableCell>{roomTypeName(rule.room_type_id)}</TableCell>
-              <TableCell>{planName(rule.rate_plan_id)}</TableCell>
-              <TableCell>
-                {rule.effective_from} → {rule.effective_to ?? t('rules.openEnded')}
-              </TableCell>
-              <TableCell>
-                {rule.min_price !== null || rule.max_price !== null
-                  ? `${rule.min_price ?? '—'} / ${rule.max_price ?? '—'}`
-                  : '—'}
-              </TableCell>
-              <TableCell>{rule.priority}</TableCell>
-              <TableCell>
-                <Chip
-                  size="small"
-                  label={rule.is_active ? t('status.active') : t('status.inactive')}
-                  color={rule.is_active ? 'success' : 'default'}
-                  variant={rule.is_active ? 'filled' : 'outlined'}
-                />
-              </TableCell>
-              <TableCell align="right">
-                {canWrite && (
-                  <>
-                    <Tooltip title={t('list.edit')}>
-                      <IconButton size="small" onClick={() => onEdit(rule)}>
-                        <EditIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title={rule.is_active ? t('rules.disable') : t('rules.enable')}>
+    <DataTable
+      data={rules}
+      columns={columns}
+      getRowId={(row) => String(row.id)}
+      tableProps={{ size: 'small' }}
+      containerProps={{ component: Box, sx: { overflowX: 'auto', borderRadius: 0 } }}
+      getRowProps={() => ({ hover: true })}
+      mobileCardFlush
+      renderMobileCard={(rule) => {
+        const bounds =
+          rule.min_price !== null || rule.max_price !== null
+            ? ` · ${t('rules.columns.bounds')}: ${rule.min_price ?? '—'}/${rule.max_price ?? '—'}`
+            : '';
+        return (
+          <MobileCardRow
+            title={`${tOr(`ruleTypes.${rule.rule_type}`, formatStatusLabel(rule.rule_type))} · ${valueLabel(rule)}`}
+            subtitle={`${roomTypeName(rule.room_type_id)} · ${planName(rule.rate_plan_id)}`}
+            wrapSubtitle
+            meta={`${rule.effective_from} → ${rule.effective_to ?? t('rules.openEnded')}${bounds} · ${t('rules.columns.priority')}: ${rule.priority}`}
+            wrapMeta
+            onClick={canWrite ? () => onEdit(rule) : undefined}
+            status={
+              <Chip
+                size="small"
+                label={rule.is_active ? t('status.active') : t('status.inactive')}
+                color={rule.is_active ? 'success' : 'default'}
+                variant={rule.is_active ? 'filled' : 'outlined'}
+              />
+            }
+            footer={
+              canWrite || canManage ? (
+                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', width: '100%' }}>
+                  {canWrite && (
+                    <>
                       <Switch
                         size="small"
                         checked={rule.is_active}
                         onChange={(event) => onToggleActive(rule, event.target.checked)}
+                        slotProps={{ input: { 'aria-label': rule.is_active ? t('rules.disable') : t('rules.enable') } }}
                       />
-                    </Tooltip>
-                  </>
-                )}
-                {canManage && (
-                  <Tooltip title={t('common:actions.delete')}>
-                    <IconButton size="small" onClick={() => onDelete(rule)}>
+                      <IconButton
+                        size="small"
+                        aria-label={t('list.edit')}
+                        onClick={() => onEdit(rule)}
+                        sx={{ minWidth: 44, minHeight: 44 }}
+                      >
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                    </>
+                  )}
+                  {canManage && (
+                    <IconButton
+                      size="small"
+                      aria-label={t('common:actions.delete')}
+                      onClick={() => onDelete(rule)}
+                      sx={{ minWidth: 44, minHeight: 44 }}
+                    >
                       <DeleteIcon fontSize="small" />
                     </IconButton>
-                  </Tooltip>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableScroll>
+                  )}
+                </Stack>
+              ) : undefined
+            }
+          />
+        );
+      }}
+    />
   );
 };

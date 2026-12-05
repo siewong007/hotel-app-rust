@@ -20,8 +20,8 @@ use crate::modules::consent::service::{self as consent_service, ConsentContext, 
 use crate::modules::consent::validation as consent_validation;
 use crate::modules::ekyc::models::{
     EkycAdminCreateRequest, EkycAdminListResponse, EkycApplicationDetail, EkycApplicationSummary,
-    EkycApplicationSummaryRow, EkycDashboardMetrics, EkycDocumentAvailability, EkycListQuery,
-    EkycReasonCode, EkycReviewActionRequest, EkycSensitiveRevealRequest,
+    EkycApplicationSummaryRow, EkycDashboardMetrics, EkycDocumentAvailability, EkycEraseRequest,
+    EkycListQuery, EkycReasonCode, EkycReviewActionRequest, EkycSensitiveRevealRequest,
     EkycSensitiveRevealResponse, EkycStatusResponse, EkycSubmissionRequest, EkycVerification,
     SelfCheckinRequest,
 };
@@ -887,6 +887,91 @@ pub async fn apply_review_action(
     detail_from_record(pool, updated, include_provider_raw).await
 }
 
+/// PDPA s.42 staff-initiated erasure: scrubs PII fields and stored document
+/// references on the application, records append-only audit/consent/decision
+/// trails, and unlinks the image files after commit.
+pub async fn erase_application(
+    pool: &DbPool,
+    actor_id: i64,
+    id: i64,
+    input: EkycEraseRequest,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+) -> Result<EkycApplicationDetail, ApiError> {
+    check_permission(pool, actor_id, "ekyc:manage").await?;
+    let reason = validation::sanitize_erasure_reason(&input.reason)?;
+
+    let current = get_ekyc_by_id(pool, id).await?;
+    if current.status == "erased" || current.erased_at.is_some() {
+        return Err(ApiError::Conflict(
+            "eKYC application has already been erased".to_string(),
+        ));
+    }
+    if let Some(guest_id) = current.guest_id
+        && EkycRepository::has_active_or_upcoming_booking(pool, guest_id).await?
+    {
+        return Err(ApiError::Conflict(
+            "Cannot erase eKYC data while guest has an active or upcoming reservation".to_string(),
+        ));
+    }
+
+    let paths_to_unlink: Vec<String> = [
+        current.id_front_image_path.as_ref(),
+        current.id_back_image_path.as_ref(),
+        current.selfie_image_path.as_ref(),
+        current.proof_of_address_path.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .cloned()
+    .collect();
+
+    let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    let updated = EkycRepository::erase_application_tx(
+        &mut tx,
+        id,
+        Some(actor_id),
+        "s42_erasure",
+        &current.status,
+        &reason,
+        "s42-erasure",
+        ip_address.as_deref(),
+        user_agent.as_deref(),
+    )
+    .await?
+    .ok_or_else(|| ApiError::Conflict("eKYC application has already been erased".to_string()))?;
+
+    AuditLog::log_event_tx(
+        &mut tx,
+        AuditEvent {
+            user_id: Some(actor_id),
+            action: "ekyc.s42_erased",
+            resource_type: "ekyc_verification",
+            resource_id: Some(id),
+            details: Some(serde_json::json!({
+                "from_status": current.status,
+                "files_count": paths_to_unlink.len(),
+                "reason": reason,
+            })),
+            ip_address: ip_address.clone(),
+            user_agent: user_agent.clone(),
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(ApiError::from)?;
+
+    let _removed = validation::unlink_ekyc_files(&paths_to_unlink);
+
+    crate::modules::system::notifications::publish_notifications_changed(pool);
+    crate::modules::system::notifications::publish_domain_changed(pool, "ekyc");
+
+    let include_provider_raw =
+        AuthService::check_permission(pool, actor_id, "ekyc:view_provider_raw")
+            .await
+            .unwrap_or(false);
+    detail_from_record(pool, updated, include_provider_raw).await
+}
+
 pub async fn reveal_sensitive_field(
     pool: &DbPool,
     actor_id: i64,
@@ -1176,6 +1261,8 @@ async fn detail_from_record(
         differences,
         history,
         notes,
+        erased_at: record.erased_at,
+        erasure_reason: record.erasure_reason,
     })
 }
 

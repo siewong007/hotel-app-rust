@@ -1,28 +1,14 @@
-import React from 'react';
-import {
-  Box,
-  Chip,
-  Paper,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Tooltip,
-  Typography,
-  alpha,
-  useTheme,
-} from '@mui/material';
+import React, { useMemo } from 'react';
+import { Box, Chip, Paper, Tooltip, Typography, alpha, useTheme } from '@mui/material';
 import {
   Download as DownloadIcon,
   History as HistoryIcon,
   Shield as ShieldIcon,
   Upload as UploadIcon,
 } from '@mui/icons-material';
-import { useIsPhone } from '../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../i18n';
 import { LogoLoader } from '../../../../components';
+import { DataTable, type ColumnDef } from '../../../../components/data-table/DataTable';
 import { MobileCardRow } from '../../../../components/data-table/MobileCardRow';
 import type { TransferHistoryEntry } from './types';
 import { describeHistoryAction, formatNum, formatWhen } from './utils';
@@ -61,7 +47,6 @@ const typeIcon = (type: TransferHistoryEntry['type']) =>
 
 const TransferHistoryList: React.FC<TransferHistoryListProps> = ({ entries, loading }) => {
   const theme = useTheme();
-  const isPhone = useIsPhone();
   const { t } = useTranslation('dataTransfer');
 
   const metaLine = (entry: TransferHistoryEntry) =>
@@ -74,6 +59,89 @@ const TransferHistoryList: React.FC<TransferHistoryListProps> = ({ entries, load
     ]
       .filter(Boolean)
       .join(' · ');
+
+  const columns = useMemo<ColumnDef<TransferHistoryEntry>[]>(
+    () => [
+      {
+        id: 'action',
+        header: t('history.colAction'),
+        accessorFn: (row) => describeHistoryAction(row, t),
+        cell: ({ row }) => (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, fontWeight: 700 }}>
+            <Box
+              sx={{
+                width: 26,
+                height: 26,
+                borderRadius: 1.5,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                bgcolor: alpha(theme.palette.primary.main, 0.1),
+                color: 'primary.main',
+                '& svg': { fontSize: 16 },
+              }}
+            >
+              {typeIcon(row.original.type)}
+            </Box>
+            {describeHistoryAction(row.original, t)}
+          </Box>
+        ),
+      },
+      {
+        id: 'scope',
+        header: t('history.colScope'),
+        accessorFn: (row) => row.categories ?? '',
+        cell: ({ row }) => {
+          const entry = row.original;
+          return (
+            <Box sx={{ maxWidth: 280 }}>
+              <Typography variant="body2" sx={{ fontSize: 12.5 }}>
+                {entry.categories}
+              </Typography>
+              {entry.jobId && (
+                <Tooltip title={entry.jobId}>
+                  <Typography
+                    variant="caption"
+                    sx={{ color: 'text.secondary', fontFamily: 'monospace' }}
+                  >
+                    {t('history.jobRef', { id: entry.jobId.slice(0, 8) })}…
+                  </Typography>
+                </Tooltip>
+              )}
+              {entry.error && (
+                <Typography variant="caption" sx={{ color: 'error.main', display: 'block' }}>
+                  {entry.error}
+                </Typography>
+              )}
+            </Box>
+          );
+        },
+      },
+      {
+        id: 'records',
+        header: t('history.colRecords'),
+        accessorFn: (row) => row.records ?? -1,
+        meta: { align: 'right' },
+        cell: ({ row }) =>
+          row.original.records === undefined ? '—' : formatNum(row.original.records),
+      },
+      {
+        accessorKey: 'by',
+        header: t('history.colBy'),
+      },
+      {
+        accessorKey: 'at',
+        header: t('history.colDate'),
+        cell: ({ row }) => formatWhen(row.original.at),
+      },
+      {
+        accessorKey: 'status',
+        header: t('history.colStatus'),
+        cell: ({ row }) => statusChip(t, row.original.status),
+      },
+    ],
+    [t, theme.palette.primary.main],
+  );
 
   return (
     <Paper
@@ -101,91 +169,24 @@ const TransferHistoryList: React.FC<TransferHistoryListProps> = ({ entries, load
             </>
           )}
         </Box>
-      ) : isPhone ? (
-        <Box>
-          {entries.map((entry) => (
-            <Box
-              key={entry.id}
-              sx={{ borderBottom: `1px solid ${theme.palette.divider}`, '&:last-child': { borderBottom: 0 } }}
-            >
-              <MobileCardRow
-                title={describeHistoryAction(entry, t)}
-                subtitle={entry.categories}
-                meta={metaLine(entry)}
-                status={statusChip(t, entry.status)}
-              />
-            </Box>
-          ))}
-        </Box>
       ) : (
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell sx={{ fontWeight: 700 }}>{t('history.colAction')}</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>{t('history.colScope')}</TableCell>
-                <TableCell sx={{ fontWeight: 700 }} align="right">
-                  {t('history.colRecords')}
-                </TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>{t('history.colBy')}</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>{t('history.colDate')}</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>{t('history.colStatus')}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {entries.map((entry) => (
-                <TableRow key={entry.id} hover>
-                  <TableCell>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, fontWeight: 700 }}>
-                      <Box
-                        sx={{
-                          width: 26,
-                          height: 26,
-                          borderRadius: 1.5,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          bgcolor: alpha(theme.palette.primary.main, 0.1),
-                          color: 'primary.main',
-                          '& svg': { fontSize: 16 },
-                        }}
-                      >
-                        {typeIcon(entry.type)}
-                      </Box>
-                      {describeHistoryAction(entry, t)}
-                    </Box>
-                  </TableCell>
-                  <TableCell sx={{ maxWidth: 280 }}>
-                    <Typography variant="body2" sx={{ fontSize: 12.5 }}>
-                      {entry.categories}
-                    </Typography>
-                    {entry.jobId && (
-                      <Tooltip title={entry.jobId}>
-                        <Typography
-                          variant="caption"
-                          sx={{ color: 'text.secondary', fontFamily: 'monospace' }}
-                        >
-                          {t('history.jobRef', { id: entry.jobId.slice(0, 8) })}…
-                        </Typography>
-                      </Tooltip>
-                    )}
-                    {entry.error && (
-                      <Typography variant="caption" sx={{ color: 'error.main', display: 'block' }}>
-                        {entry.error}
-                      </Typography>
-                    )}
-                  </TableCell>
-                  <TableCell align="right">
-                    {entry.records === undefined ? '—' : formatNum(entry.records)}
-                  </TableCell>
-                  <TableCell>{entry.by}</TableCell>
-                  <TableCell>{formatWhen(entry.at)}</TableCell>
-                  <TableCell>{statusChip(t, entry.status)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+        <DataTable
+          data={entries}
+          columns={columns}
+          getRowId={(row) => row.id}
+          tableProps={{ size: 'small' }}
+          containerProps={{ component: Box, sx: { overflowX: 'auto', borderRadius: 0 } }}
+          getRowProps={() => ({ hover: true })}
+          mobileCardFlush
+          renderMobileCard={(entry) => (
+            <MobileCardRow
+              title={describeHistoryAction(entry, t)}
+              subtitle={entry.categories}
+              meta={metaLine(entry)}
+              status={statusChip(t, entry.status)}
+            />
+          )}
+        />
       )}
     </Paper>
   );

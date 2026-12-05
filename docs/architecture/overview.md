@@ -29,7 +29,7 @@ Browser (React / MUI / TanStack Router and Query)
                               └─ PostgreSQL
 ```
 
-In production the edge has two hops: **Caddy** terminates TLS and applies security headers, then splits by path — `/api/*`, `/uploads/*`, `/health`, `/ws*`, and `/hotel.*` go to `backend:3030`, and everything else goes to `frontend:80`, an **nginx:1.31-alpine** container serving three built documents (`hotel-web-fe/Dockerfile`, `hotel-web-fe/nginx.conf`): the staff SPA (`index.html`), the guest portal (`guest.html`), and the public landing page (`salim-inn/index.html`). nginx answers a cookie-less request for `/` with a 302 redirect to `/salim-inn/` (what crawlers and link previewers see). `deploy/Caddyfile`, `deploy/deploy.sh`, and `deploy/deploy-staging.sh` all align `@backend` with `PROXY_PREFIXES` in `hotel-web-fe/vite.config.ts` (`/api`, `/uploads`, `/health`, `/ws`, `/hotel.`), enforce `trusted_proxies_strict` + `Cf-Connecting-Ip`, redact sensitive headers/URI tokens from access logs, and cap `@backend` request bodies at `15MB` (`260MB` for `/api/data-transfer/import/uploads`), while `VITE_GRPC_CONTEXTS` remains unset/off by default for controlled opt-in rollout.
+In production the edge has two hops: **Caddy** terminates TLS and applies security headers, then splits by path — `/api/*`, `/uploads/*`, `/health`, `/ws*`, and `/hotel.*` go to `backend:3030`, and everything else goes to `frontend:80`, an **nginx:1.31-alpine** container serving three built documents (`hotel-web-fe/Dockerfile`, `hotel-web-fe/nginx.conf`): the staff SPA (`index.html`), the guest portal (`guest.html`), and the public landing page (`salim-inn/index.html`). nginx answers a cookie-less request for `/` with a 302 redirect to `/salim-inn/` (what crawlers and link previewers see). `deploy/Caddyfile`, `deploy/deploy.sh`, and `deploy/deploy-staging.sh` all align `@backend` with `PROXY_PREFIXES` in `hotel-web-fe/vite.config.ts` (`/api`, `/uploads`, `/health`, `/ws`, `/hotel.`), enforce `trusted_proxies_strict` + `Cf-Connecting-Ip`, redact sensitive headers/URI tokens from access logs, and cap `@backend` request bodies at `15MB` (`260MB` for `/api/data-transfer/import/uploads`). Staging enables `VITE_GRPC_CONTEXTS=rooms,housekeeping`, while production keeps flags off by default for controlled opt-in rollout.
 
 Three transports share the single Axum process:
 
@@ -150,9 +150,9 @@ app/src/main/java/com/hotelapp/staff/
   MainActivity.kt     Single-activity Compose host, SplashScreen, BiometricPrompt lock, deep-link routing
   core/               auth, config (DataStore), design (M3 theme/tokens), format, network (OkHttp/Retrofit/WS),
                       notifications (NotificationManager), print (PrintManager), storage (SQLite), sync (WorkManager), ui
-  data/               api/ (13 Retrofit interfaces), dto/ (kotlinx.serialization), repository/ (12 repositories)
-  feature/            13 screens/flows: auth, bookings, dashboard, ekyc, guests, housekeeping, maintenance,
-                      more, notifications, payments, rooms, search, server
+  data/               api/ (14 Retrofit interfaces), dto/ (kotlinx.serialization), repository/ (13 repositories)
+  feature/            15 screens/flows: auth, bookings, dashboard, ekyc, guests, housekeeping, maintenance,
+                      more, nightaudit, notifications, payments, rooms, search, server, support
   navigation/         AppDestination routes, HotelNavHost (strict RBAC + deep-link validation)
   widget/             Glance home-screen operational summary widget + WidgetRefreshWorker
 ```
@@ -367,7 +367,7 @@ Tonic gRPC + `tonic_web::GrpcWebLayer` services run inside the same Axum server 
 - **Locations**: `proto/` (buf v2 contract), `hotel-app-be/proto/hotel/` (mirror verified by `make proto-mirror-check`), `hotel-app-be/src/grpc/{rooms,housekeeping,guests,auth,convert,error,idempotency,server}.rs` (plus `tonic-health` and dev-only-by-default `tonic-reflection` gated by `GRPC_REFLECTION_ENABLED`), `hotel-web-fe/src/gen/` (`buf generate`), and `hotel-web-fe/src/api/grpc/{flags.ts,convert.ts,*.ts}`. Server hardening adds per-IP (`limit_grpc_ip`) and per-user rate limiting, a `2 MiB` max decode limit (`MAX_GRPC_DECODE_BYTES`), session-bound auth (`is_session_active`), and per-user (`512`) / global (`10,000`) idempotency cache bounds.
 - **Contract rules (`src/grpc/convert.rs`)**: `hotel.common.v1.Money { int64 amount_minor; string currency_code }` (×100 over major `numeric(…,2)`), `google.type.Decimal` for ratings/percentages/hours, `google.type.Date` + UTC `Timestamp`, AIP-122 `{collection}/{id}` names, `request_id` idempotency, `FieldMask` + explicit clear booleans, `_UNSPECIFIED = 0` enums, unique response wrappers, and `ToApiError` status mapping.
 - **Browser selection**: `grpcEnabled(ctx)` checks localStorage `grpcContexts` override first, then `VITE_GRPC_CONTEXTS` build default, otherwise defaults to REST.
-- **Rollout status**: Off by default (`VITE_GRPC_CONTEXTS` unset). `deploy/Caddyfile` and the host deploy scripts (`deploy/deploy.sh`, `deploy/deploy-staging.sh`) all route `/hotel.*`; client flags remain opt-in (REST default) for controlled rollout. WebSockets, multipart uploads, webhooks, auth/sessions, and `/health` stay REST permanently. Benchmark with `scripts/bench-rest-vs-grpc.sh`.
+- **Rollout status**: Staging builds enable `VITE_GRPC_CONTEXTS=rooms,housekeeping` alongside matching `@backend /hotel.*` routes in `deploy/Caddyfile`, `deploy/deploy.sh`, and `deploy/deploy-staging.sh`; production builds keep `VITE_GRPC_CONTEXTS` unset while preserving REST default/fallback. WebSockets, multipart uploads, webhooks, auth/sessions, and `/health` stay REST permanently. Benchmark with `scripts/bench-rest-vs-grpc.sh`.
 
 ## Guest Relations CRM boundary
 

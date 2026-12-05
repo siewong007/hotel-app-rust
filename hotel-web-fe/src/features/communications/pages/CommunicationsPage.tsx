@@ -8,15 +8,8 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   MenuItem,
   Stack,
-  Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
   TextField,
   Tooltip,
   Typography,
@@ -29,22 +22,21 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { statusLabel, useTranslation } from '../../../i18n';
 import { formatStatusLabel } from '../../../utils/formatters';
-import { useIsPhone } from '../../../hooks/useIsPhone';
 import { LogoLoader } from '../../../components';
 import { ActionsMenu } from '../../../components/common/ActionsMenu';
 import PageHeader from '../../../components/common/PageHeader';
 import { ResponsiveTabs } from '../../../components/common/ResponsiveTabs';
+import { DataTable, type ColumnDef } from '../../../components/data-table/DataTable';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
-import { TableScroll } from '../../../components/data-table/TableScroll';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { PromotionsApi } from '../../promotions/api/promotionsApi';
 import { SegmentsApi } from '../../segments/api';
 import { CommunicationsApi } from '../api';
+import { TemplatesTab } from '../components/TemplatesTab';
 import type {
   CampaignInput,
   EmailCampaign,
-  EmailTemplate,
   PreviewResponse,
-  TemplateInput,
 } from '../types';
 
 const STATUS_COLORS: Record<string, 'default' | 'info' | 'warning' | 'success' | 'error'> = {
@@ -335,182 +327,174 @@ function CampaignsTab() {
           {notice}
         </Alert>
       )}
-      {isPhone ? (
-        <Box>
-          {(campaigns.data?.items ?? []).map((c) => {
-            const openEdit = () =>
-              setEditor({
-                id: c.id,
-                input: {
-                  name: c.name,
-                  campaign_type: c.campaign_type,
-                  subject: c.subject,
-                  body_html: c.body_html,
-                  body_text: c.body_text,
-                  template_id: c.template_id,
-                  promotion_id: c.promotion_id,
-                  segment_id: c.segment_id,
-                },
-              });
-            const menuActions = [
-              ...(c.status === 'draft'
-                ? [
-                    { id: 'edit', label: t('common:actions.edit'), icon: <EditIcon fontSize="small" />, onClick: openEdit },
-                    { id: 'test', label: t('campaigns.testSend'), icon: <SendOutlinedIcon fontSize="small" />, onClick: () => setTestSendFor(c) },
-                    { id: 'send', label: t('campaigns.send'), icon: <SendOutlinedIcon fontSize="small" />, onClick: () => act.mutate({ action: 'schedule', campaign: c }) },
-                  ]
-                : []),
-              ...(c.status === 'scheduled' || c.status === 'running'
-                ? [{ id: 'cancel', label: t('common:actions.cancel'), icon: <CancelOutlinedIcon fontSize="small" />, destructive: true, onClick: () => act.mutate({ action: 'cancel', campaign: c }) }]
-                : []),
-              { id: 'preview', label: t('campaigns.preview'), icon: <VisibilityOutlinedIcon fontSize="small" />, onClick: () => act.mutate({ action: 'preview', campaign: c }) },
-              { id: 'deliveries', label: t('campaigns.deliveries'), icon: <ListAltOutlinedIcon fontSize="small" />, onClick: () => setDeliveriesFor(c) },
-            ];
-            return (
-              <Box
-                key={c.id}
-                sx={{ borderBottom: '1px solid', borderColor: 'divider' }}
-              >
-                <MobileCardRow
-                  title={c.name}
-                  subtitle={t('campaigns.rowSubtitle', {
-                    type: tOr(`campaigns.types.${c.campaign_type}`, formatStatusLabel(c.campaign_type)),
-                    count: c.total_recipients,
-                  })}
-                  wrapSubtitle
-                  meta={t('campaigns.rowMeta', {
-                    sent: c.sent_count,
-                    failed: c.failed_count,
-                  })}
-                  wrapMeta
-                  status={
-                    <Chip size="small" label={statusLabel(t, 'campaign', c.status)} color={STATUS_COLORS[c.status] ?? 'default'} />
-                  }
-                  onClick={() => act.mutate({ action: 'preview', campaign: c })}
-                  footer={
-                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                      {c.status === 'draft' ? (
+      <DataTable
+        data={campaigns.data?.items ?? []}
+        getRowId={(c) => String(c.id)}
+        tableProps={{ size: 'small' }}
+        containerProps={{ component: Box, sx: { overflowX: 'auto', borderRadius: 0 } }}
+        getRowProps={() => ({ hover: true })}
+        mobileCardFlush
+        columns={[
+          { accessorKey: 'name', header: t('campaigns.colName') },
+          {
+            id: 'campaign_type',
+            header: t('campaigns.colType'),
+            accessorFn: (c) => tOr(`campaigns.types.${c.campaign_type}`, formatStatusLabel(c.campaign_type)),
+          },
+          {
+            accessorKey: 'status',
+            header: t('campaigns.colStatus'),
+            cell: ({ row }) => (
+              <Chip
+                size="small"
+                label={statusLabel(t, 'campaign', row.original.status)}
+                color={STATUS_COLORS[row.original.status] ?? 'default'}
+              />
+            ),
+          },
+          { accessorKey: 'total_recipients', header: t('campaigns.colRecipients') },
+          {
+            id: 'sent_failed',
+            header: t('campaigns.colSentFailed'),
+            accessorFn: (c) => `${c.sent_count} / ${c.failed_count}`,
+          },
+          {
+            id: 'actions',
+            header: t('campaigns.colActions'),
+            enableSorting: false,
+            meta: { align: 'right', stopRowClick: true },
+            cell: ({ row }) => {
+              const c = row.original;
+              return (
+                <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+                  {c.status === 'draft' && (
+                    <>
+                      <Button
+                        size="small"
+                        onClick={() =>
+                          setEditor({
+                            id: c.id,
+                            input: {
+                              name: c.name,
+                              campaign_type: c.campaign_type,
+                              subject: c.subject,
+                              body_html: c.body_html,
+                              body_text: c.body_text,
+                              template_id: c.template_id,
+                              promotion_id: c.promotion_id,
+                              segment_id: c.segment_id,
+                            },
+                          })
+                        }
+                      >
+                        {t('common:actions.edit')}
+                      </Button>
+                      <Button size="small" onClick={() => setTestSendFor(c)}>
+                        {t('campaigns.testSend')}
+                      </Button>
+                      <Tooltip title={t('campaigns.sendTooltip')}>
                         <Button
                           size="small"
                           variant="outlined"
-                          onClick={openEdit}
+                          onClick={() => act.mutate({ action: 'schedule', campaign: c })}
                         >
-                          {t('common:actions.edit')}
+                          {t('campaigns.send')}
                         </Button>
-                      ) : c.status === 'scheduled' || c.status === 'running' ? (
-                        <Button
-                          size="small"
-                          color="error"
-                          onClick={() => act.mutate({ action: 'cancel', campaign: c })}
-                        >
-                          {t('common:actions.cancel')}
-                        </Button>
-                      ) : (
-                        <Button size="small" onClick={() => setDeliveriesFor(c)}>
-                          {t('campaigns.deliveries')}
-                        </Button>
-                      )}
-                      <ActionsMenu actions={menuActions} />
-                    </Stack>
-                  }
-                />
-              </Box>
-            );
-          })}
-        </Box>
-      ) : (
-      <TableScroll>
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('campaigns.colName')}</TableCell>
-              <TableCell>{t('campaigns.colType')}</TableCell>
-              <TableCell>{t('campaigns.colStatus')}</TableCell>
-              <TableCell>{t('campaigns.colRecipients')}</TableCell>
-              <TableCell>{t('campaigns.colSentFailed')}</TableCell>
-              <TableCell align="right">{t('campaigns.colActions')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {(campaigns.data?.items ?? []).map((c) => (
-              <TableRow key={c.id} hover>
-                <TableCell>{c.name}</TableCell>
-                <TableCell>
-                  {tOr(`campaigns.types.${c.campaign_type}`, formatStatusLabel(c.campaign_type))}
-                </TableCell>
-                <TableCell>
-                  <Chip size="small" label={statusLabel(t, 'campaign', c.status)} color={STATUS_COLORS[c.status] ?? 'default'} />
-                </TableCell>
-                <TableCell>{c.total_recipients}</TableCell>
-                <TableCell>
-                  {c.sent_count} / {c.failed_count}
-                </TableCell>
-                <TableCell align="right">
-                  <Stack direction="row" spacing={1} sx={{
-                    justifyContent: "flex-end"
-                  }}>
-                    {c.status === 'draft' && (
-                      <>
-                        <Button
-                          size="small"
-                          onClick={() =>
-                            setEditor({
-                              id: c.id,
-                              input: {
-                                name: c.name,
-                                campaign_type: c.campaign_type,
-                                subject: c.subject,
-                                body_html: c.body_html,
-                                body_text: c.body_text,
-                                template_id: c.template_id,
-                                promotion_id: c.promotion_id,
-                                segment_id: c.segment_id,
-                              },
-                            })
-                          }
-                        >
-                          {t('common:actions.edit')}
-                        </Button>
-                        <Button
-                          size="small"
-                          onClick={() => setTestSendFor(c)}
-                        >
-                          {t('campaigns.testSend')}
-                        </Button>
-                        <Tooltip title={t('campaigns.sendTooltip')}>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            onClick={() => act.mutate({ action: 'schedule', campaign: c })}
-                          >
-                            {t('campaigns.send')}
-                          </Button>
-                        </Tooltip>
-                      </>
-                    )}
-                    {(c.status === 'scheduled' || c.status === 'running') && (
-                      <Button
-                        size="small"
-                        color="error"
-                        onClick={() => act.mutate({ action: 'cancel', campaign: c })}
-                      >
-                        {t('common:actions.cancel')}
-                      </Button>
-                    )}
-                    <Button size="small" onClick={() => act.mutate({ action: 'preview', campaign: c })}>
-                      {t('campaigns.preview')}
+                      </Tooltip>
+                    </>
+                  )}
+                  {(c.status === 'scheduled' || c.status === 'running') && (
+                    <Button
+                      size="small"
+                      color="error"
+                      onClick={() => act.mutate({ action: 'cancel', campaign: c })}
+                    >
+                      {t('common:actions.cancel')}
                     </Button>
+                  )}
+                  <Button size="small" onClick={() => act.mutate({ action: 'preview', campaign: c })}>
+                    {t('campaigns.preview')}
+                  </Button>
+                  <Button size="small" onClick={() => setDeliveriesFor(c)}>
+                    {t('campaigns.deliveries')}
+                  </Button>
+                </Stack>
+              );
+            },
+          },
+        ] as ColumnDef<EmailCampaign>[]}
+        renderMobileCard={(c) => {
+          const openEdit = () =>
+            setEditor({
+              id: c.id,
+              input: {
+                name: c.name,
+                campaign_type: c.campaign_type,
+                subject: c.subject,
+                body_html: c.body_html,
+                body_text: c.body_text,
+                template_id: c.template_id,
+                promotion_id: c.promotion_id,
+                segment_id: c.segment_id,
+              },
+            });
+          const menuActions = [
+            ...(c.status === 'draft'
+              ? [
+                  { id: 'edit', label: t('common:actions.edit'), icon: <EditIcon fontSize="small" />, onClick: openEdit },
+                  { id: 'test', label: t('campaigns.testSend'), icon: <SendOutlinedIcon fontSize="small" />, onClick: () => setTestSendFor(c) },
+                  { id: 'send', label: t('campaigns.send'), icon: <SendOutlinedIcon fontSize="small" />, onClick: () => act.mutate({ action: 'schedule', campaign: c }) },
+                ]
+              : []),
+            ...(c.status === 'scheduled' || c.status === 'running'
+              ? [{ id: 'cancel', label: t('common:actions.cancel'), icon: <CancelOutlinedIcon fontSize="small" />, destructive: true, onClick: () => act.mutate({ action: 'cancel', campaign: c }) }]
+              : []),
+            { id: 'preview', label: t('campaigns.preview'), icon: <VisibilityOutlinedIcon fontSize="small" />, onClick: () => act.mutate({ action: 'preview', campaign: c }) },
+            { id: 'deliveries', label: t('campaigns.deliveries'), icon: <ListAltOutlinedIcon fontSize="small" />, onClick: () => setDeliveriesFor(c) },
+          ];
+          return (
+            <MobileCardRow
+              title={c.name}
+              subtitle={t('campaigns.rowSubtitle', {
+                type: tOr(`campaigns.types.${c.campaign_type}`, formatStatusLabel(c.campaign_type)),
+                count: c.total_recipients,
+              })}
+              wrapSubtitle
+              meta={t('campaigns.rowMeta', {
+                sent: c.sent_count,
+                failed: c.failed_count,
+              })}
+              wrapMeta
+              status={
+                <Chip size="small" label={statusLabel(t, 'campaign', c.status)} color={STATUS_COLORS[c.status] ?? 'default'} />
+              }
+              onClick={() => act.mutate({ action: 'preview', campaign: c })}
+              footer={
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                  {c.status === 'draft' ? (
+                    <Button size="small" variant="outlined" onClick={openEdit}>
+                      {t('common:actions.edit')}
+                    </Button>
+                  ) : c.status === 'scheduled' || c.status === 'running' ? (
+                    <Button
+                      size="small"
+                      color="error"
+                      onClick={() => act.mutate({ action: 'cancel', campaign: c })}
+                    >
+                      {t('common:actions.cancel')}
+                    </Button>
+                  ) : (
                     <Button size="small" onClick={() => setDeliveriesFor(c)}>
                       {t('campaigns.deliveries')}
                     </Button>
-                  </Stack>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableScroll>
-      )}
+                  )}
+                  <ActionsMenu actions={menuActions} />
+                </Stack>
+              }
+            />
+          );
+        }}
+      />
       {editor && (
         <CampaignDialog
           open
@@ -595,308 +579,49 @@ function CampaignsTab() {
       >
         <DialogTitle>{t('campaigns.deliveriesTitle', { name: deliveriesFor?.name ?? '' })}</DialogTitle>
         <DialogContent>
-          {isPhone ? (
-            <Box>
-              {(deliveries.data?.items ?? []).map((d) => (
-                <Box
-                  key={d.id}
-                  sx={{ borderBottom: '1px solid', borderColor: 'divider' }}
-                >
-                  <MobileCardRow
-                    title={d.recipient_masked}
-                    subtitle={t('campaigns.deliverySubtitle', {
-                      count: d.attempts,
-                      error: d.last_error ? ` · ${d.last_error}` : '',
-                    })}
-                    wrapSubtitle
-                    status={<Chip size="small" variant="outlined" label={statusLabel(t, 'email_delivery', d.status)} />}
+          <DataTable
+            data={deliveries.data?.items ?? []}
+            getRowId={(d) => String(d.id)}
+            tableProps={{ size: 'small' }}
+            containerProps={{ component: Box, sx: { overflowX: 'auto', borderRadius: 0 } }}
+            mobileCardFlush
+            columns={[
+              { accessorKey: 'recipient_masked', header: t('campaigns.colRecipient') },
+              {
+                accessorKey: 'status',
+                header: t('campaigns.colStatus'),
+                cell: ({ row }) => statusLabel(t, 'email_delivery', row.original.status),
+              },
+              { accessorKey: 'attempts', header: t('campaigns.colAttempts') },
+              {
+                id: 'last_error',
+                header: t('campaigns.colLastError'),
+                accessorFn: (d) => d.last_error ?? '—',
+              },
+            ]}
+            renderMobileCard={(d) => (
+              <MobileCardRow
+                title={d.recipient_masked}
+                subtitle={t('campaigns.deliverySubtitle', {
+                  count: d.attempts,
+                  error: d.last_error ? ` · ${d.last_error}` : '',
+                })}
+                wrapSubtitle
+                status={
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    label={statusLabel(t, 'email_delivery', d.status)}
                   />
-                </Box>
-              ))}
-            </Box>
-          ) : (
-          <TableScroll>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('campaigns.colRecipient')}</TableCell>
-                  <TableCell>{t('campaigns.colStatus')}</TableCell>
-                  <TableCell>{t('campaigns.colAttempts')}</TableCell>
-                  <TableCell>{t('campaigns.colLastError')}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {(deliveries.data?.items ?? []).map((d) => (
-                  <TableRow key={d.id}>
-                    <TableCell>{d.recipient_masked}</TableCell>
-                    <TableCell>{statusLabel(t, 'email_delivery', d.status)}</TableCell>
-                    <TableCell>{d.attempts}</TableCell>
-                    <TableCell>{d.last_error ?? '—'}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableScroll>
-          )}
+                }
+              />
+            )}
+          />
         </DialogContent>
         <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
           <Button onClick={() => setDeliveriesFor(null)}>{t('common:actions.close')}</Button>
         </DialogActions>
       </Dialog>
-    </Box>
-  );
-}
-
-const EMPTY_TEMPLATE: TemplateInput = {
-  code: '',
-  name: '',
-  subject: '',
-  body_html: '',
-  variables: [],
-};
-
-function TemplatesTab() {
-  const { t } = useTranslation('communications');
-  const isPhone = useIsPhone();
-  const queryClient = useQueryClient();
-  const { error, setError, capture } = useErrorText();
-  const [editor, setEditor] = useState<{ id: number | null; input: TemplateInput } | null>(null);
-  const templates = useQuery({
-    queryKey: ['communications', 'templates'],
-    queryFn: () => CommunicationsApi.listTemplates(),
-  });
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ['communications', 'templates'] });
-  const save = useMutation({
-    mutationFn: ({ id, input }: { id: number | null; input: TemplateInput }) =>
-      id === null
-        ? CommunicationsApi.createTemplate(input)
-        : CommunicationsApi.updateTemplate(id, input),
-    onSuccess: () => {
-      invalidate();
-      setEditor(null);
-    },
-    onError: capture,
-  });
-  const deactivate = useMutation({
-    mutationFn: (id: number) => CommunicationsApi.deactivateTemplate(id),
-    onSuccess: invalidate,
-    onError: capture,
-  });
-
-  return (
-    <Box>
-      <Stack
-        direction="row"
-        sx={{
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 1,
-          mb: 2
-        }}>
-        <Typography variant="h6">{t('templates.title')}</Typography>
-        <Button variant="contained" onClick={() => setEditor({ id: null, input: EMPTY_TEMPLATE })}>
-          {t('templates.new')}
-        </Button>
-      </Stack>
-      {error && (
-        <Alert severity="error" onClose={() => setError(null)} sx={{ mb: 2 }}>
-          {error}
-        </Alert>
-      )}
-      {isPhone ? (
-        <Box>
-          {(templates.data ?? []).map((tpl: EmailTemplate) => (
-            <Box
-              key={tpl.id}
-              sx={{ borderBottom: '1px solid', borderColor: 'divider' }}
-            >
-              <MobileCardRow
-                title={tpl.name}
-                subtitle={tpl.code}
-                wrapSubtitle
-                meta={
-                  tpl.variables.length
-                    ? t('templates.variablesLine', { vars: tpl.variables.join(', ') })
-                    : t('templates.noVariables')
-                }
-                wrapMeta
-                onClick={() =>
-                  setEditor({
-                    id: tpl.id,
-                    input: {
-                      code: tpl.code,
-                      name: tpl.name,
-                      subject: tpl.subject,
-                      body_html: tpl.body_html,
-                      body_text: tpl.body_text,
-                      variables: tpl.variables,
-                      is_active: tpl.is_active,
-                    },
-                  })
-                }
-                status={
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    label={tpl.is_active ? t('templates.active') : t('templates.inactive')}
-                    color={tpl.is_active ? 'success' : 'default'}
-                  />
-                }
-                footer={
-                  <>
-                    <Button
-                      size="small"
-                      onClick={() =>
-                        setEditor({
-                          id: tpl.id,
-                          input: {
-                            code: tpl.code,
-                            name: tpl.name,
-                            subject: tpl.subject,
-                            body_html: tpl.body_html,
-                            body_text: tpl.body_text,
-                            variables: tpl.variables,
-                            is_active: tpl.is_active,
-                          },
-                        })
-                      }
-                    >
-                      {t('common:actions.edit')}
-                    </Button>
-                    {tpl.is_active && (
-                      <Button size="small" color="error" onClick={() => deactivate.mutate(tpl.id)}>
-                        {t('templates.deactivate')}
-                      </Button>
-                    )}
-                  </>
-                }
-              />
-            </Box>
-          ))}
-        </Box>
-      ) : (
-      <TableScroll>
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('templates.colCode')}</TableCell>
-              <TableCell>{t('templates.colName')}</TableCell>
-              <TableCell>{t('templates.colVariables')}</TableCell>
-              <TableCell>{t('templates.colActive')}</TableCell>
-              <TableCell align="right">{t('templates.colActions')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {(templates.data ?? []).map((tpl: EmailTemplate) => (
-              <TableRow key={tpl.id} hover>
-                <TableCell>{tpl.code}</TableCell>
-                <TableCell>{tpl.name}</TableCell>
-                <TableCell>{tpl.variables.join(', ') || '—'}</TableCell>
-                <TableCell>{tpl.is_active ? t('common:actions.yes') : t('common:actions.no')}</TableCell>
-                <TableCell align="right">
-                  <Button
-                    size="small"
-                    onClick={() =>
-                      setEditor({
-                        id: tpl.id,
-                        input: {
-                          code: tpl.code,
-                          name: tpl.name,
-                          subject: tpl.subject,
-                          body_html: tpl.body_html,
-                          body_text: tpl.body_text,
-                          variables: tpl.variables,
-                          is_active: tpl.is_active,
-                        },
-                      })
-                    }
-                  >
-                    {t('common:actions.edit')}
-                  </Button>
-                  {tpl.is_active && (
-                    <Button size="small" color="error" onClick={() => deactivate.mutate(tpl.id)}>
-                      {t('templates.deactivate')}
-                    </Button>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableScroll>
-      )}
-      {editor && (
-        <Dialog open onClose={() => setEditor(null)} fullWidth maxWidth="md" fullScreen={isPhone}>
-          <DialogTitle>{editor.id === null ? t('templates.new') : t('templates.edit')}</DialogTitle>
-          <DialogContent>
-            <Stack spacing={2} sx={{ mt: 1 }}>
-              <TextField
-                label={t('templates.colCode')}
-                value={editor.input.code}
-                onChange={(e) =>
-                  setEditor({ ...editor, input: { ...editor.input, code: e.target.value } })
-                }
-                helperText={t('templates.codeHelp')}
-              />
-              <TextField
-                label={t('templates.colName')}
-                value={editor.input.name}
-                onChange={(e) =>
-                  setEditor({ ...editor, input: { ...editor.input, name: e.target.value } })
-                }
-              />
-              <TextField
-                label={t('templates.subject')}
-                value={editor.input.subject}
-                onChange={(e) =>
-                  setEditor({ ...editor, input: { ...editor.input, subject: e.target.value } })
-                }
-              />
-              <TextField
-                label={t('templates.variables')}
-                value={(editor.input.variables ?? []).join(', ')}
-                onChange={(e) =>
-                  setEditor({
-                    ...editor,
-                    input: {
-                      ...editor.input,
-                      variables: e.target.value
-                        .split(',')
-                        .map((v) => v.trim())
-                        .filter(Boolean),
-                    },
-                  })
-                }
-                helperText={t('templates.variablesHelp')}
-              />
-              <TextField
-                label={t('campaigns.bodyHtml')}
-                value={editor.input.body_html}
-                onChange={(e) =>
-                  setEditor({ ...editor, input: { ...editor.input, body_html: e.target.value } })
-                }
-                multiline
-                minRows={8}
-              />
-            </Stack>
-          </DialogContent>
-          <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
-            <Button onClick={() => setEditor(null)}>{t('common:actions.close')}</Button>
-            <Button
-              variant="contained"
-              disabled={save.isPending}
-              onClick={() => {
-                setError(null);
-                save.mutate({ id: editor.id, input: editor.input });
-              }}
-            >
-              {t('common:actions.save')}
-            </Button>
-          </DialogActions>
-        </Dialog>
-      )}
     </Box>
   );
 }
@@ -958,63 +683,55 @@ function SuppressionsTab() {
           {t('suppressions.suppress')}
         </Button>
       </Stack>
-      {isPhone ? (
-        <Box>
-          {(suppressions.data?.items ?? []).map((s) => (
-            <Box
-              key={s.id}
-              sx={{ borderBottom: '1px solid', borderColor: 'divider' }}
-            >
-              <MobileCardRow
-                title={s.email}
-                subtitle={t('suppressions.rowSubtitle', {
-                  reason: tOr(`suppressions.reasons.${s.reason}`, formatStatusLabel(s.reason)),
-                  source: s.source
-                    ? ` · ${tOr(`suppressions.sources.${s.source}`, formatStatusLabel(s.source))}`
-                    : '',
-                })}
-                wrapSubtitle
-                footer={
-                  <Button size="small" color="error" onClick={() => remove.mutate(s.email)}>
-                    {t('suppressions.remove')}
-                  </Button>
-                }
-              />
-            </Box>
-          ))}
-        </Box>
-      ) : (
-      <TableScroll>
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('suppressions.colEmail')}</TableCell>
-              <TableCell>{t('suppressions.colReason')}</TableCell>
-              <TableCell>{t('suppressions.colSource')}</TableCell>
-              <TableCell align="right">{t('suppressions.colActions')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {(suppressions.data?.items ?? []).map((s) => (
-              <TableRow key={s.id}>
-                <TableCell>{s.email}</TableCell>
-                <TableCell>{tOr(`suppressions.reasons.${s.reason}`, formatStatusLabel(s.reason))}</TableCell>
-                <TableCell>
-                  {s.source
-                    ? tOr(`suppressions.sources.${s.source}`, formatStatusLabel(s.source))
-                    : '—'}
-                </TableCell>
-                <TableCell align="right">
-                  <Button size="small" color="error" onClick={() => remove.mutate(s.email)}>
-                    {t('suppressions.remove')}
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableScroll>
-      )}
+      <DataTable
+        data={suppressions.data?.items ?? []}
+        getRowId={(s) => String(s.id)}
+        tableProps={{ size: 'small' }}
+        containerProps={{ component: Box, sx: { overflowX: 'auto', borderRadius: 0 } }}
+        mobileCardFlush
+        columns={[
+          { accessorKey: 'email', header: t('suppressions.colEmail') },
+          {
+            id: 'reason',
+            header: t('suppressions.colReason'),
+            accessorFn: (s) => tOr(`suppressions.reasons.${s.reason}`, formatStatusLabel(s.reason)),
+          },
+          {
+            id: 'source',
+            header: t('suppressions.colSource'),
+            accessorFn: (s) =>
+              s.source ? tOr(`suppressions.sources.${s.source}`, formatStatusLabel(s.source)) : '—',
+          },
+          {
+            id: 'actions',
+            header: t('suppressions.colActions'),
+            enableSorting: false,
+            meta: { align: 'right', stopRowClick: true },
+            cell: ({ row }) => (
+              <Button size="small" color="error" onClick={() => remove.mutate(row.original.email)}>
+                {t('suppressions.remove')}
+              </Button>
+            ),
+          },
+        ]}
+        renderMobileCard={(s) => (
+          <MobileCardRow
+            title={s.email}
+            subtitle={t('suppressions.rowSubtitle', {
+              reason: tOr(`suppressions.reasons.${s.reason}`, formatStatusLabel(s.reason)),
+              source: s.source
+                ? ` · ${tOr(`suppressions.sources.${s.source}`, formatStatusLabel(s.source))}`
+                : '',
+            })}
+            wrapSubtitle
+            footer={
+              <Button size="small" color="error" onClick={() => remove.mutate(s.email)}>
+                {t('suppressions.remove')}
+              </Button>
+            }
+          />
+        )}
+      />
     </Box>
   );
 }

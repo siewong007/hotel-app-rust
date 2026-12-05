@@ -42,6 +42,8 @@ pub const LOCK_COMMS_SCHED: i64 = 820_005;
 /// session retention sweep. Shares one lock and one pinned connection.
 pub const LOCK_MAINTENANCE: i64 = 820_006;
 pub const LOCK_SEASONAL_THEME: i64 = 820_007;
+/// Daily PDPA data retention sweep (`system::retention`).
+pub const LOCK_DATA_RETENTION: i64 = 820_008;
 
 /// Release every session-level advisory lock the connection holds before
 /// returning it to the pool. Returns `true` when unlocking completed within

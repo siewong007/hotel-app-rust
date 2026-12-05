@@ -3,6 +3,8 @@ package com.hotelapp.staff.feature.bookings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,9 +26,11 @@ import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
@@ -56,6 +60,7 @@ import com.hotelapp.staff.core.format.DateFormatter
 import com.hotelapp.staff.core.format.MoneyFormatter
 import com.hotelapp.staff.core.format.MoneyInputParser
 import com.hotelapp.staff.data.dto.CreateBookingRequestDto
+import com.hotelapp.staff.data.dto.CreateGroupBookingRequestDto
 import com.hotelapp.staff.data.dto.GuestDto
 import com.hotelapp.staff.data.dto.RoomWithOccupancyDto
 import com.hotelapp.staff.data.repository.BookingsRepository
@@ -70,7 +75,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CreateBookingSheet(
     currency: String,
@@ -99,6 +104,8 @@ fun CreateBookingSheet(
 
     var rooms by remember { mutableStateOf<List<RoomWithOccupancyDto>>(emptyList()) }
     var selectedRoomId by remember { mutableLongStateOf(0L) }
+    var isGroupBooking by remember { mutableStateOf(false) }
+    var selectedGroupRoomIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var roomExpanded by remember { mutableStateOf(false) }
 
     var checkInDate by remember { mutableStateOf(hotelToday.toString()) }
@@ -179,6 +186,9 @@ fun CreateBookingSheet(
     }
 
     val selectedRoom = rooms.find { it.id == selectedRoomId }
+    val selectedGroupRooms = remember(rooms, selectedGroupRoomIds) {
+        selectedGroupRoomIds.mapNotNull { id -> rooms.find { it.id == id } }
+    }
 
     HotelModalSheetContainer(
         dismissible = !isSubmitting,
@@ -283,69 +293,144 @@ fun CreateBookingSheet(
                 )
             }
 
-            ExposedDropdownMenuBox(
-                expanded = roomExpanded,
-                onExpandedChange = { roomExpanded = it },
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    value = selectedRoom?.let {
-                        "Room ${it.roomNumber} · ${it.roomType} (${MoneyFormatter.format(it.pricePerNight, currency)}/nt)"
-                    } ?: "Select Room",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Room") },
-                    singleLine = true,
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roomExpanded) },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = hotelTextFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                )
-                ExposedDropdownMenu(
-                    expanded = roomExpanded,
-                    onDismissRequest = { roomExpanded = false },
-                    containerColor = colors.surfaceOverlay,
-                    modifier = Modifier.heightIn(max = 260.dp),
-                ) {
-                    rooms.forEach { room ->
-                        val selectable = isRoomSelectable(room)
-                        val statusTag = when {
-                            !selectable -> (room.status ?: "maintenance").replace('_', ' ')
-                            room.isOccupied -> "Occupied today"
-                            else -> (room.status ?: "available")
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Group Booking (2–5 rooms)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = if (isGroupBooking) {
+                            "${selectedGroupRoomIds.size} of 2–5 rooms selected"
+                        } else {
+                            "Toggle on to book multiple rooms for this guest"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                }
+                Switch(
+                    checked = isGroupBooking,
+                    enabled = !isSubmitting,
+                    onCheckedChange = { enabled ->
+                        haptics.tick()
+                        isGroupBooking = enabled
+                        if (enabled && selectedGroupRoomIds.isEmpty() && selectedRoomId > 0L) {
+                            selectedGroupRoomIds = listOf(selectedRoomId)
                         }
-                        DropdownMenuItem(
-                            enabled = selectable,
-                            text = {
-                                Text(
-                                    text = "Rm ${room.roomNumber} · ${room.roomType} ($statusTag) · ${MoneyFormatter.format(room.pricePerNight, currency)}",
-                                    color = if (selectable) colors.textPrimary else colors.textMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
+                    },
+                )
+            }
+
+            if (isGroupBooking) {
+                val selectableRooms = remember(rooms) { rooms.filter(::isRoomSelectable) }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    selectableRooms.forEach { room ->
+                        val isSelected = room.id in selectedGroupRoomIds
+                        FilterChip(
+                            selected = isSelected,
+                            enabled = !isSubmitting && (isSelected || selectedGroupRoomIds.size < 5),
                             onClick = {
                                 haptics.tick()
-                                selectedRoomId = room.id
-                                roomExpanded = false
+                                selectedGroupRoomIds = if (isSelected) {
+                                    selectedGroupRoomIds - room.id
+                                } else if (selectedGroupRoomIds.size < 5) {
+                                    selectedGroupRoomIds + room.id
+                                } else {
+                                    selectedGroupRoomIds
+                                }
+                            },
+                            label = {
+                                Text("Rm ${room.roomNumber} (${room.roomType})")
                             },
                         )
                     }
                 }
-            }
+                if (selectedGroupRooms.size < 2) {
+                    InlineAlertBanner(
+                        message = "Select between 2 and 5 rooms to create a group booking.",
+                        tone = colors.info,
+                    )
+                }
+            } else {
+                ExposedDropdownMenuBox(
+                    expanded = roomExpanded,
+                    onExpandedChange = { roomExpanded = it },
+                ) {
+                    OutlinedTextField(
+                        value = selectedRoom?.let {
+                            "Room ${it.roomNumber} · ${it.roomType} (${MoneyFormatter.format(it.pricePerNight, currency)}/nt)"
+                        } ?: "Select Room",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Room") },
+                        singleLine = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roomExpanded) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = hotelTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = roomExpanded,
+                        onDismissRequest = { roomExpanded = false },
+                        containerColor = colors.surfaceOverlay,
+                        modifier = Modifier.heightIn(max = 260.dp),
+                    ) {
+                        rooms.forEach { room ->
+                            val selectable = isRoomSelectable(room)
+                            val statusTag = when {
+                                !selectable -> (room.status ?: "maintenance").replace('_', ' ')
+                                room.isOccupied -> "Occupied today"
+                                else -> (room.status ?: "available")
+                            }
+                            DropdownMenuItem(
+                                enabled = selectable,
+                                text = {
+                                    Text(
+                                        text = "Rm ${room.roomNumber} · ${room.roomType} ($statusTag) · ${MoneyFormatter.format(room.pricePerNight, currency)}",
+                                        color = if (selectable) colors.textPrimary else colors.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                onClick = {
+                                    haptics.tick()
+                                    selectedRoomId = room.id
+                                    roomExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
 
-            if (selectedRoom?.isOccupied == true) {
-                InlineAlertBanner(
-                    message = "Room ${selectedRoom.roomNumber} is occupied today — confirm check-in dates do not overlap.",
-                    tone = colors.warning,
-                )
+                if (selectedRoom?.isOccupied == true) {
+                    InlineAlertBanner(
+                        message = "Room ${selectedRoom.roomNumber} is occupied today — confirm check-in dates do not overlap.",
+                        tone = colors.warning,
+                    )
+                }
             }
 
             val nightsLabel = DateFormatter.formatDateRangeWithNights(checkInDate, checkOutDate)
                 .ifBlank { "$checkInDate → $checkOutDate" }
             val nightsCount = DateFormatter.nightsCount(checkInDate, checkOutDate) ?: 1L
-            val estimatedStay = selectedRoom?.pricePerNight?.multiply(BigDecimal(nightsCount.coerceAtLeast(1L)))
+            val estimatedStay = if (isGroupBooking) {
+                selectedGroupRooms.fold(BigDecimal.ZERO) { acc, r ->
+                    acc + r.pricePerNight.multiply(BigDecimal(nightsCount.coerceAtLeast(1L)))
+                }.takeIf { selectedGroupRooms.isNotEmpty() }
+            } else {
+                selectedRoom?.pricePerNight?.multiply(BigDecimal(nightsCount.coerceAtLeast(1L)))
+            }
             HotelOutlinedButton(
                 text = if (estimatedStay != null) {
                     "Stay: $nightsLabel · Est. ${MoneyFormatter.format(estimatedStay, currency)}"
@@ -411,10 +496,20 @@ fun CreateBookingSheet(
             )
 
             Spacer(modifier = Modifier.height(4.dp))
+            val canSubmit = !isSubmitting && selectedGuest != null && if (isGroupBooking) {
+                selectedGroupRoomIds.size in 2..5
+            } else {
+                selectedRoomId > 0L
+            }
             HotelPrimaryButton(
-                text = if (isSubmitting) "Creating Booking..." else "Create Booking",
+                text = when {
+                    isSubmitting && isGroupBooking -> "Creating Group Booking..."
+                    isSubmitting -> "Creating Booking..."
+                    isGroupBooking -> "Create Group Booking (${selectedGroupRoomIds.size} rooms)"
+                    else -> "Create Booking"
+                },
                 isLoading = isSubmitting,
-                enabled = !isSubmitting && selectedGuest != null && selectedRoomId > 0L,
+                enabled = canSubmit,
                 onClick = {
                     if (isSubmitting) return@HotelPrimaryButton
                     val guest = selectedGuest ?: return@HotelPrimaryButton
@@ -432,28 +527,64 @@ fun CreateBookingSheet(
                     isSubmitting = true
                     error = null
                     scope.launch {
-                        bookingsRepository.createBooking(
-                            CreateBookingRequestDto(
-                                guestId = guest.id,
-                                roomId = selectedRoomId,
-                                checkInDate = checkInDate,
-                                checkOutDate = checkOutDate,
-                                paymentMethod = paymentMethod,
-                                amountPaid = parsedDeposit,
-                                source = source,
-                                bookingRemarks = bookingRemarks.trim().takeIf { it.isNotEmpty() },
-                                specialRequests = specialRequests.trim().takeIf { it.isNotEmpty() },
-                                depositAmount = parsedDeposit,
-                                depositPaid = if (parsedDeposit != null) true else null,
-                            ),
-                        ).onSuccess { created ->
-                            isSubmitting = false
-                            haptics.confirm()
-                            onCreated(created.id)
-                        }.onFailure { err ->
-                            isSubmitting = false
-                            haptics.reject()
-                            error = err.message ?: "Failed to create booking."
+                        val trimmedRemarks = bookingRemarks.trim().takeIf { it.isNotEmpty() }
+                        val trimmedRequests = specialRequests.trim().takeIf { it.isNotEmpty() }
+                        if (isGroupBooking) {
+                            val entries = selectedGroupRoomIds.map { roomId ->
+                                CreateBookingRequestDto(
+                                    guestId = guest.id,
+                                    roomId = roomId,
+                                    checkInDate = checkInDate,
+                                    checkOutDate = checkOutDate,
+                                    paymentMethod = paymentMethod,
+                                    amountPaid = parsedDeposit,
+                                    source = source,
+                                    bookingRemarks = trimmedRemarks,
+                                    specialRequests = trimmedRequests,
+                                    depositAmount = parsedDeposit,
+                                    depositPaid = if (parsedDeposit != null) true else null,
+                                )
+                            }
+                            bookingsRepository.createGroupBooking(CreateGroupBookingRequestDto(entries))
+                                .onSuccess { res ->
+                                    isSubmitting = false
+                                    haptics.confirm()
+                                    val firstId = res.bookings.firstOrNull()?.id
+                                    if (firstId != null) {
+                                        onCreated(firstId)
+                                    } else {
+                                        onDismiss()
+                                    }
+                                }
+                                .onFailure { err ->
+                                    isSubmitting = false
+                                    haptics.reject()
+                                    error = err.message ?: "Failed to create group booking."
+                                }
+                        } else {
+                            bookingsRepository.createBooking(
+                                CreateBookingRequestDto(
+                                    guestId = guest.id,
+                                    roomId = selectedRoomId,
+                                    checkInDate = checkInDate,
+                                    checkOutDate = checkOutDate,
+                                    paymentMethod = paymentMethod,
+                                    amountPaid = parsedDeposit,
+                                    source = source,
+                                    bookingRemarks = trimmedRemarks,
+                                    specialRequests = trimmedRequests,
+                                    depositAmount = parsedDeposit,
+                                    depositPaid = if (parsedDeposit != null) true else null,
+                                ),
+                            ).onSuccess { created ->
+                                isSubmitting = false
+                                haptics.confirm()
+                                onCreated(created.id)
+                            }.onFailure { err ->
+                                isSubmitting = false
+                                haptics.reject()
+                                error = err.message ?: "Failed to create booking."
+                            }
                         }
                     }
                 },

@@ -28,8 +28,7 @@ use super::repository::{
     GuestBookingRepository as Repository, VoucherEligibilityQuery, VoucherRedemptionAllocation,
 };
 use super::service::{
-    self, PORTAL_SOURCE, PortalBookingMail, channel_economics, portal_booking_mail,
-    profile_incomplete_error,
+    self, PORTAL_SOURCE, PortalBookingMail, channel_economics, profile_incomplete_error,
 };
 use super::validation::{
     validate_anonymous_client_request_id, validate_anonymous_guest, validate_client_request_id,
@@ -957,19 +956,23 @@ async fn create_group_inner(
         let settled_by_credits = !group_quote.rooms.is_empty()
             && group_quote.total_amount <= Decimal::ZERO
             && group_quote.rooms.iter().all(room_settled_by_credits);
-        let (subject, body_html, body_text) = portal_booking_mail(PortalBookingMail {
-            guest_name: &contact_name,
-            booking_number: &group.group_number,
-            room_type_name: &rooms_label,
-            check_in: group.check_in_date,
-            check_out: group.check_out_date,
-            currency: &group.currency,
-            total: group_quote.total_amount,
-            settled_by_credits,
-            anonymous: access.is_some(),
-            access_token: access.as_ref().map(|(token, _)| token.as_str()),
-            locale,
-        });
+        let (subject, body_html, body_text) = super::service::portal_booking_mail_resolved(
+            pool,
+            PortalBookingMail {
+                guest_name: &contact_name,
+                booking_number: &group.group_number,
+                room_type_name: &rooms_label,
+                check_in: group.check_in_date,
+                check_out: group.check_out_date,
+                currency: &group.currency,
+                total: group_quote.total_amount,
+                settled_by_credits,
+                anonymous: access.is_some(),
+                access_token: access.as_ref().map(|(token, _)| token.as_str()),
+                locale,
+            },
+        )
+        .await;
         CommunicationsRepository::insert_delivery_tx(
             &mut tx,
             DeliveryValues {

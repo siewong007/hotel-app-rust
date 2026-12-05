@@ -186,4 +186,31 @@ class BookingDetailViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf(101L), bookingsRepo.groupReactivateCalls)
     }
+
+    @Test
+    fun `group bulk checkIn checkOut cancel report processed and skipped counts`() = runTest {
+        val repo = FakeBookingsRepository()
+        val vm = BookingDetailViewModel(101L, repo)
+        advanceUntilIdle()
+
+        var checkInDone = false
+        vm.groupCheckIn { checkInDone = true }
+        advanceUntilIdle()
+        assertTrue(checkInDone)
+        assertEquals(listOf(101L), repo.groupCheckInCalls)
+        assertTrue(vm.uiState.value.actionNotice?.contains("2 room(s) processed, 1 skipped") == true)
+
+        var checkOutDone = false
+        vm.groupCheckOut { checkOutDone = true }
+        advanceUntilIdle()
+        assertTrue(checkOutDone)
+        assertEquals(listOf(101L), repo.groupCheckOutCalls)
+        assertTrue(vm.uiState.value.actionNotice?.contains("2 room(s) processed") == true)
+
+        var cancelDone = false
+        vm.groupCancel("  Guest rescheduled  ") { cancelDone = true }
+        advanceUntilIdle()
+        assertTrue(cancelDone)
+        assertEquals(listOf(101L to "Guest rescheduled"), repo.groupCancelCalls)
+    }
 }

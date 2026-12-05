@@ -1399,6 +1399,8 @@ async fn m03_communications_sanitizes_html_and_enforces_variable_allowlist() {
         body_html: "<p>Secret {{internal_admin_token}}</p>".into(),
         body_text: None,
         variables: Some(vec!["internal_admin_token".into()]),
+        locale: None,
+        category: None,
         is_active: Some(true),
     });
     assert!(
@@ -1413,6 +1415,8 @@ async fn m03_communications_sanitizes_html_and_enforces_variable_allowlist() {
         body_html: "<p>Booking {{booking_number}} confirmed</p>".into(),
         body_text: None,
         variables: Some(vec!["guest_name".into(), "booking_number".into()]),
+        locale: None,
+        category: None,
         is_active: Some(true),
     });
     assert!(ok.is_ok(), "allowlisted variables must validate cleanly");
@@ -6061,6 +6065,9 @@ mod round2_regressions {
             decision_reason: None,
             verified_by: None,
             verified_at: None,
+            erased_at: None,
+            erased_by: None,
+            erasure_reason: None,
             self_checkin_enabled: None,
             self_checkin_activated_at: None,
             submitted_at: None,

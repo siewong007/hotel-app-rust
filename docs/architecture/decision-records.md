@@ -147,9 +147,9 @@ Cross-cutting globals stay in `core/`, `routes/mod.rs`, `services/{audit,account
 
 ## ADR 014: gRPC-Web for Selected Domains (Strangler Migration)
 
-**Status:** Accepted (2026-09); partial rollout (5 services / 47 RPCs live)
+**Status:** Accepted (2026-09); partial rollout (5 services / 47 RPCs live; staging canary `rooms,housekeeping`)
 
-**Decision:** Serve tonic gRPC + `tonic_web::GrpcWebLayer` adapters (`src/grpc/`) inside the same Axum process at `/hotel.<package>.<Service>/<Method>`, delegating directly to the domain service/repository layer so auth, RBAC, audit, and realtime logic stay single-sourced. Browser Connect-ES clients in `hotel-web-fe/src/gen/` are opted in per bounded context via `src/api/grpc/flags.ts` (`VITE_GRPC_CONTEXTS` or `grpcContexts` override), with REST as default/fallback. `deploy/Caddyfile` and `deploy/deploy{,-staging}.sh` all route `/hotel.*`, while server hardening adds per-IP/user rate limits, a `2 MiB` decode limit, session-bound auth, and dev-only reflection (`GRPC_REFLECTION_ENABLED`); client rollout flags remain off by default (`VITE_GRPC_CONTEXTS` unset). See [overview.md#grpc-web-transport-partial-rollout](overview.md#grpc-web-transport-partial-rollout).
+**Decision:** Serve tonic gRPC + `tonic_web::GrpcWebLayer` adapters (`src/grpc/`) inside the same Axum process at `/hotel.<package>.<Service>/<Method>`, delegating directly to the domain service/repository layer so auth, RBAC, audit, and realtime logic stay single-sourced. Browser Connect-ES clients in `hotel-web-fe/src/gen/` are opted in per bounded context via `src/api/grpc/flags.ts` (`VITE_GRPC_CONTEXTS` or `grpcContexts` override), with REST as default/fallback. `deploy/Caddyfile` and `deploy/deploy{,-staging}.sh` all route `/hotel.*`, server hardening adds per-IP/user rate limits, a `2 MiB` decode limit, session-bound auth, and dev-only reflection (`GRPC_REFLECTION_ENABLED`), and staging enables `VITE_GRPC_CONTEXTS=rooms,housekeeping` canary traffic while production keeps flags off by default. See [overview.md#grpc-web-transport-partial-rollout](overview.md#grpc-web-transport-partial-rollout).
 
 ---
 
@@ -163,11 +163,11 @@ Cross-cutting globals stay in `core/`, `routes/mod.rs`, `services/{audit,account
 
 ## ADR 016: Native Kotlin / Jetpack Compose Android Staff Application
 
-**Status:** Accepted (2026-11)
+**Status:** Accepted (2026-11); expanded 2026-12 (Group Bookings, Support Inbox, Night Audit & AAB release signing)
 
-**Context:** Hotel staff needed a fast, reliable mobile operations client for front-desk check-in/out, room turns, housekeeping, maintenance, payment approvals, eKYC review, guest lookup, global search, and offline resilience on Android devices without shipping a sluggish wrapped WebView.
+**Context:** Hotel staff needed a fast, reliable mobile operations client for front-desk check-in/out, room turns, housekeeping, maintenance, payment approvals, eKYC review, guest CRM, support inbox, night audit, global search, and offline resilience on Android devices without shipping a sluggish wrapped WebView.
 
-**Decision:** Build a native Android staff app under `hotel-android/` (`com.hotelapp.staff`) using Kotlin, Jetpack Compose Material 3, Retrofit/OkHttp, kotlinx.serialization, DataStore, SQLite offline caching + WorkManager (`SyncPendingMutationsWorker`), Glance widget (`HotelOpsWidget`), Android Keystore-backed encrypted refresh cookies (`EncryptedCookieJar`), AndroidX Biometric cold lock, Credential Manager passkeys & saved login, and Android `PrintManager` folio printing — consuming the existing REST `/api/*` endpoints and `/api/updates/socket` WebSocket without backend forks.
+**Decision:** Build a native Android staff app under `hotel-android/` (`com.hotelapp.staff`) using Kotlin, Jetpack Compose Material 3, Retrofit/OkHttp, kotlinx.serialization, DataStore, SQLite offline caching + WorkManager (`SyncPendingMutationsWorker`), Glance widget (`HotelOpsWidget`), Android Keystore-backed encrypted refresh cookies (`EncryptedCookieJar`), AndroidX Biometric cold lock, Credential Manager passkeys & saved login, env-driven release signing & Play Store AAB packaging (`bundleRelease`), and Android `PrintManager` folio printing — consuming the existing REST `/api/*` endpoints and `/api/updates/socket` WebSocket without backend forks.
 
 **Consequences:**
 - ✅ Native Material 3 ergonomics, adaptive phone/tablet rail navigation, Keystore hardware-backed secrets, biometrics, passkeys, and home-screen Glance widget

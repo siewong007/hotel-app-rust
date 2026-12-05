@@ -36,6 +36,7 @@ pub struct AppConfig {
     pub paypal: PaypalConfig,
     pub bank_details: BankDetails,
     pub turnstile: TurnstileConfig,
+    pub alert_webhook: AlertWebhookConfig,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,6 +208,51 @@ impl TurnstileConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlertWebhookFormat {
+    Text,
+    Discord,
+}
+
+impl AlertWebhookFormat {
+    fn from_env() -> Result<Self, String> {
+        match env_opt("ALERT_WEBHOOK_FORMAT") {
+            None => Ok(Self::Text),
+            Some(raw) => match raw.to_ascii_lowercase().as_str() {
+                "text" | "slack" | "generic" => Ok(Self::Text),
+                "discord" => Ok(Self::Discord),
+                _ => Err(format!(
+                    "ALERT_WEBHOOK_FORMAT must be 'text' or 'discord', got: {raw}"
+                )),
+            },
+        }
+    }
+}
+
+/// Optional external operational alerting webhook (Slack/Discord/generic JSON).
+#[derive(Debug, Clone)]
+pub struct AlertWebhookConfig {
+    pub url: Option<String>,
+    pub cooldown_secs: u64,
+    pub format: AlertWebhookFormat,
+}
+
+impl AlertWebhookConfig {
+    pub fn from_env() -> Result<Self, String> {
+        let url = env_opt("ALERT_WEBHOOK_URL").or_else(|| env_opt("SALIMINN_ALERT_WEBHOOK"));
+        let cooldown_secs: u64 = env_or_parse("ALERT_WEBHOOK_COOLDOWN_SECS", 3600)?;
+        Ok(Self {
+            url,
+            cooldown_secs: cooldown_secs.clamp(60, 86_400),
+            format: AlertWebhookFormat::from_env()?,
+        })
+    }
+
+    pub fn is_configured(&self) -> bool {
+        self.url.as_deref().is_some_and(|v| !v.trim().is_empty())
+    }
+}
+
 /// Hotel bank-transfer display details shown to guests choosing the manual
 /// bank-transfer payment path. Always configured (env with general defaults);
 /// a follow-up may move these into `system_settings` with an admin editor.
@@ -254,6 +300,7 @@ impl AppConfig {
             "http://localhost:3000,http://localhost:5173",
         )?)?;
         let turnstile = TurnstileConfig::from_env(&allowed_origins)?;
+        let alert_webhook = AlertWebhookConfig::from_env()?;
 
         let config = Self {
             database: DatabaseConfig::from_env()?,
@@ -290,6 +337,7 @@ impl AppConfig {
                 account_number: env_or_nonempty("HOTEL_BANK_ACCOUNT_NUMBER", "511270052595")?,
             },
             turnstile,
+            alert_webhook,
         };
         config.validate_security()?;
         Ok(config)
@@ -347,6 +395,9 @@ impl AppConfig {
                 "TURNSTILE_VERIFY_URL must use https:// in non-development environments"
                     .to_string(),
             );
+        }
+        if let Some(webhook_url) = self.alert_webhook.url.as_deref() {
+            crate::core::alerting::validate_webhook_url_static(webhook_url, false)?;
         }
         // Without this key TOTP seeds are stored in plaintext (the fallback
         // exists so dev and pre-key deployments keep booting). In production a
@@ -682,7 +733,10 @@ mod tests {
     }
 
     fn production_config(totp_key: Option<&str>) -> super::AppConfig {
-        use super::{AppConfig, BankDetails, DatabaseConfig, LogLevelConfig, PaypalConfig};
+        use super::{
+            AlertWebhookConfig, AlertWebhookFormat, AppConfig, BankDetails, DatabaseConfig,
+            LogLevelConfig, PaypalConfig,
+        };
         AppConfig {
             database: DatabaseConfig {
                 acquire_timeout_secs: 30,
@@ -726,6 +780,11 @@ mod tests {
                 account_number: "n".to_string(),
             },
             turnstile: turnstile(None, None, false),
+            alert_webhook: AlertWebhookConfig {
+                url: None,
+                cooldown_secs: 3600,
+                format: AlertWebhookFormat::Text,
+            },
         }
     }
 

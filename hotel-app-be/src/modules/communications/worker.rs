@@ -254,6 +254,7 @@ async fn process_delivery(
         })
         .await;
 
+    let mut permanent_failure_error: Option<String> = None;
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     match outcome {
         Ok(provider_message_id) => {
@@ -289,6 +290,7 @@ async fn process_delivery(
                     delivery.id,
                     delivery.attempts
                 );
+                permanent_failure_error = Some(error);
             } else {
                 let retry_at =
                     Utc::now() + chrono::Duration::minutes(backoff_minutes(delivery.attempts));
@@ -304,6 +306,18 @@ async fn process_delivery(
         }
     }
     tx.commit().await.map_err(ApiError::from)?;
+    if let Some(err) = permanent_failure_error {
+        crate::core::alerting::emit_alert(
+            crate::core::alerting::AlertSeverity::Warning,
+            "email_delivery_failure",
+            &format!(
+                "Email delivery {} ({}) permanently failed",
+                delivery.id, delivery.kind
+            ),
+            &err,
+            "email_delivery_failure",
+        );
+    }
     Ok(())
 }
 

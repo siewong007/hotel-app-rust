@@ -138,9 +138,30 @@ pub struct EmailTemplate {
     pub body_html: String,
     pub body_text: Option<String>,
     pub variables: Vec<String>,
+    pub locale: String,
+    pub category: String,
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TransactionalTemplateCatalogEntry {
+    pub code: String,
+    pub name: String,
+    pub description: String,
+    pub locale: String,
+    pub allowed_variables: Vec<String>,
+    pub default_subject: String,
+    pub default_body_html: String,
+    pub default_body_text: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TemplatePreviewResponse {
+    pub subject: String,
+    pub body_html: String,
+    pub body_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -240,7 +261,7 @@ pub struct CampaignListQuery {
     pub page_size: Option<i64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct TemplateInput {
     pub code: String,
     pub name: String,
@@ -248,7 +269,31 @@ pub struct TemplateInput {
     pub body_html: String,
     pub body_text: Option<String>,
     pub variables: Option<Vec<String>>,
+    pub locale: Option<String>,
+    pub category: Option<String>,
     pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ListTemplatesQuery {
+    pub category: Option<String>,
+    pub locale: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct CatalogQuery {
+    pub locale: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TemplatePreviewInput {
+    pub code: String,
+    pub locale: Option<String>,
+    pub category: Option<String>,
+    pub subject: String,
+    pub body_html: String,
+    pub body_text: Option<String>,
+    pub variables: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -177,6 +177,7 @@ jobs:
       # production workflow reads TURNSTILE_SITE_KEY only, which stays unset
       # until staging has proved the widget actually works in a real browser.
       TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY_STAGING || vars.TURNSTILE_SITE_KEY || secrets.TURNSTILE_SITE_KEY }}
+      GRPC_CONTEXTS_STAGING: ${{ vars.VITE_GRPC_CONTEXTS_STAGING || 'rooms,housekeeping,maintenance,guests' }}
 
     steps:
       - name: Check out the selected commit
@@ -202,6 +203,7 @@ jobs:
             --pull \
             --build-arg APP_COMMIT="$DEPLOY_SHA" \
             --build-arg APP_BUILT_AT="$BUILT_AT" \
+            --build-arg INCLUDE_SEED_BIN=true \
             --label "org.opencontainers.image.revision=$DEPLOY_SHA" \
             --tag "saliminn-backend:$DEPLOY_SHA" \
             hotel-app-be
@@ -213,6 +215,7 @@ jobs:
             --build-arg VITE_TURNSTILE_SITE_KEY="$TURNSTILE_SITE_KEY" \
             --build-arg VITE_APP_COMMIT="$DEPLOY_SHA" \
             --build-arg VITE_APP_BUILT_AT="$BUILT_AT" \
+            --build-arg VITE_GRPC_CONTEXTS="$GRPC_CONTEXTS_STAGING" \
             --label "org.opencontainers.image.revision=$DEPLOY_SHA" \
             --tag "saliminn-frontend:$DEPLOY_SHA" \
             hotel-web-fe
@@ -257,6 +260,10 @@ jobs:
             "$bundle_dir/database/patches/0003_security_hardening.sql"
           cp hotel-app-be/database/postgres/patches/0004_seasonal_theme_enhancements.sql \
             "$bundle_dir/database/patches/0004_seasonal_theme_enhancements.sql"
+          cp hotel-app-be/database/postgres/patches/0005_notifications_v2_email_templates.sql \
+            "$bundle_dir/database/patches/0005_notifications_v2_email_templates.sql"
+          cp hotel-app-be/database/postgres/patches/0006_pdpa_retention_and_ekyc_erasure.sql \
+            "$bundle_dir/database/patches/0006_pdpa_retention_and_ekyc_erasure.sql"
           cp deploy/db-least-privilege.sql "$bundle_dir/database/db-least-privilege.sql"
           (
             cd "$bundle_dir"
@@ -276,6 +283,8 @@ jobs:
               database/patches/0002_seasonal_theme.sql \
               database/patches/0003_security_hardening.sql \
               database/patches/0004_seasonal_theme_enhancements.sql \
+              database/patches/0005_notifications_v2_email_templates.sql \
+              database/patches/0006_pdpa_retention_and_ekyc_erasure.sql \
               database/db-least-privilege.sql \
               > SHA256SUMS
           )

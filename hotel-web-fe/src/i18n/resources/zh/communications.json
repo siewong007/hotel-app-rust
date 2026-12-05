@@ -58,7 +58,22 @@
     "colLastError": "最近错误"
   },
   "templates": {
-    "title": "邮件模板",
+    "title": "活动模板",
+    "transactionalTitle": "交易类邮件模板",
+    "transactionalSubtitle": "按语言自定义系统发送的住客通知邮件，或保留内置默认版本。",
+    "locale": "语言",
+    "colSource": "状态",
+    "customOverride": "自定义覆盖",
+    "builtInDefault": "内置默认",
+    "insertVariable": "点击变量即可插入到主题或正文",
+    "bodyText": "纯文本正文（可选）",
+    "previewTitle": "沙箱实时预览",
+    "renderPreview": "生成预览",
+    "previewHint": "点击生成预览以在隔离沙箱框架中查看示例替换效果。",
+    "testSendTitle": "发送测试邮件",
+    "sendTest": "发送测试",
+    "testSent": "测试邮件已发送。",
+    "resetToDefault": "恢复默认",
     "new": "新建模板",
     "edit": "编辑模板",
     "active": "启用",
@@ -74,7 +89,8 @@
     "colName": "名称",
     "colVariables": "变量",
     "colActive": "启用",
-    "colActions": "操作"
+    "colActions": "操作",
+    "testEmailPlaceholder": "staff@example.com"
   },
   "suppressions": {
     "title": "屏蔽名单",

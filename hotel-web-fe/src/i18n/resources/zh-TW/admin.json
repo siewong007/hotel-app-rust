@@ -124,6 +124,19 @@
     "totpIssuerHint": "在 TOTP 驗證器應用程式中顯示的名稱。留空使用酒店名稱。",
     "passkeyDisplayName": "通行金鑰顯示名稱",
     "passkeyDisplayNameHint": "通行金鑰註冊時顯示的名稱。留空使用酒店名稱。",
+    "retention": {
+      "title": "PDPA 資料保留與清理",
+      "subtitle": "設定每日由背景任務執行的自動資料保留週期。設為 0 可停用規則。",
+      "ekycDays": "eKYC 保留天數",
+      "ekycDaysHint": "0 = 停用；啟用時最少 30 天。",
+      "inactiveGuestDays": "非活躍房客匿名化天數",
+      "inactiveGuestDaysHint": "0 = 停用；啟用時最少 90 天。",
+      "auditLogMonths": "稽核紀錄分區保留月數",
+      "auditLogMonthsHint": "0 = 停用；啟用時最少 12 個月。",
+      "previewButton": "預覽符合條件的紀錄（模擬執行）",
+      "previewError": "無法載入資料保留預覽。",
+      "previewSummary": "模擬執行：目前共有 {{ekyc}} 筆 eKYC 驗證、{{guests}} 筆非活躍房客資料與 {{partitions}} 個稽核分區符合條件。"
+    },
     "themeMode": "主題模式",
     "themeModeHint": "選擇此裝置上的介面外觀。此偏好儲存在本機並立即生效。",
     "theme": {
@@ -688,7 +701,8 @@
       "email_campaigns": "郵件行銷活動",
       "birthday_vouchers": "生日優惠券",
       "pre_arrival_reminders": "抵達前提醒",
-      "session_retention": "工作階段清理"
+      "session_retention": "工作階段清理",
+      "pdpa_data_retention": "PDPA 資料保留"
     },
     "col": {
       "job": "工作",
@@ -724,7 +738,15 @@
     "jobsNotInstalledEnd": " 資料表會隨其遷移修補一併到來。迴圈仍在執行，只是未被記錄。",
     "noJobRuns": "尚無工作執行紀錄。",
     "webVersion": "前端版本",
-    "backendVersion": "後端版本"
+    "backendVersion": "後端版本",
+    "alertWebhook": "維運告警 Webhook",
+    "alertWebhookConfigured": "已設定",
+    "alertWebhookNotConfigured": "未設定",
+    "alertWebhookHint": "將關鍵維運異常（背景工作失敗、PayPal Webhook 衝突、郵件永久寄送失敗）發送至已設定的 Webhook URL。",
+    "sendTestAlert": "發送測試告警",
+    "sendingTestAlert": "發送中…",
+    "testAlertSuccess": "測試維運告警已成功發送。",
+    "testAlertError": "發送測試維運告警失敗。"
   },
   "complimentary": {
     "title": "免費管理",
@@ -1090,7 +1112,8 @@
         "email_campaigns": "郵件行銷活動",
         "birthday_vouchers": "生日優惠券",
         "pre_arrival_reminders": "抵達前提醒",
-        "session_retention": "工作階段清理"
+        "session_retention": "工作階段清理",
+        "pdpa_data_retention": "PDPA 資料保留"
       }
     },
     "health": {

@@ -120,12 +120,32 @@ async fn send_email_verification_inner(
             .map_err(|error| ApiError::Database(error.to_string()))?,
     };
     let verify_url = email_layout::absolute_url(&format!("/verify-email?token={token}"));
-
-    let (subject, body_html, body_text) = verification_mail(
-        locale,
-        recipient.full_name.as_deref().unwrap_or_default(),
-        &verify_url,
-    );
+    let full_name = recipient.full_name.as_deref().unwrap_or_default();
+    let hotel = email_layout::hotel_display_name();
+    let preheader = locale.format("email.verifyEmail.preheader", &[("hotel", &hotel)]);
+    let vars = std::collections::HashMap::from([
+        ("full_name".to_string(), full_name.to_string()),
+        ("guest_name".to_string(), full_name.to_string()),
+        ("hotel_name".to_string(), hotel),
+        ("verify_url".to_string(), verify_url.clone()),
+    ]);
+    let (subject, body_html, body_text) =
+        crate::modules::communications::transactional_templates::resolve_override_or_default(
+            pool,
+            "email_verification",
+            locale,
+            &vars,
+            &preheader,
+            locale.message("email.verifyEmail.heading"),
+            Some(
+                crate::modules::communications::transactional_templates::OverrideCta {
+                    label: locale.message("email.cta.verifyEmail"),
+                    url: &verify_url,
+                },
+            ),
+            || verification_mail(locale, full_name, &verify_url),
+        )
+        .await;
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     CommunicationsRepository::insert_delivery_tx(

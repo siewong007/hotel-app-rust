@@ -94,7 +94,9 @@
     "maintenanceHighTitle": "High-priority maintenance ticket",
     "maintenanceBody": "Maintenance ticket {{ticket}} requires immediate attention.",
     "onlineBookingTitle": "New online booking",
-    "onlineBookingBody": "Online booking {{booking}} was created."
+    "onlineBookingBody": "Online booking {{booking}} was created.",
+    "paypalWebhookConflictTitle": "PayPal webhook conflict requires review",
+    "paypalWebhookConflictBody": "A verified PayPal webhook conflicted with the local payment record for booking #{{booking}}."
   },
   "meta": "{{priority}} priority · {{time}}",
   "tier": {

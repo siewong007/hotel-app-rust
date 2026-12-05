@@ -36,6 +36,7 @@ import com.hotelapp.staff.data.api.PaymentsApi
 import com.hotelapp.staff.data.api.RoomsApi
 import com.hotelapp.staff.data.api.SearchApi
 import com.hotelapp.staff.data.api.SettingsApi
+import com.hotelapp.staff.data.api.SupportApi
 import com.hotelapp.staff.data.repository.AuthRepository
 import com.hotelapp.staff.data.repository.BookingsRepository
 import com.hotelapp.staff.data.repository.DefaultAuthRepository
@@ -50,6 +51,7 @@ import com.hotelapp.staff.data.repository.DefaultPaymentsRepository
 import com.hotelapp.staff.data.repository.DefaultRoomsRepository
 import com.hotelapp.staff.data.repository.DefaultSearchRepository
 import com.hotelapp.staff.data.repository.DefaultServerRepository
+import com.hotelapp.staff.data.repository.DefaultSupportRepository
 import com.hotelapp.staff.data.repository.EkycRepository
 import com.hotelapp.staff.data.repository.GuestsRepository
 import com.hotelapp.staff.data.repository.HousekeepingRepository
@@ -60,6 +62,7 @@ import com.hotelapp.staff.data.repository.PaymentsRepository
 import com.hotelapp.staff.data.repository.RoomsRepository
 import com.hotelapp.staff.data.repository.SearchRepository
 import com.hotelapp.staff.data.repository.ServerRepository
+import com.hotelapp.staff.data.repository.SupportRepository
 import com.hotelapp.staff.widget.WidgetRefreshWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -163,6 +166,7 @@ class AppContainer(val application: Application) {
     private val paymentsApi: PaymentsApi = retrofit.create(PaymentsApi::class.java)
     private val ekycApi: EkycApi = retrofit.create(EkycApi::class.java)
     private val operationsApi: OperationsApi = retrofit.create(OperationsApi::class.java)
+    private val supportApi: SupportApi = retrofit.create(SupportApi::class.java)
 
     private val sessionCleanupMutex = Mutex()
     private val _isAppLocked = MutableStateFlow(false)
@@ -290,6 +294,7 @@ class AppContainer(val application: Application) {
     val paymentsRepository: PaymentsRepository = DefaultPaymentsRepository(paymentsApi)
     val ekycRepository: EkycRepository = DefaultEkycRepository(ekycApi)
     val operationsRepository: OperationsRepository = DefaultOperationsRepository(operationsApi)
+    val supportRepository: SupportRepository = DefaultSupportRepository(supportApi)
 
     fun triggerSyncNow() {
         SyncPendingMutationsWorker.schedule(application, replace = true)

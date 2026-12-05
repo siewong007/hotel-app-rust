@@ -193,6 +193,8 @@ export interface EkycApplicationDetail {
   }>;
   history: EkycDecisionHistory[];
   notes: EkycNote[];
+  erased_at?: string | null;
+  erasure_reason?: string | null;
 }
 
 export interface EkycActionPayload {
@@ -275,6 +277,23 @@ export class EkycService {
       return await api
         .post(`ekyc/admin/applications/${applicationId}/reveal`, {
           json: { field, reason },
+        })
+        .json();
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async eraseApplication(
+    applicationId: number,
+    reason: string,
+    stepUpToken: string
+  ): Promise<EkycApplicationDetail> {
+    try {
+      return await api
+        .post(`ekyc/admin/applications/${applicationId}/erase`, {
+          headers: { 'X-Step-Up': stepUpToken },
+          json: { reason },
         })
         .json();
     } catch (error) {

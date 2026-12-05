@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   listCampaigns: vi.fn(),
   listTemplates: vi.fn(),
+  listTemplateCatalog: vi.fn(),
   listSuppressions: vi.fn(),
 }));
 
@@ -12,6 +13,10 @@ vi.mock('../api', () => ({
   CommunicationsApi: {
     listCampaigns: mocks.listCampaigns,
     listTemplates: mocks.listTemplates,
+    listTemplateCatalog: mocks.listTemplateCatalog,
+    previewTemplate: vi.fn(),
+    testSendTemplate: vi.fn(),
+    resetTemplateOverride: vi.fn(),
     listSuppressions: mocks.listSuppressions,
     audienceCount: vi.fn().mockResolvedValue({ count: 0 }),
     listDeliveries: vi.fn(),
@@ -57,6 +62,7 @@ describe('CommunicationsPage', () => {
   beforeEach(() => {
     mocks.listCampaigns.mockResolvedValue({ items: [], total: 0 });
     mocks.listTemplates.mockResolvedValue([]);
+    mocks.listTemplateCatalog.mockResolvedValue([]);
     mocks.listSuppressions.mockResolvedValue([]);
   });
 

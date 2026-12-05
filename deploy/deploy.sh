@@ -90,6 +90,8 @@ required_payload=(
   database/patches/0002_seasonal_theme.sql
   database/patches/0003_security_hardening.sql
   database/patches/0004_seasonal_theme_enhancements.sql
+  database/patches/0005_notifications_v2_email_templates.sql
+  database/patches/0006_pdpa_retention_and_ekyc_erasure.sql
   database/db-least-privilege.sql
 )
 for payload in "${required_payload[@]}"; do
@@ -309,6 +311,12 @@ ensure_secrets() {
     log "  To enable: append SMTP_HOST/SMTP_PORT/SMTP_USERNAME/SMTP_PASSWORD/SMTP_FROM_EMAIL to $SECRETS_FILE and redeploy."
   fi
 
+  if [[ -n "${ALERT_WEBHOOK_URL:-${SALIMINN_ALERT_WEBHOOK:-}}" ]]; then
+    log "Operational alert webhook ENABLED (format=${ALERT_WEBHOOK_FORMAT:-text}, cooldown=${ALERT_WEBHOOK_COOLDOWN_SECS:-3600}s)"
+  else
+    log "Operational alert webhook DISABLED (no ALERT_WEBHOOK_URL/SALIMINN_ALERT_WEBHOOK in $SECRETS_FILE; alerts stay in staff_notifications)."
+  fi
+
   # Google sign-in is optional and, like SMTP, never auto-generated: only the
   # operator can create an OAuth client. Report the state rather than failing,
   # since an unset value disables the feature cleanly on both sides. The
@@ -383,6 +391,8 @@ install_release_files() {
   install -m 0644 "$RELEASE_DIR/database/patches/0002_seasonal_theme.sql" "$APP_DIR/database/patches/0002_seasonal_theme.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0003_security_hardening.sql" "$APP_DIR/database/patches/0003_security_hardening.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0004_seasonal_theme_enhancements.sql" "$APP_DIR/database/patches/0004_seasonal_theme_enhancements.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0005_notifications_v2_email_templates.sql" "$APP_DIR/database/patches/0005_notifications_v2_email_templates.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0006_pdpa_retention_and_ekyc_erasure.sql" "$APP_DIR/database/patches/0006_pdpa_retention_and_ekyc_erasure.sql"
   install -m 0644 "$RELEASE_DIR/database/db-least-privilege.sql" "$APP_DIR/database/db-least-privilege.sql"
   # The backend image runs as uid/gid 1000. Bind-mounted application state must
   # stay writable by that non-root user across container replacements.
@@ -941,7 +951,7 @@ $function$;
 DO $audit_grants_0038$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hotel_app') THEN
-        GRANT EXECUTE ON FUNCTION public.transfer_import_ddl(text, text, text, text), public.maintain_audit_partition(date) TO hotel_app;
+        GRANT EXECUTE ON FUNCTION public.transfer_import_ddl(text, text, text, text), public.maintain_audit_partition(date), public.prune_audit_logs_partitions(integer) TO hotel_app;
     END IF;
 END
 $audit_grants_0038$;

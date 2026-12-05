@@ -22,10 +22,11 @@ use axum::{
     Router,
     body::Body as AxumBody,
     extract::ConnectInfo,
-    http::{HeaderValue, Request, StatusCode},
+    http::{HeaderMap, HeaderValue, Request, StatusCode, header::CONTENT_TYPE},
     middleware::Next,
     response::IntoResponse,
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use tonic::{
     body::Body as GrpcBody,
     codegen::{Body as HttpBody, Bytes, http::Response},
@@ -74,6 +75,65 @@ where
 
 const MAX_GRPC_DECODE_BYTES: usize = 2 * 1024 * 1024;
 
+fn grpc_rate_limited_response(
+    req_headers: &HeaderMap,
+    retry_after: u64,
+) -> axum::response::Response {
+    let message = format!("Too many gRPC requests. Please retry in {retry_after} seconds.");
+    let content_type = req_headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    let mut resp = if content_type.starts_with("application/grpc-web") {
+        let is_text = content_type.starts_with("application/grpc-web-text");
+        let trailer_str = format!("grpc-status: 8\r\ngrpc-message: {message}\r\n");
+        let trailer_bytes = trailer_str.as_bytes();
+        let len = trailer_bytes.len() as u32;
+        let mut frame = Vec::with_capacity(5 + trailer_bytes.len());
+        frame.push(0x80);
+        frame.extend_from_slice(&len.to_be_bytes());
+        frame.extend_from_slice(trailer_bytes);
+
+        let (resp_ct, body_bytes) = if is_text {
+            ("application/grpc-web-text", B64.encode(&frame).into_bytes())
+        } else {
+            ("application/grpc-web+proto", frame)
+        };
+        let mut r = axum::response::Response::new(AxumBody::from(body_bytes));
+        *r.status_mut() = StatusCode::OK;
+        r.headers_mut()
+            .insert(CONTENT_TYPE, HeaderValue::from_static(resp_ct));
+        r
+    } else if content_type.starts_with("application/grpc") {
+        let mut r = axum::response::Response::new(AxumBody::empty());
+        *r.status_mut() = StatusCode::OK;
+        r.headers_mut()
+            .insert(CONTENT_TYPE, HeaderValue::from_static("application/grpc"));
+        r.headers_mut().insert(
+            axum::http::HeaderName::from_static("grpc-status"),
+            HeaderValue::from_static("8"),
+        );
+        if let Ok(val) = HeaderValue::from_str(&message) {
+            r.headers_mut()
+                .insert(axum::http::HeaderName::from_static("grpc-message"), val);
+        }
+        r
+    } else {
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            axum::Json(serde_json::json!({ "error": message })),
+        )
+            .into_response()
+    };
+
+    if let Ok(val) = HeaderValue::from_str(&retry_after.to_string()) {
+        resp.headers_mut()
+            .insert(axum::http::header::RETRY_AFTER, val);
+    }
+    resp
+}
+
 async fn limit_grpc_ip(request: Request<AxumBody>, next: Next) -> axum::response::Response {
     if let Some(limiters) = request
         .extensions()
@@ -87,18 +147,7 @@ async fn limit_grpc_ip(request: Request<AxumBody>, next: Next) -> axum::response
         let ip = crate::routes::extract_client_ip(request.headers(), peer_addr);
         let (allowed, retry_after) = limiters.grpc_ip.check_with_retry(ip).await;
         if !allowed {
-            let mut resp = (
-                StatusCode::TOO_MANY_REQUESTS,
-                axum::Json(serde_json::json!({
-                    "error": format!("Too many gRPC requests. Please try again in {retry_after} seconds.")
-                })),
-            )
-                .into_response();
-            if let Ok(val) = HeaderValue::from_str(&retry_after.to_string()) {
-                resp.headers_mut()
-                    .insert(axum::http::header::RETRY_AFTER, val);
-            }
-            return resp;
+            return grpc_rate_limited_response(request.headers(), retry_after);
         }
     }
     next.run(request).await
@@ -179,15 +228,16 @@ pub fn grpc_router(
         RoomTypeServiceServer::new(RoomTypeGrpc::with_hubs(
             pool.clone(),
             data_change_hub.clone(),
-            availability_hub,
+            availability_hub.clone(),
         ))
         .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     );
     let router = add_grpc_service(
         router,
-        HousekeepingServiceServer::new(HousekeepingGrpc::with_hub(
+        HousekeepingServiceServer::new(HousekeepingGrpc::with_hubs(
             pool.clone(),
             data_change_hub.clone(),
+            availability_hub,
         ))
         .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     );
@@ -202,4 +252,64 @@ pub fn grpc_router(
             .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     )
     .route_layer(axum::middleware::from_fn(limit_grpc_ip))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn grpc_rate_limited_response_matches_transport_framing() {
+        let mut h_proto = HeaderMap::new();
+        h_proto.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/grpc-web+proto"),
+        );
+        let r_proto = grpc_rate_limited_response(&h_proto, 15);
+        assert_eq!(r_proto.status(), StatusCode::OK);
+        assert_eq!(
+            r_proto.headers().get(CONTENT_TYPE).unwrap(),
+            "application/grpc-web+proto"
+        );
+        assert_eq!(
+            r_proto
+                .headers()
+                .get(axum::http::header::RETRY_AFTER)
+                .unwrap(),
+            "15"
+        );
+        let bytes = axum::body::to_bytes(r_proto.into_body(), 4096)
+            .await
+            .unwrap();
+        assert_eq!(bytes[0], 0x80);
+        let text = String::from_utf8_lossy(&bytes[5..]);
+        assert!(text.contains("grpc-status: 8"));
+
+        let mut h_text = HeaderMap::new();
+        h_text.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("application/grpc-web-text"),
+        );
+        let r_text = grpc_rate_limited_response(&h_text, 20);
+        assert_eq!(r_text.status(), StatusCode::OK);
+        assert_eq!(
+            r_text.headers().get(CONTENT_TYPE).unwrap(),
+            "application/grpc-web-text"
+        );
+        let b64_bytes = axum::body::to_bytes(r_text.into_body(), 4096)
+            .await
+            .unwrap();
+        let decoded = B64.decode(&b64_bytes).unwrap();
+        assert_eq!(decoded[0], 0x80);
+        assert!(String::from_utf8_lossy(&decoded[5..]).contains("grpc-status: 8"));
+
+        let mut h_native = HeaderMap::new();
+        h_native.insert(CONTENT_TYPE, HeaderValue::from_static("application/grpc"));
+        let r_native = grpc_rate_limited_response(&h_native, 30);
+        assert_eq!(r_native.status(), StatusCode::OK);
+        assert_eq!(r_native.headers().get("grpc-status").unwrap(), "8");
+
+        let r_http = grpc_rate_limited_response(&HeaderMap::new(), 5);
+        assert_eq!(r_http.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
 }

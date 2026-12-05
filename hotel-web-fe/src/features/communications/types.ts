@@ -97,6 +97,9 @@ export interface DeliveryListResponse {
   page_size: number;
 }
 
+export type TemplateCategory = 'campaign' | 'transactional';
+export type TemplateLocale = 'en' | 'ms' | 'zh' | 'zh-TW';
+
 export interface EmailTemplate {
   id: number;
   code: string;
@@ -105,6 +108,8 @@ export interface EmailTemplate {
   body_html: string;
   body_text: string | null;
   variables: string[];
+  locale: TemplateLocale | string;
+  category: TemplateCategory | string;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -117,7 +122,36 @@ export interface TemplateInput {
   body_html: string;
   body_text?: string | null;
   variables?: string[];
+  locale?: TemplateLocale | string;
+  category?: TemplateCategory;
   is_active?: boolean;
+}
+
+export interface TransactionalTemplateCatalogEntry {
+  code: string;
+  name: string;
+  description: string;
+  locale: TemplateLocale | string;
+  allowed_variables: string[];
+  default_subject: string;
+  default_body_html: string;
+  default_body_text: string;
+}
+
+export interface TemplatePreviewInput {
+  code: string;
+  locale?: TemplateLocale | string;
+  category?: TemplateCategory;
+  subject: string;
+  body_html: string;
+  body_text?: string | null;
+  variables?: string[];
+}
+
+export interface TemplatePreviewResponse {
+  subject: string;
+  body_html: string;
+  body_text: string | null;
 }
 
 export interface EmailSuppression {

@@ -9,10 +9,12 @@ use serde::Deserialize;
 use std::net::SocketAddr;
 
 use super::models::{
-    AudienceCount, CampaignInput, CampaignListQuery, CampaignListResponse, ConsentStatusResponse,
-    DeliveryFeedQuery, DeliveryFeedResponse, DeliveryListResponse, EmailCampaign, EmailTemplate,
-    PreferenceUpdateInput, PreferencesResponse, PreviewResponse, ScheduleCampaignInput,
-    SuppressionInput, SuppressionListResponse, TemplateInput, TestSendInput, UnsubscribeApplyInput,
+    AudienceCount, CampaignInput, CampaignListQuery, CampaignListResponse, CatalogQuery,
+    ConsentStatusResponse, DeliveryFeedQuery, DeliveryFeedResponse, DeliveryListResponse,
+    EmailCampaign, EmailTemplate, ListTemplatesQuery, PreferenceUpdateInput, PreferencesResponse,
+    PreviewResponse, ScheduleCampaignInput, SuppressionInput, SuppressionListResponse,
+    TemplateInput, TemplatePreviewInput, TemplatePreviewResponse, TestSendInput,
+    TransactionalTemplateCatalogEntry, UnsubscribeApplyInput,
 };
 use super::service;
 use crate::core::db::DbPool;
@@ -220,9 +222,70 @@ pub async fn list_campaign_deliveries_handler(
 pub async fn list_templates_handler(
     State(pool): State<DbPool>,
     headers: HeaderMap,
+    Query(query): Query<ListTemplatesQuery>,
 ) -> Result<Json<Vec<EmailTemplate>>, ApiError> {
     require_permission_helper(&pool, &headers, "communications:read").await?;
-    Ok(Json(service::list_templates(&pool).await?))
+    Ok(Json(service::list_templates(&pool, query).await?))
+}
+
+pub async fn list_template_catalog_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Query(query): Query<CatalogQuery>,
+) -> Result<Json<Vec<TransactionalTemplateCatalogEntry>>, ApiError> {
+    require_permission_helper(&pool, &headers, "communications:read").await?;
+    Ok(Json(service::list_transactional_catalog(
+        query.locale.as_deref(),
+    )?))
+}
+
+pub async fn preview_template_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<TemplatePreviewInput>,
+) -> Result<Json<TemplatePreviewResponse>, ApiError> {
+    require_permission_helper(&pool, &headers, "communications:read").await?;
+    Ok(Json(service::preview_template(input)?))
+}
+
+pub async fn test_send_template_handler(
+    State(pool): State<DbPool>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path((code, locale)): Path<(String, String)>,
+    Json(input): Json<TestSendInput>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let actor_id = require_permission_helper(&pool, &headers, "communications:compose").await?;
+    service::test_send_transactional_template(
+        &pool,
+        actor_id,
+        &code,
+        &locale,
+        input,
+        client_ip(&headers, peer_addr),
+        user_agent(&headers),
+    )
+    .await?;
+    Ok(Json(serde_json::json!({ "status": "sent" })))
+}
+
+pub async fn reset_template_override_handler(
+    State(pool): State<DbPool>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path((code, locale)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let actor_id = require_permission_helper(&pool, &headers, "communications:manage").await?;
+    service::reset_transactional_override(
+        &pool,
+        actor_id,
+        &code,
+        &locale,
+        client_ip(&headers, peer_addr),
+        user_agent(&headers),
+    )
+    .await?;
+    Ok(Json(serde_json::json!({ "status": "reset" })))
 }
 
 pub async fn create_template_handler(

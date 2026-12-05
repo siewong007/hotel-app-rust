@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardContent,
+  Chip,
   CircularProgress,
   Grid,
   IconButton,
@@ -12,13 +14,14 @@ import {
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
 
-import { useSystemHealth } from './hooks';
+import { useSendTestAlert, useSystemHealth } from './hooks';
 import { JobsTable } from './JobsTable';
 import { LogoLoader } from '../../../components';
 import { UpdateChecker } from '../../../desktop/UpdateChecker';
 import { WebUpdateCard } from './WebUpdateCard';
 import { useTranslation } from '../../../i18n';
 import { formatNumber } from '../../../i18n/format';
+import { errorMessage } from '../../../utils/errorMessage';
 
 function formatUptime(seconds: number): string {
   const days = Math.floor(seconds / 86400);
@@ -54,6 +57,24 @@ const Stat: React.FC<{ label: string; value: React.ReactNode; hint?: string }> =
 const SystemHealthPage: React.FC = () => {
   const { t } = useTranslation('admin');
   const health = useSystemHealth();
+  const testAlertMutation = useSendTestAlert();
+  const [alertFeedback, setAlertFeedback] = useState<{
+    severity: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const handleSendTestAlert = async () => {
+    setAlertFeedback(null);
+    try {
+      await testAlertMutation.mutateAsync();
+      setAlertFeedback({ severity: 'success', message: t('systemHealth.testAlertSuccess') });
+    } catch (err) {
+      setAlertFeedback({
+        severity: 'error',
+        message: errorMessage(err, t('systemHealth.testAlertError')),
+      });
+    }
+  };
 
   return (
     <Box sx={{ p: { xs: 0, sm: 3 } }}>
@@ -141,6 +162,57 @@ const SystemHealthPage: React.FC = () => {
                 backendCommit={health.data.commit}
               />
             </Grid>
+
+            <Card variant="outlined" sx={{ mb: 3 }}>
+              <CardContent>
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 1.5,
+                  }}
+                >
+                  <Box>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                        {t('systemHealth.alertWebhook')}
+                      </Typography>
+                      <Chip
+                        size="small"
+                        color={health.data.alert_webhook_configured ? 'success' : 'default'}
+                        label={
+                          health.data.alert_webhook_configured
+                            ? t('systemHealth.alertWebhookConfigured')
+                            : t('systemHealth.alertWebhookNotConfigured')
+                        }
+                      />
+                    </Box>
+                    <Typography variant="body2" color="text.secondary">
+                      {t('systemHealth.alertWebhookHint')}
+                    </Typography>
+                  </Box>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    disabled={!health.data.alert_webhook_configured || testAlertMutation.isPending}
+                    onClick={() => {
+                      void handleSendTestAlert();
+                    }}
+                  >
+                    {testAlertMutation.isPending
+                      ? t('systemHealth.sendingTestAlert')
+                      : t('systemHealth.sendTestAlert')}
+                  </Button>
+                </Box>
+                {alertFeedback && (
+                  <Alert severity={alertFeedback.severity} sx={{ mt: 1.5 }}>
+                    {alertFeedback.message}
+                  </Alert>
+                )}
+              </CardContent>
+            </Card>
 
             <Card variant="outlined" sx={{ mb: 3 }}>
               <CardContent>

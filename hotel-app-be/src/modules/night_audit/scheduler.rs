@@ -76,6 +76,7 @@ async fn tick(pool: &DbPool) -> Result<serde_json::Value, ApiError> {
 
     let mut posted = 0usize;
     let mut failed_date: Option<String> = None;
+    let mut last_error: Option<String> = None;
     for date in dates {
         // Re-check right before running: covers a run (manual or a prior tick)
         // that completed after `last_completed` was read.
@@ -96,17 +97,25 @@ async fn tick(pool: &DbPool) -> Result<serde_json::Value, ApiError> {
                 // Stop the sweep on the first failure so we don't skip a date;
                 // the next tick resumes from the same point.
                 log::error!("Automated night audit failed for {}: {}", date, e);
+                last_error = Some(e.to_string());
                 failed_date = Some(date.to_string());
                 break;
             }
         }
     }
 
+    if let Some(date) = failed_date {
+        return Err(ApiError::Internal(format!(
+            "Automated night audit failed for {date}: {}",
+            last_error.unwrap_or_else(|| "unknown error".to_string())
+        )));
+    }
+
     Ok(serde_json::json!({
         "enabled": true,
         "due_dates": due,
         "posted": posted,
-        "failed_date": failed_date,
+        "failed_date": Option::<String>::None,
     }))
 }
 

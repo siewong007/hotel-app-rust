@@ -54,6 +54,9 @@ const DB_SETTING_KEYS = [
   'max_login_attempts',
   'totp_issuer_name',
   'passkey_relying_party_name',
+  'retention_ekyc_days',
+  'retention_inactive_guest_days',
+  'retention_audit_log_months',
   'support_enabled',
   'guest_booking_cancellation_enabled',
   'support_categories',
@@ -206,6 +209,18 @@ const mergeSystemSettings = (
     totp_issuer_name: values.get('totp_issuer_name') ?? localSettings.totp_issuer_name,
     passkey_relying_party_name:
       values.get('passkey_relying_party_name') ?? localSettings.passkey_relying_party_name,
+    retention_ekyc_days: parseNonNegativeNumberSetting(
+      values.get('retention_ekyc_days'),
+      localSettings.retention_ekyc_days
+    ),
+    retention_inactive_guest_days: parseNonNegativeNumberSetting(
+      values.get('retention_inactive_guest_days'),
+      localSettings.retention_inactive_guest_days
+    ),
+    retention_audit_log_months: parseNonNegativeNumberSetting(
+      values.get('retention_audit_log_months'),
+      localSettings.retention_audit_log_months
+    ),
     support_enabled: parseBooleanSetting(values.get('support_enabled'), localSettings.support_enabled),
     guest_booking_cancellation_enabled: parseBooleanSetting(
       values.get('guest_booking_cancellation_enabled'), localSettings.guest_booking_cancellation_enabled

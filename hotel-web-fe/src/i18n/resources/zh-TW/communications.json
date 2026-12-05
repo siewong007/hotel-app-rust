@@ -57,7 +57,22 @@
     "colLastError": "最近錯誤"
   },
   "templates": {
-    "title": "電子郵件範本",
+    "title": "行銷活動範本",
+    "transactionalTitle": "交易通知電子郵件範本",
+    "transactionalSubtitle": "依語言自訂系統發送的房客通知郵件，或維持內建預設內容。",
+    "locale": "語言",
+    "colSource": "狀態",
+    "customOverride": "自訂覆寫",
+    "builtInDefault": "內建預設",
+    "insertVariable": "點擊變數即可插入至主旨或內文",
+    "bodyText": "純文字內文（選填）",
+    "previewTitle": "沙箱即時預覽",
+    "renderPreview": "產生預覽",
+    "previewHint": "點擊產生預覽以在隔離沙箱框架中檢視範例替換結果。",
+    "testSendTitle": "發送測試郵件",
+    "sendTest": "發送測試",
+    "testSent": "測試郵件已發送。",
+    "resetToDefault": "重設為預設",
     "new": "新增範本",
     "edit": "編輯範本",
     "active": "啟用",
@@ -73,7 +88,8 @@
     "colName": "名稱",
     "colVariables": "變數",
     "colActive": "啟用",
-    "colActions": "操作"
+    "colActions": "操作",
+    "testEmailPlaceholder": "staff@example.com"
   },
   "suppressions": {
     "title": "拒收名單",

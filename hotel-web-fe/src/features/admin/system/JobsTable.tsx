@@ -26,6 +26,7 @@ const JOB_LABEL_KEYS: Record<string, string> = {
   pre_arrival_reminders: 'admin:jobs.names.pre_arrival_reminders',
   session_retention: 'admin:jobs.names.session_retention',
   room_arrival_holds: 'admin:jobs.names.room_arrival_holds',
+  pdpa_data_retention: 'admin:jobs.names.pdpa_data_retention',
 };
 
 const StatusChip: React.FC<{ status: string; label: string }> = ({ status, label }) => (

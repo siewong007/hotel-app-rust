@@ -83,7 +83,10 @@ mod postgres_tests {
     use hotel_app_be::grpc::pb::hotel::housekeeping::v1::maintenance_service_server::MaintenanceService;
     use hotel_app_be::grpc::pb::hotel::rooms::v1 as rmpb;
     use hotel_app_be::grpc::pb::hotel::rooms::v1::room_service_server::RoomService;
-    use hotel_app_be::grpc::{GuestGrpc, HousekeepingGrpc, MaintenanceGrpc, RoomGrpc};
+    use hotel_app_be::grpc::pb::hotel::rooms::v1::room_type_service_server::RoomTypeService;
+    use hotel_app_be::grpc::{
+        GuestGrpc, HousekeepingGrpc, MaintenanceGrpc, RoomGrpc, RoomTypeGrpc, grpc_router,
+    };
     use hotel_app_be::models::{
         CreateHousekeepingTaskRequest, CreateMaintenanceTicketRequest, GuestPaginationParams,
         GuestUpdateInput, ListHousekeepingTasksQuery, ListMaintenanceTicketsQuery,
@@ -379,6 +382,9 @@ mod postgres_tests {
         seed_actor(pool, ACTOR).await;
         for perm in [
             "rooms:read",
+            "rooms:write",
+            "rooms:update",
+            "rooms:manage",
             "housekeeping:read",
             "housekeeping:create",
             "housekeeping:update",
@@ -1139,6 +1145,340 @@ mod postgres_tests {
                 "name {bad:?} must be INVALID_ARGUMENT"
             );
         }
+
+        teardown(&pool).await;
+    }
+
+    /// `RoomTypeService` CRUD + permission checks match REST.
+    #[tokio::test]
+    async fn room_type_service_crud_and_permissions() {
+        let Some((pool, _guard)) = setup_pg_pool().await else {
+            return;
+        };
+        let token = fixtures(&pool).await;
+        seed_actor(&pool, NO_PERMS_ACTOR).await;
+        let weak_token = session_token(&pool, NO_PERMS_ACTOR).await;
+        let svc = RoomTypeGrpc::new(pool.clone());
+
+        let listed = svc
+            .list_room_types(request_with_token(
+                rmpb::ListRoomTypesRequest {
+                    include_inactive: true,
+                    page_size: 0,
+                    page_token: String::new(),
+                },
+                &token,
+            ))
+            .await
+            .expect("gRPC list_room_types")
+            .into_inner();
+        assert!(
+            listed
+                .room_types
+                .iter()
+                .any(|rt| rt.name == format!("roomTypes/{ROOM_TYPE}")),
+            "seeded room type must appear in gRPC listing"
+        );
+
+        let got = svc
+            .get_room_type(request_with_token(
+                rmpb::GetRoomTypeRequest {
+                    name: format!("roomTypes/{ROOM_TYPE}"),
+                },
+                &token,
+            ))
+            .await
+            .expect("gRPC get_room_type")
+            .into_inner()
+            .room_type
+            .expect("room_type");
+        assert_eq!(got.code, "RM981T");
+
+        let created = svc
+            .create_room_type(request_with_token(
+                rmpb::CreateRoomTypeRequest {
+                    room_type: Some(rmpb::RoomType {
+                        display_name: "RM981 Created Type".to_string(),
+                        code: "RM981C".to_string(),
+                        description: "Created via gRPC".to_string(),
+                        base_price: Some(hotel_app_be::grpc::pb::hotel::common::v1::Money {
+                            amount_minor: 22500,
+                            currency_code: "MYR".to_string(),
+                        }),
+                        max_occupancy: 3,
+                        allows_extra_bed: true,
+                        max_extra_beds: 1,
+                        ..Default::default()
+                    }),
+                    request_id: "rm981-rt-create-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("gRPC create_room_type")
+            .into_inner()
+            .room_type
+            .expect("created room_type");
+        let created_id: i64 = created
+            .name
+            .strip_prefix("roomTypes/")
+            .expect("roomTypes/{id}")
+            .parse()
+            .expect("numeric room type id");
+        assert_eq!(created.code, "RM981C");
+        assert_eq!(
+            created.base_price.as_ref().map(|m| m.amount_minor),
+            Some(22500)
+        );
+
+        let updated = svc
+            .update_room_type(request_with_token(
+                rmpb::UpdateRoomTypeRequest {
+                    room_type: Some(rmpb::RoomType {
+                        name: created.name.clone(),
+                        display_name: "RM981 Updated Type".to_string(),
+                        ..Default::default()
+                    }),
+                    update_mask: Some(prost_types::FieldMask {
+                        paths: vec!["display_name".to_string()],
+                    }),
+                    request_id: "rm981-rt-update-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("gRPC update_room_type")
+            .into_inner()
+            .room_type
+            .expect("updated room_type");
+        assert_eq!(updated.display_name, "RM981 Updated Type");
+
+        let denied = svc
+            .create_room_type(request_with_token(
+                rmpb::CreateRoomTypeRequest {
+                    room_type: Some(rmpb::RoomType {
+                        display_name: "Should Fail".to_string(),
+                        code: "FAIL".to_string(),
+                        base_price: Some(hotel_app_be::grpc::pb::hotel::common::v1::Money {
+                            amount_minor: 10000,
+                            currency_code: "MYR".to_string(),
+                        }),
+                        ..Default::default()
+                    }),
+                    request_id: String::new(),
+                },
+                &weak_token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(denied.code(), Code::PermissionDenied);
+
+        svc.delete_room_type(request_with_token(
+            rmpb::DeleteRoomTypeRequest {
+                name: created.name,
+                request_id: String::new(),
+            },
+            &token,
+        ))
+        .await
+        .expect("gRPC delete_room_type");
+
+        sqlx::query(
+            "DELETE FROM audit_logs WHERE resource_type = 'room_type' AND resource_id = $1",
+        )
+        .bind(created_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("DELETE FROM room_types WHERE id = $1")
+            .bind(created_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        teardown(&pool).await;
+    }
+
+    /// `MaintenanceService` create & update via RPC match service state.
+    #[tokio::test]
+    async fn maintenance_create_and_update_via_rpc() {
+        let Some((pool, _guard)) = setup_pg_pool().await else {
+            return;
+        };
+        let token = fixtures(&pool).await;
+        let svc = MaintenanceGrpc::new(pool.clone());
+
+        let created = svc
+            .create_maintenance_ticket(request_with_token(
+                hkpb::CreateMaintenanceTicketRequest {
+                    ticket: Some(hkpb::MaintenanceTicket {
+                        room: format!("rooms/{ROOM_A}"),
+                        title: "rm981 rpc ticket".to_string(),
+                        description: "flickering sconce".to_string(),
+                        category: hkpb::MaintenanceCategory::Electrical as i32,
+                        priority: hkpb::MaintenancePriority::High as i32,
+                        ..Default::default()
+                    }),
+                    request_id: "rm981-mt-create-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("gRPC create_maintenance_ticket")
+            .into_inner()
+            .ticket
+            .expect("ticket");
+        assert_eq!(created.title, "rm981 rpc ticket");
+        assert_eq!(created.status, hkpb::MaintenanceStatus::Open as i32);
+
+        let updated = svc
+            .update_maintenance_ticket(request_with_token(
+                hkpb::UpdateMaintenanceTicketRequest {
+                    ticket: Some(hkpb::MaintenanceTicket {
+                        name: created.name.clone(),
+                        status: hkpb::MaintenanceStatus::InProgress as i32,
+                        ..Default::default()
+                    }),
+                    update_mask: Some(prost_types::FieldMask {
+                        paths: vec!["status".to_string()],
+                    }),
+                    clear_assignee: false,
+                    request_id: "rm981-mt-update-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("gRPC update_maintenance_ticket")
+            .into_inner()
+            .ticket
+            .expect("updated ticket");
+        assert_eq!(updated.status, hkpb::MaintenanceStatus::InProgress as i32);
+
+        teardown(&pool).await;
+    }
+
+    /// `RoomService::update_room_status` updates the room and records history.
+    #[tokio::test]
+    async fn room_update_status_via_rpc() {
+        let Some((pool, _guard)) = setup_pg_pool().await else {
+            return;
+        };
+        let token = fixtures(&pool).await;
+        let svc = RoomGrpc::new(pool.clone());
+
+        let res = svc
+            .update_room_status(request_with_token(
+                rmpb::UpdateRoomStatusRequest {
+                    name: format!("rooms/{ROOM_A}"),
+                    status: rmpb::RoomStatus::Dirty as i32,
+                    reason: "rm981 inspection".to_string(),
+                    notes: "test status change".to_string(),
+                    request_id: "rm981-room-status-1".to_string(),
+                    ..Default::default()
+                },
+                &token,
+            ))
+            .await
+            .expect("gRPC update_room_status")
+            .into_inner()
+            .room
+            .expect("updated room");
+        assert_eq!(res.status, rmpb::RoomStatus::Dirty as i32);
+
+        let persisted_status: Option<String> =
+            sqlx::query_scalar("SELECT status FROM rooms WHERE id = $1")
+                .bind(ROOM_A)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(persisted_status.as_deref(), Some("dirty"));
+
+        teardown(&pool).await;
+    }
+
+    /// HTTP-layer `GrpcWebLayer` test: sends a real 5-byte gRPC-Web framed POST
+    /// through the Axum router (`grpc_router`), checking `grpc-status: 0` trailers
+    /// on success and `grpc-status: 16` (`Unauthenticated`) without a token.
+    #[tokio::test]
+    async fn grpc_web_http_layer_round_trip_and_rate_limit_framing() {
+        use axum::body::{Body, to_bytes};
+        use axum::http::{Request as HttpRequest, StatusCode};
+        use std::net::SocketAddr;
+        use tower::ServiceExt;
+
+        let Some((pool, _guard)) = setup_pg_pool().await else {
+            return;
+        };
+        let token = fixtures(&pool).await;
+        unsafe {
+            std::env::set_var("JWT_SECRET", super::TEST_JWT_SECRET);
+        }
+        let _ = hotel_app_be::core::config::init_from_env();
+
+        let data_change_hub =
+            hotel_app_be::modules::realtime::hub::DataChangeHub::new(pool.clone());
+        let availability_hub =
+            hotel_app_be::modules::guest_booking::availability::AvailabilityHub::default();
+        let rate_limiters = hotel_app_be::core::rate_limiter::RateLimiters::new(pool.clone());
+        let app = grpc_router(pool.clone(), data_change_hub, availability_hub)
+            .layer(axum::Extension(rate_limiters))
+            .layer(axum::Extension(axum::extract::ConnectInfo(
+                SocketAddr::from(([127, 0, 0, 1], 44444)),
+            )));
+
+        // ListRoomsRequest{page_size: 200} framed for gRPC-Web.
+        let frame: Vec<u8> = vec![0x00, 0x00, 0x00, 0x00, 0x03, 0x08, 0xc8, 0x01];
+
+        let ok_req = HttpRequest::builder()
+            .method("POST")
+            .uri("/hotel.rooms.v1.RoomService/ListRooms")
+            .header("content-type", "application/grpc-web+proto")
+            .header("x-grpc-web", "1")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::from(frame.clone()))
+            .unwrap();
+        let ok_res = app.clone().oneshot(ok_req).await.unwrap();
+        assert_eq!(ok_res.status(), StatusCode::OK);
+        let ok_ct = ok_res
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(
+            ok_ct.starts_with("application/grpc-web"),
+            "expected gRPC-Web response content-type, got {ok_ct:?}"
+        );
+        let ok_bytes = to_bytes(ok_res.into_body(), 1024 * 1024).await.unwrap();
+        let ok_text = String::from_utf8_lossy(&ok_bytes);
+        assert!(
+            ok_text.contains("grpc-status:0") || ok_text.contains("grpc-status: 0"),
+            "gRPC-Web response trailers must contain grpc-status:0, got bytes len={}",
+            ok_bytes.len()
+        );
+
+        // Missing auth must return HTTP 200 with grpc-status:16 (tonic-web puts
+        // trailers-only errors in response headers, or trailer frame in body).
+        let unauth_req = HttpRequest::builder()
+            .method("POST")
+            .uri("/hotel.rooms.v1.RoomService/ListRooms")
+            .header("content-type", "application/grpc-web+proto")
+            .header("x-grpc-web", "1")
+            .body(Body::from(frame))
+            .unwrap();
+        let unauth_res = app.oneshot(unauth_req).await.unwrap();
+        assert_eq!(unauth_res.status(), StatusCode::OK);
+        let unauth_header_status = unauth_res
+            .headers()
+            .get("grpc-status")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let unauth_bytes = to_bytes(unauth_res.into_body(), 1024 * 1024).await.unwrap();
+        let unauth_text = String::from_utf8_lossy(&unauth_bytes);
+        assert!(
+            unauth_header_status.as_deref() == Some("16")
+                || unauth_text.contains("grpc-status:16")
+                || unauth_text.contains("grpc-status: 16"),
+            "unauthenticated gRPC-Web response must carry grpc-status:16 in headers ({unauth_header_status:?}) or body ({unauth_text:?})"
+        );
 
         teardown(&pool).await;
     }

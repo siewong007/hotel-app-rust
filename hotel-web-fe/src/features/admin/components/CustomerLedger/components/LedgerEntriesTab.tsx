@@ -1,17 +1,11 @@
 // "Ledger entries" tab body of the detail pane: search/status toolbar plus the
 // paginated entries table with per-row actions.
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Box,
   Typography,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
   TablePagination,
-  TableRow,
   TextField,
   Button,
   Chip,
@@ -35,8 +29,9 @@ import type { EntryStatusFilter } from '../types';
 import { formatDateForDisplay, getLedgerUiStatus, isLedgerVoided } from '../helpers';
 import { LedgerStatusBadge } from '../StatusPill';
 import { isPositiveMoney, toMoneyNumber } from '../../../../../utils/money';
-import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { LogoLoader } from '../../../../../components';
+import { useIsPhone } from '../../../../../hooks/useIsPhone';
+import { DataTable, type ColumnDef } from '../../../../../components/data-table/DataTable';
 import { MobileCardRow } from '../../../../../components/data-table/MobileCardRow';
 import { ActionsMenu } from '../../../../../components/common/ActionsMenu';
 import { useTranslation } from '../../../../../i18n';
@@ -114,6 +109,216 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
 }) => {
   const isPhone = useIsPhone();
   const { t } = useTranslation('finance');
+
+  const columns = useMemo<ColumnDef<CustomerLedger>[]>(
+    () => [
+      {
+        accessorKey: 'description',
+        header: t('common:field.description'),
+        cell: ({ row }) => {
+          const entry = row.original;
+          const receiptNumber = (payments[entry.id] || [])
+            .map((payment) => payment.receipt_number)
+            .filter(Boolean)[0];
+          return (
+            <>
+              <Typography sx={{ fontWeight: 600, fontSize: 12.5, lineHeight: 1.3 }}>
+                {entry.description}
+              </Typography>
+              <Typography
+                sx={{
+                  fontSize: 10.5,
+                  color: 'text.secondary',
+                  mt: 0.25,
+                  fontFamily: '"JetBrains Mono", ui-monospace, monospace',
+                }}
+              >
+                {entry.folio_number || `#${entry.id}`}
+                {entry.room_number ? ` / Room ${entry.room_number}` : ''}
+                {entry.expense_type ? ` / ${entry.expense_type}` : ''}
+                {receiptNumber ? ` / Receipt ${receiptNumber}` : ''}
+              </Typography>
+            </>
+          );
+        },
+      },
+      {
+        id: 'posting_date',
+        header: t('ledger.field.stayLedgerDate'),
+        accessorFn: (entry) => entry.posting_date || entry.created_at,
+        cell: ({ row }) => (
+          <Typography sx={{ color: 'text.secondary', fontSize: 11.5, whiteSpace: 'nowrap' }}>
+            {formatDateForDisplay(row.original.posting_date || row.original.created_at)}
+          </Typography>
+        ),
+      },
+      {
+        id: 'invoice_number',
+        header: t('ledger.field.invoiceNumber'),
+        accessorFn: (entry) => entry.invoice_number ?? '',
+        cell: ({ row }) => (
+          <Typography
+            sx={{
+              color: row.original.invoice_number ? 'text.primary' : 'text.disabled',
+              fontSize: 11.5,
+            }}
+          >
+            {row.original.invoice_number || t('ledger.notInvoiced')}
+          </Typography>
+        ),
+      },
+      {
+        id: 'status',
+        header: t('common:field.status'),
+        accessorFn: (entry) => getLedgerUiStatus(entry),
+        cell: ({ row }) => <LedgerStatusBadge status={getLedgerUiStatus(row.original)} />,
+      },
+      {
+        id: 'amount',
+        header: t('common:field.amount'),
+        accessorFn: (entry) => toMoneyNumber(entry.amount),
+        meta: { align: 'right' },
+        cell: ({ row }) => (
+          <Typography
+            sx={{
+              fontFamily: '"JetBrains Mono", ui-monospace, monospace',
+              fontVariantNumeric: 'tabular-nums',
+              fontWeight: 700,
+              fontSize: 12,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {formatCurrency(toMoneyNumber(row.original.amount))}
+          </Typography>
+        ),
+      },
+      {
+        id: 'paid',
+        header: t('ledger.col.paid'),
+        accessorFn: (entry) => toMoneyNumber(entry.paid_amount),
+        meta: { align: 'right' },
+        cell: ({ row }) => {
+          const paid = toMoneyNumber(row.original.paid_amount);
+          return (
+            <Typography
+              sx={{
+                fontFamily: '"JetBrains Mono", ui-monospace, monospace',
+                fontVariantNumeric: 'tabular-nums',
+                fontWeight: 700,
+                fontSize: 12,
+                whiteSpace: 'nowrap',
+                color: isPositiveMoney(paid) ? 'success.main' : 'text.secondary',
+              }}
+            >
+              {formatCurrency(paid)}
+            </Typography>
+          );
+        },
+      },
+      {
+        id: 'balance',
+        header: t('ledger.col.balance'),
+        accessorFn: (entry) => toMoneyNumber(entry.balance_due),
+        meta: { align: 'right' },
+        cell: ({ row }) => {
+          const balance = toMoneyNumber(row.original.balance_due);
+          return (
+            <Typography
+              sx={{
+                fontFamily: '"JetBrains Mono", ui-monospace, monospace',
+                fontVariantNumeric: 'tabular-nums',
+                fontWeight: 700,
+                fontSize: 12,
+                whiteSpace: 'nowrap',
+                color: isPositiveMoney(balance) ? 'error.main' : 'success.main',
+              }}
+            >
+              {formatCurrency(balance)}
+            </Typography>
+          );
+        },
+      },
+      {
+        id: 'actions',
+        header: '',
+        enableSorting: false,
+        meta: { stopRowClick: true },
+        cell: ({ row }) => {
+          const entry = row.original;
+          return (
+            <Box
+              className="ledger-row-actions"
+              sx={{
+                display: 'inline-flex',
+                gap: 0.25,
+                opacity: { xs: 1, md: 0 },
+                transition: 'opacity 120ms',
+                '& .MuiIconButton-root': { p: 0.375 },
+              }}
+            >
+              {canRecordPayment(entry) && (
+                <Tooltip title={t('ledger.payment.record')} arrow>
+                  <IconButton
+                    size="small"
+                    color="success"
+                    aria-label={t('ledger.payment.record')}
+                    onClick={() => onRecordPayment(entry)}
+                  >
+                    <PaymentIcon sx={{ fontSize: 16 }} />
+                  </IconButton>
+                </Tooltip>
+              )}
+              {canViewInvoice(entry) && (
+                <Tooltip title={t('ledger.entries.viewInvoice')} arrow>
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label={t('ledger.entries.viewInvoice')}
+                      onClick={() => onViewInvoice(entry)}
+                      disabled={loadingInvoice}
+                    >
+                      <OpenInNewIcon sx={{ fontSize: 16 }} />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              )}
+              <Tooltip title={t('ledger.entries.editEntry')} arrow>
+                <IconButton
+                  size="small"
+                  aria-label={t('ledger.entries.editEntry')}
+                  onClick={() => onEdit(entry)}
+                >
+                  <EditIcon sx={{ fontSize: 16 }} />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title={t('ledger.entries.printReceipt')} arrow>
+                <IconButton
+                  size="small"
+                  aria-label={t('ledger.entries.printReceipt')}
+                  onClick={() => onPrintReceipt(entry)}
+                >
+                  <PrintIcon sx={{ fontSize: 16 }} />
+                </IconButton>
+              </Tooltip>
+              {canVoid(entry) && (
+                <Tooltip title={t('ledger.entries.voidEntry')} arrow>
+                  <IconButton
+                    size="small"
+                    aria-label={t('ledger.entries.voidEntry')}
+                    color="error"
+                    onClick={() => onVoid(entry)}
+                  >
+                    <VoidIcon sx={{ fontSize: 16 }} />
+                  </IconButton>
+                </Tooltip>
+              )}
+            </Box>
+          );
+        },
+      },
+    ],
+    [formatCurrency, loadingInvoice, onEdit, onPrintReceipt, onRecordPayment, onViewInvoice, onVoid, payments, t],
+  );
 
   // Phone card footer: Record Payment keeps a dedicated button; the other
   // four row actions collapse into the shared ActionsMenu (BottomSheet on
@@ -341,225 +546,60 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
               : t('ledger.entries.emptyNoMatch')}
           </Typography>
         </Box>
-      ) : isPhone ? (
+      ) : (
         <Box>
-          {entries.map((entry) => {
-            const balance = toMoneyNumber(entry.balance_due);
-            const paid = toMoneyNumber(entry.paid_amount);
-            const voided = isLedgerVoided(entry);
-            const uiStatus = getLedgerUiStatus(entry);
-            return (
-              <Box key={entry.id} sx={{ opacity: voided ? 0.6 : 1, borderBottom: '1px solid', borderColor: 'divider' }}>
-                <MobileCardRow
-                  title={entry.description}
-                  subtitle={`${entry.folio_number || `#${entry.id}`}${entry.room_number ? ` · ${t('ledger.roomWithNumber', { number: entry.room_number })}` : ''} · ${formatDateForDisplay(entry.posting_date || entry.created_at)}`}
-                  wrapSubtitle
-                  meta={`${entry.invoice_number || t('ledger.notInvoiced')} · ${isPositiveMoney(balance) ? t('ledger.metaDue', { amount: formatCurrency(balance) }) : t('ledger.metaPaid', { amount: formatCurrency(paid) })}`}
-                  wrapMeta
-                  status={<LedgerStatusBadge status={uiStatus} />}
-                  footer={entryCardFooter(entry, loadingInvoice)}
-                />
-              </Box>
-            );
-          })}
+          <DataTable
+            data={entries}
+            columns={columns}
+            getRowId={(entry) => String(entry.id)}
+            tableProps={{
+              size: 'small',
+              stickyHeader: true,
+              sx: {
+                minWidth: 620,
+                '& .MuiTableCell-root': { px: 0.75 },
+                '& thead .MuiTableCell-root': {
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: 'text.secondary',
+                  letterSpacing: 0.5,
+                  textTransform: 'uppercase',
+                  bgcolor: 'action.hover',
+                  py: 1,
+                },
+              },
+            }}
+            containerProps={{ component: Box, sx: { overflowX: 'auto', borderRadius: 0 } }}
+            getRowProps={(entry) => ({
+              hover: true,
+              sx: {
+                '&:hover .ledger-row-actions, &:focus-within .ledger-row-actions': { opacity: 1 },
+                opacity: isLedgerVoided(entry) ? 0.6 : 1,
+              },
+            })}
+            mobileCardFlush
+            renderMobileCard={(entry) => {
+              const balance = toMoneyNumber(entry.balance_due);
+              const paid = toMoneyNumber(entry.paid_amount);
+              const voided = isLedgerVoided(entry);
+              const uiStatus = getLedgerUiStatus(entry);
+              return (
+                <Box sx={{ opacity: voided ? 0.6 : 1 }}>
+                  <MobileCardRow
+                    title={entry.description}
+                    subtitle={`${entry.folio_number || `#${entry.id}`}${entry.room_number ? ` · ${t('ledger.roomWithNumber', { number: entry.room_number })}` : ''} · ${formatDateForDisplay(entry.posting_date || entry.created_at)}`}
+                    wrapSubtitle
+                    meta={`${entry.invoice_number || t('ledger.notInvoiced')} · ${isPositiveMoney(balance) ? t('ledger.metaDue', { amount: formatCurrency(balance) }) : t('ledger.metaPaid', { amount: formatCurrency(paid) })}`}
+                    wrapMeta
+                    status={<LedgerStatusBadge status={uiStatus} />}
+                    footer={entryCardFooter(entry, loadingInvoice)}
+                  />
+                </Box>
+              );
+            }}
+          />
           {paginationEl}
         </Box>
-      ) : (
-        <TableContainer sx={{ overflowX: 'auto' }}>
-          <Table
-            size="small"
-            stickyHeader
-            sx={{
-              minWidth: 620,
-              '& .MuiTableCell-root': { px: 0.75 },
-            }}
-          >
-            <TableHead>
-              <TableRow
-                sx={{
-                  '& .MuiTableCell-root': {
-                    fontSize: 10,
-                    fontWeight: 700,
-                    color: 'text.secondary',
-                    letterSpacing: 0.5,
-                    textTransform: 'uppercase',
-                    bgcolor: 'action.hover',
-                    py: 1,
-                  },
-                }}
-              >
-                <TableCell sx={{ pl: 1.5, width: '21%' }}>{t('common:field.description')}</TableCell>
-                <TableCell>{t('ledger.field.stayLedgerDate')}</TableCell>
-                <TableCell>{t('ledger.field.invoiceNumber')}</TableCell>
-                <TableCell sx={{ whiteSpace: 'nowrap' }}>{t('common:field.status')}</TableCell>
-                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{t('common:field.amount')}</TableCell>
-                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{t('ledger.col.paid')}</TableCell>
-                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{t('ledger.col.balance')}</TableCell>
-                <TableCell sx={{ width: 92, pr: 1 }} />
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {entries.map((entry) => {
-                const amount = toMoneyNumber(entry.amount);
-                const paid = toMoneyNumber(entry.paid_amount);
-                const balance = toMoneyNumber(entry.balance_due);
-                const voided = isLedgerVoided(entry);
-                const uiStatus = getLedgerUiStatus(entry);
-                const receiptNumber = (payments[entry.id] || [])
-                  .map(payment => payment.receipt_number)
-                  .filter(Boolean)[0];
-                return (
-                  <TableRow
-                    key={entry.id}
-                    hover
-                    sx={{
-                      '&:hover .ledger-row-actions, &:focus-within .ledger-row-actions': { opacity: 1 },
-                      opacity: voided ? 0.6 : 1,
-                    }}
-                  >
-                    <TableCell sx={{ pl: 1.5, py: 1 }}>
-                      <Typography
-                        sx={{ fontWeight: 600, fontSize: 12.5, lineHeight: 1.3 }}
-                      >
-                        {entry.description}
-                      </Typography>
-                      <Typography
-                        sx={{
-                          fontSize: 10.5,
-                          color: 'text.secondary',
-                          mt: 0.25,
-                          fontFamily: '"JetBrains Mono", ui-monospace, monospace',
-                        }}
-                      >
-                        {entry.folio_number || `#${entry.id}`}
-                        {entry.room_number ? ` / Room ${entry.room_number}` : ''}
-                        {entry.expense_type ? ` / ${entry.expense_type}` : ''}
-                        {receiptNumber ? ` / Receipt ${receiptNumber}` : ''}
-                      </Typography>
-                    </TableCell>
-                    <TableCell sx={{ color: 'text.secondary', fontSize: 11.5, whiteSpace: 'nowrap' }}>
-                      {formatDateForDisplay(entry.posting_date || entry.created_at)}
-                    </TableCell>
-                    <TableCell sx={{ color: entry.invoice_number ? 'text.primary' : 'text.disabled', fontSize: 11.5 }}>
-                      {entry.invoice_number || t('ledger.notInvoiced')}
-                    </TableCell>
-                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                      <LedgerStatusBadge status={uiStatus} />
-                    </TableCell>
-                    <TableCell
-                      align="right"
-                      sx={{
-                        fontFamily: '"JetBrains Mono", ui-monospace, monospace',
-                        fontVariantNumeric: 'tabular-nums',
-                        fontWeight: 700,
-                        fontSize: 12,
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {formatCurrency(amount)}
-                    </TableCell>
-                    <TableCell
-                      align="right"
-                      sx={{
-                        fontFamily: '"JetBrains Mono", ui-monospace, monospace',
-                        fontVariantNumeric: 'tabular-nums',
-                        fontWeight: 700,
-                        fontSize: 12,
-                        whiteSpace: 'nowrap',
-                        color: isPositiveMoney(paid) ? 'success.main' : 'text.secondary',
-                      }}
-                    >
-                      {formatCurrency(paid)}
-                    </TableCell>
-                    <TableCell
-                      align="right"
-                      sx={{
-                        fontFamily: '"JetBrains Mono", ui-monospace, monospace',
-                        fontVariantNumeric: 'tabular-nums',
-                        fontWeight: 700,
-                        fontSize: 12,
-                        whiteSpace: 'nowrap',
-                        color: isPositiveMoney(balance) ? 'error.main' : 'success.main',
-                      }}
-                    >
-                      {formatCurrency(balance)}
-                    </TableCell>
-                    <TableCell sx={{ pr: 1, whiteSpace: 'nowrap' }}>
-                      <Box
-                        className="ledger-row-actions"
-                        sx={{
-                          display: 'inline-flex',
-                          gap: 0.25,
-                          opacity: { xs: 1, md: 0 },
-                          transition: 'opacity 120ms',
-                          '& .MuiIconButton-root': { p: 0.375 },
-                        }}
-                      >
-                        {canRecordPayment(entry) && (
-                          <Tooltip title={t('ledger.payment.record')} arrow>
-                            <IconButton
-                              size="small"
-                              color="success"
-                              aria-label={t('ledger.payment.record')}
-                              onClick={() => onRecordPayment(entry)}
-                            >
-                              <PaymentIcon sx={{ fontSize: 16 }} />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                        {canViewInvoice(entry) && (
-                          <Tooltip title={t('ledger.entries.viewInvoice')} arrow>
-                            <span>
-                              <IconButton
-                                size="small"
-                                aria-label={t('ledger.entries.viewInvoice')}
-                                onClick={() => onViewInvoice(entry)}
-                                disabled={loadingInvoice}
-                              >
-                                <OpenInNewIcon sx={{ fontSize: 16 }} />
-                              </IconButton>
-                            </span>
-                          </Tooltip>
-                        )}
-                        <Tooltip title={t('ledger.entries.editEntry')} arrow>
-                          <IconButton
-                            size="small"
-                            aria-label={t('ledger.entries.editEntry')}
-                            onClick={() => onEdit(entry)}
-                          >
-                            <EditIcon sx={{ fontSize: 16 }} />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title={t('ledger.entries.printReceipt')} arrow>
-                          <IconButton
-                            size="small"
-                            aria-label={t('ledger.entries.printReceipt')}
-                            onClick={() => onPrintReceipt(entry)}
-                          >
-                            <PrintIcon sx={{ fontSize: 16 }} />
-                          </IconButton>
-                        </Tooltip>
-                        {canVoid(entry) && (
-                          <Tooltip title={t('ledger.entries.voidEntry')} arrow>
-                            <IconButton
-                              size="small"
-                              aria-label={t('ledger.entries.voidEntry')}
-                              color="error"
-                              onClick={() => onVoid(entry)}
-                            >
-                              <VoidIcon sx={{ fontSize: 16 }} />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                      </Box>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-          {paginationEl}
-        </TableContainer>
       )}
     </>
   );

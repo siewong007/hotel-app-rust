@@ -85,6 +85,13 @@ pub async fn record(
     // notification center. `staff_notifications` ships in the same baseline as
     // `job_runs`, so the table_present gate above covers it too.
     if let Some(error) = error {
+        crate::core::alerting::emit_alert(
+            crate::core::alerting::AlertSeverity::Critical,
+            "job_failure",
+            &format!("Background job failed: {job_name}"),
+            &error,
+            &format!("job_failure:{job_name}"),
+        );
         match sqlx::query(
             "INSERT INTO staff_notifications
                 (audience_permission, kind, subject, title, body)

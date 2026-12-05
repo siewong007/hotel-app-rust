@@ -124,6 +124,19 @@
     "totpIssuerHint": "显示在 TOTP 验证器应用中的名称。留空则使用酒店名称。",
     "passkeyDisplayName": "通行密钥显示名称",
     "passkeyDisplayNameHint": "通行密钥注册时显示的名称。留空则使用酒店名称。",
+    "retention": {
+      "title": "PDPA 数据保留与清理",
+      "subtitle": "配置每日由后台任务执行的自动数据保留周期。设为 0 可禁用对应规则。",
+      "ekycDays": "eKYC 保留天数",
+      "ekycDaysHint": "0 = 禁用；启用时至少保留 30 天。",
+      "inactiveGuestDays": "非活跃宾客匿名化天数",
+      "inactiveGuestDaysHint": "0 = 禁用；启用时至少保留 90 天。",
+      "auditLogMonths": "审计日志分区保留月数",
+      "auditLogMonthsHint": "0 = 禁用；启用时至少保留 12 个月。",
+      "previewButton": "预览符合条件的记录（空运行）",
+      "previewError": "无法加载数据保留预览。",
+      "previewSummary": "空运行结果：当前共有 {{ekyc}} 条 eKYC 核验、{{guests}} 条非活跃宾客档案及 {{partitions}} 个审计日志分区符合条件。"
+    },
     "themeMode": "主题模式",
     "themeModeHint": "选择此设备上的界面外观。此偏好保存在本机并立即生效。",
     "theme": {
@@ -688,7 +701,8 @@
       "email_campaigns": "邮件活动",
       "birthday_vouchers": "生日券",
       "pre_arrival_reminders": "到店前提醒",
-      "session_retention": "会话清理"
+      "session_retention": "会话清理",
+      "pdpa_data_retention": "PDPA 数据保留"
     },
     "col": {
       "job": "任务",
@@ -724,7 +738,15 @@
     "jobsNotInstalledEnd": " 表将随其迁移补丁一同到来。任务循环仍在运行，只是未被记录。",
     "noJobRuns": "暂无任务运行记录。",
     "webVersion": "前端版本",
-    "backendVersion": "后端版本"
+    "backendVersion": "后端版本",
+    "alertWebhook": "运维告警 Webhook",
+    "alertWebhookConfigured": "已配置",
+    "alertWebhookNotConfigured": "未配置",
+    "alertWebhookHint": "将关键运维故障（后台任务失败、PayPal Webhook 冲突、邮件永久投递失败）发送至已配置的 Webhook URL。",
+    "sendTestAlert": "发送测试告警",
+    "sendingTestAlert": "正在发送…",
+    "testAlertSuccess": "测试运维告警发送成功。",
+    "testAlertError": "发送测试运维告警失败。"
   },
   "complimentary": {
     "title": "免费房管理",
@@ -1090,7 +1112,8 @@
         "email_campaigns": "邮件营销",
         "birthday_vouchers": "生日代金券",
         "pre_arrival_reminders": "到店前提醒",
-        "session_retention": "会话清理"
+        "session_retention": "会话清理",
+        "pdpa_data_retention": "PDPA 数据保留"
       }
     },
     "health": {

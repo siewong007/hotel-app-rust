@@ -10,6 +10,7 @@ use tonic::{Request, Response, Status};
 
 use crate::core::db::DbPool;
 use crate::core::middleware::{check_any_permission, check_permission};
+use crate::modules::guest_booking::availability::{AvailabilityEvent, AvailabilityHub};
 use crate::modules::housekeeping::{models as hm, service as hk_service};
 use crate::modules::maintenance::{models as mm, service as mt_service};
 use crate::modules::realtime::hub::DataChangeHub;
@@ -239,6 +240,7 @@ pub struct HousekeepingGrpc {
     pool: DbPool,
     idem: std::sync::Arc<IdempotencyCache>,
     data_change_hub: Option<DataChangeHub>,
+    availability_hub: Option<AvailabilityHub>,
 }
 
 impl HousekeepingGrpc {
@@ -247,6 +249,7 @@ impl HousekeepingGrpc {
             pool,
             idem: std::sync::Arc::new(IdempotencyCache::default()),
             data_change_hub: None,
+            availability_hub: None,
         }
     }
 
@@ -255,12 +258,29 @@ impl HousekeepingGrpc {
             pool,
             idem: std::sync::Arc::new(IdempotencyCache::default()),
             data_change_hub: Some(data_change_hub),
+            availability_hub: None,
+        }
+    }
+
+    pub fn with_hubs(
+        pool: DbPool,
+        data_change_hub: DataChangeHub,
+        availability_hub: AvailabilityHub,
+    ) -> Self {
+        Self {
+            pool,
+            idem: std::sync::Arc::new(IdempotencyCache::default()),
+            data_change_hub: Some(data_change_hub),
+            availability_hub: Some(availability_hub),
         }
     }
 
     fn publish_change(&self) {
         if let Some(ref hub) = self.data_change_hub {
             hub.publish_data_changed("housekeeping");
+        }
+        if let Some(ref hub) = self.availability_hub {
+            hub.publish(AvailabilityEvent::room_inventory_changed());
         }
     }
 }

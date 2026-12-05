@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -88,7 +90,7 @@ import com.hotelapp.staff.data.dto.BookingTimelineEntryDto
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BookingDetailScreen(
     session: StaffSession,
@@ -96,6 +98,7 @@ fun BookingDetailScreen(
     serverConfigStore: ServerConfigStore,
     onBack: (() -> Unit)?,
     onOpenGuest: (Long) -> Unit,
+    onOpenBookingDetail: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = HotelTheme.colors
@@ -121,6 +124,9 @@ fun BookingDetailScreen(
     var showRecordPaymentSheet by remember { mutableStateOf(false) }
     var showReasonDialog by remember { mutableStateOf<String?>(null) }
     var depositDialogMode by remember { mutableStateOf<String?>(null) }
+    var showGroupCheckInConfirm by remember { mutableStateOf(false) }
+    var showGroupCheckOutConfirm by remember { mutableStateOf(false) }
+    var showGroupCancelDialog by remember { mutableStateOf(false) }
 
     fun copyAndNotify(label: String, value: String) {
         if (copyToClipboard(context, label, value)) {
@@ -441,6 +447,129 @@ fun BookingDetailScreen(
                                             label = StatusFormatter.humanize(ekyc.status),
                                             tone = StatusFormatter.ekycTone(ekyc.status, colors),
                                         )
+                                    }
+                                }
+                            }
+                        }
+
+                        state.groupDetail?.let { groupDetail ->
+                            item {
+                                val members = groupDetail.rooms
+                                val canGroupCheckIn = canUpdate && members.any {
+                                    it.status.lowercase() in setOf("confirmed", "partial_complimentary", "fully_complimentary")
+                                }
+                                val canGroupCheckOut = canUpdate && members.any {
+                                    it.status.lowercase() == "checked_in"
+                                }
+                                val canGroupCancel = canUpdate && members.any {
+                                    it.status.lowercase() !in setOf("cancelled", "voided", "checked_out")
+                                }
+                                HotelCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Group Booking · ${groupDetail.group.groupNumber}",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = colors.textPrimary,
+                                        )
+                                        StatusPill(
+                                            label = StatusFormatter.humanize(groupDetail.group.paymentStatus),
+                                            tone = StatusFormatter.paymentTone(groupDetail.group.paymentStatus, colors),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    KeyValueRow("Rooms", "${groupDetail.group.roomCount}")
+                                    KeyValueRow(
+                                        "Group Total",
+                                        MoneyFormatter.format(groupDetail.group.totalAmount, currency),
+                                    )
+                                    if (members.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        HorizontalDivider(color = colors.borderSubtle, thickness = 1.dp)
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            members.forEach { member ->
+                                                val isCurrent = member.bookingId == b.id
+                                                val canNavigate = !isCurrent && onOpenBookingDetail != null
+                                                val rowShape = RoundedCornerShape(10.dp)
+                                                val roomLabel = member.roomNumber ?: "#${member.roomId}"
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(rowShape)
+                                                        .background(if (isCurrent) colors.primarySubtle.copy(alpha = 0.45f) else colors.surfaceRaised)
+                                                        .border(1.dp, if (isCurrent) colors.primarySubtleBorder else colors.borderSubtle, rowShape)
+                                                        .then(if (canNavigate) Modifier.clickable { onOpenBookingDetail(member.bookingId) } else Modifier)
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = if (isCurrent) "Room $roomLabel (Current)" else "Room $roomLabel",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = colors.textPrimary,
+                                                        )
+                                                        Text(
+                                                            text = member.bookingNumber,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = colors.textSecondary,
+                                                        )
+                                                    }
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        StatusPill(
+                                                            label = StatusFormatter.humanize(member.status),
+                                                            tone = StatusFormatter.bookingTone(member.status, colors),
+                                                        )
+                                                        if (canNavigate) {
+                                                            Icon(
+                                                                imageVector = Icons.Outlined.ChevronRight,
+                                                                contentDescription = "Open room booking",
+                                                                tint = colors.textSecondary,
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (canGroupCheckIn || canGroupCheckOut || canGroupCancel) {
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            if (canGroupCheckIn) {
+                                                HotelPrimaryButton(
+                                                    text = "Check In All",
+                                                    enabled = !state.isSubmittingAction,
+                                                    onClick = { showGroupCheckInConfirm = true },
+                                                )
+                                            }
+                                            if (canGroupCheckOut) {
+                                                HotelPrimaryButton(
+                                                    text = "Check Out All",
+                                                    enabled = !state.isSubmittingAction,
+                                                    onClick = { showGroupCheckOutConfirm = true },
+                                                )
+                                            }
+                                            if (canGroupCancel) {
+                                                HotelOutlinedButton(
+                                                    text = "Cancel All",
+                                                    isDestructive = true,
+                                                    enabled = !state.isSubmittingAction,
+                                                    onClick = { showGroupCancelDialog = true },
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -879,6 +1008,53 @@ fun BookingDetailScreen(
                             viewModel.reportInvoiceError(err.message ?: "Unable to share invoice PDF.")
                         }
                 }
+            },
+        )
+    }
+
+    if (showGroupCheckInConfirm && state.groupDetail != null) {
+        val groupNo = state.groupDetail!!.group.groupNumber
+        ConfirmActionDialog(
+            title = "Check In Group",
+            message = "Check in all eligible rooms in group $groupNo?",
+            confirmLabel = if (state.isSubmittingAction) "Checking In..." else "Check In All",
+            onConfirm = {
+                viewModel.groupCheckIn { showGroupCheckInConfirm = false }
+            },
+            onDismiss = {
+                if (!state.isSubmittingAction) showGroupCheckInConfirm = false
+            },
+        )
+    }
+
+    if (showGroupCheckOutConfirm && state.groupDetail != null) {
+        val groupNo = state.groupDetail!!.group.groupNumber
+        ConfirmActionDialog(
+            title = "Check Out Group",
+            message = "Check out all checked-in rooms in group $groupNo?",
+            confirmLabel = if (state.isSubmittingAction) "Checking Out..." else "Check Out All",
+            onConfirm = {
+                viewModel.groupCheckOut { showGroupCheckOutConfirm = false }
+            },
+            onDismiss = {
+                if (!state.isSubmittingAction) showGroupCheckOutConfirm = false
+            },
+        )
+    }
+
+    if (showGroupCancelDialog && state.groupDetail != null) {
+        BookingReasonDialog(
+            title = "Cancel Group ${state.groupDetail!!.group.groupNumber}",
+            requireReason = false,
+            confirmLabel = "Cancel All",
+            isSubmitting = state.isSubmittingAction,
+            errorMessage = state.actionError,
+            onConfirm = { reason ->
+                viewModel.groupCancel(reason) { showGroupCancelDialog = false }
+            },
+            onDismiss = {
+                viewModel.clearFeedback()
+                showGroupCancelDialog = false
             },
         )
     }

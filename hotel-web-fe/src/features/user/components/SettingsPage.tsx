@@ -18,6 +18,7 @@ import SupportWorkflowCard, {
   type SupportPriority,
 } from "./settings/SupportWorkflowCard";
 import SecurityCard from "./settings/SecurityCard";
+import DataRetentionCard from "./settings/DataRetentionCard";
 import AppearanceCard from "./settings/AppearanceCard";
 import { useAuth } from "../../../auth/AuthContext";
 import { useThemeMode } from "../../../router/ThemeModeContext";
@@ -108,6 +109,9 @@ const SECTION_KEYS = {
     "max_login_attempts",
     "totp_issuer_name",
     "passkey_relying_party_name",
+    "retention_ekyc_days",
+    "retention_inactive_guest_days",
+    "retention_audit_log_months",
   ],
   system: ["rate_codes", "market_codes", "payment_methods"],
 } as const;
@@ -203,6 +207,9 @@ const SettingsPage: React.FC = () => {
   // Both default to empty, which the backend reads as "use the hotel name".
   const [totpIssuerName, setTotpIssuerName] = useState("");
   const [passkeyRelyingPartyName, setPasskeyRelyingPartyName] = useState("");
+  const [retentionEkycDays, setRetentionEkycDays] = useState(0);
+  const [retentionInactiveGuestDays, setRetentionInactiveGuestDays] = useState(0);
+  const [retentionAuditLogMonths, setRetentionAuditLogMonths] = useState(0);
 
   // Guest support workflow settings
   const [supportEnabled, setSupportEnabled] = useState(true);
@@ -296,6 +303,9 @@ const SettingsPage: React.FC = () => {
     setMaxLoginAttempts(settings.max_login_attempts);
     setTotpIssuerName(settings.totp_issuer_name);
     setPasskeyRelyingPartyName(settings.passkey_relying_party_name);
+    setRetentionEkycDays(settings.retention_ekyc_days);
+    setRetentionInactiveGuestDays(settings.retention_inactive_guest_days);
+    setRetentionAuditLogMonths(settings.retention_audit_log_months);
     setSupportEnabled(settings.support_enabled);
     setGuestBookingCancellationEnabled(
       settings.guest_booking_cancellation_enabled,
@@ -404,6 +414,9 @@ const SettingsPage: React.FC = () => {
         max_login_attempts: maxLoginAttempts,
         totp_issuer_name: totpIssuerName,
         passkey_relying_party_name: passkeyRelyingPartyName,
+        retention_ekyc_days: retentionEkycDays,
+        retention_inactive_guest_days: retentionInactiveGuestDays,
+        retention_audit_log_months: retentionAuditLogMonths,
         support_enabled: supportEnabled,
         guest_booking_cancellation_enabled: guestBookingCancellationEnabled,
         support_categories: supportCategories,
@@ -431,6 +444,7 @@ const SettingsPage: React.FC = () => {
     reportFontFamily, reportHeadingFontSize, reportSectionHeadingFontSize,
     reportTableFontSize, reportCaptionFontSize, reportChipFontSize,
     maxLoginAttempts, totpIssuerName, passkeyRelyingPartyName,
+    retentionEkycDays, retentionInactiveGuestDays, retentionAuditLogMonths,
     supportEnabled, guestBookingCancellationEnabled, supportCategories,
     supportFirstResponseMinutes, supportResolutionMinutes,
     supportReopenWindowDays, rateCodes, marketCodes,
@@ -697,6 +711,15 @@ const SettingsPage: React.FC = () => {
             passkeyRelyingPartyName={passkeyRelyingPartyName}
             onPasskeyRelyingPartyNameChange={setPasskeyRelyingPartyName}
             hotelName={hotelName}
+          />
+          <DataRetentionCard
+            isAdmin={isAdmin}
+            ekycRetentionDays={retentionEkycDays}
+            onEkycRetentionDaysChange={setRetentionEkycDays}
+            inactiveGuestRetentionDays={retentionInactiveGuestDays}
+            onInactiveGuestRetentionDaysChange={setRetentionInactiveGuestDays}
+            auditLogRetentionMonths={retentionAuditLogMonths}
+            onAuditLogRetentionMonthsChange={setRetentionAuditLogMonths}
           />
         </>
       )}

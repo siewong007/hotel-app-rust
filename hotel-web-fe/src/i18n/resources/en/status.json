@@ -149,6 +149,7 @@
     "escalated": "Escalated",
     "expired": "Expired",
     "void": "Void",
+    "erased": "Erased",
     "on_hold": "On hold",
     "pending": "Pending",
     "under_review": "Under review",

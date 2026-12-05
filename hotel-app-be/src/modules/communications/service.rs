@@ -17,12 +17,14 @@ use serde_json::json;
 use super::models::{
     AudienceCount, CampaignInput, CampaignListQuery, CampaignListResponse, ConsentStatusResponse,
     DeliveryFeedItem, DeliveryFeedResponse, DeliveryListResponse, DeliverySummary, EmailCampaign,
-    EmailTemplate, PreferenceUpdateInput, PreferencesResponse, PreviewResponse,
-    ScheduleCampaignInput, SuppressionInput, SuppressionListResponse, TestSendInput,
-    TopicPreference, UnsubscribeApplyInput, mask_email,
+    EmailTemplate, ListTemplatesQuery, PreferenceUpdateInput, PreferencesResponse, PreviewResponse,
+    ScheduleCampaignInput, SuppressionInput, SuppressionListResponse, TemplatePreviewInput,
+    TemplatePreviewResponse, TestSendInput, TopicPreference, TransactionalTemplateCatalogEntry,
+    UnsubscribeApplyInput, mask_email,
 };
 use super::repository::{CommunicationsRepository as Repo, ConsentEventValues};
 use super::tokens;
+use super::transactional_templates;
 use super::transport::{OutgoingEmail, SmtpConfig, Transport};
 use super::validation;
 use crate::core::db::DbPool;
@@ -466,8 +468,33 @@ pub async fn list_delivery_feed(
 // Templates
 // ----------------------------------------------------------------------
 
-pub async fn list_templates(pool: &DbPool) -> Result<Vec<EmailTemplate>, ApiError> {
-    Repo::list_templates(pool).await
+pub async fn list_templates(
+    pool: &DbPool,
+    query: ListTemplatesQuery,
+) -> Result<Vec<EmailTemplate>, ApiError> {
+    let category = match query
+        .category
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        Some(raw) => Some(validation::validate_template_category(Some(raw))?),
+        None => None,
+    };
+    let locale = match query
+        .locale
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        Some(raw) => Some(
+            transactional_templates::validate_supported_locale(Some(raw))?
+                .as_str()
+                .to_string(),
+        ),
+        None => None,
+    };
+    Repo::list_templates(pool, category.as_deref(), locale.as_deref()).await
 }
 
 pub async fn create_template(
@@ -478,13 +505,14 @@ pub async fn create_template(
     user_agent: Option<String>,
 ) -> Result<EmailTemplate, ApiError> {
     let draft = validation::validate_template_input(input)?;
-    if Repo::get_template_by_code(pool, &draft.code)
+    if Repo::get_template_by_code_and_locale(pool, &draft.code, &draft.locale)
         .await?
         .is_some()
     {
-        return Err(ApiError::Conflict(
-            "Template code already exists".to_string(),
-        ));
+        return Err(ApiError::Conflict(format!(
+            "Template '{}' already exists for locale '{}'",
+            draft.code, draft.locale
+        )));
     }
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     let id = Repo::insert_template_tx(&mut tx, &draft).await?;
@@ -495,7 +523,11 @@ pub async fn create_template(
             action: "email_template.created",
             resource_type: "email_template",
             resource_id: Some(id),
-            details: Some(json!({ "code": draft.code })),
+            details: Some(json!({
+                "code": draft.code,
+                "locale": draft.locale,
+                "category": draft.category,
+            })),
             ip_address,
             user_agent,
         },
@@ -516,12 +548,14 @@ pub async fn update_template(
     user_agent: Option<String>,
 ) -> Result<EmailTemplate, ApiError> {
     let draft = validation::validate_template_input(input)?;
-    if let Some(existing) = Repo::get_template_by_code(pool, &draft.code).await?
+    if let Some(existing) =
+        Repo::get_template_by_code_and_locale(pool, &draft.code, &draft.locale).await?
         && existing.id != id
     {
-        return Err(ApiError::Conflict(
-            "Template code already exists".to_string(),
-        ));
+        return Err(ApiError::Conflict(format!(
+            "Template '{}' already exists for locale '{}'",
+            draft.code, draft.locale
+        )));
     }
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     let updated = Repo::update_template_tx(&mut tx, id, &draft).await?;
@@ -535,7 +569,11 @@ pub async fn update_template(
             action: "email_template.updated",
             resource_type: "email_template",
             resource_id: Some(id),
-            details: Some(json!({ "code": draft.code })),
+            details: Some(json!({
+                "code": draft.code,
+                "locale": draft.locale,
+                "category": draft.category,
+            })),
             ip_address,
             user_agent,
         },
@@ -567,6 +605,128 @@ pub async fn deactivate_template(
             resource_type: "email_template",
             resource_id: Some(id),
             details: None,
+            ip_address,
+            user_agent,
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(ApiError::from)?;
+    Ok(())
+}
+
+pub fn list_transactional_catalog(
+    locale: Option<&str>,
+) -> Result<Vec<TransactionalTemplateCatalogEntry>, ApiError> {
+    let locale = transactional_templates::validate_supported_locale(locale)?;
+    Ok(transactional_templates::catalog_for_locale(locale))
+}
+
+pub fn preview_template(input: TemplatePreviewInput) -> Result<TemplatePreviewResponse, ApiError> {
+    let code = input.code.trim().to_ascii_lowercase();
+    let category = validation::validate_template_category(input.category.as_deref())?;
+    let locale = transactional_templates::validate_supported_locale(input.locale.as_deref())?;
+    transactional_templates::preview_template_draft(
+        &code,
+        &category,
+        locale,
+        &input.subject,
+        &input.body_html,
+        input.body_text.as_deref(),
+        input.variables.as_deref(),
+    )
+}
+
+pub async fn test_send_transactional_template(
+    pool: &DbPool,
+    actor_id: i64,
+    code: &str,
+    locale_raw: &str,
+    input: TestSendInput,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+) -> Result<(), ApiError> {
+    let code = code.trim().to_ascii_lowercase();
+    let locale = transactional_templates::validate_supported_locale(Some(locale_raw))?;
+    let recipient = validation::validate_email(&input.recipient_email)?;
+    if Repo::is_email_suppressed(pool, &recipient).await? {
+        return Err(ApiError::Conflict(
+            "Recipient email is on the suppression list".to_string(),
+        ));
+    }
+    let transport = Transport::from_env()?.ok_or_else(|| {
+        ApiError::Conflict(
+            "Email transport is not configured; set SMTP_* environment variables".to_string(),
+        )
+    })?;
+    let (subject, body_html, body_text) =
+        transactional_templates::render_transactional_for_test_send(pool, &code, locale).await?;
+    transport
+        .send(&OutgoingEmail {
+            to: recipient,
+            subject: format!("[TEST] {subject}"),
+            body_html,
+            body_text: Some(body_text),
+            attachments: Vec::new(),
+        })
+        .await
+        .map_err(|e| ApiError::Internal(format!("Test send failed: {e}")))?;
+
+    let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    AuditLog::log_event_tx(
+        &mut tx,
+        AuditEvent {
+            user_id: Some(actor_id),
+            action: "email_template.test_sent",
+            resource_type: "email_template",
+            resource_id: None,
+            details: Some(json!({
+                "code": code,
+                "locale": locale.as_str(),
+            })),
+            ip_address,
+            user_agent,
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(ApiError::from)?;
+    Ok(())
+}
+
+pub async fn reset_transactional_override(
+    pool: &DbPool,
+    actor_id: i64,
+    code: &str,
+    locale_raw: &str,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+) -> Result<(), ApiError> {
+    let code = code.trim().to_ascii_lowercase();
+    if transactional_templates::find_spec(&code).is_none() {
+        return Err(ApiError::NotFound(format!(
+            "Unknown transactional template code '{code}'"
+        )));
+    }
+    let locale = transactional_templates::validate_supported_locale(Some(locale_raw))?;
+    let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    let deleted_id = Repo::delete_transactional_override_tx(&mut tx, &code, locale.as_str())
+        .await?
+        .ok_or_else(|| {
+            ApiError::NotFound(format!(
+                "No custom override exists for '{code}' ({})",
+                locale.as_str()
+            ))
+        })?;
+    AuditLog::log_event_tx(
+        &mut tx,
+        AuditEvent {
+            user_id: Some(actor_id),
+            action: "email_template.override_reset",
+            resource_type: "email_template",
+            resource_id: Some(deleted_id),
+            details: Some(json!({
+                "code": code,
+                "locale": locale.as_str(),
+            })),
             ip_address,
             user_agent,
         },

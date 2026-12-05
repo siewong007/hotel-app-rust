@@ -14,6 +14,7 @@ export function resolvePriority(item: StaffNotificationItem): StaffNotificationP
   switch (item.kind) {
     case 'bank_transfer_pending':
     case 'payment_receipt_uploaded':
+    case 'paypal_webhook_conflict':
     case 'job_failure':
     case 'support_sla_breached':
     case 'maintenance_critical':
@@ -45,6 +46,7 @@ export function resolveCategory(item: StaffNotificationItem): StaffNotificationC
   switch (item.kind) {
     case 'bank_transfer_pending':
     case 'payment_receipt_uploaded':
+    case 'paypal_webhook_conflict':
       return 'payments';
     case 'guest_support_conversation':
     case 'guest_support_message':
@@ -69,6 +71,10 @@ export function resolveActionUrl(item: StaffNotificationItem): string | null {
     case 'bank_transfer_pending':
     case 'payment_receipt_uploaded':
       return '/payment-approvals';
+    case 'paypal_webhook_conflict':
+      return item.subject && /^\d+$/.test(item.subject.trim())
+        ? `/bookings/${item.subject.trim()}`
+        : '/payment-approvals';
     case 'guest_support_conversation':
       return item.subject
         ? `/support?search=${encodeURIComponent(item.subject)}`
@@ -142,6 +148,7 @@ export function resolveActionLabel(item: StaffNotificationItem, t: Translate): s
 function fallbackActionLabelKey(kind: string, title: string): string | null {
   switch (kind) {
     case 'bank_transfer_pending':
+    case 'paypal_webhook_conflict':
       return 'reviewPayment';
     case 'payment_receipt_uploaded':
       return 'reviewReceipt';
@@ -184,6 +191,11 @@ export function resolveTitleAndBody(
       return {
         title: t('templates.paymentReceiptUploadedTitle'),
         body: t('templates.paymentReceiptUploadedBody', { booking: subject }),
+      };
+    case 'paypal_webhook_conflict':
+      return {
+        title: t('templates.paypalWebhookConflictTitle'),
+        body: item.body ?? t('templates.paypalWebhookConflictBody', { booking: subject }),
       };
     case 'support_sla_breached': {
       const conversation = subject.split(':')[0] ?? subject;

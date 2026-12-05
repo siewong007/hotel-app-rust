@@ -10,6 +10,7 @@
 //! - `schema_catalog`: Startup check that every compiled-in schema patch is applied
 //! - `sql_compat`: PostgreSQL SQL helpers
 
+pub mod alerting;
 pub mod auth;
 pub mod cache_bus;
 pub mod config;

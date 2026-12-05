@@ -10,12 +10,6 @@ import {
   Select,
   Skeleton,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   TextField,
   Typography,
   useMediaQuery,
@@ -28,6 +22,7 @@ import EmptyState from '../../../components/common/EmptyState';
 import { SearchAndFilters } from '../../../components/common/SearchAndFilters';
 import StatusChip from '../../../components/common/StatusChip';
 import { useIsPhone } from '../../../hooks/useIsPhone';
+import { DataTable, type ColumnDef } from '../../../components/data-table/DataTable';
 import { errorMessage } from '../../../utils/errorMessage';
 import { formatHotelDateTime } from '../../../utils/date';
 import { statusLabel } from '../../../i18n/statusLabel';
@@ -265,23 +260,102 @@ export default function MaintenanceTab({ canWrite, onNotify }: MaintenanceTabPro
                 : t('maint.emptyBody')
           }
         />
-      ) : isMobile ? (
-        <Stack spacing={1.5}>
-          {tickets.map((ticket) => (
+      ) : (
+        <DataTable
+          data={tickets}
+          getRowId={(ticket) => String(ticket.id)}
+          isMobile={isMobile}
+          mobileCardFlush
+          onRowClick={(ticket) => setSelectedTicket(ticket)}
+          tableProps={{ size: 'small', 'aria-label': t('maint.tableAria') }}
+          containerProps={{
+            sx: {
+              border: '1px solid',
+              borderColor: 'divider',
+              borderRadius: 1,
+              overflowX: 'auto',
+            },
+          }}
+          getRowProps={() => ({ hover: true })}
+          columns={[
+            {
+              accessorKey: 'ticket_number',
+              header: t('maint.colTicket'),
+              meta: { stopRowClick: true },
+              cell: ({ row }) => {
+                const ticket = row.original;
+                return (
+                  <Button
+                    size="small"
+                    variant="text"
+                    sx={{ p: 0, minWidth: 0, fontWeight: 700 }}
+                    onClick={() => setSelectedTicket(ticket)}
+                    aria-label={t('maint.openTicketAria', { number: ticket.ticket_number })}
+                  >
+                    {ticket.ticket_number}
+                  </Button>
+                );
+              },
+            },
+            {
+              accessorKey: 'title',
+              header: t('maint.colTitle'),
+            },
+            {
+              id: 'room_number',
+              header: t('maint.colRoom'),
+              accessorFn: (ticket) => ticket.room_number ?? '—',
+            },
+            {
+              id: 'category',
+              header: t('maint.colCategory'),
+              accessorFn: (ticket) => statusLabel(t, 'maintenance_category', ticket.category),
+            },
+            {
+              accessorKey: 'priority',
+              header: t('maint.colPriority'),
+              cell: ({ row }) => (
+                <StatusChip
+                  status={row.original.priority}
+                  domain="priority"
+                  tone={MAINTENANCE_PRIORITY_META[row.original.priority].tone}
+                />
+              ),
+            },
+            {
+              accessorKey: 'status',
+              header: t('maint.colStatus'),
+              cell: ({ row }) => (
+                <StatusChip
+                  status={row.original.status}
+                  domain="maintenance"
+                  tone={MAINTENANCE_STATUS_META[row.original.status].tone}
+                />
+              ),
+            },
+            {
+              id: 'assigned_to_name',
+              header: t('maint.colAssignedTo'),
+              accessorFn: (ticket) => ticket.assigned_to_name ?? '—',
+            },
+            {
+              accessorKey: 'updated_at',
+              header: t('maint.colUpdated'),
+              cell: ({ row }) => formatHotelDateTime(row.original.updated_at),
+            },
+          ] as ColumnDef<MaintenanceTicket>[]}
+          renderMobileCard={(ticket) => (
             <Box
-              key={ticket.id}
               component="button"
               type="button"
               onClick={() => setSelectedTicket(ticket)}
               sx={{
                 p: 2,
-                border: '1px solid',
-                borderColor: 'divider',
-                borderRadius: 1,
                 bgcolor: 'background.paper',
                 textAlign: 'left',
                 cursor: 'pointer',
                 width: '100%',
+                border: 0,
               }}
             >
               <Stack
@@ -310,69 +384,8 @@ export default function MaintenanceTab({ canWrite, onNotify }: MaintenanceTabPro
                 </Stack>
               </Stack>
             </Box>
-          ))}
-        </Stack>
-      ) : (
-        <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
-          <Table size="small" aria-label={t('maint.tableAria')}>
-            <TableHead>
-              <TableRow>
-                <TableCell>{t('maint.colTicket')}</TableCell>
-                <TableCell>{t('maint.colTitle')}</TableCell>
-                <TableCell>{t('maint.colRoom')}</TableCell>
-                <TableCell>{t('maint.colCategory')}</TableCell>
-                <TableCell>{t('maint.colPriority')}</TableCell>
-                <TableCell>{t('maint.colStatus')}</TableCell>
-                <TableCell>{t('maint.colAssignedTo')}</TableCell>
-                <TableCell>{t('maint.colUpdated')}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {tickets.map((ticket) => (
-                <TableRow
-                  key={ticket.id}
-                  hover
-                  onClick={() => setSelectedTicket(ticket)}
-                  sx={{ cursor: 'pointer' }}
-                >
-                  <TableCell>
-                    <Button
-                      size="small"
-                      variant="text"
-                      sx={{ p: 0, minWidth: 0, fontWeight: 700 }}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSelectedTicket(ticket);
-                      }}
-                      aria-label={t('maint.openTicketAria', { number: ticket.ticket_number })}
-                    >
-                      {ticket.ticket_number}
-                    </Button>
-                  </TableCell>
-                  <TableCell>{ticket.title}</TableCell>
-                  <TableCell>{ticket.room_number ?? '—'}</TableCell>
-                  <TableCell>{statusLabel(t, 'maintenance_category', ticket.category)}</TableCell>
-                  <TableCell>
-                    <StatusChip
-                      status={ticket.priority}
-                      domain="priority"
-                      tone={MAINTENANCE_PRIORITY_META[ticket.priority].tone}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <StatusChip
-                      status={ticket.status}
-                      domain="maintenance"
-                      tone={MAINTENANCE_STATUS_META[ticket.status].tone}
-                    />
-                  </TableCell>
-                  <TableCell>{ticket.assigned_to_name ?? '—'}</TableCell>
-                  <TableCell>{formatHotelDateTime(ticket.updated_at)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+          )}
+        />
       )}
 
       <NewTicketDialog

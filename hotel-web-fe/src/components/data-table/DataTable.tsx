@@ -12,7 +12,6 @@ import {
   Typography,
   Skeleton,
 } from '@mui/material';
-import { useIsPhone } from '../../hooks/useIsPhone';
 import {
   flexRender,
   useTable,
@@ -30,6 +29,7 @@ import {
   type RowData,
 } from '@tanstack/react-table';
 import { useTranslation } from '../../i18n';
+import { useIsPhone } from '../../hooks/useIsPhone';
 
 /**
  * Feature sets stitched into the shared table. Both register
@@ -89,7 +89,19 @@ export interface DataTableProps<TData extends RowData> {
   initialColumnFilters?: ColumnFiltersState;
   pageSize?: number;
   enablePagination?: boolean;
-  containerProps?: React.ComponentProps<typeof TableContainer>;
+  containerProps?: React.ComponentProps<typeof TableContainer> & { component?: React.ElementType };
+  /** Extra props spread onto the underlying MUI `<Table>`. */
+  tableProps?: React.ComponentProps<typeof Table>;
+  /** Extra props merged onto each rendered data `<TableRow>`. */
+  getRowProps?: (row: TData) => React.ComponentProps<typeof TableRow> | undefined;
+  /** Optional expanded content rendered immediately beneath an expanded row. */
+  renderExpandedRow?: (row: TData) => React.ReactNode;
+  /** Controls which rows currently show `renderExpandedRow`. */
+  isRowExpanded?: (row: TData) => boolean;
+  /** Extra props spread onto the mobile card list wrapper `<Box>`. */
+  mobileListProps?: React.ComponentProps<typeof Box>;
+  /** Override mobile card breakpoint detection when needed (defaults to `useIsPhone()`). */
+  isMobile?: boolean;
   getRowId?: (row: TData, index: number) => string;
 }
 
@@ -108,6 +120,12 @@ export function DataTable<TData extends RowData>({
   pageSize,
   enablePagination = false,
   containerProps,
+  tableProps,
+  getRowProps,
+  renderExpandedRow,
+  isRowExpanded,
+  mobileListProps,
+  isMobile,
   getRowId,
 }: DataTableProps<TData>) {
   const { t } = useTranslation('common');
@@ -132,7 +150,8 @@ export function DataTable<TData extends RowData>({
 
   const rows = table.getRowModel().rows;
   const isPhone = useIsPhone();
-  const isMobileList = isPhone && Boolean(renderMobileCard);
+  const isMobileList = (isMobile ?? isPhone) && Boolean(renderMobileCard);
+  const colSpan = table.getAllLeafColumns().length || columns.length;
 
   const emptyState = (
     <Box sx={{ py: 4, textAlign: 'center' }}>
@@ -147,7 +166,7 @@ export function DataTable<TData extends RowData>({
   return (
     <TableContainer component={Paper} sx={{ borderRadius: 2 }} {...containerProps}>
       {isMobileList ? (
-        <Box aria-busy={loading || undefined}>
+        <Box aria-busy={loading || undefined} {...mobileListProps}>
           {loading ? (
             Array.from({ length: Math.min(loadingRowCount, 4) }).map((_, i) => (
               <Box key={`loading-card-${i}`} sx={{ p: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
@@ -159,26 +178,34 @@ export function DataTable<TData extends RowData>({
           ) : rows.length === 0 ? (
             emptyState
           ) : (
-            rows.map((row) => (
-              <Box
-                key={row.id}
-                onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                sx={{
-                  p: mobileCardFlush ? 0 : 2,
-                  borderBottom: '1px solid',
-                  borderColor: 'divider',
-                  cursor: onRowClick ? 'pointer' : undefined,
-                  '&:last-child': { borderBottom: 0 },
-                  ...(onRowClick && { '&:hover': { bgcolor: 'action.hover' } }),
-                }}
-              >
-                {renderMobileCard!(row.original)}
-              </Box>
-            ))
+            rows.map((row) => {
+              const expanded = Boolean(renderExpandedRow && isRowExpanded?.(row.original));
+              return (
+                <Box
+                  key={row.id}
+                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
+                  sx={{
+                    p: mobileCardFlush ? 0 : 2,
+                    borderBottom: '1px solid',
+                    borderColor: 'divider',
+                    cursor: onRowClick ? 'pointer' : undefined,
+                    '&:last-child': { borderBottom: 0 },
+                    ...(onRowClick && { '&:hover': { bgcolor: 'action.hover' } }),
+                  }}
+                >
+                  {renderMobileCard!(row.original)}
+                  {expanded ? (
+                    <Box sx={{ px: mobileCardFlush ? 2 : 0, pb: mobileCardFlush ? 2 : 0, pt: 1 }}>
+                      {renderExpandedRow!(row.original)}
+                    </Box>
+                  ) : null}
+                </Box>
+              );
+            })
           )}
         </Box>
       ) : (
-      <Table aria-busy={loading || undefined}>
+      <Table aria-busy={loading || undefined} {...tableProps}>
         <TableHead>
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id}>
@@ -225,7 +252,7 @@ export function DataTable<TData extends RowData>({
             ))
           ) : rows.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={columns.length} align="center" sx={{ py: 4 }}>
+              <TableCell colSpan={colSpan} align="center" sx={{ py: 4 }}>
                 {typeof resolvedEmptyMessage === 'string' ? (
                   <Typography sx={{
                     color: "text.secondary"
@@ -236,24 +263,47 @@ export function DataTable<TData extends RowData>({
               </TableCell>
             </TableRow>
           ) : (
-            rows.map((row) => (
-              <TableRow
-                key={row.id}
-                hover={Boolean(onRowClick)}
-                onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                sx={onRowClick ? { cursor: 'pointer' } : undefined}
-              >
-                {row.getAllCells().map((cell) => (
-                  <TableCell
-                    key={cell.id}
-                    align={cell.column.columnDef.meta?.align ?? 'left'}
-                    onClick={cell.column.columnDef.meta?.stopRowClick ? (e) => e.stopPropagation() : undefined}
+            rows.map((row) => {
+              const rowProps = getRowProps?.(row.original);
+              const { sx: customSx, hover: customHover, onClick: customOnClick, ...restRowProps } = rowProps ?? {};
+              const expanded = Boolean(renderExpandedRow && isRowExpanded?.(row.original));
+              const mergedSx = customSx
+                ? [
+                    onRowClick ? { cursor: 'pointer' } : false,
+                    ...(Array.isArray(customSx) ? customSx : [customSx]),
+                  ].filter(Boolean)
+                : onRowClick
+                  ? { cursor: 'pointer' }
+                  : undefined;
+
+              return (
+                <React.Fragment key={row.id}>
+                  <TableRow
+                    hover={customHover ?? Boolean(onRowClick)}
+                    onClick={customOnClick ?? (onRowClick ? () => onRowClick(row.original) : undefined)}
+                    sx={mergedSx as React.ComponentProps<typeof TableRow>['sx']}
+                    {...restRowProps}
                   >
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))
+                    {row.getAllCells().map((cell) => (
+                      <TableCell
+                        key={cell.id}
+                        align={cell.column.columnDef.meta?.align ?? 'left'}
+                        onClick={cell.column.columnDef.meta?.stopRowClick ? (e) => e.stopPropagation() : undefined}
+                      >
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                  {expanded ? (
+                    <TableRow>
+                      <TableCell colSpan={colSpan}>
+                        {renderExpandedRow!(row.original)}
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                </React.Fragment>
+              );
+            })
           )}
         </TableBody>
       </Table>

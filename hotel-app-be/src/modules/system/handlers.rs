@@ -16,6 +16,22 @@ pub async fn get_system_health_handler(
     Ok(Json(service::system_health(&pool).await?))
 }
 
+pub async fn send_test_alert_handler(
+    State(pool): State<DbPool>,
+    actor_id: i64,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    service::send_test_alert(&pool, actor_id, ip_address, user_agent).await?;
+    Ok(Json(serde_json::json!({ "sent": true })))
+}
+
+pub async fn get_retention_preview_handler(
+    State(pool): State<DbPool>,
+) -> Result<Json<super::retention::RetentionPreviewResponse>, ApiError> {
+    Ok(Json(super::retention::preview_retention(&pool).await?))
+}
+
 pub async fn get_job_failures_handler(
     State(pool): State<DbPool>,
 ) -> Result<Json<Vec<JobRunRow>>, ApiError> {

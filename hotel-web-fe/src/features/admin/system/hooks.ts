@@ -6,6 +6,7 @@ import {
   getSystemHealth,
   markAllStaffNotificationsRead,
   markStaffNotificationRead,
+  sendTestAlert,
 } from './api';
 
 const POLL_MS = 30_000;
@@ -58,5 +59,11 @@ export function useMarkAllStaffNotificationsRead() {
     mutationFn: markAllStaffNotificationsRead,
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: ['system', 'staff-notifications'] }),
+  });
+}
+
+export function useSendTestAlert() {
+  return useMutation({
+    mutationFn: sendTestAlert,
   });
 }

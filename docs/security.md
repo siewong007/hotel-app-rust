@@ -47,9 +47,10 @@ For suspected account or token compromise:
 4. Rotate `JWT_SECRET` (invalidates all staff access tokens), SSH/API credentials, and confirm CORS/proxy rules.
 5. Require independent reviewer approval before reactivation.
 
-### Backup Health Alerting & Off-Site Shipping
+### Backup & Operational Webhook Alerting
 
 - `deploy/check-backup-health.sh` fires transition-deduped webhook POSTs (`{"text": "saliminn backup-health: UNHEALTHY: …"}` and recovery notifications) when `/opt/saliminn/backup-alert.env` sets `SALIMINN_ALERT_WEBHOOK=<url>`.
+- The backend runtime (`hotel-app-be/src/core/alerting.rs`) emits SSRF-validated, cooldown-deduped (`ALERT_WEBHOOK_COOLDOWN_SECS=3600`) operational webhook alerts (`ALERT_WEBHOOK_URL` or fallback `SALIMINN_ALERT_WEBHOOK`, formatted via `ALERT_WEBHOOK_FORMAT=text|discord`) on scheduler/job failures, audit-log sink failures, and persistent email delivery failures.
 - Nightly `saliminn-backup.timer` (`database-backup.sh`) supports encrypted off-site sync (`age` + `rclone copy` + `rclone check`) when `SALIMINN_OFFSITE_REMOTE` and `SALIMINN_AGE_RECIPIENTS_FILE` are configured on `saliminn-backup.service`. **By owner decision (`2026-09-25`)**, production backups remain local-only on the AIC VPS (`"offsite": false` expected; [guides/deployment.md#aic-vps-access--operations](guides/deployment.md#aic-vps-access--operations)).
 
 ### Maintenance Mode
@@ -86,7 +87,7 @@ Governing Malaysian & Sarawakian statutes: **PDPA 2010 (Act 709) as amended by P
 
 1. Verify identity or lawful parental/guardian authority (`Regulations 2013 r.4` for minors <18).
 2. **21-day clock**: Fulfill Data Access (s.30), Correction (s.34, plus self-service `PATCH /api/guest-portal/me/profile`), and Portability (s.43A JSON/CSV) within **21 calendar days** (written extension notice up to +14 days if strictly necessary).
-3. **eKYC image erasure on verified s.42 withdrawal (manual runbook today)**: After checkout with no active legal hold, verify `ekyc_verifications` image paths resolve strictly inside `/opt/saliminn/private_uploads/ekyc/`, remove image blobs from disk, `NULL` out image path columns while preserving non-biometric verification state/`ekyc_decision_history`, and log an `ekyc_notes` record (earlier tarballs age out on the 7-copy uploads cycle).
+3. **eKYC image & PII erasure on verified s.42 withdrawal**: Staff with eKYC permissions execute step-up password re-authentication via `POST /api/ekyc/admin/applications/{id}/erase` (`modules/ekyc/routes.rs`, UI `StepUpDialog` + `EkycManagementPage`). The backend blocks erasure if an active stay or open city-ledger balance exists, canonicalizes uploaded image paths inside `ekyc` upload storage, unlinks the biometric blobs, scrubs PII columns, marks the row `status='erased'` with `erased_at`, `erased_by`, and `erasure_reason` (patch `0005`), preserves non-biometric verification state/`ekyc_decision_history`, and writes an immutable `audit_logs` entry.
 
 ---
 
@@ -101,9 +102,9 @@ Under PDPA s.10, personal data must not outlive its purpose while honoring 7-yea
 | `job_runs` | Background scheduler history | **7 days** — pruned during night audit upkeep | **Live** — `modules/night_audit/scheduler.rs` |
 | `rate_limit_buckets` | Fixed-window counters | Pruned every 10 min | **Live** — `main.rs` maintenance loop |
 | Host logs & backups | App/Caddy logs; dumps & uploads tarballs | Logs **14d** (`logrotate`); **14** nightly / **5** predeploy dumps, **7** upload tarballs | **Live** — host cron/systemd |
-| `audit_logs` partitions | Partitioned append-only trail | **Proposed:** 24 months, then owner `hotel_admin` detach & `DROP TABLE` | **Draft** — awaits legal sign-off |
-| `private_uploads/ekyc` | Biometric selfies & ID scans | **Proposed:** stay + 12 months post-checkout (or earlier s.42 withdrawal) | **Manual runbook** — automated purge awaits sign-off |
-| `guests` (inactive non-financial PII) | Inactive contacts (`hard_delete` FK-blocked) | **Proposed:** PII anonymization 24 months post-last-stay | **Draft** — requires anonymization spec + legal sign-off |
+| `audit_logs` partitions | Partitioned append-only trail (dual-layer triggers + `hotel_app` revocations) | `retention_audit_log_months` (default `0`/off; **12-month floor** enforced in SQL `prune_audit_logs_partitions`) | **Implemented (disabled)** — `modules/system/retention.rs` + patch `0006`, awaits legal sign-off |
+| `private_uploads/ekyc` + `ekyc_verifications` PII | Biometric selfies, ID scans & PII | `retention_ekyc_days` post-terminal state (default `0`/off; **30-day floor**) + immediate step-up s.42 erase | **Implemented (worker off by default; s.42 erase live)** — `modules/system/retention.rs`, `modules/ekyc` |
+| `guests` (`anonymized_at`) | Inactive contacts (`hard_delete` FK-blocked) | `retention_inactive_guest_days` post-last-stay with zero active stays/balances (default `0`/off; **90-day floor**) | **Implemented (disabled)** — `modules/system/retention.rs` + patch `0006`, awaits legal sign-off |
 | `email_deliveries` | Outbound mail queue/history | **Proposed:** 90 days post-terminal state | **Draft** — awaits legal sign-off |
 | `consent_records`, `notification_consent_events` | Explicit PDPA consent proofs | Relationship + statutory limitation (6–7 years) | **Retained** |
 | `bookings`, `booking_guests` | Guest register particulars | Statutory retention per Act 381 & Act 791 | **Retained (do not purge)** |
@@ -129,7 +130,7 @@ Nightly host dumps (`nightly-*.dump` + `uploads-*.tar.gz`) remain on `/opt/salim
 
 ## 6. Production Readiness Assessment & Backlog
 
-Verified `2026-12-05` (incorporating consolidated V1 baseline, post-fold patch `0003_security_hardening.sql`, non-dev `TOTP_ENCRYPTION_KEY` & `PUBLIC_BASE_URL` enforcement, `hotel_app` least-privilege role + compliance/forensic table revocations, `refresh_token_history` reuse detection, `booking_groups`, `2026-11-18` PDPA legal corpus, and native Android client `hotel-android/`). **Verdict: Ready with conditions** — application auth, RBAC, SQL parameterization, audit immutability, CSP/CORS, and CI/security pipelines are strong; operator/legal gates remain before calling the system fully certified.
+Verified `2026-12-05` (incorporating consolidated V1 baseline, post-fold patches `0002`–`0006`, non-dev `TOTP_ENCRYPTION_KEY` & `PUBLIC_BASE_URL` enforcement, `hotel_app` least-privilege role + compliance/forensic table revocations, `refresh_token_history` reuse detection, backend webhook alerting & `pdpa_data_retention`, `booking_groups`, `2026-11-18` PDPA legal corpus, restored-DB boot smoke + Playwright E2E CI, and native Android client `hotel-android/` v0.3.0). **Verdict: Ready with conditions** — application auth, RBAC, SQL parameterization, audit immutability, CSP/CORS, and CI/security pipelines are strong; operator/legal gates remain before calling the system fully certified.
 
 ### Open Prioritized Backlog
 
@@ -137,20 +138,20 @@ Verified `2026-12-05` (incorporating consolidated V1 baseline, post-fold patch `
 |---|---|---|---|---|
 | 1 | P1 | Database | Server/CI pin `postgres:19beta3` (desktop `19beta2`); beta clusters require `pg_dump`/`pg_restore` to reach PG 19 GA (Beta 4 reverts cleared in consolidated V1 baseline) | Staged `pg_dump`→`pg_restore` rehearsal & GA cutover ([guides/deployment.md](guides/deployment.md)) |
 | 2 | P1 | Backup | Off-site `age`+`rclone` wired in `database-backup.sh`, **declined by owner `2026-09-25`** (`"offsite": false` accepted single-VPS risk) | Configured remote destination + verified remote pull/restore |
-| 3 | P1 | Database | Least-privilege `hotel_app` runtime role wired in deploy scripts (`deploy/db-least-privilege.sql`, consolidated baseline, + `0003_security_hardening.sql`) — confirm live on host | `SELECT current_user` on backend connection returns `hotel_app` |
-| 4 | P1 | Observability | Backup webhook alerting (`SALIMINN_ALERT_WEBHOOK`) wired; no external webhook/uptime probe provisioned on host, and job/audit failures are in-app only | Live webhook POST on forced fail + external `/health` monitor |
-| 5 | P1 | DR | Zero executed restore drill record on file | Completed quarterly drill log (§5) |
-| 6 | P1 | Compliance | Session/staging retention live; automated eKYC purge, inactive-guest anonymization, `email_deliveries` prune, and `audit_logs` partition drop await legal sign-off | Signed-off retention policy (§4) + leader-locked purge jobs |
+| 3 | P1 | Database | Least-privilege `hotel_app` runtime role wired in deploy scripts (`deploy/db-least-privilege.sql`, consolidated baseline, + post-fold `0003_security_hardening.sql`) — confirm live on host | `SELECT current_user` on backend connection returns `hotel_app` |
+| 4 | P1 | Observability | Backup webhook (`SALIMINN_ALERT_WEBHOOK`) and backend webhook (`ALERT_WEBHOOK_URL`) code shipped; configure external endpoint & uptime `/health` monitor on host | Live webhook POST on forced fail + external `/health` monitor |
+| 5 | P1 | DR | Full-DB restore boot smoke automated in `ci.yml`; zero executed production restore drill record on file | Completed quarterly drill log (§5) |
+| 6 | P1 | Compliance | Session/staging retention live; s.42 erase live; automated eKYC purge, guest anonymization & audit partition drop implemented in `modules/system/retention.rs` (default `0`/off via patch `0006`) awaiting legal sign-off | Signed-off retention policy (§4) + enabled non-zero retention windows |
 | 7 | P2 | Compliance | Third-party processor / DPA register (`PayPal`, `Google`, `Cloudflare`, `SMTP`, AIC host) not yet documented outside privacy notice | Completed DPA register + counsel sign-off |
-| 8 | P2 | Desktop | Auto-updater minisign signing active (`TAURI_SIGNING_PRIVATE_KEY`); OS installers unsigned pending Windows PFX & Apple Developer ID secrets | Signed/notarized installers verified on Win/macOS |
-| 9 | P2 | Testing | 84 BE integration files, 354 FE Vitest files (334 app + 20 landing), 34 desktop script tests (4 files), and 33 Android test suites (incl. live E2E) pass; full-DB restore boot smoke, web browser Playwright E2E, and load baseline remain open | Browser E2E + full restore CI check + annual load baseline |
+| 8 | P2 | Desktop & Android | Tauri minisign active; desktop OS signing secrets & Android upload keystore secrets (`ANDROID_KEYSTORE_*`) remain unprovisioned for public distribution | Signed/notarized desktop installers + signed Android AAB |
+| 9 | P2 | Testing | 86 BE test files, 359 FE Vitest files, Playwright desktop/mobile E2E, restored-DB CI boot smoke, desktop script tests, and 35 Android test suites pass; annual load baseline remains open | Completed load baseline run |
 
 ---
 
 ## 7. Production Go-Live Checklist
 
-1. **Operator/Host**: Confirm `SELECT current_user = 'hotel_app'`, configure `SALIMINN_ALERT_WEBHOOK` + external `/health` monitor, complete one quarterly restore drill (§5), execute PG 19 GA upgrade when ready ([guides/deployment.md](guides/deployment.md)), provision desktop OS signing certs ([guides/desktop.md](guides/desktop.md)), and configure Android release keystore signing ([guides/android.md](guides/android.md)).
-2. **External/Legal**: Counsel sign-off on `2026-11-18` PDPA legal corpus, Sarawak Cap. 64 / DPO disclosures, §4 retention schedule, third-party processor/DPA register, authenticated penetration test, and Cloudflare WAF/SSH review.
-3. **Code Follow-up**: Implement approved retention purge jobs (`modules/ekyc`, guest anonymization, `email_deliveries`, `audit_logs` partition drop) and externalize job/audit failure alerts.
+1. **Operator/Host**: Confirm `SELECT current_user = 'hotel_app'`, configure `ALERT_WEBHOOK_URL` / `SALIMINN_ALERT_WEBHOOK` + external `/health` monitor, complete one quarterly restore drill (§5), execute PG 19 GA upgrade when ready ([guides/deployment.md](guides/deployment.md)), provision desktop OS signing certs ([guides/desktop.md](guides/desktop.md)), and provision Android upload keystore secrets ([guides/android.md](guides/android.md)).
+2. **External/Legal**: Counsel sign-off on `2026-11-18` PDPA legal corpus, Sarawak Cap. 64 / DPO disclosures, §4 retention schedule (to activate non-zero `retention_*` settings), third-party processor/DPA register, authenticated penetration test, and Cloudflare WAF/SSH review.
+3. **Code Follow-up**: Add `email_deliveries` purge once 90-day policy is signed off and implement SMS channel when scoped.
 
 Update Backlog (§6), Verdict, and [../README.md](../README.md) Status once all gates carry closing evidence.

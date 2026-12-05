@@ -124,6 +124,19 @@
     "totpIssuerHint": "Nama yang dipaparkan dalam aplikasi pengesah TOTP. Biarkan kosong untuk menggunakan nama hotel.",
     "passkeyDisplayName": "Nama Paparan Kunci Laluan",
     "passkeyDisplayNameHint": "Nama yang dipaparkan semasa pendaftaran kunci laluan. Biarkan kosong untuk menggunakan nama hotel.",
+    "retention": {
+      "title": "Pengekalan & Pembersihan Data PDPA",
+      "subtitle": "Tetapkan tempoh pengekalan automatik yang dijalankan setiap hari oleh pekerja latar belakang. Tetapkan 0 untuk menyahdayakan peraturan.",
+      "ekycDays": "Pengekalan eKYC (Hari)",
+      "ekycDaysHint": "0 = dinyahdayakan; minimum 30 hari apabila diaktifkan.",
+      "inactiveGuestDays": "Penyanamaan Tetamu Tidak Aktif (Hari)",
+      "inactiveGuestDaysHint": "0 = dinyahdayakan; minimum 90 hari apabila diaktifkan.",
+      "auditLogMonths": "Pengekalan Partisyen Log Audit (Bulan)",
+      "auditLogMonthsHint": "0 = dinyahdayakan; minimum 12 bulan apabila diaktifkan.",
+      "previewButton": "Pratonton rekod layak (Ujian kering)",
+      "previewError": "Tidak dapat memuatkan pratonton pengekalan.",
+      "previewSummary": "Ujian kering: {{ekyc}} pengesahan eKYC, {{guests}} profil tetamu tidak aktif dan {{partitions}} partisyen log audit layak pada masa ini."
+    },
     "themeMode": "Mod Tema",
     "themeModeHint": "Pilih rupa antara muka pada peranti ini. Keutamaan ini disimpan secara tempatan dan digunakan serta-merta.",
     "theme": {
@@ -688,7 +701,8 @@
       "email_campaigns": "Kempen E-mel",
       "birthday_vouchers": "Baucar Hari Lahir",
       "pre_arrival_reminders": "Peringatan Pra-ketibaan",
-      "session_retention": "Pembersihan Sesi"
+      "session_retention": "Pembersihan Sesi",
+      "pdpa_data_retention": "Pengekalan Data PDPA"
     },
     "col": {
       "job": "Tugasan",
@@ -724,7 +738,15 @@
     "jobsNotInstalledEnd": " tiba dengan tampalan migrasinya. Gelung masih berjalan; ia hanya tidak direkodkan.",
     "noJobRuns": "Tiada larian tugasan direkodkan lagi.",
     "webVersion": "Versi web",
-    "backendVersion": "Versi backend"
+    "backendVersion": "Versi backend",
+    "alertWebhook": "Webhook makluman operasi",
+    "alertWebhookConfigured": "Dikonfigurasi",
+    "alertWebhookNotConfigured": "Tidak dikonfigurasi",
+    "alertWebhookHint": "Menghantar kegagalan operasi kritikal (ralat tugas, konflik webhook PayPal, kegagalan e-mel kekal) ke URL webhook yang dikonfigurasi.",
+    "sendTestAlert": "Hantar makluman ujian",
+    "sendingTestAlert": "Menghantar…",
+    "testAlertSuccess": "Makluman ujian operasi berjaya dihantar.",
+    "testAlertError": "Gagal menghantar makluman ujian operasi."
   },
   "complimentary": {
     "title": "Pengurusan Percuma",
@@ -1090,7 +1112,8 @@
         "email_campaigns": "Kempen E-mel",
         "birthday_vouchers": "Baucar Hari Lahir",
         "pre_arrival_reminders": "Peringatan Pra-ketibaan",
-        "session_retention": "Pembersihan Sesi"
+        "session_retention": "Pembersihan Sesi",
+        "pdpa_data_retention": "Pengekalan Data PDPA"
       }
     },
     "health": {

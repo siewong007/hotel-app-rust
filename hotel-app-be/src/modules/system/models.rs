@@ -85,4 +85,5 @@ pub struct SystemHealthResponse {
     pub email_queue: EmailQueueHealth,
     pub jobs: Vec<JobHealth>,
     pub job_runs_enabled: bool,
+    pub alert_webhook_configured: bool,
 }

@@ -44,6 +44,7 @@ import {
   Cancel as RejectIcon,
   CheckCircle as ApproveIcon,
   Close as CloseIcon,
+  DeleteForever as EraseIcon,
   FileDownload as ExportIcon,
   ImageNotSupported as ImageNotSupportedIcon,
   LockOpen as RevealIcon,
@@ -76,9 +77,11 @@ import {
   useAllEkycVerifications,
   useEkycApplication,
   useEkycReasonCodes,
+  useEraseEkycApplication,
   useRevealEkycField,
   useReviewEkycAction,
 } from '../hooks/useEkycQueries';
+import { StepUpDialog } from '../../../components/StepUpDialog';
 import EkycCreateDialog from './EkycCreateDialog';
 import { errorMessage } from '../../../utils/errorMessage';
 import { formatStatusLabel } from '../../../utils/formatters';
@@ -100,6 +103,7 @@ const STATUS_OPTIONS = [
   'expired',
   'void',
   'on_hold',
+  'erased',
 ];
 
 const RISK_OPTIONS = ['low', 'medium', 'high', 'critical'];
@@ -167,6 +171,7 @@ const STATUS_CHIP_COLORS: Record<string, { bg: string; fg: string }> = {
   rejected: { bg: 'var(--hotel-danger-bg)', fg: 'var(--hotel-danger)' },
   expired: { bg: 'var(--hotel-neutral-bg)', fg: 'var(--hotel-neutral)' },
   void: { bg: 'var(--hotel-neutral-bg)', fg: 'var(--hotel-neutral)' },
+  erased: { bg: 'var(--hotel-neutral-bg)', fg: 'var(--hotel-neutral)' },
 };
 
 function statusChipSx(status: string) {
@@ -341,22 +346,28 @@ const EkycManagementPage: React.FC = () => {
   const [revealReason, setRevealReason] = useState('');
   const [revealedValue, setRevealedValue] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [eraseOpen, setEraseOpen] = useState(false);
+  const [eraseReason, setEraseReason] = useState('');
+  const [eraseStepUpOpen, setEraseStepUpOpen] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
 
   const { hasPermission } = useAuth();
   const canCreate = hasPermission('ekyc:approve');
   const canReview = hasPermission('ekyc:review');
+  const canErase = hasPermission('ekyc:manage');
 
   const listQuery = useAllEkycVerifications(filters);
   const detailQuery = useEkycApplication(selectedId);
   const reasonCodesQuery = useEkycReasonCodes(canReview);
   const reviewActionMutation = useReviewEkycAction();
   const revealMutation = useRevealEkycField();
+  const eraseMutation = useEraseEkycApplication();
 
   const listData = listQuery.data;
   const detail = detailQuery.data;
   const reasonCodes = reasonCodesQuery.data ?? [];
-  const processing = reviewActionMutation.isPending || revealMutation.isPending;
+  const processing =
+    reviewActionMutation.isPending || revealMutation.isPending || eraseMutation.isPending;
 
   useEffect(() => {
     if (routedApplicationId && /^\d+$/.test(routedApplicationId)) {
@@ -449,6 +460,34 @@ const EkycManagementPage: React.FC = () => {
       setRevealedValue(result.value ?? '');
     } catch (err) {
       setError(errorMessage(err, t('errors.reveal')));
+    }
+  };
+
+  const openEraseDialog = () => {
+    setEraseReason('');
+    setEraseOpen(true);
+  };
+
+  const proceedEraseStepUp = () => {
+    if (eraseReason.trim().length < 5) return;
+    setEraseOpen(false);
+    setEraseStepUpOpen(true);
+  };
+
+  const confirmEraseWithStepUp = async (stepUpToken: string) => {
+    if (!detail) return;
+    setEraseStepUpOpen(false);
+    try {
+      const updated = await eraseMutation.mutateAsync({
+        applicationId: detail.summary.id,
+        reason: eraseReason.trim(),
+        stepUpToken,
+      });
+      setSelectedId(updated.summary.id);
+      setEraseReason('');
+      setSuccessMsg(t('erasure.success'));
+    } catch (err) {
+      setError(errorMessage(err, t('errors.erase')));
     }
   };
 
@@ -821,6 +860,14 @@ const EkycManagementPage: React.FC = () => {
           {detail && (
             <Stack spacing={2.5}>
               <DetailHeader detail={detail} onReveal={() => setRevealOpen(true)} />
+              {detail.erased_at && (
+                <Alert severity="info">
+                  {t('erasure.banner', {
+                    date: formatDate(detail.erased_at),
+                    reason: detail.erasure_reason || '-',
+                  })}
+                </Alert>
+              )}
               <DocumentSection detail={detail} />
               <ReviewSignals detail={detail} />
               <TimelineSection detail={detail} />
@@ -840,6 +887,9 @@ const EkycManagementPage: React.FC = () => {
               detail={detail}
               onAction={openAction}
               disabled={processing || !canReview}
+              canErase={canErase}
+              eraseDisabled={processing}
+              onErase={openEraseDialog}
             />
           </DialogActions>
         )}
@@ -942,6 +992,44 @@ const EkycManagementPage: React.FC = () => {
           </Button>
         </DialogActions>
       </Dialog>
+      <Dialog open={eraseOpen} onClose={() => setEraseOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>{t('erasure.dialogTitle')}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <Alert severity="warning">{t('erasure.dialogBody')}</Alert>
+            <TextField
+              fullWidth
+              multiline
+              minRows={3}
+              required
+              label={t('erasure.reasonLabel')}
+              placeholder={t('erasure.reasonPlaceholder')}
+              value={eraseReason}
+              onChange={(event) => setEraseReason(event.target.value)}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setEraseOpen(false)}>{t('common:actions.cancel')}</Button>
+          <Button
+            color="error"
+            variant="contained"
+            startIcon={<EraseIcon />}
+            onClick={proceedEraseStepUp}
+            disabled={processing || eraseReason.trim().length < 5}
+          >
+            {t('erasure.continue')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      {eraseStepUpOpen && (
+        <StepUpDialog
+          open={eraseStepUpOpen}
+          reason={t('erasure.stepUpReason')}
+          onClose={() => setEraseStepUpOpen(false)}
+          onVerified={confirmEraseWithStepUp}
+        />
+      )}
       {canCreate && (
         <EkycCreateDialog
           open={createOpen}
@@ -1006,10 +1094,13 @@ const ActionBar: React.FC<{
   detail: EkycApplicationDetail;
   onAction: (action: string) => void;
   disabled: boolean;
-}> = ({ detail, onAction, disabled }) => {
+  canErase?: boolean;
+  eraseDisabled?: boolean;
+  onErase?: () => void;
+}> = ({ detail, onAction, disabled, canErase = false, eraseDisabled = false, onErase }) => {
   const { t } = useTranslation('ekyc');
   const isPhone = useIsPhone();
-  const final = ['approved', 'rejected', 'expired', 'void'].includes(detail.summary.status);
+  const final = ['approved', 'rejected', 'expired', 'void', 'erased'].includes(detail.summary.status);
   const overflowItems: ActionMenuItem[] = [
     {
       id: 'claim',
@@ -1046,6 +1137,18 @@ const ActionBar: React.FC<{
           disabled: disabled || final,
           onClick: () => onAction('hold'),
         },
+    ...(canErase && detail.summary.status !== 'erased' && onErase
+      ? [
+          {
+            id: 'erase',
+            label: t('erasure.button'),
+            icon: <EraseIcon fontSize="small" />,
+            disabled: eraseDisabled,
+            destructive: true,
+            onClick: onErase,
+          },
+        ]
+      : []),
   ];
 
   if (isPhone) {
@@ -1088,6 +1191,18 @@ const ActionBar: React.FC<{
       ) : (
         <Button size="small" variant="outlined" startIcon={<HoldIcon />} onClick={() => onAction('hold')} disabled={disabled || final}>
           {t('actions.hold')}
+        </Button>
+      )}
+      {canErase && detail.summary.status !== 'erased' && onErase && (
+        <Button
+          size="small"
+          color="error"
+          variant="outlined"
+          startIcon={<EraseIcon />}
+          onClick={onErase}
+          disabled={eraseDisabled}
+        >
+          {t('erasure.button')}
         </Button>
       )}
     </Stack>
