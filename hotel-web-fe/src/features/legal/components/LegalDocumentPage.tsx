@@ -286,7 +286,11 @@ export const LegalDocumentPage: React.FC<{ documentId: LegalDocumentId }> = ({ d
                   <Link
                     href={`#${section.id}`}
                     underline="hover"
-                    sx={{ color: theme => theme.palette.mode === 'light' ? LEGAL_GREEN : 'primary.main' }}
+                    sx={{
+                      display: 'inline-block',
+                      py: 0.5,
+                      color: theme => theme.palette.mode === 'light' ? LEGAL_GREEN : 'primary.main',
+                    }}
                   >
                     {splitHeadingNumeral(section.heading[locale]).text}
                   </Link>
@@ -357,7 +361,7 @@ export const LegalDocumentPage: React.FC<{ documentId: LegalDocumentId }> = ({ d
                   id={section.id}
                   component="section"
                   sx={(theme) => ({
-                    scrollMarginTop: 12,
+                    scrollMarginTop: { xs: 80, md: 92 },
                     ...(index > 0
                       ? { pt: 4, borderTop: '1px solid', borderColor: hairlineColor(theme) }
                       : null),
@@ -472,7 +476,12 @@ export const LegalDocumentPage: React.FC<{ documentId: LegalDocumentId }> = ({ d
             {backLabel}
           </Button>
           {SIBLING_LINKS.filter((entry) => entry.id !== documentId).map((entry) => (
-            <Link key={entry.id} href={LEGAL_DOCUMENT_PATHS[entry.id]} variant="body2">
+            <Link
+              key={entry.id}
+              href={LEGAL_DOCUMENT_PATHS[entry.id]}
+              variant="body2"
+              sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 40 }}
+            >
               {entry.label[locale]}
             </Link>
           ))}

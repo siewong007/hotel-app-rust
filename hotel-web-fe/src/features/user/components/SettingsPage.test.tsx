@@ -276,4 +276,36 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('Hotel Settings')).toBeTruthy();
     await expectNoAxeViolations(container);
   });
+
+  it('shows the phone StickyActionBar only when a non-appearance tab has unsaved edits', async () => {
+    const origMatchMedia = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('max-width'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    try {
+      render(<SettingsPage />);
+      const hotelName = await screen.findByLabelText('Hotel Name');
+      expect(screen.queryByRole('button', { name: 'Save Settings' })).toBeNull();
+
+      fireEvent.change(hotelName, { target: { value: 'Phone Dirty Hotel' } });
+      expect(await screen.findByRole('button', { name: 'Save Settings' })).toBeTruthy();
+
+      fireEvent.mouseDown(screen.getAllByRole('combobox')[0]);
+      fireEvent.click(screen.getByRole('option', { name: 'Appearance' }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Settings' })).toBeNull());
+    } finally {
+      Object.defineProperty(window, 'matchMedia', { writable: true, value: origMatchMedia });
+    }
+  });
 });

@@ -70,78 +70,78 @@ const MarkComplimentaryDialog: React.FC<MarkComplimentaryDialogProps> = ({
                   {t('complimentary.bookingDetails')}
                 </Typography>
                 <Grid container spacing={1}>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>
                       {t('fields.room')}:
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       fontWeight: "bold"
                     }}>
                       {room?.room_number} - {room?.room_type}
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>
                       {t('fields.guest')}:
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       fontWeight: "bold"
                     }}>
                       {booking.guest_name}
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>
                       {t('complimentary.checkInDate')}:
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2">
                       {formatHotelDate(booking.check_in_date)}
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>
                       {t('complimentary.checkOutDate')}:
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2">
                       {formatHotelDate(booking.check_out_date)}
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>
                       {t('complimentary.originalAmount')}:
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{ textDecoration: 'line-through', color: 'error.main' }}>
                       {currencySymbol}{toMoneyNumber(booking.total_amount).toFixed(2)}
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>
                       {t('complimentary.newAmount')}:
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography
                       variant="body2"
                       sx={{
@@ -177,7 +177,7 @@ const MarkComplimentaryDialog: React.FC<MarkComplimentaryDialogProps> = ({
           </Grid>
         )}
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pt: 2, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 }, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
         <Button onClick={onCancel} disabled={processing}>
           {t('common:actions.cancel')}
         </Button>

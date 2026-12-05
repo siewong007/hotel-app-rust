@@ -516,7 +516,7 @@ export const BulkPriceDialog = ({ open, roomTypes, onClose, onDone }: BulkPriceD
         </IconButton>
       </DialogTitle>
       <DialogContent dividers>
-        <Stepper activeStep={step} alternativeLabel={!isPhone} sx={{ mb: 3 }}>
+        <Stepper activeStep={step} alternativeLabel sx={{ mb: 3 }}>
           {steps.map((label) => (
             <Step key={label}>
               <StepLabel>{label}</StepLabel>
@@ -538,7 +538,8 @@ export const BulkPriceDialog = ({ open, roomTypes, onClose, onDone }: BulkPriceD
           bottom: 0,
           bgcolor: 'background.paper',
           px: 2,
-          py: 1.5,
+          pt: 1.5,
+          pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 1.5 },
           gap: 1,
           flexWrap: 'wrap',
         }}

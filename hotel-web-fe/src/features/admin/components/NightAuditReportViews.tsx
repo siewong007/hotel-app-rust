@@ -44,6 +44,7 @@ import {
   UnpostedBooking,
 } from '../../../api';
 import { LogoLoader } from '../../../components';
+import { StickyActionBar } from '../../../components/common/StickyActionBar';
 import { formatCurrency } from '../../../utils/currency';
 import { getHotelSettings } from '../../../utils/hotelSettings';
 import { formatStatusLabel } from '../../../utils/formatters';
@@ -109,6 +110,8 @@ export function JournalSectionsDisplay({ sections }: JournalSectionsDisplayProps
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 1,
               p: 1.5,
               cursor: 'pointer',
               bgcolor: 'var(--hotel-surface-sunken)',
@@ -116,7 +119,7 @@ export function JournalSectionsDisplay({ sections }: JournalSectionsDisplayProps
             }}
             onClick={() => toggleSection(section.entry_type)}
           >
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               <IconButton size="small" aria-label={expandedSections.has(section.entry_type) ? t('journal.collapseAria') : t('journal.expandAria')}>
                 {expandedSections.has(section.entry_type) ? <ExpandLessIcon /> : <ExpandMoreIcon />}
               </IconButton>
@@ -127,7 +130,7 @@ export function JournalSectionsDisplay({ sections }: JournalSectionsDisplayProps
               </Typography>
               <Chip label={t('journal.entries', { count: section.entries.length })} size="small" variant="outlined" />
             </Box>
-            <Box sx={{ display: 'flex', gap: 3 }}>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: { xs: 1.5, sm: 3 } }}>
               {Number(section.total_debit) > 0 && (
                 <Typography variant="body2" sx={{
                   color: "error.main"
@@ -218,11 +221,11 @@ export function JournalSectionsDisplay({ sections }: JournalSectionsDisplayProps
       ))}
       {/* Grand Total */}
       <Paper variant="outlined" sx={{ p: 2, bgcolor: 'primary.light' }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
           <Typography variant="subtitle1" sx={{
             fontWeight: "bold"
           }}>{t('journal.grandTotal')}</Typography>
-          <Box sx={{ display: 'flex', gap: 4 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: { xs: 1.5, sm: 4 } }}>
             <Typography variant="body1">
               <strong>{t('journal.totalDebit')}</strong> {formatCurrency(grandTotalDebit)}
             </Typography>
@@ -239,6 +242,7 @@ export function JournalSectionsDisplay({ sections }: JournalSectionsDisplayProps
 // Guest Ledger summary: one debit/credit row per journal account + totals (PDF page 2)
 export function GuestLedgerSummary({ sections }: { sections: JournalSection[] }) {
   const { t } = useTranslation('nightAudit');
+  const isPhone = useIsPhone();
   if (!sections || sections.length === 0) {
     return null;
   }
@@ -249,6 +253,42 @@ export function GuestLedgerSummary({ sections }: { sections: JournalSection[] })
       <Typography variant="subtitle1" sx={{ mb: 2, fontWeight: 'bold' }}>
         {t('ledger.title')}
       </Typography>
+      {isPhone ? (
+        <Paper variant="outlined">
+          {sections.map((s) => (
+            <Box
+              key={s.entry_type}
+              sx={{
+                px: 2,
+                py: 1.25,
+                borderBottom: '1px solid',
+                borderColor: 'divider',
+              }}
+            >
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.25 }}>
+                {s.display_name}
+              </Typography>
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                {t('journal.drCr', {
+                  debit: Number(s.total_debit) > 0 ? formatCurrency(Number(s.total_debit)) : '-',
+                  credit: Number(s.total_credit) > 0 ? formatCurrency(Number(s.total_credit)) : '-',
+                })}
+              </Typography>
+            </Box>
+          ))}
+          <Box sx={{ px: 2, py: 1.5, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, bgcolor: 'var(--hotel-surface-sunken)' }}>
+            <Typography variant="body2"><strong>{t('journal.total')}</strong></Typography>
+            <Typography variant="body2">
+              <strong>
+                {t('journal.drCr', {
+                  debit: formatCurrency(totalDebit),
+                  credit: formatCurrency(totalCredit),
+                })}
+              </strong>
+            </Typography>
+          </Box>
+        </Paper>
+      ) : (
       <TableContainer component={Paper} variant="outlined">
         <Table size="small">
           <TableHead>
@@ -278,6 +318,7 @@ export function GuestLedgerSummary({ sections }: { sections: JournalSection[] })
           </TableBody>
         </Table>
       </TableContainer>
+      )}
     </Box>
   );
 }
@@ -285,6 +326,7 @@ export function GuestLedgerSummary({ sections }: { sections: JournalSection[] })
 // Room Sold Detail by Date: room, type and guest per posted booking (PDF page 2)
 export function RoomSoldDetail({ bookings }: { bookings: PostedBookingDetail[] }) {
   const { t } = useTranslation('nightAudit');
+  const isPhone = useIsPhone();
   if (!bookings || bookings.length === 0) {
     return null;
   }
@@ -293,6 +335,29 @@ export function RoomSoldDetail({ bookings }: { bookings: PostedBookingDetail[] }
       <Typography variant="subtitle1" sx={{ mb: 2, fontWeight: 'bold' }}>
         {t('roomSold.title')}
       </Typography>
+      {isPhone ? (
+        <Paper variant="outlined">
+          {bookings.map((b) => {
+            const abbr = channelAbbreviation(b);
+            return (
+              <Box
+                key={b.booking_id}
+                sx={{ borderBottom: '1px solid', borderColor: 'divider' }}
+              >
+                <MobileCardRow
+                  title={`${b.room_number} · ${b.room_type_code || b.room_type || ''}`}
+                  subtitle={abbr ? `${b.guest_name} (${abbr})` : b.guest_name}
+                  wrapSubtitle
+                />
+              </Box>
+            );
+          })}
+          <Box sx={{ px: 2, py: 1.5, display: 'flex', justifyContent: 'space-between', bgcolor: 'var(--hotel-surface-sunken)' }}>
+            <Typography variant="body2"><strong>{t('roomSold.totalRow')}</strong></Typography>
+            <Typography variant="body2"><strong>{bookings.length}</strong></Typography>
+          </Box>
+        </Paper>
+      ) : (
       <TableContainer component={Paper} variant="outlined">
         <Table size="small">
           <TableHead>
@@ -321,6 +386,7 @@ export function RoomSoldDetail({ bookings }: { bookings: PostedBookingDetail[] }
           </TableBody>
         </Table>
       </TableContainer>
+      )}
     </Box>
   );
 }
@@ -339,7 +405,16 @@ function StatCard({ icon, color, value, label }: StatCardProps) {
     <Card variant="outlined" sx={{ height: '100%' }}>
       <CardContent sx={{ textAlign: 'center', py: 1.5 }}>
         <Box sx={{ color, mb: 0.5 }}>{icon}</Box>
-        <Typography variant="h4" sx={{ fontWeight: 'bold' }}>{value}</Typography>
+        <Typography
+          variant="h4"
+          sx={{
+            fontWeight: 'bold',
+            fontSize: { xs: '1.15rem', sm: '1.75rem' },
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {value}
+        </Typography>
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>{label}</Typography>
       </CardContent>
     </Card>
@@ -387,11 +462,47 @@ function BreakdownTable({
   resolveCategory?: (category: string) => string;
 }) {
   const { t } = useTranslation('nightAudit');
+  const isPhone = useIsPhone();
   if (!items || items.length === 0) {
     return null;
   }
   const totalAmount = items.reduce((sum, i) => sum + Number(i.amount), 0);
   const totalCount = items.reduce((sum, i) => sum + i.count, 0);
+  if (isPhone) {
+    return (
+      <Paper variant="outlined">
+        <Box sx={{ px: 2, py: 1.25, bgcolor: 'var(--hotel-surface-sunken)', borderBottom: '1px solid', borderColor: 'divider' }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>{title}</Typography>
+        </Box>
+        {items.map((item) => (
+          <Box
+            key={item.category}
+            sx={{
+              px: 2,
+              py: 1,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 1,
+              borderBottom: '1px solid',
+              borderColor: 'divider',
+            }}
+          >
+            <Typography variant="body2" sx={{ textTransform: 'capitalize' }}>
+              {resolveCategory(item.category)} ({item.count})
+            </Typography>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              {formatCurrency(Number(item.amount))}
+            </Typography>
+          </Box>
+        ))}
+        <Box sx={{ px: 2, py: 1.25, display: 'flex', justifyContent: 'space-between', bgcolor: 'var(--hotel-surface-sunken)' }}>
+          <Typography variant="body2"><strong>{t('breakdown.total')} ({totalCount})</strong></Typography>
+          <Typography variant="body2"><strong>{formatCurrency(totalAmount)}</strong></Typography>
+        </Box>
+      </Paper>
+    );
+  }
   return (
     <TableContainer component={Paper} variant="outlined">
       <Table size="small">
@@ -450,7 +561,7 @@ export function PendingPreviewView({ preview, auditDate, running, onRun }: Pendi
     preview.payment_method_breakdown.length > 0 || preview.booking_channel_breakdown.length > 0;
 
   return (
-    <Paper sx={{ p: 3, mb: 3 }}>
+    <Paper sx={{ p: { xs: 1.5, sm: 3 }, mb: 3 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 1, flexWrap: 'wrap' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
           <Typography variant="h5" sx={{ fontWeight: 'bold' }}>
@@ -591,6 +702,22 @@ export function PendingPreviewView({ preview, auditDate, running, onRun }: Pendi
       )}
 
       {onRun && (
+        isPhone ? (
+          <StickyActionBar
+            summary={t('preview.title')}
+            primary={
+              <Button
+                variant="contained"
+                color="primary"
+                onClick={onRun}
+                disabled={running || preview.total_unposted === 0}
+                startIcon={running ? <CircularProgress size={16} color="inherit" /> : <RunIcon />}
+              >
+                {running ? t('actions.running') : t('actions.runNightAudit')}
+              </Button>
+            }
+          />
+        ) : (
         <>
           <Divider sx={{ my: 3 }} />
           <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -606,6 +733,7 @@ export function PendingPreviewView({ preview, auditDate, running, onRun }: Pendi
             </Button>
           </Box>
         </>
+        )
       )}
     </Paper>
   );
@@ -638,7 +766,7 @@ export function CompletedReportView({
   const { t } = useTranslation('nightAudit');
   const runAtFormatter = dateFormatter({ dateStyle: 'medium', timeStyle: 'short' });
   return (
-    <Paper sx={{ p: 3, mb: 3 }}>
+    <Paper sx={{ p: { xs: 1.5, sm: 3 }, mb: 3 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', mb: 1 }}>
         <Typography variant="h5" sx={{ fontWeight: 'bold' }}>
           {t('report.title')}

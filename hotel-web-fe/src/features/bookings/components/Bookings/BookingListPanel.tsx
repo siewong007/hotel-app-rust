@@ -74,11 +74,12 @@ interface PhoneBookingRowProps {
   isPaid: boolean;
   formatCurrency: (value: number) => string;
   onOpenBooking: (booking: BookingWithDetails) => void;
+  rowAction?: React.ReactNode;
 }
 
 /**
  * Compact two-line row for phone widths: identity + status on line 1, stay
- * facts on line 2, money on the right. Channel/billing/night-audit chips and
+ * facts on line 2, money + optional 1-tap action on the right. Channel/billing/night-audit chips and
  * the folio reference are intentionally dropped — they stay reachable on the
  * booking detail page. The whole row is the single tap target.
  */
@@ -88,6 +89,7 @@ const PhoneBookingRow: React.FC<PhoneBookingRowProps> = ({
   isPaid,
   formatCurrency,
   onOpenBooking,
+  rowAction,
 }) => {
   const { t } = useTranslation('bookings');
   return (
@@ -122,13 +124,16 @@ const PhoneBookingRow: React.FC<PhoneBookingRowProps> = ({
         {t('list.roomNumber', { number: booking.room_number || '-' })} · {booking.room_type || t('list.roomFallback')} · {formatShortDate(booking.check_in_date)} → {formatShortDate(booking.check_out_date)} · {t('list.nightsAbbrev', { count: getNights(booking) })}{booking.group_number ? ` · ${t('list.groupChip', { number: booking.group_number })}` : ''}
       </Typography>
     </Box>
-    <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
-      <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>{formatCurrency(getBookingTotal(booking))}</Typography>
-      {isPositiveMoney(balance) ? (
-        <Typography variant="caption" sx={{ color: 'error.main', fontWeight: 800 }}>{t('list.due', { amount: formatCurrency(balance) })}</Typography>
-      ) : (
-        <Typography variant="caption" sx={{ color: 'success.main', fontWeight: 800 }}>✓ {isPaid ? statusLabel(t, 'payment', 'paid') : statusLabel(t, 'payment', booking.payment_status)}</Typography>
-      )}
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5, flexShrink: 0 }}>
+      <Box sx={{ textAlign: 'right' }}>
+        <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>{formatCurrency(getBookingTotal(booking))}</Typography>
+        {isPositiveMoney(balance) ? (
+          <Typography variant="caption" sx={{ color: 'error.main', fontWeight: 800 }}>{t('list.due', { amount: formatCurrency(balance) })}</Typography>
+        ) : (
+          <Typography variant="caption" sx={{ color: 'success.main', fontWeight: 800 }}>✓ {isPaid ? statusLabel(t, 'payment', 'paid') : statusLabel(t, 'payment', booking.payment_status)}</Typography>
+        )}
+      </Box>
+      {rowAction}
     </Box>
   </Box>
   );
@@ -235,19 +240,6 @@ const BookingListPanel: React.FC<BookingListPanelProps> = ({
             const balance = getBookingBalance(booking);
             const isPaid = !isPositiveMoney(balance) && ['paid', 'paid_rate'].includes(String(booking.payment_status || '').toLowerCase());
 
-            if (isPhone) {
-              return (
-                <PhoneBookingRow
-                  key={booking.id}
-                  booking={booking}
-                  balance={balance}
-                  isPaid={isPaid}
-                  formatCurrency={formatCurrency}
-                  onOpenBooking={onOpenBooking}
-                />
-              );
-            }
-
             const channelInfo = getBookingChannelInfo(booking);
             const billingChipLabel = getBillingChipLabel(booking, t);
             const showCheckIn = Boolean(onCheckIn && canCheckIn(booking));
@@ -263,6 +255,7 @@ const BookingListPanel: React.FC<BookingListPanelProps> = ({
             const showInvoice = !showCheckIn && !showCheckOut && !showPayment && Boolean(
               onInvoice && ['checked_out', 'completed'].includes(booking.status)
             );
+            const actionMinHeight = isPhone ? 36 : 32;
 
             let rowAction: React.ReactNode = null;
             if (showCheckIn && onCheckIn) {
@@ -277,7 +270,7 @@ const BookingListPanel: React.FC<BookingListPanelProps> = ({
                     e.stopPropagation();
                     onCheckIn(booking);
                   }}
-                  sx={{ minHeight: 32, whiteSpace: 'nowrap', fontWeight: 700 }}
+                  sx={{ minHeight: actionMinHeight, whiteSpace: 'nowrap', fontWeight: 700, borderRadius: isPhone ? 99 : undefined }}
                 >
                   {t('details.checkInAction')}
                 </Button>
@@ -299,7 +292,7 @@ const BookingListPanel: React.FC<BookingListPanelProps> = ({
                     e.stopPropagation();
                     onCheckOut(booking);
                   }}
-                  sx={{ minHeight: 32, whiteSpace: 'nowrap', fontWeight: 700 }}
+                  sx={{ minHeight: actionMinHeight, whiteSpace: 'nowrap', fontWeight: 700, borderRadius: isPhone ? 99 : undefined }}
                 >
                   {t('details.checkOutAction')}
                 </Button>
@@ -316,7 +309,7 @@ const BookingListPanel: React.FC<BookingListPanelProps> = ({
                     e.stopPropagation();
                     onPayment(booking);
                   }}
-                  sx={{ minHeight: 32, whiteSpace: 'nowrap', fontWeight: 700 }}
+                  sx={{ minHeight: actionMinHeight, whiteSpace: 'nowrap', fontWeight: 700, borderRadius: isPhone ? 99 : undefined }}
                 >
                   {t('details.payment')}
                 </Button>
@@ -332,10 +325,24 @@ const BookingListPanel: React.FC<BookingListPanelProps> = ({
                     e.stopPropagation();
                     onInvoice(booking);
                   }}
-                  sx={{ minHeight: 32, whiteSpace: 'nowrap', fontWeight: 700 }}
+                  sx={{ minHeight: actionMinHeight, whiteSpace: 'nowrap', fontWeight: 700, borderRadius: isPhone ? 99 : undefined }}
                 >
                   {t('details.invoice')}
                 </Button>
+              );
+            }
+
+            if (isPhone) {
+              return (
+                <PhoneBookingRow
+                  key={booking.id}
+                  booking={booking}
+                  balance={balance}
+                  isPaid={isPaid}
+                  formatCurrency={formatCurrency}
+                  onOpenBooking={onOpenBooking}
+                  rowAction={rowAction}
+                />
               );
             }
 
@@ -436,14 +443,15 @@ const BookingListPanel: React.FC<BookingListPanelProps> = ({
 
       {bookingView === 'all' && pagination.hasMultiplePages && (
         <Stack
-          direction="row"
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1.25}
           sx={{
-            justifyContent: "space-between",
-            alignItems: "center",
+            justifyContent: 'space-between',
+            alignItems: 'center',
             px: 2,
             py: 1.5,
             borderTop: '1px solid',
-            borderColor: 'divider'
+            borderColor: 'divider',
           }}>
           <Typography variant="body2" sx={{
             color: "text.secondary"
@@ -456,8 +464,9 @@ const BookingListPanel: React.FC<BookingListPanelProps> = ({
             onChange={(_, page) => onPageChange(page)}
             color="primary"
             size="small"
-            showFirstButton
-            showLastButton
+            siblingCount={isPhone ? 0 : 1}
+            showFirstButton={!isPhone}
+            showLastButton={!isPhone}
           />
         </Stack>
       )}

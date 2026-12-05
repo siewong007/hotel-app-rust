@@ -9,7 +9,9 @@ import {
   DialogTitle,
   IconButton,
   MenuItem,
+  Paper,
   Skeleton,
+  Stack,
   Switch,
   Table,
   TableBody,
@@ -23,7 +25,9 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 
+import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import { TableScroll } from '../../../components/data-table/TableScroll';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useTranslation } from '../../../i18n/useTranslation';
 import { useConfirm } from '../../../components/common/ConfirmProvider';
 import { useRatePlans, useRateRoomTypes } from '../../rates/hooks/useRatePlans';
@@ -59,6 +63,7 @@ interface PlanMappingForm {
  */
 export const MappingsPanel = ({ mappings, loading, canWrite, mutations }: Props) => {
   const { t } = useTranslation('channels');
+  const isPhone = useIsPhone();
   const confirm = useConfirm();
   const roomTypes = useRateRoomTypes();
   const plans = useRatePlans();
@@ -112,6 +117,55 @@ export const MappingsPanel = ({ mappings, loading, canWrite, mutations }: Props)
             </Button>
           )}
         </Box>
+        {isPhone ? (
+          <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+            {mappings.room_types.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ p: 2 }}>
+                {t('mappings.empty')}
+              </Typography>
+            ) : (
+              mappings.room_types.map((mapping) => (
+                <Box
+                  key={mapping.id}
+                  sx={{ borderBottom: '1px solid', borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}
+                >
+                  <MobileCardRow
+                    title={mapping.room_type_name ?? `#${mapping.room_type_id}`}
+                    subtitle={`${t('mappings.columns.externalId')}: ${mapping.external_room_id ?? '—'}`}
+                    meta={mapping.external_room_name ? `${t('mappings.columns.externalName')}: ${mapping.external_room_name}` : undefined}
+                    status={
+                      <Switch
+                        size="small"
+                        checked={mapping.is_enabled}
+                        disabled={!canWrite}
+                        onChange={(event) =>
+                          mutations.upsertRoomMapping.mutate({
+                            room_type_id: mapping.room_type_id,
+                            external_room_id: mapping.external_room_id,
+                            external_room_name: mapping.external_room_name,
+                            is_enabled: event.target.checked,
+                          })
+                        }
+                      />
+                    }
+                    footer={
+                      canWrite ? (
+                        <IconButton
+                          size="small"
+                          aria-label={t('common:actions.delete')}
+                          onClick={() => removeRoom(mapping)}
+                          sx={{ minWidth: 44, minHeight: 44 }}
+                        >
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      ) : undefined
+                    }
+                  />
+                </Box>
+              ))
+            )}
+          </Paper>
+        ) : (
         <TableScroll stickyFirstColumn>
           <Table size="small">
             <TableHead>
@@ -167,6 +221,7 @@ export const MappingsPanel = ({ mappings, loading, canWrite, mutations }: Props)
             </TableBody>
           </Table>
         </TableScroll>
+        )}
       </Box>
 
       <Box>
@@ -188,6 +243,55 @@ export const MappingsPanel = ({ mappings, loading, canWrite, mutations }: Props)
             </Button>
           )}
         </Box>
+        {isPhone ? (
+          <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+            {mappings.rate_plans.length === 0 ? (
+              <Typography variant="body2" color="text.secondary" sx={{ p: 2 }}>
+                {t('mappings.empty')}
+              </Typography>
+            ) : (
+              mappings.rate_plans.map((mapping) => (
+                <Box
+                  key={mapping.id}
+                  sx={{ borderBottom: '1px solid', borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}
+                >
+                  <MobileCardRow
+                    title={mapping.rate_plan_name ?? `#${mapping.rate_plan_id}`}
+                    subtitle={`${t('mappings.columns.externalId')}: ${mapping.external_rate_plan_id ?? '—'}`}
+                    meta={mapping.external_rate_plan_name ? `${t('mappings.columns.externalName')}: ${mapping.external_rate_plan_name}` : undefined}
+                    status={
+                      <Switch
+                        size="small"
+                        checked={mapping.is_enabled}
+                        disabled={!canWrite}
+                        onChange={(event) =>
+                          mutations.upsertPlanMapping.mutate({
+                            rate_plan_id: mapping.rate_plan_id,
+                            external_rate_plan_id: mapping.external_rate_plan_id,
+                            external_rate_plan_name: mapping.external_rate_plan_name,
+                            is_enabled: event.target.checked,
+                          })
+                        }
+                      />
+                    }
+                    footer={
+                      canWrite ? (
+                        <IconButton
+                          size="small"
+                          aria-label={t('common:actions.delete')}
+                          onClick={() => removePlan(mapping)}
+                          sx={{ minWidth: 44, minHeight: 44 }}
+                        >
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      ) : undefined
+                    }
+                  />
+                </Box>
+              ))
+            )}
+          </Paper>
+        ) : (
         <TableScroll stickyFirstColumn>
           <Table size="small">
             <TableHead>
@@ -243,11 +347,13 @@ export const MappingsPanel = ({ mappings, loading, canWrite, mutations }: Props)
             </TableBody>
           </Table>
         </TableScroll>
+        )}
       </Box>
 
       <Dialog open={roomForm !== null} onClose={() => setRoomForm(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{t('mappings.roomDialogTitle')}</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+        <DialogContent dividers>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
           <TextField
             select
             label={t('mappings.columns.roomType')}
@@ -277,8 +383,9 @@ export const MappingsPanel = ({ mappings, loading, canWrite, mutations }: Props)
               setRoomForm((cur) => cur && { ...cur, external_room_name: event.target.value })
             }
           />
+          </Stack>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={() => setRoomForm(null)}>{t('common:actions.cancel')}</Button>
           <Button
             variant="contained"
@@ -303,7 +410,8 @@ export const MappingsPanel = ({ mappings, loading, canWrite, mutations }: Props)
 
       <Dialog open={planForm !== null} onClose={() => setPlanForm(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{t('mappings.planDialogTitle')}</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+        <DialogContent dividers>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
           <TextField
             select
             label={t('mappings.columns.ratePlan')}
@@ -333,8 +441,9 @@ export const MappingsPanel = ({ mappings, loading, canWrite, mutations }: Props)
               setPlanForm((cur) => cur && { ...cur, external_rate_plan_name: event.target.value })
             }
           />
+          </Stack>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={() => setPlanForm(null)}>{t('common:actions.cancel')}</Button>
           <Button
             variant="contained"

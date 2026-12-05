@@ -14,6 +14,7 @@ import {
 import { DesktopServiceGate } from './desktop/DesktopServiceGate';
 import { storage } from './utils/storage';
 import { ApiNotificationHost } from './components/common/ApiNotificationHost';
+import { WebUpdateNotifier } from './components/common/WebUpdateNotifier';
 import { RealtimeInvalidator } from './components/common/RealtimeInvalidator';
 import { SeasonalAmbientOverlay } from './components/common/SeasonalAmbientOverlay';
 import { ConfirmProvider } from './components/common/ConfirmProvider';
@@ -28,7 +29,10 @@ function AppShell() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(() =>
     normalizeThemeMode(storage.getItem<string>('themeMode'))
   );
-  const seasonalContextValue = useSeasonalThemeState({ enableAdminMutation: true });
+  const seasonalContextValue = useSeasonalThemeState({
+    enableAdminMutation: true,
+    surface: 'staff_pms',
+  });
   const activeTheme = useMemo(
     () => createAppTheme(themeMode, seasonalContextValue.seasonalTheme),
     [themeMode, seasonalContextValue.seasonalTheme]
@@ -66,6 +70,7 @@ function AppShell() {
           <AuthProvider>
             <RealtimeInvalidator />
             <ApiNotificationHost />
+            <WebUpdateNotifier />
             <ThemeModeContext.Provider value={themeModeContextValue}>
               <SeasonalThemeContext.Provider value={seasonalContextValue}>
                 <GlassBlurContext.Provider value={glassBlurContextValue}>

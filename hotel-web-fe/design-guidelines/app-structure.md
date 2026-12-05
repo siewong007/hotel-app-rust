@@ -8,7 +8,7 @@ using aligned dark/light/status semantics. Guest-facing routes serve guests on t
 devices (mobile-first). When designing a screen, match the conventions of the area it
 belongs to below.
 
-Regenerated 2026-10-05 from `src/navigation/routeRegistry.tsx` and `navGroups.ts`. If
+Regenerated 2026-12-05 from `src/navigation/routeRegistry.tsx` and `navGroups.ts`. If
 the routes or the sidebar change, update this file and re-run the design-sync driver.
 
 ## Surfaces and audiences
@@ -19,8 +19,8 @@ the routes or the sidebar change, update this file and re-run the design-sync dr
 | Guest portal (`/guest-portal`, `/portal`, `/portal/book`) | Guests with an account or a booking access link | Simple dashboard: stays, booking, payments, identity, support |
 | Guest self-check-in (`/guest-checkin/*`) | Hotel guests on their own device | Mobile-first wizard: one task per step, large touch targets |
 | Sign-in and account setup (`/login`, `/register`, `/verify-email`, `/complete-profile`, `/enroll-two-factor`) | Staff and guests (one sign-in screen for both) | Minimal, centered card layouts |
-| Public pages (`/offers`, `/legal/*`, `/help`) | Anyone | Readable content pages |
-| Salim Inn landing page (`/salim-inn/`) | Prospective guests | A separate document with its own film-style design. It does **not** use these components. |
+| Public pages (`/offers`, `/legal/*`) | Anyone | Readable content pages |
+| Salim Inn landing page (`/salim-inn/`) | Prospective guests | A separate document with its own film-style design (shares hotel `seasonal_theme` sync). It does **not** use these components. |
 
 ## Sitemap (routes and their purpose)
 
@@ -29,7 +29,7 @@ utility items render without a heading. Access is permission-driven per role, so
 each person sees the subset their role's permissions allow.
 
 ### Overview
-- `/` — the role dashboard when signed in. Signed-out visitors get the landing page.
+- `/` (and `/admin-portal`) — the role dashboard when signed in. Signed-out visitors get the landing page.
 
 ### Front Office
 - `/bookings` — Bookings: search, create, edit, check-in/out; the busiest screen.
@@ -42,17 +42,17 @@ each person sees the subset their role's permissions allow.
 - `/guest-relations` — Guest Relations overview (CRM dashboard, follow-up queue)
 - `/guest-relations/guests` — the guest directory. Each guest opens a 360 page at
   `/guest-relations/guests/$guestId`, and `/guest-config` redirects here.
-- `/loyalty` — loyalty-program administration (`/my-rewards` is the guest-facing view)
 - `/support` — guest support conversations
+- `/loyalty` — loyalty-program administration (`/my-rewards` is the guest-facing view)
 
 ### Revenue
 - `/revenue` — Revenue overview (ADR/RevPAR, occupancy, channel mix)
 - `/rates` — rate plans, rate calendar, rate codes
-- `/channels` — booking channels: pricing and commission rules (`/channels/$channelId`)
-- `/online-inventory` — online inventory and pricing matrix
 - `/campaigns` — deals and vouchers (`/promotions` redirects here)
 - `/segments` — rule-based guest segments
+- `/channels` — booking channels: pricing and commission rules (`/channels/$channelId`)
 - `/communications` — email campaigns and deliveries
+- `/online-inventory` — online inventory and pricing matrix
 
 ### Finance
 - `/company-ledger` — city/company ledger: invoices, balances, payments
@@ -64,20 +64,21 @@ each person sees the subset their role's permissions allow.
 - `/insights` — report catalog and analytics dashboards (`/reports` redirects here)
 
 ### Administration
+- `/rbac` — Access Control: roles and permissions
+- `/ekyc-admin` — review/approve guest identity verification (`/ekyc` is the guest-facing form)
 - `/settings` — Hotel Settings
 - `/room-config` — room types, rates, amenities
-- `/rbac` — Access Control: roles and permissions
 - `/audit-log` — system audit trail (read-only table)
 - `/data-transfer` — data export/import
-- `/ekyc-admin` — review/approve guest identity verification (`/ekyc` is the guest-facing form)
 - `/system-health`, `/jobs` — service health and background-job history
 
 ### Utility (bottom of the sidebar)
-- `/notifications` — Deliveries: outbound guest email feed
-- `/help` — help centre (`/help/$slug` opens an article)
+- `/notifications` — two-tab hub: Action Inbox (staff operational alerts, default) and Guest Deliveries (outbound guest email feed, `communications:read`)
+- `/help` — staff help centre (`/help/$slug` opens an article; `guest` excluded)
 
 ### Not in the sidebar
 - `/profile` — the signed-in user's account
+- `/403`, `/423` — forbidden and account-locked status pages (plus catch-all `404`)
 - `/guest-relations/follow-ups` — cross-guest follow-up queue opened from Guest Relations
 - `/ekyc`, `/my-rewards` — guest-facing identity verification and loyalty rewards views
 - `/guest-checkin` → `/guest-checkin/verify` → `/guest-checkin/form` →

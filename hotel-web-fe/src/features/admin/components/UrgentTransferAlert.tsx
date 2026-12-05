@@ -82,9 +82,9 @@ export const UrgentTransferAlert: React.FC = () => {
     const previous = seenIds.current;
     const hasNew = previous === null ? ids.size > 0 : [...ids].some((id) => !previous.has(id));
     seenIds.current = ids;
-    if (hasNew) setModalOpen(true);
+    if (hasNew && !isPhone) setModalOpen(true);
     if (ids.size === 0) setModalOpen(false);
-  }, [query.data, items]);
+  }, [query.data, items, isPhone]);
 
   if (!canApprove || total === 0) return null;
 
@@ -148,11 +148,11 @@ export const UrgentTransferAlert: React.FC = () => {
         sx={{
           bgcolor: 'error.main',
           color: 'error.contrastText',
-          px: { xs: 1.5, sm: 2.5 },
-          py: { xs: 1, sm: 0.75 },
+          px: { xs: 1.25, sm: 2.5 },
+          py: { xs: 0.75, sm: 0.75 },
           display: 'flex',
           alignItems: 'center',
-          flexWrap: 'wrap',
+          flexWrap: { xs: 'nowrap', sm: 'wrap' },
           gap: 1,
           animation: `${pulse} 1.6s infinite`,
           '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
@@ -165,7 +165,18 @@ export const UrgentTransferAlert: React.FC = () => {
         >
           <PriorityHighIcon />
         </Badge>
-        <Typography variant="body2" sx={{ fontWeight: 700, flex: '1 1 220px', ml: 1 }}>
+        <Typography
+          variant="body2"
+          sx={{
+            fontWeight: 700,
+            flex: '1 1 0',
+            minWidth: 0,
+            ml: { xs: 0.5, sm: 1 },
+            overflow: { xs: 'hidden', sm: 'visible' },
+            textOverflow: { xs: 'ellipsis', sm: 'clip' },
+            whiteSpace: { xs: 'nowrap', sm: 'normal' },
+          }}
+        >
           {t('urgentTransfer.banner', { count: total })}
         </Typography>
         <Button
@@ -214,7 +225,7 @@ export const UrgentTransferAlert: React.FC = () => {
 
       <Dialog open={Boolean(receiptPreview)} onClose={closeReceiptPreview} maxWidth="md" fullWidth>
         <DialogTitle>{t('paymentApprovals.receiptPreview.title', { ref: receiptPreview?.ref ?? '' })}</DialogTitle>
-        <DialogContent dividers sx={{ p: 0, height: '75vh' }}>
+        <DialogContent dividers sx={{ p: 0, height: { xs: 'calc(100dvh - 140px)', sm: '75vh' } }}>
           {receiptPreview ? (
             <Box
               component="iframe"

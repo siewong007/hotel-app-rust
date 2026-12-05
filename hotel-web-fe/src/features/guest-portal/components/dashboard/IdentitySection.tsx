@@ -17,7 +17,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 
 import { GuestPortalDashboardService } from '../../api/guestPortalDashboard.service';
-import type { GuestPortalEkycStatus, GuestPortalEkycSubmission } from '../../../../types';
+import type { Guest, GuestPortalEkycStatus, GuestPortalEkycSubmission } from '../../../../types';
 import {
   isIdBackRequired,
   validateEkycFields,
@@ -100,7 +100,13 @@ const EMPTY_FIELDS: EkycFieldValues = {
  * rejects inline base64, so every byte reaches disk through the rate-limited,
  * body-capped upload endpoint.
  */
-export function IdentitySection({ token }: { token: string }) {
+export function IdentitySection({
+  token,
+  initialGuest,
+}: {
+  token: string;
+  initialGuest?: Partial<Guest> | null;
+}) {
   const { t } = useTranslation('guestPortal');
   const consent = useConsent(EKYC_CONSENTS);
   const { locale: legalLocale } = useLegalLocale();
@@ -108,7 +114,24 @@ export function IdentitySection({ token }: { token: string }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [fields, setFields] = useState<EkycFieldValues>(EMPTY_FIELDS);
+  const [fields, setFields] = useState<EkycFieldValues>(() => {
+    if (!initialGuest) return EMPTY_FIELDS;
+    const addressParts = [
+      initialGuest.address_line1,
+      initialGuest.city,
+      initialGuest.postal_code,
+      initialGuest.country,
+    ].filter((part): part is string => Boolean(part && part.trim()));
+    return {
+      ...EMPTY_FIELDS,
+      fullName: initialGuest.nick_name ?? '',
+      nationality: initialGuest.nationality ?? '',
+      idNumber: initialGuest.ic_number ?? '',
+      phone: initialGuest.phone ?? '',
+      email: initialGuest.email ?? '',
+      currentAddress: addressParts.join(', '),
+    };
+  });
   const [paths, setPaths] = useState<Partial<Record<DocumentKey, string>>>({});
   const [uploading, setUploading] = useState<DocumentKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -294,6 +317,7 @@ export function IdentitySection({ token }: { token: string }) {
             <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 fullWidth required label={t('dashboard.identity.fields.fullName')}
+                autoComplete="name"
                 value={fields.fullName} onChange={setField('fullName')}
                 error={Boolean(errorFor('fullName'))} helperText={errorFor('fullName')}
               />
@@ -301,6 +325,7 @@ export function IdentitySection({ token }: { token: string }) {
             <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 fullWidth required type="date" label={t('dashboard.identity.fields.dateOfBirth')}
+                autoComplete="bday"
                 value={fields.dateOfBirth}
                 onChange={setField('dateOfBirth')} error={Boolean(errorFor('dateOfBirth'))}
                 helperText={errorFor('dateOfBirth')} slotProps={{
@@ -311,6 +336,7 @@ export function IdentitySection({ token }: { token: string }) {
             <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 fullWidth required label={t('dashboard.identity.fields.nationality')}
+                autoComplete="country-name"
                 value={fields.nationality} onChange={setField('nationality')}
                 error={Boolean(errorFor('nationality'))} helperText={errorFor('nationality')}
               />
@@ -354,6 +380,7 @@ export function IdentitySection({ token }: { token: string }) {
             <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 fullWidth required type="tel" label={t('dashboard.identity.fields.phone')}
+                autoComplete="tel"
                 value={fields.phone} onChange={setField('phone')}
                 error={Boolean(errorFor('phone'))} helperText={errorFor('phone')}
               />
@@ -361,6 +388,7 @@ export function IdentitySection({ token }: { token: string }) {
             <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 fullWidth required type="email" label={t('dashboard.identity.fields.email')}
+                autoComplete="email"
                 value={fields.email} onChange={setField('email')}
                 error={Boolean(errorFor('email'))} helperText={errorFor('email')}
               />
@@ -368,6 +396,7 @@ export function IdentitySection({ token }: { token: string }) {
             <Grid size={12}>
               <TextField
                 fullWidth required multiline minRows={2} label={t('dashboard.identity.fields.currentAddress')}
+                autoComplete="street-address"
                 value={fields.currentAddress} onChange={setField('currentAddress')}
                 error={Boolean(errorFor('currentAddress'))} helperText={errorFor('currentAddress')}
               />
@@ -407,6 +436,7 @@ export function IdentitySection({ token }: { token: string }) {
                     variant={stored ? 'text' : 'outlined'}
                     startIcon={uploading === slot.key ? <CircularProgress size={16} /> : <UploadFileOutlinedIcon />}
                     disabled={uploading !== null}
+                    sx={{ minHeight: 44, whiteSpace: 'normal', textAlign: 'left' }}
                   >
                     {t(`dashboard.identity.documents.${slot.key}`)}{required ? ' *' : ''}
                     <input

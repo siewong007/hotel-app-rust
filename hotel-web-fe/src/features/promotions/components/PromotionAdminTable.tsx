@@ -10,6 +10,7 @@ import PlayCircleOutlineIcon from "@mui/icons-material/PlayCircleOutlined";
 import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import {
   Box,
+  Button,
   Chip,
   IconButton,
   LinearProgress,
@@ -29,6 +30,7 @@ import { formatPromotionDate, formatPromotionDiscount } from "../utils";
 import { statusLabel, useTranslation } from "../../../i18n";
 import { useIsPhone } from "../../../hooks/useIsPhone";
 import { LogoLoader } from "../../../components";
+import { ActionsMenu } from "../../../components/common/ActionsMenu";
 import { MobileCardRow } from "../../../components/data-table/MobileCardRow";
 
 interface PromotionAdminTableProps {
@@ -204,6 +206,15 @@ export function PromotionAdminTable({
       onRowsPerPageChange={(event) =>
         onPageSizeChange(Number(event.target.value))
       }
+      sx={{
+        '& .MuiTablePagination-toolbar': {
+          flexWrap: { xs: 'wrap', sm: 'nowrap' },
+          justifyContent: { xs: 'flex-end', sm: 'normal' },
+          px: { xs: 1, sm: 2 },
+          gap: 0.5,
+        },
+        '& .MuiTablePagination-spacer': { display: { xs: 'none', sm: 'block' } },
+      }}
     />
   );
 
@@ -216,6 +227,37 @@ export function PromotionAdminTable({
               promotion.lifecycle ??
               (promotion.status === "published" ? "live" : promotion.status);
             const availabilityEnd = formatPromotionDate(promotion.claim_ends_at);
+            const cardClick = onViewPerformance
+              ? () => onViewPerformance(promotion)
+              : canManage
+                ? () => onEdit(promotion)
+                : undefined;
+            const phoneActions = [
+              ...(onViewPerformance
+                ? [{ id: 'perf', label: t('campaigns.viewPerformance'), icon: <InsightsOutlinedIcon fontSize="small" />, onClick: () => onViewPerformance(promotion) }]
+                : []),
+              ...(onViewVouchers
+                ? [{ id: 'vouchers', label: t('campaigns.viewVouchers'), icon: <ConfirmationNumberOutlinedIcon fontSize="small" />, onClick: () => onViewVouchers(promotion) }]
+                : []),
+              ...(canManage
+                ? [
+                    { id: 'edit', label: t('common:actions.edit'), icon: <EditIcon fontSize="small" />, onClick: () => onEdit(promotion) },
+                    ...(canApprove && (promotion.status === 'draft' || promotion.status === 'paused')
+                      ? [{ id: 'publish', label: t('campaigns.publish'), icon: <PlayCircleOutlineIcon fontSize="small" />, disabled: isTransitioning, onClick: () => onTransition(promotion, 'publish') }]
+                      : []),
+                    ...(promotion.status === 'published'
+                      ? [{ id: 'pause', label: t('campaigns.pause'), icon: <PauseCircleOutlineIcon fontSize="small" />, disabled: isTransitioning, onClick: () => onTransition(promotion, 'pause') }]
+                      : []),
+                    ...(promotion.status !== 'archived' && promotion.status !== 'cancelled'
+                      ? [{ id: 'archive', label: t('campaigns.archive'), icon: <ArchiveIcon fontSize="small" />, disabled: isTransitioning, onClick: () => onTransition(promotion, 'archive') }]
+                      : []),
+                    ...(promotion.status === 'draft' || promotion.status === 'published' || promotion.status === 'paused'
+                      ? [{ id: 'cancel', label: t('campaigns.cancel'), icon: <CancelOutlinedIcon fontSize="small" />, destructive: true, disabled: isTransitioning, onClick: () => onCancel(promotion) }]
+                      : []),
+                  ]
+                : []),
+            ];
+
             return (
               <Box
                 key={promotion.id}
@@ -235,12 +277,14 @@ export function PromotionAdminTable({
                     kind: promotion.promotion_kind === "voucher" ? t('campaigns.voucherOffer') : t('campaigns.deal'),
                     discount: formatPromotionDiscount(promotion, t),
                   })}
+                  wrapSubtitle
                   meta={t('campaigns.rowMeta', {
                     claimed: promotion.claimed_count,
                     limit: promotion.claim_limit ? t('campaigns.ofLimit', { limit: promotion.claim_limit }) : '',
                     until: availabilityEnd ? t('campaigns.until', { date: availabilityEnd }) : '',
                     visibility: promotion.is_public ? t('campaigns.public') : t('campaigns.private'),
                   })}
+                  wrapMeta
                   status={
                     <Chip
                       size="small"
@@ -248,7 +292,24 @@ export function PromotionAdminTable({
                       color={lifecycleColor[lifecycle] ?? "default"}
                     />
                   }
-                  footer={<Stack direction="row" spacing={0.25} useFlexGap sx={{ flexWrap: 'wrap' }}>{rowActions(promotion)}</Stack>}
+                  onClick={cardClick}
+                  footer={
+                    canManage ? (
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                        <Button size="small" variant="outlined" onClick={() => onEdit(promotion)}>
+                          {t('common:actions.edit')}
+                        </Button>
+                        <ActionsMenu actions={phoneActions} />
+                      </Stack>
+                    ) : (
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                          {t('campaigns.readOnly')}
+                        </Typography>
+                        {phoneActions.length > 0 && <ActionsMenu actions={phoneActions} />}
+                      </Stack>
+                    )
+                  }
                 />
               </Box>
             );

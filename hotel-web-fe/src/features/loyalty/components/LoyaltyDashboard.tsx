@@ -3,6 +3,7 @@ import {
   Box,
   Card,
   CardContent,
+  Collapse,
   Typography,
   Grid,
   LinearProgress,
@@ -15,8 +16,6 @@ import {
   DialogActions,
   TextField,
   Alert,
-  Tabs,
-  Tab,
   Avatar,
   List,
   ListItem,
@@ -54,7 +53,8 @@ import { EkycService, LoyaltyService } from '../../../api';
 import { HTTPError } from 'ky';
 import { useAuth } from '../../../auth/AuthContext';
 import { LoyaltyReward, RewardUpdateInput } from '../../../types';
-import { LogoLoader } from '../../../components';
+import { LogoLoader, ResponsiveTabs } from '../../../components';
+import type { ResponsiveTabItem } from '../../../components';
 import { useCurrency } from '../../../hooks/useCurrency';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
@@ -114,6 +114,7 @@ const LoyaltyDashboard: React.FC = () => {
   const loadingRef = useRef(false);
 
   const [activeTab, setActiveTab] = useState(0);
+  const [expandedTermsId, setExpandedTermsId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [membership, setMembership] = useState<UserLoyaltyMembership | null>(null);
   const [rewards, setRewards] = useState<LoyaltyReward[]>([]);
@@ -634,7 +635,7 @@ const LoyaltyDashboard: React.FC = () => {
             {error}
           </Alert>
         )}
-        <Box sx={{ mb: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Box sx={{ mb: { xs: 2.5, md: 4 }, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
           <Box>
             <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 700, color: 'primary.main' }}>
               {t('dashboard.adminTitle')}
@@ -846,7 +847,7 @@ const LoyaltyDashboard: React.FC = () => {
               </Grid>
             </Grid>
           </DialogContent>
-          <DialogActions>
+          <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
             <Button onClick={() => setEditDialogOpen(false)}>{t('common:actions.cancel')}</Button>
             <Button onClick={handleSaveReward} variant="contained" disabled={loading}>
               {editingReward.id ? t('common:actions.update') : t('common:actions.create')}
@@ -861,7 +862,7 @@ const LoyaltyDashboard: React.FC = () => {
               {t('dashboard.deleteConfirm', { name: selectedReward?.name ?? '' })}
             </Typography>
           </DialogContent>
-          <DialogActions>
+          <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
             <Button onClick={() => setDeleteDialogOpen(false)}>{t('common:actions.cancel')}</Button>
             <Button onClick={handleDeleteConfirm} color="error" variant="contained" disabled={loading}>
               {t('common:actions.delete')}
@@ -893,7 +894,7 @@ const LoyaltyDashboard: React.FC = () => {
         </Alert>
       )}
       {/* Header */}
-      <Box sx={{ mb: 4 }}>
+      <Box sx={{ mb: { xs: 2, md: 4 } }}>
         <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 700, color: 'primary.main' }}>
           {t('dashboard.title')}
         </Typography>
@@ -924,18 +925,18 @@ const LoyaltyDashboard: React.FC = () => {
         >
           {tierConfig.icon}
         </Box>
-        <CardContent sx={{ position: 'relative', zIndex: 1 }}>
-          <Grid container spacing={3} sx={{
+        <CardContent sx={{ position: 'relative', zIndex: 1, p: { xs: 2, sm: 3 } }}>
+          <Grid container spacing={{ xs: 2, sm: 3 }} sx={{
             alignItems: "center"
           }}>
             <Grid size={{ xs: 12, md: 4 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', mb: { xs: 1, sm: 2 } }}>
                 <Avatar
                   sx={{
-                    width: 80,
-                    height: 80,
+                    width: { xs: 56, sm: 80 },
+                    height: { xs: 56, sm: 80 },
                     bgcolor: 'var(--hotel-hover)',
-                    fontSize: '3rem',
+                    fontSize: { xs: '2rem', sm: '3rem' },
                     mr: 2,
                   }}
                 >
@@ -1012,24 +1013,35 @@ const LoyaltyDashboard: React.FC = () => {
       </Card>
       {/* Tabs */}
       <Card sx={{ mb: 3 }}>
-        <Tabs
-          value={activeTab}
-          onChange={(e, v) => setActiveTab(v)}
-          variant="fullWidth"
-          sx={{
-            borderBottom: 1,
-            borderColor: 'divider',
-          }}
-        >
-          <Tab icon={<GiftIcon />} label={t('dashboard.tabRewards')} iconPosition="start" />
-          <Tab icon={<TrophyIcon />} label={t('dashboard.tabBenefits')} iconPosition="start" />
-          <Tab icon={<HistoryIcon />} label={t('dashboard.tabHistory')} iconPosition="start" />
-        </Tabs>
+        <Box sx={{ borderBottom: 1, borderColor: 'divider', px: { xs: 1, sm: 0 }, py: { xs: 0.75, sm: 0 } }}>
+          <ResponsiveTabs
+            tabs={[
+              { value: '0', label: t('dashboard.tabRewards'), icon: <GiftIcon /> },
+              { value: '1', label: t('dashboard.tabBenefits'), icon: <TrophyIcon /> },
+              { value: '2', label: t('dashboard.tabHistory'), icon: <HistoryIcon /> },
+            ] satisfies ResponsiveTabItem[]}
+            value={String(activeTab)}
+            onChange={(value) => setActiveTab(Number(value))}
+            ariaLabel={t('dashboard.title')}
+            idPrefix="loyalty"
+          />
+        </Box>
       </Card>
       {/* Rewards Catalog Tab */}
       <TabPanel value={activeTab} index={0}>
         {/* Category Filter */}
-        <Box sx={{ mb: 3, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <Box
+          sx={{
+            mb: 3,
+            display: 'flex',
+            gap: 1,
+            flexWrap: { xs: 'nowrap', sm: 'wrap' },
+            overflowX: { xs: 'auto', sm: 'visible' },
+            scrollbarWidth: 'none',
+            '&::-webkit-scrollbar': { display: 'none' },
+            '& .MuiChip-root': { flexShrink: 0 },
+          }}
+        >
           <Chip
             label={t('dashboard.allRewards')}
             onClick={() => setFilterCategory('all')}
@@ -1184,11 +1196,26 @@ const LoyaltyDashboard: React.FC = () => {
                       </Button>
 
                       {reward.terms_conditions && (
-                        <Tooltip title={reward.terms_conditions}>
-                          <IconButton size="small" sx={{ mt: 1 }}>
-                            <InfoIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
+                        <>
+                          <Box sx={{ mt: 1, display: 'flex', alignItems: 'center' }}>
+                            <Tooltip title={reward.terms_conditions}>
+                              <IconButton
+                                size="small"
+                                aria-label={t('dashboard.termsLabel')}
+                                aria-expanded={expandedTermsId === reward.id}
+                                onClick={() => setExpandedTermsId((curr) => (curr === reward.id ? null : reward.id))}
+                                sx={{ minWidth: { xs: 44 }, minHeight: { xs: 44 } }}
+                              >
+                                <InfoIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          </Box>
+                          <Collapse in={expandedTermsId === reward.id} unmountOnExit>
+                            <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', pt: 0.5 }}>
+                              {reward.terms_conditions}
+                            </Typography>
+                          </Collapse>
+                        </>
                       )}
                     </Box>
                   </CardContent>
@@ -1449,7 +1476,7 @@ const LoyaltyDashboard: React.FC = () => {
             </Box>
           )}
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={() => setRedeemDialogOpen(false)}>
             {t('common:actions.cancel')}
           </Button>

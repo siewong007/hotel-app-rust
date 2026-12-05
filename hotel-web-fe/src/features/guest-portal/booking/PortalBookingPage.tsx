@@ -30,7 +30,8 @@ import { useLegalLocale } from '../../legal/LegalLocaleContext';
 import { useConsent, type ConsentState } from '../../legal/useConsent';
 import type { AnonymousGuestDetails, AvailabilityEvent, GroupBookingConfirmation, GroupCreditNight, GroupQuote, GuestBookingConfirmation, GuestBookingOffer, GuestBookingQuote, GuestBookingSearch, SmokingPreference } from './types';
 import type { PaymentActionResponse } from '../../../types';
-import { calendarDateInput, countStayNights, shouldInterruptSelectedOffer, stayOverlapsAvailabilityEvent, validateGuestBookingSearch } from './utils';
+import { addCalendarDays, calendarDateInput, countStayNights, shouldInterruptSelectedOffer, stayOverlapsAvailabilityEvent, validateGuestBookingSearch } from './utils';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useAvailabilitySocket } from './useAvailabilitySocket';
 import { findPrefilledOffer, parseBookingPrefill } from './prefill';
 import { clearCheckoutResume, loadCheckoutResume, saveCheckoutResume, wantsCheckoutResume } from './checkoutResume';
@@ -45,6 +46,8 @@ import { turnstileErrorMessage } from '../../auth/turnstile/turnstileError';
 const EMPTY_GUEST_DETAILS: AnonymousGuestDetails = {
   first_name: '', email: '', phone: '', tourism_type: '',
 };
+const BOOKING_CART_PB_NORMAL = 'calc(132px + env(safe-area-inset-bottom, 0px))';
+const BOOKING_CART_PB_NOTICE = 'calc(168px + env(safe-area-inset-bottom, 0px))';
 
 /** Client-side check only; the server validates these again and is authoritative. */
 function guestDetailsError(
@@ -632,11 +635,33 @@ const PortalBookingPage: React.FC = () => {
   // Only gate when an account session is genuinely mid-flight or broken. A
   // visitor with no account at all falls through to the anonymous flow.
   if (!token && !isAnonymous) return <SessionGate error={sessionError} status={sessionStatus} canRetry={canRetry} onRetry={retry} onRestart={restartSignIn} />;
-  if (groupConfirmation) return <Container maxWidth="sm" sx={{ py: { xs: 4, md: 7 } }}><GroupConfirmationStage confirmation={groupConfirmation} token={token ?? groupConfirmation.access_token ?? null} paymentMode={token ? 'session' : 'token'} isAnonymous={isAnonymous} onStays={() => navigate(isAnonymous ? '/salim-inn/index.html' : '/guest-portal?section=stays')} onAnother={() => { setGroupConfirmation(null); setOffers([]); setGroupQuote(null); setGroupVoucherId(''); setUseGroupCredits(false); setGroupCreditPlacement(null); setSpecialRequests(''); setCleaningPreference(false); setSmokingPreference(''); }} /></Container>;
-  if (confirmation) return <ConfirmationStage confirmation={confirmation} token={token ?? confirmation.access_token ?? null} paymentMode={token ? 'session' : 'token'} isAnonymous={isAnonymous} onStays={() => navigate(isAnonymous ? '/salim-inn/index.html' : '/guest-portal?section=stays')} onAnother={() => { setConfirmation(null); setSelectedOffer(null); setQuote(null); setOffers([]); setVoucherId(''); setEligibleVoucherIds(new Set()); setComplimentaryDates([]); setSpecialRequests(''); setCleaningPreference(false); setSmokingPreference(''); setRequestId(newRequestId()); }} />;
+  if (groupConfirmation) {
+    return (
+      <Container maxWidth="md" sx={{ py: { xs: 3, md: 6 } }}>
+        <Stepper activeStep={3} alternativeLabel sx={{ mb: { xs: 3, md: 4 }, '& .MuiStepLabel-label': { fontSize: { xs: '0.7rem', sm: '0.8125rem' } } }}>
+          {steps.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
+        </Stepper>
+        <Box sx={{ maxWidth: 600, mx: 'auto' }}>
+          <GroupConfirmationStage confirmation={groupConfirmation} token={token ?? groupConfirmation.access_token ?? null} paymentMode={token ? 'session' : 'token'} isAnonymous={isAnonymous} onStays={() => navigate(isAnonymous ? '/salim-inn/index.html' : '/guest-portal?section=stays')} onAnother={() => { setGroupConfirmation(null); setOffers([]); setGroupQuote(null); setGroupVoucherId(''); setUseGroupCredits(false); setGroupCreditPlacement(null); setSpecialRequests(''); setCleaningPreference(false); setSmokingPreference(''); }} />
+        </Box>
+      </Container>
+    );
+  }
+  if (confirmation) {
+    return (
+      <Container maxWidth="md" sx={{ py: { xs: 3, md: 6 } }}>
+        <Stepper activeStep={3} alternativeLabel sx={{ mb: { xs: 3, md: 4 }, '& .MuiStepLabel-label': { fontSize: { xs: '0.7rem', sm: '0.8125rem' } } }}>
+          {steps.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
+        </Stepper>
+        <Box sx={{ maxWidth: 600, mx: 'auto' }}>
+          <ConfirmationStage confirmation={confirmation} token={token ?? confirmation.access_token ?? null} paymentMode={token ? 'session' : 'token'} isAnonymous={isAnonymous} onStays={() => navigate(isAnonymous ? '/salim-inn/index.html' : '/guest-portal?section=stays')} onAnother={() => { setConfirmation(null); setSelectedOffer(null); setQuote(null); setOffers([]); setVoucherId(''); setEligibleVoucherIds(new Set()); setComplimentaryDates([]); setSpecialRequests(''); setCleaningPreference(false); setSmokingPreference(''); setRequestId(newRequestId()); }} />
+        </Box>
+      </Container>
+    );
+  }
 
   return (
-    <Container maxWidth="lg" data-boot-hold={prefillPending ? 'true' : undefined} sx={{ py: { xs: 3, md: 5 }, pb: cartRooms > 0 ? { xs: capacity < partySize ? 20 : 14, md: 14 } : undefined }}>
+    <Container maxWidth="lg" data-boot-hold={prefillPending ? 'true' : undefined} sx={{ py: { xs: 3, md: 5 }, pb: cartRooms > 0 ? { xs: capacity < partySize ? BOOKING_CART_PB_NOTICE : BOOKING_CART_PB_NORMAL, md: 14 } : undefined }}>
       {isAnonymous
         ? <Button startIcon={<ArrowBackIcon />} href="/salim-inn/index.html" sx={{ mb: 2 }}>{t('book.backToHotel')}</Button>
         : <Button startIcon={<ArrowBackIcon />} onClick={() => navigate('/guest-portal')} sx={{ mb: 2 }}>{t('book.backToAccount')}</Button>}
@@ -650,7 +675,7 @@ const PortalBookingPage: React.FC = () => {
       <Stepper activeStep={activeStep} alternativeLabel sx={{ mb: { xs: 3, md: 4 }, '& .MuiStepLabel-label': { fontSize: { xs: '0.7rem', sm: '0.8125rem' } } }}>
         {steps.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
       </Stepper>
-      <SearchStage search={search} isSearching={isSearching} onChange={setSearch} onSearch={() => { if (cart && !sameStay(cart, search)) setCart(null); else if (cart) setCart(withSearchParty(cart, search)); setGroupCheckout(false); setSelectedOffer(null); setQuote(null); setEligibleVoucherIds(new Set()); setComplimentaryDates([]); void runSearch(); }} />
+      <SearchStage search={search} isSearching={isSearching} hasOffers={offers.length > 0} onChange={setSearch} onSearch={() => { if (cart && !sameStay(cart, search)) setCart(null); else if (cart) setCart(withSearchParty(cart, search)); setGroupCheckout(false); setSelectedOffer(null); setQuote(null); setEligibleVoucherIds(new Set()); setComplimentaryDates([]); void runSearch(); }} />
       <Collapse in={Boolean(error)} timeout={animationTimeout}><Box sx={{ mt: 2 }}>{error && <Alert severity="error" role="alert" ref={errorRef} tabIndex={-1}>{error}</Alert>}</Box></Collapse>
       {groupCheckout && cart ? (
         <Box sx={{ mt: 3 }}>
@@ -753,9 +778,36 @@ function SessionGate({ error, status, canRetry, onRetry, onRestart }: { error: s
   );
 }
 
-function SearchStage({ search, isSearching, onChange, onSearch }: { search: GuestBookingSearch; isSearching: boolean; onChange: React.Dispatch<React.SetStateAction<GuestBookingSearch>>; onSearch: () => void }) {
+function SearchStage({ search, isSearching, hasOffers = false, onChange, onSearch }: { search: GuestBookingSearch; isSearching: boolean; hasOffers?: boolean; onChange: React.Dispatch<React.SetStateAction<GuestBookingSearch>>; onSearch: () => void }) {
   const { t } = useTranslation('guestPortal');
+  const isPhone = useIsPhone();
+  const [editingSearch, setEditingSearch] = useState(false);
   const nights = countStayNights(search);
+  if (isPhone && hasOffers && !editingSearch) {
+    return (
+      <Paper component="section" aria-labelledby="booking-search-heading" sx={{ p: 1.5, border: '1px solid', borderColor: 'divider' }}>
+        <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography id="booking-search-heading" variant="subtitle2" sx={{ fontWeight: 700 }} noWrap>
+              {search.check_in_date} – {search.check_out_date}
+            </Typography>
+            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+              {t('common:count.nights', { count: nights })} · {t('book.adults')}: {search.adults}
+              {search.children > 0 ? ` · ${t('book.children')}: ${search.children}` : ''}
+            </Typography>
+          </Box>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => setEditingSearch(true)}
+            sx={{ minHeight: 44, flexShrink: 0 }}
+          >
+            {t('common:actions.edit')}
+          </Button>
+        </Stack>
+      </Paper>
+    );
+  }
   return (
     <Paper component="section" aria-labelledby="booking-search-heading" sx={{ p: { xs: 2, sm: 3 }, border: '1px solid', borderColor: 'divider' }}><Stack
       direction={{ xs: 'column', sm: 'row' }}
@@ -770,7 +822,7 @@ function SearchStage({ search, isSearching, onChange, onSearch }: { search: Gues
         mt: 0.5
       }}>{t('book.searchHint')}</Typography></Box>{nights > 0 ? <Chip label={t('common:count.nights', { count: nights })} size="small" sx={{ alignSelf: { xs: 'flex-start', sm: 'center' } }} /> : null}</Stack><Grid container spacing={2} sx={{
       alignItems: "center"
-    }}><Grid size={{ xs: 12, sm: 3 }}><TextField label={t('booking.checkIn')} type="date" fullWidth value={search.check_in_date} onChange={(event) => onChange((current) => ({ ...current, check_in_date: event.target.value }))} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: calendarDateInput(0) } }} /></Grid><Grid size={{ xs: 12, sm: 3 }}><TextField label={t('booking.checkOut')} type="date" fullWidth value={search.check_out_date} onChange={(event) => onChange((current) => ({ ...current, check_out_date: event.target.value }))} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: search.check_in_date } }} /></Grid><Grid size={{ xs: 6, sm: 2 }}><TextField label={t('book.adults')} type="number" fullWidth value={search.adults} onChange={(event) => onChange((current) => ({ ...current, adults: Number(event.target.value) }))} slotProps={{ htmlInput: { min: 1, max: 20 } }} /></Grid><Grid size={{ xs: 6, sm: 2 }}><TextField label={t('book.children')} type="number" fullWidth value={search.children} onChange={(event) => onChange((current) => ({ ...current, children: Number(event.target.value) }))} slotProps={{ htmlInput: { min: 0, max: 20 } }} /></Grid><Grid size={{ xs: 12, sm: 2 }}><Button variant="contained" fullWidth size="large" disabled={isSearching} onClick={onSearch}>{isSearching ? <CircularProgress size={22} color="inherit" /> : t('book.search')}</Button></Grid></Grid></Paper>
+    }}><Grid size={{ xs: 12, sm: 3 }}><TextField label={t('booking.checkIn')} type="date" fullWidth value={search.check_in_date} onChange={(event) => onChange((current) => { const nextCheckIn = event.target.value; const nextCheckOut = !current.check_out_date || current.check_out_date <= nextCheckIn ? addCalendarDays(nextCheckIn, 1) : current.check_out_date; return { ...current, check_in_date: nextCheckIn, check_out_date: nextCheckOut }; })} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: calendarDateInput(0) } }} /></Grid><Grid size={{ xs: 12, sm: 3 }}><TextField label={t('booking.checkOut')} type="date" fullWidth value={search.check_out_date} onChange={(event) => onChange((current) => ({ ...current, check_out_date: event.target.value }))} slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: search.check_in_date } }} /></Grid><Grid size={{ xs: 6, sm: 2 }}><TextField label={t('book.adults')} type="number" fullWidth value={search.adults} onChange={(event) => onChange((current) => ({ ...current, adults: Number(event.target.value) }))} slotProps={{ htmlInput: { min: 1, max: 20 } }} /></Grid><Grid size={{ xs: 6, sm: 2 }}><TextField label={t('book.children')} type="number" fullWidth value={search.children} onChange={(event) => onChange((current) => ({ ...current, children: Number(event.target.value) }))} slotProps={{ htmlInput: { min: 0, max: 20 } }} /></Grid><Grid size={{ xs: 12, sm: 2 }}><Button variant="contained" fullWidth size="large" disabled={isSearching} onClick={() => { setEditingSearch(false); onSearch(); }}>{isSearching ? <CircularProgress size={22} color="inherit" /> : t('book.search')}</Button></Grid></Grid></Paper>
   );
 }
 
@@ -786,7 +838,7 @@ function OfferCard({ offer, highlighted = false, disabled, cartCount = 0, cartRe
       justifyContent: "space-between"
     }}><Box>{highlighted && <Chip size="small" color="primary" icon={<CheckCircleIcon />} label={t('book.yourSelection')} sx={{ mb: 1 }} />}<Typography variant="h5" component="h3">{offer.room_type_name}</Typography><Typography variant="body2" sx={{
       color: "text.secondary"
-    }}>{offer.room_type_code}</Typography></Box><Chip color={offer.available_rooms <= 1 ? 'warning' : 'success'} label={roomsLabel} /></Stack>{offer.description && <Typography sx={{ mt: 2 }}>{offer.description}</Typography>}<Stack
+    }}>{offer.room_type_code}</Typography></Box><Chip color={offer.available_rooms <= 1 ? 'warning' : 'success'} label={roomsLabel} sx={{ flexShrink: 0 }} /></Stack>{offer.description && <Typography sx={{ mt: 2 }}>{offer.description}</Typography>}<Stack
       direction="row"
       spacing={1}
       useFlexGap
@@ -820,15 +872,40 @@ function LoadingQuote() {
 
 function ReviewStage(props: { isAnonymous: boolean; consent: ConsentState; guestDetails: AnonymousGuestDetails; onGuestDetails: (value: AnonymousGuestDetails) => void; nicknameTaken: boolean; quote: GuestBookingQuote; search: GuestBookingSearch; vouchers: Voucher[]; vouchersError: string | null; onRetryVouchers: () => void; voucherId: number | ''; selectedOffer: GuestBookingOffer; selectedVoucher?: Voucher; eligibleVoucherIds: Set<number>; ineligibleVoucherKeys: Set<string>; specialRequests: string; cleaningPreference: boolean; smokingPreference: SmokingPreference | ''; isSubmitting: boolean; onVoucher: (value: number | '') => void; onComplimentaryDates: (value: string[]) => void; onRequests: (value: string) => void; onCleaning: (value: boolean) => void; onSmokingPreference: (value: SmokingPreference | '') => void; turnstileSlot?: React.ReactNode; onBack: () => void }) {
   const { t } = useTranslation('guestPortal');
+  const isPhone = useIsPhone();
+  const [summaryExpanded, setSummaryExpanded] = useState(false);
   const { isAnonymous, consent, guestDetails, onGuestDetails, nicknameTaken, quote, search, vouchers, vouchersError, onRetryVouchers, voucherId, selectedOffer, selectedVoucher, eligibleVoucherIds, ineligibleVoucherKeys, specialRequests, cleaningPreference, smokingPreference, isSubmitting, onVoucher, onComplimentaryDates, onRequests, onCleaning, onSmokingPreference, turnstileSlot, onBack } = props;
   const nightsLabel = t('common:count.nights', { count: countStayNights(search) });
   const childrenLabel = quote.children > 0 ? t('book.childrenSuffix', { count: quote.children }) : '';
   return (
-    <Paper component="section" aria-labelledby="review-heading" sx={{ p: { xs: 2, sm: 3 }, border: '1px solid', borderColor: 'divider' }}><Grid container spacing={4}><Grid size={{ xs: 12, md: 7 }}><Typography id="review-heading" variant="h5" component="h2">{t('book.reviewStay')}</Typography><Typography sx={{ mt: 1, fontWeight: 700 }}>{quote.room_type_name}</Typography><Typography sx={{
+    <Paper component="section" aria-labelledby="review-heading" sx={{ p: { xs: 2, sm: 3 }, border: '1px solid', borderColor: 'divider' }}>
+      {isPhone ? (
+        <Box sx={{ mb: 2.5 }}>
+          <Card variant="outlined">
+            <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }} noWrap>{quote.room_type_name}</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700, color: 'primary.main' }}>{money(quote.total_amount, quote.currency)}</Typography>
+                </Box>
+                <Button size="small" variant="text" onClick={() => setSummaryExpanded((prev) => !prev)} sx={{ minHeight: 44, flexShrink: 0 }}>
+                  {t('book.priceSummary')}
+                </Button>
+              </Stack>
+              <Collapse in={summaryExpanded} unmountOnExit>
+                <Box sx={{ mt: 1.5 }}>
+                  <PriceSummary quote={quote} onBack={onBack} />
+                </Box>
+              </Collapse>
+            </CardContent>
+          </Card>
+        </Box>
+      ) : null}
+      <Grid container spacing={4}><Grid size={{ xs: 12, md: 7 }}><Typography id="review-heading" variant="h5" component="h2">{t('book.reviewStay')}</Typography><Typography sx={{ mt: 1, fontWeight: 700 }}>{quote.room_type_name}</Typography><Typography sx={{
         color: "text.secondary"
       }}>{t('book.staySummary', { checkIn: quote.check_in_date, checkOut: quote.check_out_date, nights: nightsLabel, adults: quote.adults, children: childrenLabel })}</Typography>{isAnonymous ? <GuestDetailsForm details={guestDetails} onChange={onGuestDetails} nicknameTaken={nicknameTaken} /> : <><ComplimentaryNights quote={quote} onChange={onComplimentaryDates} disabled={isSubmitting} />{vouchersError ? <Alert severity="warning" role="alert" sx={{ mt: 3 }} action={<Button color="inherit" size="small" onClick={onRetryVouchers}>{t('common:actions.retry')}</Button>}>{vouchersError}</Alert> : null}<FormControl fullWidth sx={{ mt: 3 }}><InputLabel id="voucher-label">{t('book.voucher')}</InputLabel><Select labelId="voucher-label" label={t('book.voucher')} value={voucherId} disabled={isSubmitting} onChange={(event) => { const value = String(event.target.value); onVoucher(value === '' ? '' : Number(value)); }}><MenuItem value="">{t('book.noVoucher')}</MenuItem>{vouchers.map((voucher) => { const isIneligible = !eligibleVoucherIds.has(voucher.id) || ineligibleVoucherKeys.has(voucherStayEligibilityKey(voucher.id, selectedOffer.room_type_id, search)); return <MenuItem key={voucher.id} value={voucher.id} disabled={isIneligible}>{voucher.promotion_name} ({voucher.code ?? voucher.code_masked}){isIneligible ? t('book.notEligible') : ''}{voucher.is_cancellable === false ? t('book.voucherNonCancellable') : ''}</MenuItem>; })}</Select></FormControl>{selectedVoucher && quote.voucher_name && <Alert severity="success" role="alert" sx={{ mt: 2 }}>{t('book.voucherApplied', { name: quote.voucher_name })}</Alert>}{quote.voucher_is_cancellable === false && <Alert severity="warning" role="alert" sx={{ mt: 2 }}>{t('book.voucherLocksCancellation')}</Alert>}</>}<ConsentBlock prompts={BOOKING_CONSENTS} state={consent} /><TextField label={t('book.specialRequests')} value={specialRequests} onChange={(event) => onRequests(event.target.value)} fullWidth multiline minRows={3} sx={{ mt: 3 }} slotProps={{
         htmlInput: { maxLength: 1000 }
-      }} /><FormControlLabel sx={{ mt: 1 }} control={<Checkbox checked={cleaningPreference} onChange={(event) => onCleaning(event.target.checked)} />} label={t('book.dailyCleaning')} /><SmokingPreferenceField value={smokingPreference} onChange={onSmokingPreference} disabled={isSubmitting} />{turnstileSlot}</Grid><Grid size={{ xs: 12, md: 5 }}><PriceSummary quote={quote} onBack={onBack} /></Grid></Grid></Paper>
+      }} /><FormControlLabel sx={{ mt: 1, minHeight: 44 }} control={<Checkbox checked={cleaningPreference} onChange={(event) => onCleaning(event.target.checked)} />} label={t('book.dailyCleaning')} /><SmokingPreferenceField value={smokingPreference} onChange={onSmokingPreference} disabled={isSubmitting} />{turnstileSlot}</Grid>{!isPhone ? <Grid size={{ xs: 12, md: 5 }}><PriceSummary quote={quote} onBack={onBack} /></Grid> : null}</Grid></Paper>
   );
 }
 
@@ -993,11 +1070,12 @@ function SummaryLine({ label, value, strong = false, color }: { label: string; v
  *  tells the guest it is not guaranteed, and '' (no preference) is the default. */
 function SmokingPreferenceField({ value, onChange, disabled }: { value: SmokingPreference | ''; onChange: (value: SmokingPreference | '') => void; disabled: boolean }) {
   const { t } = useTranslation('guestPortal');
+  const isPhone = useIsPhone();
   return (
     <FormControl component="fieldset" sx={{ mt: 2, display: 'block' }} disabled={disabled}>
       <FormLabel component="legend" id="smoking-preference-label">{t('book.smokingPreference.label')}</FormLabel>
       <RadioGroup
-        row
+        row={!isPhone}
         name="smoking_preference"
         aria-labelledby="smoking-preference-label"
         aria-describedby="smoking-preference-helper"

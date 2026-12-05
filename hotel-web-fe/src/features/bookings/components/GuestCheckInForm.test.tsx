@@ -542,4 +542,41 @@ describe('GuestCheckInForm', () => {
     expect(await screen.findByRole('heading', { name: 'Complete your payment' })).toBeTruthy();
     await expectNoAxeViolations(container);
   });
+
+  it('renders a compact mobile progress indicator and Back to Start action on phone', async () => {
+    const origMatchMedia = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('max-width'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    try {
+      mocks.getBooking.mockResolvedValue({
+        booking: {
+          id: 9,
+          booking_number: 'BK-PHONE-1',
+          status: 'confirmed',
+          check_in_date: '2026-10-12',
+          check_out_date: '2026-10-14',
+        },
+        guest: { id: 3, nick_name: 'Phone Guest' },
+      });
+
+      render(<GuestCheckInForm />);
+
+      expect(await screen.findByTestId('checkin-mobile-progress')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Back to Start' })).toBeTruthy();
+    } finally {
+      Object.defineProperty(window, 'matchMedia', { writable: true, value: origMatchMedia });
+    }
+  });
 });

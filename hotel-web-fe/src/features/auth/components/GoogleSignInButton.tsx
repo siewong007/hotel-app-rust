@@ -52,27 +52,38 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
       return;
     }
 
-    return whenGoogleIdentityReady(() => {
-      if (!containerRef.current || !window.google) {
+    let initialized = false;
+    let lastWidth = 0;
+
+    const renderGsi = () => {
+      const container = containerRef.current;
+      if (!container || !window.google) {
         return;
       }
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        callback: ({ credential }) => void onCredentialRef.current(credential),
-        // 'use' rather than 'signin'/'signup': there is one Google door now, and
-        // it both signs in and creates the account. Asking Google to pick a side
-        // would have it label half its visitors wrongly.
-        context: 'use',
-      });
-      window.google.accounts.id.renderButton(containerRef.current, {
+      const nextWidth = container.clientWidth;
+      if (type !== 'icon' && initialized && Math.abs(nextWidth - lastWidth) < 4) {
+        return;
+      }
+      if (!initialized) {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: ({ credential }) => void onCredentialRef.current(credential),
+          // 'use' rather than 'signin'/'signup': there is one Google door now, and
+          // it both signs in and creates the account. Asking Google to pick a side
+          // would have it label half its visitors wrongly.
+          context: 'use',
+        });
+        initialized = true;
+      }
+      lastWidth = nextWidth;
+      container.replaceChildren();
+      window.google.accounts.id.renderButton(container, {
         theme: 'outline',
         size: 'large',
         type,
         // An icon button is square by definition; stretching it to the
         // container's width is what draws a G logo in a wide empty box.
-        ...(type === 'icon'
-          ? {}
-          : { width: containerRef.current.clientWidth }),
+        ...(type === 'icon' ? {} : { width: nextWidth }),
         // "Continue with Google" — the same credential signs in an existing
         // guest and creates a new one, so a sign-in/sign-up split would be a
         // distinction the flow no longer makes.
@@ -80,7 +91,21 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
         // GSI renders its own label; hand it the app locale so it does.
         locale: gsiLocale(locale),
       });
-    });
+    };
+
+    const cleanupReady = whenGoogleIdentityReady(renderGsi);
+    let observer: ResizeObserver | undefined;
+    if (type !== 'icon' && typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      observer = new ResizeObserver(() => {
+        if (initialized) renderGsi();
+      });
+      observer.observe(containerRef.current);
+    }
+
+    return () => {
+      cleanupReady();
+      observer?.disconnect();
+    };
   }, [clientId, disabled, type, locale]);
 
   if (disabled) {

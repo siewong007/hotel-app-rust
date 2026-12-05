@@ -73,8 +73,8 @@ export const GuestCheckInLanding: React.FC = () => {
   };
 
   return (
-    <Container maxWidth="sm" sx={{ mt: { xs: 3, sm: 8 } }}>
-      <Paper elevation={3} sx={{ p: 4 }}>
+    <Container maxWidth="sm" sx={{ mt: { xs: 2, sm: 8 }, mb: 4 }}>
+      <Paper elevation={3} sx={{ p: { xs: 2.5, sm: 4 } }}>
         <Box sx={{ textAlign: 'center', mb: 3 }}>
           <Typography variant="h4" component="h1" gutterBottom>
             {t('checkin.landing.title')}
@@ -101,6 +101,7 @@ export const GuestCheckInLanding: React.FC = () => {
             margin="normal"
             required
             placeholder={t('checkin.landing.bookingNumberPlaceholder')}
+            slotProps={{ htmlInput: { autoCapitalize: 'characters' } }}
             disabled={loading}
           />
 

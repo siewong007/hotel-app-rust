@@ -1,7 +1,9 @@
 //! System settings workflows
 
 use super::models::{
-    MarketCodesResponse, PublicSetting, RateCodesResponse, SystemSetting, SystemSettingUpdate,
+    ApplySeasonalPresetsResult, CreateSeasonalScheduleInput, MarketCodesResponse, PublicSetting,
+    RateCodesResponse, SeasonalThemeSchedule, SystemSetting, SystemSettingUpdate,
+    UpdateSeasonalScheduleInput,
 };
 use super::repository::SettingsRepository;
 use crate::core::db::DbPool;
@@ -159,7 +161,7 @@ pub const NEW_RESERVATION_VISIBLE_TIME_KEY: &str = "new_reservation_visible_time
 /// 15:00, check-out 11:00, night audit 23:00), so the product default is 07:00.
 pub const DEFAULT_NEW_RESERVATION_VISIBLE_TIME: &str = "07:00";
 
-/// Hotel-wide seasonal theme across web interfaces.
+/// Hotel-wide seasonal theme across web, mobile, and email interfaces.
 pub const SEASONAL_THEME_KEY: &str = "seasonal_theme";
 pub const DEFAULT_SEASONAL_THEME: &str = "normal";
 pub const ALLOWED_SEASONAL_THEMES: &[&str] = &[
@@ -168,7 +170,45 @@ pub const ALLOWED_SEASONAL_THEMES: &[&str] = &[
     "hari_raya",
     "chinese_new_year",
     "deepavali",
+    "new_year",
+    "merdeka",
 ];
+
+pub const SEASONAL_THEME_SURFACES_KEY: &str = "seasonal_theme_surfaces";
+pub const SEASONAL_EFFECTS_INTENSITY_KEY: &str = "seasonal_effects_intensity";
+pub const DEFAULT_SEASONAL_INTENSITY: &str = "standard";
+pub const ALLOWED_SEASONAL_INTENSITIES: &[&str] = &["subtle", "standard", "festive"];
+pub const SEASONAL_PROMO_BANNER_KEY: &str = "seasonal_promo_banner";
+pub const SEASONAL_SCHEDULE_ACTIVE_ID_KEY: &str = "seasonal_schedule_active_id";
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SeasonalThemeSurfaces {
+    pub guest_landing: bool,
+    pub guest_portal: bool,
+    pub staff_pms: bool,
+    pub android_staff: bool,
+    pub guest_emails: bool,
+}
+
+impl Default for SeasonalThemeSurfaces {
+    fn default() -> Self {
+        Self {
+            guest_landing: true,
+            guest_portal: true,
+            staff_pms: true,
+            android_staff: true,
+            guest_emails: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SeasonalPromoBanner {
+    pub enabled: bool,
+    pub custom_message: String,
+    pub promo_code: String,
+    pub cta_label: String,
+}
 
 /// Accept only registered seasonal theme identifiers (trimmed, lowercased).
 pub fn normalize_seasonal_theme(raw: &str) -> Result<String, ApiError> {
@@ -182,6 +222,150 @@ pub fn normalize_seasonal_theme(raw: &str) -> Result<String, ApiError> {
             ALLOWED_SEASONAL_THEMES.join(", ")
         )))
     }
+}
+
+pub fn normalize_seasonal_intensity(raw: &str) -> Result<String, ApiError> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    if ALLOWED_SEASONAL_INTENSITIES.contains(&normalized.as_str()) {
+        Ok(normalized)
+    } else {
+        Err(ApiError::BadRequest(format!(
+            "Invalid seasonal effects intensity '{}'. Expected one of: {}",
+            raw.trim(),
+            ALLOWED_SEASONAL_INTENSITIES.join(", ")
+        )))
+    }
+}
+
+pub fn normalize_seasonal_surfaces(raw: &str) -> Result<String, ApiError> {
+    let value: serde_json::Value = serde_json::from_str(raw.trim()).map_err(|_| {
+        ApiError::BadRequest("Setting 'seasonal_theme_surfaces' must be valid JSON".to_string())
+    })?;
+    let obj = value.as_object().ok_or_else(|| {
+        ApiError::BadRequest("Setting 'seasonal_theme_surfaces' must be a JSON object".to_string())
+    })?;
+    let mut surfaces = SeasonalThemeSurfaces::default();
+    for (k, v) in obj {
+        let flag = v.as_bool().ok_or_else(|| {
+            ApiError::BadRequest(format!(
+                "Surface flag '{k}' in 'seasonal_theme_surfaces' must be a boolean"
+            ))
+        })?;
+        match k.as_str() {
+            "guest_landing" => surfaces.guest_landing = flag,
+            "guest_portal" => surfaces.guest_portal = flag,
+            "staff_pms" => surfaces.staff_pms = flag,
+            "android_staff" => surfaces.android_staff = flag,
+            "guest_emails" => surfaces.guest_emails = flag,
+            _ => {
+                return Err(ApiError::BadRequest(format!(
+                    "Unknown surface key '{k}' in 'seasonal_theme_surfaces'"
+                )));
+            }
+        }
+    }
+    serde_json::to_string(&surfaces)
+        .map_err(|e| ApiError::Internal(format!("Failed to serialize surfaces: {e}")))
+}
+
+pub fn parse_seasonal_surfaces(raw: &str) -> SeasonalThemeSurfaces {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str(raw.trim()) else {
+        return SeasonalThemeSurfaces::default();
+    };
+    SeasonalThemeSurfaces {
+        guest_landing: map
+            .get("guest_landing")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        guest_portal: map
+            .get("guest_portal")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        staff_pms: map
+            .get("staff_pms")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        android_staff: map
+            .get("android_staff")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+        guest_emails: map
+            .get("guest_emails")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
+    }
+}
+
+fn sanitize_banner_text(raw: &str, field: &str, max_chars: usize) -> Result<String, ApiError> {
+    if raw
+        .chars()
+        .any(|c| c == '\0' || (c.is_control() && c != ' '))
+    {
+        return Err(ApiError::BadRequest(format!(
+            "Field '{field}' in 'seasonal_promo_banner' contains invalid control characters"
+        )));
+    }
+    let trimmed = raw.trim().to_string();
+    if trimmed.chars().count() > max_chars {
+        return Err(ApiError::BadRequest(format!(
+            "Field '{field}' in 'seasonal_promo_banner' exceeds {max_chars} characters"
+        )));
+    }
+    Ok(trimmed)
+}
+
+pub fn normalize_seasonal_promo_banner(raw: &str) -> Result<String, ApiError> {
+    let value: serde_json::Value = serde_json::from_str(raw.trim()).map_err(|_| {
+        ApiError::BadRequest("Setting 'seasonal_promo_banner' must be valid JSON".to_string())
+    })?;
+    let obj = value.as_object().ok_or_else(|| {
+        ApiError::BadRequest("Setting 'seasonal_promo_banner' must be a JSON object".to_string())
+    })?;
+    let mut banner = SeasonalPromoBanner::default();
+    for (k, v) in obj {
+        match k.as_str() {
+            "enabled" => {
+                banner.enabled = v.as_bool().ok_or_else(|| {
+                    ApiError::BadRequest(
+                        "Field 'enabled' in 'seasonal_promo_banner' must be a boolean".to_string(),
+                    )
+                })?;
+            }
+            "custom_message" => {
+                let s = v.as_str().ok_or_else(|| {
+                    ApiError::BadRequest(
+                        "Field 'custom_message' in 'seasonal_promo_banner' must be a string"
+                            .to_string(),
+                    )
+                })?;
+                banner.custom_message = sanitize_banner_text(s, "custom_message", 240)?;
+            }
+            "promo_code" => {
+                let s = v.as_str().ok_or_else(|| {
+                    ApiError::BadRequest(
+                        "Field 'promo_code' in 'seasonal_promo_banner' must be a string"
+                            .to_string(),
+                    )
+                })?;
+                banner.promo_code = sanitize_banner_text(s, "promo_code", 40)?.to_ascii_uppercase();
+            }
+            "cta_label" => {
+                let s = v.as_str().ok_or_else(|| {
+                    ApiError::BadRequest(
+                        "Field 'cta_label' in 'seasonal_promo_banner' must be a string".to_string(),
+                    )
+                })?;
+                banner.cta_label = sanitize_banner_text(s, "cta_label", 60)?;
+            }
+            _ => {
+                return Err(ApiError::BadRequest(format!(
+                    "Unknown field '{k}' in 'seasonal_promo_banner'"
+                )));
+            }
+        }
+    }
+    serde_json::to_string(&banner)
+        .map_err(|e| ApiError::Internal(format!("Failed to serialize promo banner: {e}")))
 }
 
 /// Accept `HH:MM` only, 00:00 through 23:59.
@@ -208,8 +392,42 @@ pub fn normalize_clock_time(raw: &str) -> Result<String, ApiError> {
     Ok(format!("{hour:02}:{minute:02}"))
 }
 
+fn is_manager_delegated_setting(key: &str) -> bool {
+    matches!(
+        key,
+        NEW_RESERVATION_VISIBLE_TIME_KEY
+            | SEASONAL_THEME_KEY
+            | SEASONAL_THEME_SURFACES_KEY
+            | SEASONAL_EFFECTS_INTENSITY_KEY
+            | SEASONAL_PROMO_BANNER_KEY
+    )
+}
+
+async fn has_admin_or_manager_role(pool: &DbPool, user_id: i64) -> Result<bool, ApiError> {
+    let roles = crate::core::auth::AuthService::get_user_roles(pool, user_id)
+        .await
+        .map_err(|err| ApiError::Database(err.to_string()))?;
+    Ok(roles
+        .iter()
+        .any(|role| matches!(role.as_str(), "admin" | "manager" | "super_admin")))
+}
+
+/// Authorize admins (`settings:update`) or managers for seasonal theme settings & schedules.
+pub async fn authorize_seasonal_manager(pool: &DbPool, user_id: i64) -> Result<(), ApiError> {
+    let can_update =
+        crate::core::auth::AuthService::check_permission(pool, user_id, "settings:update")
+            .await
+            .map_err(|err| ApiError::Database(err.to_string()))?;
+    if can_update || has_admin_or_manager_role(pool, user_id).await? {
+        return Ok(());
+    }
+    Err(ApiError::Forbidden(
+        "Missing permission: settings:update".to_string(),
+    ))
+}
+
 /// `settings:update` covers every ordinary setting (admins). The new-reservation
-/// clock is also editable by a manager, and by nobody else.
+/// clock and seasonal theme controls are also editable by a manager, and by nobody else.
 pub async fn authorize_setting_editor(
     pool: &DbPool,
     user_id: i64,
@@ -222,18 +440,12 @@ pub async fn authorize_setting_editor(
     if can_update {
         return Ok(());
     }
-    if key == NEW_RESERVATION_VISIBLE_TIME_KEY {
-        let roles = crate::core::auth::AuthService::get_user_roles(pool, user_id)
-            .await
-            .map_err(|err| ApiError::Database(err.to_string()))?;
-        if roles
-            .iter()
-            .any(|role| matches!(role.as_str(), "admin" | "manager" | "super_admin"))
-        {
+    if is_manager_delegated_setting(key) {
+        if has_admin_or_manager_role(pool, user_id).await? {
             return Ok(());
         }
         return Err(ApiError::Forbidden(
-            "Only an admin or a manager can change when new reservations appear".to_string(),
+            "Only an admin or a manager can change this setting".to_string(),
         ));
     }
     Err(ApiError::Forbidden(
@@ -252,6 +464,15 @@ pub async fn update_system_setting(
     }
     if key == SEASONAL_THEME_KEY {
         input.value = normalize_seasonal_theme(&input.value)?;
+    }
+    if key == SEASONAL_THEME_SURFACES_KEY {
+        input.value = normalize_seasonal_surfaces(&input.value)?;
+    }
+    if key == SEASONAL_EFFECTS_INTENSITY_KEY {
+        input.value = normalize_seasonal_intensity(&input.value)?;
+    }
+    if key == SEASONAL_PROMO_BANNER_KEY {
+        input.value = normalize_seasonal_promo_banner(&input.value)?;
     }
     if key == "timezone" {
         let tz = input.value.trim();
@@ -437,6 +658,235 @@ pub async fn get_setting_value(pool: &DbPool, key: &str) -> Result<String, ApiEr
     Ok(value)
 }
 
+fn sanitize_schedule_label(raw: Option<String>, fallback_season: &str) -> Result<String, ApiError> {
+    let label = raw.unwrap_or_default().trim().to_string();
+    if label
+        .chars()
+        .any(|c| c == '\0' || (c.is_control() && c != ' '))
+    {
+        return Err(ApiError::BadRequest(
+            "Schedule label contains invalid control characters".to_string(),
+        ));
+    }
+    if label.chars().count() > 120 {
+        return Err(ApiError::BadRequest(
+            "Schedule label must be 120 characters or fewer".to_string(),
+        ));
+    }
+    if label.is_empty() {
+        Ok(fallback_season.replace('_', " "))
+    } else {
+        Ok(label)
+    }
+}
+
+pub async fn list_seasonal_schedules(
+    pool: &DbPool,
+) -> Result<Vec<SeasonalThemeSchedule>, ApiError> {
+    SettingsRepository::list_seasonal_schedules(pool).await
+}
+
+pub async fn create_seasonal_schedule(
+    pool: &DbPool,
+    input: CreateSeasonalScheduleInput,
+    user_id: i64,
+) -> Result<SeasonalThemeSchedule, ApiError> {
+    let season = normalize_seasonal_theme(&input.season)?;
+    let auto_revert_to = normalize_seasonal_theme(
+        input
+            .auto_revert_to
+            .as_deref()
+            .unwrap_or(DEFAULT_SEASONAL_THEME),
+    )?;
+    if input.ends_at <= input.starts_at {
+        return Err(ApiError::BadRequest(
+            "Schedule end timestamp must be after start timestamp".to_string(),
+        ));
+    }
+    let label = sanitize_schedule_label(input.label, &season)?;
+    let priority = input.priority.unwrap_or(0);
+    let enabled = input.enabled.unwrap_or(true);
+
+    let created = SettingsRepository::insert_seasonal_schedule(
+        pool,
+        &season,
+        &label,
+        input.starts_at,
+        input.ends_at,
+        priority,
+        &auto_revert_to,
+        enabled,
+        user_id,
+    )
+    .await?;
+
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "seasonal_schedule_created",
+            resource_type: "seasonal_theme_schedule",
+            resource_id: Some(created.id),
+            details: Some(serde_json::json!({
+                "season": created.season,
+                "starts_at": created.starts_at,
+                "ends_at": created.ends_at,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let _ = super::seasonal_scheduler::evaluate_seasonal_schedules(pool).await;
+    Ok(created)
+}
+
+pub async fn update_seasonal_schedule(
+    pool: &DbPool,
+    id: i64,
+    input: UpdateSeasonalScheduleInput,
+    user_id: i64,
+) -> Result<SeasonalThemeSchedule, ApiError> {
+    let existing = SettingsRepository::find_seasonal_schedule_by_id(pool, id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound(format!("Seasonal schedule {id} not found")))?;
+
+    let season = match input.season.as_deref() {
+        Some(raw) => normalize_seasonal_theme(raw)?,
+        None => existing.season,
+    };
+    let auto_revert_to = match input.auto_revert_to.as_deref() {
+        Some(raw) => normalize_seasonal_theme(raw)?,
+        None => existing.auto_revert_to,
+    };
+    let starts_at = input.starts_at.unwrap_or(existing.starts_at);
+    let ends_at = input.ends_at.unwrap_or(existing.ends_at);
+    if ends_at <= starts_at {
+        return Err(ApiError::BadRequest(
+            "Schedule end timestamp must be after start timestamp".to_string(),
+        ));
+    }
+    let label = match input.label {
+        Some(raw) => sanitize_schedule_label(Some(raw), &season)?,
+        None => existing.label,
+    };
+    let priority = input.priority.unwrap_or(existing.priority);
+    let enabled = input.enabled.unwrap_or(existing.enabled);
+
+    let updated = SettingsRepository::update_seasonal_schedule(
+        pool,
+        id,
+        &season,
+        &label,
+        starts_at,
+        ends_at,
+        priority,
+        &auto_revert_to,
+        enabled,
+    )
+    .await?
+    .ok_or_else(|| ApiError::NotFound(format!("Seasonal schedule {id} not found")))?;
+
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "seasonal_schedule_updated",
+            resource_type: "seasonal_theme_schedule",
+            resource_id: Some(updated.id),
+            details: Some(serde_json::json!({
+                "season": updated.season,
+                "enabled": updated.enabled,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let _ = super::seasonal_scheduler::evaluate_seasonal_schedules(pool).await;
+    Ok(updated)
+}
+
+pub async fn delete_seasonal_schedule(
+    pool: &DbPool,
+    id: i64,
+    user_id: i64,
+) -> Result<(), ApiError> {
+    let deleted = SettingsRepository::delete_seasonal_schedule(pool, id).await?;
+    if !deleted {
+        return Err(ApiError::NotFound(format!(
+            "Seasonal schedule {id} not found"
+        )));
+    }
+
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "seasonal_schedule_deleted",
+            resource_type: "seasonal_theme_schedule",
+            resource_id: Some(id),
+            details: None,
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let _ = super::seasonal_scheduler::evaluate_seasonal_schedules(pool).await;
+    Ok(())
+}
+
+pub async fn apply_seasonal_presets(
+    pool: &DbPool,
+    year: Option<i32>,
+    user_id: i64,
+) -> Result<ApplySeasonalPresetsResult, ApiError> {
+    use chrono::Datelike as _;
+    let target_year = year.unwrap_or_else(|| chrono::Utc::now().year());
+    if !(2024..=2100).contains(&target_year) {
+        return Err(ApiError::BadRequest(
+            "Year must be between 2024 and 2100".to_string(),
+        ));
+    }
+    let presets = super::seasonal_scheduler::malaysian_festive_presets(target_year);
+    let mut created = Vec::new();
+    let mut skipped = 0usize;
+
+    for preset in presets {
+        let exists = SettingsRepository::exists_seasonal_schedule_window(
+            pool,
+            &preset.season,
+            preset.starts_at,
+            preset.ends_at,
+        )
+        .await?;
+        if exists {
+            skipped += 1;
+            continue;
+        }
+        let label = sanitize_schedule_label(preset.label, &preset.season)?;
+        let row = SettingsRepository::insert_seasonal_schedule(
+            pool,
+            &preset.season,
+            &label,
+            preset.starts_at,
+            preset.ends_at,
+            preset.priority.unwrap_or(10),
+            preset
+                .auto_revert_to
+                .as_deref()
+                .unwrap_or(DEFAULT_SEASONAL_THEME),
+            preset.enabled.unwrap_or(true),
+            user_id,
+        )
+        .await?;
+        created.push(row);
+    }
+
+    let _ = super::seasonal_scheduler::evaluate_seasonal_schedules(pool).await;
+    Ok(ApplySeasonalPresetsResult { created, skipped })
+}
+
 #[cfg(test)]
 mod currency_tests {
     use super::{FALLBACK_CURRENCY, normalize_currency};
@@ -476,11 +926,17 @@ mod clock_time_tests {
 
 #[cfg(test)]
 mod seasonal_theme_tests {
-    use super::{ALLOWED_SEASONAL_THEMES, DEFAULT_SEASONAL_THEME, normalize_seasonal_theme};
+    use super::{
+        ALLOWED_SEASONAL_INTENSITIES, ALLOWED_SEASONAL_THEMES, DEFAULT_SEASONAL_INTENSITY,
+        DEFAULT_SEASONAL_THEME, SeasonalThemeSurfaces, normalize_seasonal_intensity,
+        normalize_seasonal_promo_banner, normalize_seasonal_surfaces, normalize_seasonal_theme,
+        parse_seasonal_surfaces,
+    };
 
     #[test]
     fn defaults_to_normal_and_accepts_all_registered_seasons() {
         assert_eq!(DEFAULT_SEASONAL_THEME, "normal");
+        assert_eq!(ALLOWED_SEASONAL_THEMES.len(), 7);
         for season in ALLOWED_SEASONAL_THEMES {
             assert_eq!(normalize_seasonal_theme(season).unwrap(), *season);
         }
@@ -489,6 +945,8 @@ mod seasonal_theme_tests {
             "christmas"
         );
         assert_eq!(normalize_seasonal_theme("HARI_RAYA").unwrap(), "hari_raya");
+        assert_eq!(normalize_seasonal_theme("new_year").unwrap(), "new_year");
+        assert_eq!(normalize_seasonal_theme("MERDEKA").unwrap(), "merdeka");
     }
 
     #[test]
@@ -496,5 +954,54 @@ mod seasonal_theme_tests {
         for raw in ["", "halloween", "winter", "cny", "raya"] {
             assert!(normalize_seasonal_theme(raw).is_err(), "{raw}");
         }
+    }
+
+    #[test]
+    fn validates_surfaces_json_and_defaults_safely() {
+        let normalized = normalize_seasonal_surfaces(r#"{"staff_pms":false,"guest_emails":true}"#)
+            .expect("valid surfaces must normalize");
+        let parsed = parse_seasonal_surfaces(&normalized);
+        assert_eq!(
+            parsed,
+            SeasonalThemeSurfaces {
+                guest_landing: true,
+                guest_portal: true,
+                staff_pms: false,
+                android_staff: true,
+                guest_emails: true,
+            }
+        );
+        assert!(normalize_seasonal_surfaces("not json").is_err());
+        assert!(normalize_seasonal_surfaces("[]").is_err());
+        assert!(normalize_seasonal_surfaces(r#"{"staff_pms":"yes"}"#).is_err());
+        assert!(normalize_seasonal_surfaces(r#"{"unknown":true}"#).is_err());
+    }
+
+    #[test]
+    fn validates_intensity_tiers() {
+        assert_eq!(DEFAULT_SEASONAL_INTENSITY, "standard");
+        for tier in ALLOWED_SEASONAL_INTENSITIES {
+            assert_eq!(normalize_seasonal_intensity(tier).unwrap(), *tier);
+        }
+        assert_eq!(
+            normalize_seasonal_intensity(" FESTIVE ").unwrap(),
+            "festive"
+        );
+        assert!(normalize_seasonal_intensity("extreme").is_err());
+    }
+
+    #[test]
+    fn validates_promo_banner_json() {
+        let ok = normalize_seasonal_promo_banner(
+            r#"{"enabled":true,"custom_message":"Selamat Hari Raya","promo_code":" raya26 ","cta_label":"Book now"}"#,
+        )
+        .unwrap();
+        let decoded: serde_json::Value = serde_json::from_str(&ok).unwrap();
+        assert_eq!(decoded["enabled"], true);
+        assert_eq!(decoded["promo_code"], "RAYA26");
+        assert!(normalize_seasonal_promo_banner(r#"{"enabled":"yes"}"#).is_err());
+        assert!(normalize_seasonal_promo_banner(r#"{"bogus":1}"#).is_err());
+        let too_long = format!(r#"{{"custom_message":"{}"}}"#, "a".repeat(241));
+        assert!(normalize_seasonal_promo_banner(&too_long).is_err());
     }
 }

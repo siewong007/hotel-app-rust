@@ -174,7 +174,7 @@ const GuestRelationsOverviewPage: React.FC = () => {
     : [];
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 }, color: GUEST_DESIGN.ink }}>
+    <Box sx={{ px: { xs: 0, md: 3 }, py: { xs: 1, md: 3 }, color: GUEST_DESIGN.ink }}>
       {pageError && (
         <Alert severity="error" sx={{ mb: 2 }}>
           {pageError}

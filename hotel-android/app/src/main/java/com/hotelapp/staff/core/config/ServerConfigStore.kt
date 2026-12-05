@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.hotelapp.staff.BuildConfig
+import com.hotelapp.staff.core.design.SeasonalTheme
 import com.hotelapp.staff.core.design.ThemePreference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,13 @@ data class ServerConfig(
     val recentSearches: List<String> = emptyList(),
     val biometricLockEnabled: Boolean = false,
     val osNotificationsEnabled: Boolean = false,
-)
+    val seasonalTheme: SeasonalTheme = SeasonalTheme.NORMAL,
+    val seasonalAndroidEnabled: Boolean = true,
+    val localSeasonalThemeEnabled: Boolean = true,
+) {
+    val effectiveSeasonalTheme: SeasonalTheme
+        get() = if (seasonalAndroidEnabled && localSeasonalThemeEnabled) seasonalTheme else SeasonalTheme.NORMAL
+}
 
 object ServerUrlNormalizer {
     fun normalize(
@@ -92,6 +99,11 @@ interface ServerConfigGateway {
         timezone: String?,
         resetMissing: Boolean = false,
     )
+    suspend fun updateSeasonalTheme(
+        seasonalTheme: String?,
+        androidSurfaceEnabled: Boolean?,
+        resetMissing: Boolean = false,
+    ) {}
 }
 
 class ServerConfigStore(context: Context) : ServerConfigGateway {
@@ -160,6 +172,13 @@ class ServerConfigStore(context: Context) : ServerConfigGateway {
             prefs[KEY_OS_NOTIFICATIONS] = enabled
         }
         _config.update { it.copy(osNotificationsEnabled = enabled) }
+    }
+
+    suspend fun setLocalSeasonalThemeEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_LOCAL_SEASONAL_ENABLED] = enabled
+        }
+        _config.update { it.copy(localSeasonalThemeEnabled = enabled) }
     }
 
     suspend fun addRecentSearch(query: String) {
@@ -231,6 +250,38 @@ class ServerConfigStore(context: Context) : ServerConfigGateway {
         }
     }
 
+    override suspend fun updateSeasonalTheme(
+        seasonalTheme: String?,
+        androidSurfaceEnabled: Boolean?,
+        resetMissing: Boolean,
+    ) {
+        val resolvedSeason = when {
+            seasonalTheme != null -> SeasonalTheme.fromWireKey(seasonalTheme)
+            resetMissing -> SeasonalTheme.NORMAL
+            else -> null
+        }
+        val resolvedAndroidEnabled = androidSurfaceEnabled ?: if (resetMissing) true else null
+        if (resolvedSeason == null && resolvedAndroidEnabled == null) return
+        dataStore.edit { prefs ->
+            if (resolvedSeason != null) {
+                prefs[KEY_SEASONAL_THEME] = resolvedSeason.wireKey
+            } else if (resetMissing) {
+                prefs.remove(KEY_SEASONAL_THEME)
+            }
+            if (resolvedAndroidEnabled != null) {
+                prefs[KEY_SEASONAL_ANDROID_ENABLED] = resolvedAndroidEnabled
+            } else if (resetMissing) {
+                prefs.remove(KEY_SEASONAL_ANDROID_ENABLED)
+            }
+        }
+        _config.update { cur ->
+            cur.copy(
+                seasonalTheme = resolvedSeason ?: cur.seasonalTheme,
+                seasonalAndroidEnabled = resolvedAndroidEnabled ?: cur.seasonalAndroidEnabled,
+            )
+        }
+    }
+
     private fun applyPreferences(prefs: Preferences): ServerConfig {
         val rawUrl = prefs[KEY_SERVER_URL] ?: BuildConfig.DEFAULT_SERVER_URL
         val url = ServerUrlNormalizer.normalize(rawUrl).getOrDefault(BuildConfig.DEFAULT_SERVER_URL)
@@ -248,6 +299,9 @@ class ServerConfigStore(context: Context) : ServerConfigGateway {
             recentSearches = _config.value.recentSearches,
             biometricLockEnabled = prefs[KEY_BIOMETRIC_LOCK] ?: false,
             osNotificationsEnabled = prefs[KEY_OS_NOTIFICATIONS] ?: false,
+            seasonalTheme = SeasonalTheme.fromWireKey(prefs[KEY_SEASONAL_THEME]),
+            seasonalAndroidEnabled = prefs[KEY_SEASONAL_ANDROID_ENABLED] ?: true,
+            localSeasonalThemeEnabled = prefs[KEY_LOCAL_SEASONAL_ENABLED] ?: true,
         )
         _config.value = loaded
         _isLoaded.value = true
@@ -272,5 +326,8 @@ class ServerConfigStore(context: Context) : ServerConfigGateway {
         private val KEY_OS_NOTIFICATIONS = booleanPreferencesKey("os_notifications_enabled")
         private val KEY_LAST_USER_ID = longPreferencesKey("last_authenticated_user_id")
         private val KEY_LAST_PRINCIPAL = stringPreferencesKey("last_authenticated_principal")
+        private val KEY_SEASONAL_THEME = stringPreferencesKey("seasonal_theme")
+        private val KEY_SEASONAL_ANDROID_ENABLED = booleanPreferencesKey("seasonal_android_enabled")
+        private val KEY_LOCAL_SEASONAL_ENABLED = booleanPreferencesKey("local_seasonal_enabled")
     }
 }

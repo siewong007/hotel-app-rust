@@ -154,7 +154,7 @@ const GuestQuickEdit: React.FC<{ guest: Guest; onSaved: () => Promise<void> | vo
       {editError && (
         <Alert severity="error" onClose={() => setEditError(null)}>{editError}</Alert>
       )}
-      <Stack direction="row" spacing={1.5}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
         <TextField
           fullWidth size="small" label={t('form.firstName')} required
           value={fields.first_name}
@@ -174,7 +174,7 @@ const GuestQuickEdit: React.FC<{ guest: Guest; onSaved: () => Promise<void> | vo
         onChange={(e) => setFields((prev) => ({ ...prev, email: e.target.value }))}
         slotProps={{ inputLabel: { shrink: true } }}
       />
-      <Stack direction="row" spacing={1.5}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
         <TextField
           fullWidth size="small" label={t('form.phone')} type="tel"
           value={fields.phone}
@@ -232,7 +232,7 @@ const GuestDetailDrawer: React.FC<GuestDetailDrawerProps> = ({
       slotProps={{ paper: { sx: { width: { xs: '100%', sm: 420 } } } }}
       aria-label={t('drawer.ariaLabel', { name: guest.nick_name })}
     >
-      <Stack spacing={2.5} sx={{ p: 2.5 }}>
+      <Stack spacing={2.5} sx={{ p: 2.5, pb: 'calc(20px + var(--sab, 0px))' }}>
         <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
             <GuestAvatar guest={guest} size={46} />
@@ -245,7 +245,12 @@ const GuestDetailDrawer: React.FC<GuestDetailDrawerProps> = ({
               </Typography>
             </Box>
           </Stack>
-          <IconButton onClick={onClose} aria-label={t('drawer.closeAria')} size="small">
+          <IconButton
+            onClick={onClose}
+            aria-label={t('drawer.closeAria')}
+            size="small"
+            sx={{ minWidth: { xs: 44 }, minHeight: { xs: 44 } }}
+          >
             <CloseIcon />
           </IconButton>
         </Stack>

@@ -200,7 +200,10 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            HotelTheme(themePreference = serverConfig.themePreference) {
+            HotelTheme(
+                themePreference = serverConfig.themePreference,
+                seasonalTheme = serverConfig.effectiveSeasonalTheme,
+            ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     when {
                         !isConfigLoaded -> {

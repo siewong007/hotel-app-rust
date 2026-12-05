@@ -17,7 +17,7 @@ Audience: future Claude sessions (sonnet-level and below). Follow it literally.
   10,750 tokens, sandbox `read-only` honored).
 - Codex config: `~/.codex/config.toml`. No `[projects]` trust entries exist (VERIFIED
   2026-07-07); exec mode did not need one.
-- `AGENTS.md` (repo root, ~178 lines) is the Codex-side rulebook (VERIFIED it exists).
+- `AGENTS.md` (repo root, ~204 lines) is the Codex-side rulebook (VERIFIED it exists).
 - UNCONFIRMED: whether/how `codex exec` calls consume the user's ChatGPT-plan quota,
   and Codex-side rate limits. Recommended: user checks their OpenAI usage dashboard.
 
@@ -83,7 +83,7 @@ DATABASE_URL with credentials, auth.json contents) into a Codex prompt.
   update the Claude-side file AND tell the user AGENTS.md needs the matching edit —
   do not edit AGENTS.md yourself.
 - Note: since the domain-module migration completed, `AGENTS.md` and `CLAUDE.md`
-  describe the same `modules/<domain>/` architecture and must stay aligned (`CLAUDE.md:27`).
+  describe the same `modules/<domain>/` architecture and must stay aligned (`CLAUDE.md:25`).
 
 ## Concurrency discipline (two agents, one working tree)
 

@@ -110,6 +110,7 @@ export const PreCheckInDetailsStep: React.FC<PreCheckInDetailsStepProps> = ({
           <TextField
             fullWidth
             type="email"
+            autoComplete="email"
             label={t('checkin.details.fields.email')}
             value={email}
             onChange={(event) => setEmail(event.target.value)}
@@ -120,6 +121,7 @@ export const PreCheckInDetailsStep: React.FC<PreCheckInDetailsStepProps> = ({
           <TextField
             fullWidth
             type="tel"
+            autoComplete="tel"
             label={t('checkin.details.fields.phone')}
             value={phone}
             onChange={(event) => setPhone(event.target.value)}
@@ -138,6 +140,7 @@ export const PreCheckInDetailsStep: React.FC<PreCheckInDetailsStepProps> = ({
         <Grid size={{ xs: 12, sm: 6 }}>
           <TextField
             fullWidth
+            autoComplete="country-name"
             label={t('checkin.details.fields.nationality')}
             value={nationality}
             onChange={(event) => setNationality(event.target.value)}
@@ -147,6 +150,7 @@ export const PreCheckInDetailsStep: React.FC<PreCheckInDetailsStepProps> = ({
         <Grid size={12}>
           <TextField
             fullWidth
+            autoComplete="street-address"
             label={t('checkin.details.fields.address')}
             value={addressLine1}
             onChange={(event) => setAddressLine1(event.target.value)}
@@ -156,6 +160,7 @@ export const PreCheckInDetailsStep: React.FC<PreCheckInDetailsStepProps> = ({
         <Grid size={{ xs: 12, sm: 5 }}>
           <TextField
             fullWidth
+            autoComplete="address-level2"
             label={t('checkin.details.fields.city')}
             value={city}
             onChange={(event) => setCity(event.target.value)}
@@ -165,6 +170,7 @@ export const PreCheckInDetailsStep: React.FC<PreCheckInDetailsStepProps> = ({
         <Grid size={{ xs: 12, sm: 3 }}>
           <TextField
             fullWidth
+            autoComplete="postal-code"
             label={t('checkin.details.fields.postcode')}
             value={postalCode}
             onChange={(event) => setPostalCode(event.target.value)}
@@ -174,6 +180,7 @@ export const PreCheckInDetailsStep: React.FC<PreCheckInDetailsStepProps> = ({
         <Grid size={{ xs: 12, sm: 4 }}>
           <TextField
             fullWidth
+            autoComplete="country-name"
             label={t('checkin.details.fields.country')}
             value={country}
             onChange={(event) => setCountry(event.target.value)}

@@ -165,7 +165,70 @@
         "label": "屠妖節",
         "short": "皇家紫與油燈星輝",
         "description": "華貴紫金配色搭配溫暖屠妖節油燈微光"
+      },
+      "new_year": {
+        "label": "跨年除夕",
+        "short": "午夜黑曜與香檳金",
+        "description": "慶典黑金配色搭配璀璨煙火與星塵光點"
+      },
+      "merdeka": {
+        "label": "國慶與馬來西亞日",
+        "short": "寶藍、曜金與緋紅",
+        "description": "傳統三色慶典搭配十四角星光飄帶"
       }
+    },
+    "seasonalIntensity": {
+      "label": "動效強度",
+      "options": {
+        "subtle": "輕柔",
+        "standard": "標準",
+        "festive": "歡慶"
+      }
+    },
+    "seasonalPreview": {
+      "previewButton": "預覽",
+      "badge": "預覽模式",
+      "bannerAria": "節日主題預覽控制列",
+      "activeText": "正在預覽 {{season}} — 僅對目前工作階段可見",
+      "open3d": "開啟 3D 預覽",
+      "publish": "立即發布",
+      "exit": "結束預覽"
+    },
+    "seasonalSurfaces": {
+      "title": "適用端範圍",
+      "hint": "選擇哪些賓客端與員工端介面套用目前節日主題。",
+      "items": {
+        "guest_landing": "3D 首頁（salim-inn）",
+        "guest_portal": "賓客入口與優惠頁",
+        "staff_pms": "員工網頁版與桌面端 PMS",
+        "android_staff": "Android 員工端應用程式",
+        "guest_emails": "賓客禮遇通知郵件"
+      }
+    },
+    "seasonalBanner": {
+      "title": "賓客入口節日橫幅",
+      "hint": "在賓客入口顯示的可選節日問候與優惠碼橫幅（絕不影響發票或列印文件）。",
+      "messageLabel": "自訂問候語（可選）",
+      "promoCodeLabel": "優惠碼",
+      "ctaLabel": "按鈕文字",
+      "saveButton": "儲存橫幅"
+    },
+    "seasonalSchedules": {
+      "title": "節日主題排程",
+      "hint": "在設定時間區間內自動切換節日主題，結束後自動恢復。",
+      "applyPresets": "匯入 {{year}} 馬來西亞節慶",
+      "seasonField": "節日主題",
+      "labelField": "活動名稱",
+      "startsAtField": "開始時間",
+      "endsAtField": "結束時間",
+      "priorityField": "優先順序",
+      "addButton": "新增排程",
+      "empty": "尚無節日排程，可手動新增或一鍵匯入馬來西亞節慶區間。",
+      "activeNow": "目前生效",
+      "deleteAction": "刪除排程",
+      "saved": "節日排程已儲存。",
+      "presetsApplied": "已建立 {{created}} 個節慶排程（略過 {{skipped}} 個已存在項目）。",
+      "error": "無法更新節日排程。"
     },
     "reportsTitle": "報表設定",
     "fontPreset": "報表字體預設組",
@@ -659,7 +722,9 @@
     "backgroundJobs": "背景工作",
     "jobsNotInstalledStart": "此資料庫尚未安裝工作監控 — ",
     "jobsNotInstalledEnd": " 資料表會隨其遷移修補一併到來。迴圈仍在執行，只是未被記錄。",
-    "noJobRuns": "尚無工作執行紀錄。"
+    "noJobRuns": "尚無工作執行紀錄。",
+    "webVersion": "前端版本",
+    "backendVersion": "後端版本"
   },
   "complimentary": {
     "title": "免費管理",

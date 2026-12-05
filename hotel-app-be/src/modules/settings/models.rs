@@ -54,3 +54,56 @@ pub struct RateCodesResponse {
 pub struct MarketCodesResponse {
     pub market_codes: Vec<String>,
 }
+
+/// Scheduled festive theme window stored in `seasonal_theme_schedules`.
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct SeasonalThemeSchedule {
+    pub id: i64,
+    pub season: String,
+    pub label: String,
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: DateTime<Utc>,
+    pub priority: i32,
+    pub auto_revert_to: String,
+    pub enabled: bool,
+    pub created_by: Option<i64>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Payload for `POST /settings/seasonal-schedules`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateSeasonalScheduleInput {
+    pub season: String,
+    pub label: Option<String>,
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: DateTime<Utc>,
+    pub priority: Option<i32>,
+    pub auto_revert_to: Option<String>,
+    pub enabled: Option<bool>,
+}
+
+/// Payload for `PATCH /settings/seasonal-schedules/{id}`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateSeasonalScheduleInput {
+    pub season: Option<String>,
+    pub label: Option<String>,
+    pub starts_at: Option<DateTime<Utc>>,
+    pub ends_at: Option<DateTime<Utc>>,
+    pub priority: Option<i32>,
+    pub auto_revert_to: Option<String>,
+    pub enabled: Option<bool>,
+}
+
+/// Payload for `POST /settings/seasonal-schedules/apply-presets`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApplySeasonalPresetsInput {
+    pub year: Option<i32>,
+}
+
+/// Response for preset installation.
+#[derive(Debug, Clone, Serialize)]
+pub struct ApplySeasonalPresetsResult {
+    pub created: Vec<SeasonalThemeSchedule>,
+    pub skipped: usize,
+}

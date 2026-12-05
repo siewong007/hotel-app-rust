@@ -33,7 +33,10 @@ import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import SearchIcon from '@mui/icons-material/Search';
 import { useMemo, useState } from 'react';
 import EmptyState from '../../../components/common/EmptyState';
+import { SearchAndFilters } from '../../../components/common/SearchAndFilters';
+import { COARSE_HIT_AREA_SX } from '../../../components/common/touchTarget';
 import StatusChip from '../../../components/common/StatusChip';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { formatHotelDate, formatHotelDateTime, toHotelDateString } from '../../../utils/date';
 import { statusLabel } from '../../../i18n/statusLabel';
 import { useTranslation } from '../../../i18n/useTranslation';
@@ -181,6 +184,7 @@ export default function TasksView({ roomById, actions, quick, onQuickChange, ...
   const { t } = useTranslation('housekeeping');
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const isPhone = useIsPhone();
   const [search, setSearch] = useState('');
   const [priority, setPriority] = useState('all');
   const [taskType, setTaskType] = useState('all');
@@ -219,6 +223,65 @@ export default function TasksView({ roomById, actions, quick, onQuickChange, ...
   };
 
   const extraFiltersActive = search.trim() !== '' || priority !== 'all' || taskType !== 'all';
+  const sheetFilterCount = (priority !== 'all' ? 1 : 0) + (taskType !== 'all' ? 1 : 0);
+
+  const searchInputNode = (
+    <TextField
+      size="small"
+      fullWidth={isPhone}
+      placeholder={t('tasks.searchPlaceholder')}
+      value={search}
+      onChange={(event) => setSearch(event.target.value)}
+      slotProps={{
+        htmlInput: { 'aria-label': t('tasks.searchAria') },
+        input: {
+          startAdornment: (
+            <InputAdornment position="start">
+              <SearchIcon fontSize="small" />
+            </InputAdornment>
+          ),
+        },
+      }}
+      sx={{ minWidth: { xs: 0, sm: 200 } }}
+    />
+  );
+
+  const filterControls = (
+    <>
+      <FormControl size="small" fullWidth={isPhone} sx={{ minWidth: { xs: 0, sm: 130 } }}>
+        <InputLabel id="tasks-priority-filter">{t('board.priority')}</InputLabel>
+        <Select
+          labelId="tasks-priority-filter"
+          label={t('board.priority')}
+          value={priority}
+          onChange={(event) => setPriority(event.target.value)}
+        >
+          <MenuItem value="all">{t('board.allPriorities')}</MenuItem>
+          {PRIORITIES.map((p) => (
+            <MenuItem key={p} value={p}>
+              {statusLabel(t, 'priority', p)}
+            </MenuItem>
+          ))}
+        </Select>
+      </FormControl>
+      <FormControl size="small" fullWidth={isPhone} sx={{ minWidth: { xs: 0, sm: 150 } }}>
+        <InputLabel id="tasks-type-filter">{t('tasks.taskType')}</InputLabel>
+        <Select
+          labelId="tasks-type-filter"
+          label={t('tasks.taskType')}
+          value={taskType}
+          onChange={(event) => setTaskType(event.target.value)}
+        >
+          <MenuItem value="all">{t('tasks.allTypes')}</MenuItem>
+          {TASK_TYPES.map((type: HousekeepingTaskType) => (
+            <MenuItem key={type} value={type}>
+              {statusLabel(t, 'task_type', type)}
+            </MenuItem>
+          ))}
+        </Select>
+      </FormControl>
+    </>
+  );
 
   return (
     <Stack spacing={2}>
@@ -236,60 +299,26 @@ export default function TasksView({ roomById, actions, quick, onQuickChange, ...
         ))}
       </Stack>
 
-      <Stack direction="row" spacing={1.25} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        <TextField
-          size="small"
-          placeholder={t('tasks.searchPlaceholder')}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          slotProps={{
-            htmlInput: { 'aria-label': t('tasks.searchAria') },
-            input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-            },
+      {isPhone ? (
+        <SearchAndFilters
+          search={searchInputNode}
+          activeFilterCount={sheetFilterCount}
+          onReset={() => {
+            setPriority('all');
+            setTaskType('all');
           }}
-          sx={{ minWidth: { xs: '100%', sm: 200 } }}
-        />
-        <FormControl size="small" sx={{ minWidth: 130 }}>
-          <InputLabel id="tasks-priority-filter">{t('board.priority')}</InputLabel>
-          <Select
-            labelId="tasks-priority-filter"
-            label={t('board.priority')}
-            value={priority}
-            onChange={(event) => setPriority(event.target.value)}
-          >
-            <MenuItem value="all">{t('board.allPriorities')}</MenuItem>
-            {PRIORITIES.map((p) => (
-              <MenuItem key={p} value={p}>
-                {statusLabel(t, 'priority', p)}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        <FormControl size="small" sx={{ minWidth: 150 }}>
-          <InputLabel id="tasks-type-filter">{t('tasks.taskType')}</InputLabel>
-          <Select
-            labelId="tasks-type-filter"
-            label={t('tasks.taskType')}
-            value={taskType}
-            onChange={(event) => setTaskType(event.target.value)}
-          >
-            <MenuItem value="all">{t('tasks.allTypes')}</MenuItem>
-            {TASK_TYPES.map((type: HousekeepingTaskType) => (
-              <MenuItem key={type} value={type}>
-                {statusLabel(t, 'task_type', type)}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        <Typography variant="body2" sx={{ color: 'text.secondary', ml: 'auto' }}>
-          {tasksQuery.data ? t('tasks.countSummary', { shown: tasks.length, total: tasksQuery.data.total }) : ''}
-        </Typography>
-      </Stack>
+        >
+          {filterControls}
+        </SearchAndFilters>
+      ) : (
+        <Stack direction="row" spacing={1.25} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          {searchInputNode}
+          {filterControls}
+          <Typography variant="body2" sx={{ color: 'text.secondary', ml: 'auto' }}>
+            {tasksQuery.data ? t('tasks.countSummary', { shown: tasks.length, total: tasksQuery.data.total }) : ''}
+          </Typography>
+        </Stack>
+      )}
 
       {tasksQuery.error ? (
         <Alert severity="error" action={<Button onClick={() => tasksQuery.refetch()}>{t('common:state.retry')}</Button>}>
@@ -333,6 +362,7 @@ export default function TasksView({ roomById, actions, quick, onQuickChange, ...
                     aria-label={t('tasks.roomDetailsAria', { room: task.room_number })}
                     onClick={() => viewRoom(task)}
                     disabled={!roomById.has(task.room_id)}
+                    sx={COARSE_HIT_AREA_SX}
                   >
                     <InfoOutlinedIcon fontSize="small" />
                   </IconButton>

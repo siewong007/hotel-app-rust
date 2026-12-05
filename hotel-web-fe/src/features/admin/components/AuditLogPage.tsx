@@ -31,6 +31,7 @@ import {
   Computer as CronIcon,
   CalendarToday as CalIcon,
   FlagOutlined as ActionOnlyIcon,
+  Tune as FilterIcon,
 } from '@mui/icons-material';
 import {
   AuditLogEntry,
@@ -42,6 +43,7 @@ import { formatStatusLabel } from '../../../utils/formatters';
 import { emitApiNotification } from '../../../utils/apiNotifications';
 import { LogoLoader } from '../../../components';
 import EmptyState from '../../../components/common/EmptyState';
+import { FilterSheet } from '../../../components/common/FilterSheet';
 import {
   useAuditActions,
   useAuditCategoryCounts,
@@ -55,6 +57,7 @@ import { errorMessage } from '../../../utils/errorMessage';
 import { useTranslation } from '../../../i18n';
 import { dateFormatter } from '../../../i18n/format';
 import { useAuth } from '../../../auth/AuthContext';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { Link, useSearchParams } from '../../../router';
 import { formatHotelDateTime, getHotelTimeZone, toHotelDateString, toHotelInstantIso } from '../../../utils/date';
 import { getHotelSetting } from '../../../utils/hotelSettings';
@@ -363,11 +366,13 @@ function analyzeDetails(details: DetailRecord | null, changedMarker = 'changed')
 const AuditLogPage: React.FC = () => {
   const { t, tOr } = useTranslation('admin');
   const { hasPermission } = useAuth();
+  const isPhone = useIsPhone();
   const canExport = hasPermission('audit:export');
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchInput, setSearchInput] = useState(searchParams.get('q') || '');
   const [openIds, setOpenIds] = useState<Record<number, boolean>>({});
   const [dateAnchor, setDateAnchor] = useState<null | HTMLElement>(null);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [draftStart, setDraftStart] = useState('');
   const [draftEnd, setDraftEnd] = useState('');
 
@@ -553,8 +558,10 @@ const AuditLogPage: React.FC = () => {
   };
   const fieldLabel = (key: string) => (FIELD_LABEL_KEYS[key] ? t(FIELD_LABEL_KEYS[key]) : tOr(`audit.field.${key}`, formatStatusLabel(key)));
 
+  const activeSheetFilters = [query.user_id, query.action, query.resource_type, hasDateRange ? 'date' : undefined].filter(Boolean).length;
+
   return (
-    <Box sx={{ p: 3, maxWidth: 1480, mx: 'auto', bgcolor: 'var(--hotel-bg)', minHeight: '100%' }}>
+    <Box sx={{ p: { xs: 0, sm: 3 }, maxWidth: 1480, mx: 'auto', bgcolor: 'var(--hotel-bg)', minHeight: '100%' }}>
       {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 3, flexWrap: 'wrap', mb: 2.25 }}>
         <Box>
@@ -655,7 +662,7 @@ const AuditLogPage: React.FC = () => {
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           placeholder={t('audit.searchPlaceholder')}
-          sx={{ flex: { xs: '1 1 100%', sm: 1 }, minWidth: { xs: 0, sm: 280 }, bgcolor: T.surface, '& .MuiOutlinedInput-root': { borderRadius: '9px' } }}
+          sx={{ flex: 1, minWidth: { xs: 0, sm: 280 }, bgcolor: T.surface, '& .MuiOutlinedInput-root': { borderRadius: '9px' } }}
           slotProps={{
             htmlInput: { 'aria-label': t('audit.searchPlaceholder') },
             input: {
@@ -663,6 +670,96 @@ const AuditLogPage: React.FC = () => {
             }
           }}
         />
+        {isPhone ? (
+          <>
+            <Button
+              variant="outlined"
+              startIcon={<FilterIcon />}
+              onClick={() => {
+                setDraftStart(isoToHotelInput(query.start_date));
+                setDraftEnd(isoToHotelInput(query.end_date));
+                setFilterSheetOpen(true);
+              }}
+              sx={{
+                minHeight: 40,
+                textTransform: 'none',
+                borderColor: activeSheetFilters > 0 ? T.ink : T.border,
+                color: T.ink,
+                bgcolor: T.surface,
+              }}
+            >
+              {t('common:filters.title')}{activeSheetFilters > 0 ? ` (${activeSheetFilters})` : ''}
+            </Button>
+            <FilterSheet
+              open={filterSheetOpen}
+              onClose={() => setFilterSheetOpen(false)}
+              onReset={() => {
+                setDraftStart('');
+                setDraftEnd('');
+                patchParams({ user_id: undefined, action: undefined, resource_type: undefined, from: undefined, to: undefined });
+              }}
+              onApply={() => {
+                applyRange(draftStart || undefined, draftEnd || undefined);
+                setFilterSheetOpen(false);
+              }}
+            >
+              <FormControl size="small" fullWidth>
+                <InputLabel id="audit-actor-label">{t('audit.actorFilter')}</InputLabel>
+                <Select
+                  labelId="audit-actor-label"
+                  label={t('audit.actorFilter')}
+                  value={query.user_id != null ? String(query.user_id) : ''}
+                  onChange={(e) => patchParams({ user_id: e.target.value === '' ? undefined : String(e.target.value) })}
+                >
+                  <MenuItem value="">{t('audit.allUsers')}</MenuItem>
+                  {(usersQuery.data ?? []).map((user) => (
+                    <MenuItem key={user.id} value={String(user.id)}>{user.username}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <FormControl size="small" fullWidth>
+                <InputLabel id="audit-action-label">{t('audit.actionFilter')}</InputLabel>
+                <Select
+                  labelId="audit-action-label"
+                  label={t('audit.actionFilter')}
+                  value={query.action ?? ''}
+                  onChange={(e) => patchParams({ action: e.target.value === '' ? undefined : String(e.target.value) })}
+                >
+                  <MenuItem value="">{t('audit.allActions')}</MenuItem>
+                  {(actionsQuery.data ?? []).map((action) => (
+                    <MenuItem key={action} value={action}>{getActionLabel(action).labelKey ? t(getActionLabel(action).labelKey as string) : getActionLabel(action).label}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <FormControl size="small" fullWidth>
+                <InputLabel id="audit-type-label">{t('audit.resourceTypeFilter')}</InputLabel>
+                <Select
+                  labelId="audit-type-label"
+                  label={t('audit.resourceTypeFilter')}
+                  value={query.resource_type ?? ''}
+                  onChange={(e) => patchParams({ resource_type: e.target.value === '' ? undefined : String(e.target.value) })}
+                >
+                  <MenuItem value="">{t('audit.allResourceTypes')}</MenuItem>
+                  {(resourceTypesQuery.data ?? []).map((type) => {
+                    const meta = getResourceLabel(type);
+                    return <MenuItem key={type} value={type}>{meta.labelKey ? t(meta.labelKey) : meta.label}</MenuItem>;
+                  })}
+                </Select>
+              </FormControl>
+              <TextField
+                size="small" fullWidth type="datetime-local" label={t('common:field.from')}
+                value={draftStart} onChange={(e) => setDraftStart(e.target.value)}
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+              <TextField
+                size="small" fullWidth type="datetime-local" label={t('common:field.to')}
+                value={draftEnd} onChange={(e) => setDraftEnd(e.target.value)}
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+            </FilterSheet>
+          </>
+        ) : (
+        <>
         <FormControl size="small" sx={{ minWidth: 160, bgcolor: T.surface }}>
           <InputLabel id="audit-actor-label">{t('audit.actorFilter')}</InputLabel>
           <Select
@@ -719,6 +816,8 @@ const AuditLogPage: React.FC = () => {
         >
           <CalIcon sx={{ fontSize: 14 }} /> {dateLabel}
         </Box>
+        </>
+        )}
         <Menu
           anchorEl={dateAnchor}
           open={!!dateAnchor}
@@ -868,7 +967,7 @@ const AuditLogPage: React.FC = () => {
                         // below (IP / Source) — and the flexible track is
                         // minmax(0, 1fr) so it can shrink rather than overflow.
                         gridTemplateColumns: {
-                          xs: '16px 76px minmax(0, 1fr)',
+                          xs: '16px minmax(0, 1fr)',
                           md: '16px 92px 168px minmax(0, 1fr) 200px 120px',
                         },
                         alignItems: 'flex-start',
@@ -880,7 +979,7 @@ const AuditLogPage: React.FC = () => {
                       }}
                     >
                       <ChevronRightIcon sx={{ fontSize: 16, color: T.ink3, mt: '3px', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 180ms' }} />
-                      <Box sx={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12, color: T.ink2, fontWeight: 600 }}>
+                      <Box sx={{ display: { xs: 'none', md: 'block' }, fontFamily: 'JetBrains Mono, monospace', fontSize: 12, color: T.ink2, fontWeight: 600 }}>
                         {formatHotelDateTime(r.created_at)}
                       </Box>
                       <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 1, minWidth: 0 }}>
@@ -925,6 +1024,9 @@ const AuditLogPage: React.FC = () => {
                               <Box component="span" sx={chipSx}>{label}</Box>
                             );
                           })()}
+                          <Box sx={{ display: { xs: 'block', md: 'none' }, fontSize: 11.5, color: T.ink3, mt: 0.5 }}>
+                            {r.username || t('audit.system')} · {formatHotelDateTime(r.created_at)}
+                          </Box>
                         </Box>
                       </Box>
                       <Box sx={{ display: { xs: 'none', md: 'block' }, fontSize: 12, color: T.ink3, fontWeight: 500 }}>
@@ -940,10 +1042,10 @@ const AuditLogPage: React.FC = () => {
                       </Box>
                     </Box>
                     <Collapse in={open} unmountOnExit>
-                      <Box sx={{ p: '14px 18px 16px 48px', bgcolor: T.surface, borderBottom: `1px solid ${T.border}`, borderTop: `1px dashed ${T.border}`, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 3 }}>
+                      <Box sx={{ p: { xs: 1.5, md: '14px 18px 16px 48px' }, bgcolor: T.surface, borderBottom: `1px solid ${T.border}`, borderTop: `1px dashed ${T.border}`, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: { xs: 2, md: 3 } }}>
                         <Box>
                           <Box sx={{ fontSize: 10.5, color: T.ink3, fontWeight: 700, letterSpacing: '0.6px', textTransform: 'uppercase', mb: 1 }}>{t('audit.eventDetails')}</Box>
-                          <Box sx={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '6px 12px', fontSize: 12.5 }}>
+                          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '110px 1fr' }, gap: { xs: '2px 0', sm: '6px 12px' }, fontSize: 12.5 }}>
                             <Box sx={{ color: T.ink3 }}>{t('audit.eventId')}</Box><Box sx={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}>#{r.id}</Box>
                             <Box sx={{ color: T.ink3 }}>{t('audit.timestamp')}</Box><Box sx={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}>{formatHotelDateTime(r.created_at)} ({hotelZone})</Box>
                             <Box sx={{ color: T.ink3 }}>{t('audit.actor')}</Box><Box sx={{ fontWeight: 600 }}>{r.username || t('audit.system')} <Box component="span" sx={{ color: T.ink3, fontWeight: 500 }}>{r.user_id != null ? t('audit.userIdParen', { id: r.user_id }) : t('audit.automatedParen')}</Box></Box>
@@ -958,10 +1060,10 @@ const AuditLogPage: React.FC = () => {
                           {detailAnalysis.changes.length > 0 ? (
                             <Box sx={{ bgcolor: T.surface2, border: `1px solid ${T.border}`, borderRadius: '9px', overflow: 'hidden', fontFamily: 'JetBrains Mono, monospace', fontSize: 11.5 }}>
                               {detailAnalysis.changes.map((d, i) => (
-                                <Box key={i} sx={{ display: 'grid', gridTemplateColumns: '110px 1fr 1fr', gap: 1.25, p: '6px 10px', borderBottom: i < detailAnalysis.changes.length - 1 ? `1px solid ${T.border}` : 'none' }}>
+                                <Box key={i} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '110px 1fr 1fr' }, gap: { xs: 0.5, sm: 1.25 }, p: '8px 10px', borderBottom: i < detailAnalysis.changes.length - 1 ? `1px solid ${T.border}` : 'none' }}>
                                   <Box sx={{ color: T.ink3, fontWeight: 600 }}>{fieldLabel(d.k)}</Box>
-                                  <Box sx={{ color: T.rose, textDecoration: 'line-through', textDecorationColor: 'var(--hotel-danger-border)' }}>{d.from}</Box>
-                                  <Box sx={{ color: 'var(--hotel-success)', fontWeight: 700 }}><Box component="span" sx={{ color: T.ink4, px: 0.5 }}>→</Box>{d.to}</Box>
+                                  <Box sx={{ color: T.rose, textDecoration: 'line-through', textDecorationColor: 'var(--hotel-danger-border)', wordBreak: 'break-word' }}>{d.from}</Box>
+                                  <Box sx={{ color: 'var(--hotel-success)', fontWeight: 700, wordBreak: 'break-word' }}><Box component="span" sx={{ color: T.ink4, pr: 0.5, pl: { xs: 0, sm: 0.5 } }}>→</Box>{d.to}</Box>
                                 </Box>
                               ))}
                             </Box>
@@ -976,7 +1078,7 @@ const AuditLogPage: React.FC = () => {
                               <Box sx={{ fontSize: 10.5, color: T.ink3, fontWeight: 700, letterSpacing: '0.6px', textTransform: 'uppercase', mb: 1 }}>{t('audit.metadataTitle')}</Box>
                               <Box sx={{ bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '9px', overflow: 'hidden', fontFamily: 'JetBrains Mono, monospace', fontSize: 11.5 }}>
                                 {detailAnalysis.metadata.map((d, i) => (
-                                  <Box key={d.k} sx={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 1.25, p: '6px 10px', borderBottom: i < detailAnalysis.metadata.length - 1 ? `1px solid ${T.border}` : 'none' }}>
+                                  <Box key={d.k} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '110px 1fr' }, gap: { xs: 0.25, sm: 1.25 }, p: '6px 10px', borderBottom: i < detailAnalysis.metadata.length - 1 ? `1px solid ${T.border}` : 'none' }}>
                                     <Box sx={{ color: T.ink3, fontWeight: 600 }}>{fieldLabel(d.k)}</Box>
                                     <Box sx={{ color: T.ink2, fontWeight: 600, wordBreak: 'break-word' }}>{d.v}</Box>
                                   </Box>

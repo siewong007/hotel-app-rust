@@ -10,9 +10,57 @@
 //!
 //! Requires `protoc` on PATH (CI installs protobuf-compiler).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn sanitize_commit(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+        .take(12)
+        .collect()
+}
+
+fn resolve_build_commit() -> String {
+    if let Ok(from_env) = std::env::var("APP_COMMIT") {
+        let sanitized = sanitize_commit(&from_env);
+        if !sanitized.is_empty() {
+            return sanitized;
+        }
+    }
+
+    if let Ok(output) = Command::new("git")
+        .args(["rev-parse", "--short=12", "HEAD"])
+        .output()
+        && output.status.success()
+        && let Ok(stdout) = String::from_utf8(output.stdout)
+    {
+        return sanitize_commit(&stdout);
+    }
+
+    String::new()
+}
+
+fn emit_build_metadata() {
+    println!("cargo:rerun-if-env-changed=APP_COMMIT");
+    println!("cargo:rerun-if-env-changed=APP_BUILT_AT");
+
+    let git_head = Path::new("../.git/HEAD");
+    if git_head.exists() {
+        println!("cargo:rerun-if-changed=../.git/HEAD");
+    }
+
+    let commit = resolve_build_commit();
+    let built_at = std::env::var("APP_BUILT_AT")
+        .map(|value| value.trim().to_string())
+        .unwrap_or_default();
+
+    println!("cargo:rustc-env=HOTEL_BUILD_COMMIT={commit}");
+    println!("cargo:rustc-env=HOTEL_BUILD_TIMESTAMP={built_at}");
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    emit_build_metadata();
     let proto_root = "proto";
 
     // Message types imported by the hotel.* services must be compiled too:

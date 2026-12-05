@@ -25,7 +25,9 @@ import AddIcon from '@mui/icons-material/Add';
 import SearchIcon from '@mui/icons-material/Search';
 import { useMemo, useState } from 'react';
 import EmptyState from '../../../components/common/EmptyState';
+import { SearchAndFilters } from '../../../components/common/SearchAndFilters';
 import StatusChip from '../../../components/common/StatusChip';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { errorMessage } from '../../../utils/errorMessage';
 import { formatHotelDateTime } from '../../../utils/date';
 import { statusLabel } from '../../../i18n/statusLabel';
@@ -72,12 +74,72 @@ export default function MaintenanceTab({ canWrite, onNotify }: MaintenanceTabPro
   const { t } = useTranslation('housekeeping');
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const isPhone = useIsPhone();
   const [statusFilter, setStatusFilter] = useState<string>('open');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [newTicketOpen, setNewTicketOpen] = useState(false);
   const [selectedTicket, setSelectedTicket] = useState<MaintenanceTicket | null>(null);
+  const sheetFilterCount = (categoryFilter !== 'all' ? 1 : 0) + (priorityFilter !== 'all' ? 1 : 0);
+
+  const searchNode = (
+    <TextField
+      size="small"
+      fullWidth={isPhone}
+      placeholder={t('maint.searchPlaceholder')}
+      value={search}
+      onChange={(event) => setSearch(event.target.value)}
+      slotProps={{
+        htmlInput: { 'aria-label': t('maint.searchAria') },
+        input: {
+          startAdornment: (
+            <InputAdornment position="start">
+              <SearchIcon fontSize="small" />
+            </InputAdornment>
+          ),
+        },
+      }}
+      sx={{ minWidth: { xs: 0, sm: 220 } }}
+    />
+  );
+
+  const filterSelects = (
+    <>
+      <FormControl size="small" fullWidth={isPhone} sx={{ minWidth: { xs: 0, sm: 130 } }}>
+        <InputLabel id="maintenance-category-filter">{t('maint.category')}</InputLabel>
+        <Select
+          labelId="maintenance-category-filter"
+          label={t('maint.category')}
+          value={categoryFilter}
+          onChange={(event) => setCategoryFilter(event.target.value)}
+        >
+          <MenuItem value="all">{t('maint.allCategories')}</MenuItem>
+          {CATEGORIES.map((category) => (
+            <MenuItem key={category} value={category}>
+              {statusLabel(t, 'maintenance_category', category)}
+            </MenuItem>
+          ))}
+        </Select>
+      </FormControl>
+      <FormControl size="small" fullWidth={isPhone} sx={{ minWidth: { xs: 0, sm: 120 } }}>
+        <InputLabel id="maintenance-priority-filter">{t('board.priority')}</InputLabel>
+        <Select
+          labelId="maintenance-priority-filter"
+          label={t('board.priority')}
+          value={priorityFilter}
+          onChange={(event) => setPriorityFilter(event.target.value)}
+        >
+          <MenuItem value="all">{t('board.allPriorities')}</MenuItem>
+          {MAINTENANCE_PRIORITIES.map((priority) => (
+            <MenuItem key={priority} value={priority}>
+              {statusLabel(t, 'priority', priority)}
+            </MenuItem>
+          ))}
+        </Select>
+      </FormControl>
+    </>
+  );
 
   const STATUS_FILTERS: { key: string; label: string }[] = [
     { key: 'all', label: t('common:field.all') },
@@ -154,65 +216,31 @@ export default function MaintenanceTab({ canWrite, onNotify }: MaintenanceTabPro
         ) : null}
       </Stack>
 
-      <Stack
-        direction="row"
-        spacing={1.25}
-        useFlexGap
-        sx={{ flexWrap: 'wrap', alignItems: 'center' }}
-      >
-        <TextField
-          size="small"
-          placeholder={t('maint.searchPlaceholder')}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          slotProps={{
-            htmlInput: { 'aria-label': t('maint.searchAria') },
-            input: {
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
-                </InputAdornment>
-              ),
-            },
+      {isPhone ? (
+        <SearchAndFilters
+          search={searchNode}
+          activeFilterCount={sheetFilterCount}
+          onReset={() => {
+            setCategoryFilter('all');
+            setPriorityFilter('all');
           }}
-          sx={{ minWidth: { xs: '100%', sm: 220 } }}
-        />
-        <FormControl size="small" sx={{ minWidth: 130 }}>
-          <InputLabel id="maintenance-category-filter">{t('maint.category')}</InputLabel>
-          <Select
-            labelId="maintenance-category-filter"
-            label={t('maint.category')}
-            value={categoryFilter}
-            onChange={(event) => setCategoryFilter(event.target.value)}
-          >
-            <MenuItem value="all">{t('maint.allCategories')}</MenuItem>
-            {CATEGORIES.map((category) => (
-              <MenuItem key={category} value={category}>
-                {statusLabel(t, 'maintenance_category', category)}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        <FormControl size="small" sx={{ minWidth: 120 }}>
-          <InputLabel id="maintenance-priority-filter">{t('board.priority')}</InputLabel>
-          <Select
-            labelId="maintenance-priority-filter"
-            label={t('board.priority')}
-            value={priorityFilter}
-            onChange={(event) => setPriorityFilter(event.target.value)}
-          >
-            <MenuItem value="all">{t('board.allPriorities')}</MenuItem>
-            {MAINTENANCE_PRIORITIES.map((priority) => (
-              <MenuItem key={priority} value={priority}>
-                {statusLabel(t, 'priority', priority)}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        <Typography variant="body2" sx={{ color: 'text.secondary', ml: 'auto' }}>
-          {ticketsQuery.data ? t('maint.countSummary', { shown: tickets.length, total: ticketsQuery.data.total }) : ''}
-        </Typography>
-      </Stack>
+        >
+          {filterSelects}
+        </SearchAndFilters>
+      ) : (
+        <Stack
+          direction="row"
+          spacing={1.25}
+          useFlexGap
+          sx={{ flexWrap: 'wrap', alignItems: 'center' }}
+        >
+          {searchNode}
+          {filterSelects}
+          <Typography variant="body2" sx={{ color: 'text.secondary', ml: 'auto' }}>
+            {ticketsQuery.data ? t('maint.countSummary', { shown: tickets.length, total: ticketsQuery.data.total }) : ''}
+          </Typography>
+        </Stack>
+      )}
 
       {ticketsQuery.error ? (
         <Alert severity="error" action={<Button onClick={() => ticketsQuery.refetch()}>{t('common:state.retry')}</Button>}>
@@ -258,9 +286,9 @@ export default function MaintenanceTab({ canWrite, onNotify }: MaintenanceTabPro
             >
               <Stack
                 direction="row"
-                sx={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}
+                sx={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, flexWrap: 'wrap' }}
               >
-                <Box sx={{ minWidth: 0 }}>
+                <Box sx={{ minWidth: 0, flex: '1 1 160px' }}>
                   <Typography variant="body2" sx={{ fontWeight: 700 }}>
                     {ticket.title}
                   </Typography>
@@ -272,7 +300,7 @@ export default function MaintenanceTab({ canWrite, onNotify }: MaintenanceTabPro
                     {ticket.assigned_to_name ? ` · ${ticket.assigned_to_name}` : ''}
                   </Typography>
                 </Box>
-                <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
+                <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexShrink: 0, flexWrap: 'wrap' }}>
                   <StatusChip
                     status={ticket.priority}
                     domain="priority"

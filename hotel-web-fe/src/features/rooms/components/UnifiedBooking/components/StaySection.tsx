@@ -41,7 +41,7 @@ const StaySection: React.FC<StaySectionProps> = ({
 
   return (
   <CollapsibleSection title={`${glyph} ${t('unified.secStay')}`} sx={{ mb: 2.75 }}>
-    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', gap: 1.5, alignItems: 'flex-end' }}>
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr auto 1fr' }, gap: 1.5, alignItems: 'flex-end' }}>
       <Box>
         <Typography sx={{ fontSize: 11, color: D.ink3, mb: 0.75, fontWeight: 600 }}>{t('fields.checkIn')}</Typography>
         <TextField
@@ -54,7 +54,7 @@ const StaySection: React.FC<StaySectionProps> = ({
           sx={{ bgcolor: D.surface }}
         />
       </Box>
-      <Box sx={{ pb: 4, color: D.ink3 }}>
+      <Box sx={{ pb: 4, color: D.ink3, display: { xs: 'none', sm: 'block' } }}>
         <ArrowForwardIcon sx={{ fontSize: 18 }} />
       </Box>
       <Box>
@@ -106,6 +106,7 @@ const StaySection: React.FC<StaySectionProps> = ({
               fontWeight: 500,
               cursor: 'pointer',
               fontFamily: 'inherit',
+              '@media (pointer: coarse)': { minHeight: 36, px: 1.5 },
               '&:hover': { borderColor: D.borderHi, color: D.ink },
             }}
           >

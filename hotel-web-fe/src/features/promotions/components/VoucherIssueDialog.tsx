@@ -28,6 +28,7 @@ import {
   formatPromotionDiscount,
   promotionClaimIssue,
 } from '../utils';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useResetOnChange } from '../../../hooks/useResetOnChange';
 
 const CODE_PATTERN = /^[A-Z0-9]{8,64}$/;
@@ -52,6 +53,7 @@ export function VoucherIssueDialog({
   onIssue,
 }: VoucherIssueDialogProps) {
   const { t } = useTranslation('promotions');
+  const isPhone = useIsPhone();
   const [promotionId, setPromotionId] = useState<number | ''>('');
   const [guest, setGuest] = useState<Guest | null>(null);
   const [guestSearch, setGuestSearch] = useState('');
@@ -123,7 +125,7 @@ export function VoucherIssueDialog({
   };
 
   return (
-    <Dialog open={open} onClose={isSaving ? undefined : onClose} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={isSaving ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={isPhone}>
       <DialogTitle>{t('issue.title')}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2.5} sx={{ pt: 0.5 }}>
@@ -148,6 +150,7 @@ export function VoucherIssueDialog({
                     key={promotion.id}
                     value={promotion.id}
                     disabled={claimIssue != null}
+                    sx={{ whiteSpace: 'normal' }}
                   >
                     <Box>
                       <Typography variant="body2">{promotion.name}</Typography>
@@ -220,7 +223,7 @@ export function VoucherIssueDialog({
           ) : null}
         </Stack>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
         <Button onClick={onClose} disabled={isSaving}>
           {t('common:actions.cancel')}
         </Button>

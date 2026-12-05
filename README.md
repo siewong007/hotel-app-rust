@@ -10,7 +10,7 @@ A hotel property management system covering reservations, rooms, housekeeping, m
 | Backend | Rust 1.95.0 + Axum 0.8 (SQLx 0.9, Tokio, tonic 0.14) |
 | Database | PostgreSQL 19 (`postgres:19beta3` server/CI; `19beta2` embedded desktop) |
 | Desktop | Tauri 2 — backend sidecar + bundled PostgreSQL |
-| Android | Native Kotlin `2.2.21` + Jetpack Compose Material 3 (Retrofit, OkHttp, Biometrics, Credential Manager, WorkManager, Glance) |
+| Android | Native Kotlin `2.4.21` + Jetpack Compose Material 3 (Retrofit, OkHttp, Biometrics, Credential Manager, WorkManager, Glance) |
 | API & Real-time | REST/JSON under `/api`, gRPC-Web (`/hotel.*`, partial opt-in rollout), WebSockets (`/api/updates/socket` + domain sockets; no SSE) |
 | Authentication | JWT (in-memory access token + HttpOnly refresh cookie / Keystore on Android), RBAC, TOTP 2FA (AES-256-GCM at rest), passkeys |
 | Payments | PayPal (signature-verified webhooks) + staff-recorded payments |
@@ -20,20 +20,20 @@ A hotel property management system covering reservations, rooms, housekeeping, m
 
 **Guests**
 
-- Public Salim Inn landing page (`/salim-inn/`) in English, Bahasa Melayu, and Simplified/Traditional Chinese
+- Public Salim Inn landing page (`/salim-inn/`) in English, Bahasa Melayu, and Simplified/Traditional Chinese, with live seasonal theme sync
 - Browse rooms and offers, check live availability
 - Book single or multi-room stays without an account (public, rate-limited, PDPA consent-gated endpoints)
 - Manage single or group bookings via secure access token: guest portal, payments, eKYC upload, self check-in
 
 **Front desk & Mobile Operations (Web, Desktop, Android)**
 
-- Reservations, arrivals/departures, walk-ins, check-in/checkout, stay charges, deposits, folio printing
+- Reservations, arrivals/departures, walk-ins, check-in/checkout, stay charges, deposits, folio printing, actionable staff notifications
 - Room status board, housekeeping, maintenance tickets, global search, guest 360 CRM
-- Record payments, approve bank transfers, issue invoices, manage guest/city ledgers
+- Record payments, approve bank transfers, issue invoices (+ PDF checkout receipt attachments), manage guest/city ledgers
 
 **Admin**
 
-- Hotel configuration, system settings, users, teams, RBAC roles/permissions (`manager` owns IAM & `data_transfer:*`)
+- Hotel configuration (incl. hot-swappable seasonal themes), system settings, users, teams, RBAC roles/permissions (`manager` owns IAM & `data_transfer:*`)
 - Rooms, room types, rates, booking channels, campaigns/vouchers, guest segments, loyalty
 - Audit log (trigger-enforced append-only), eKYC review, night audit, reports/insights, backup & restore (`hotel-backup` v1)
 
@@ -63,8 +63,8 @@ hotel-app-be/               # Rust backend API
   src/core/                 # auth, DB pool, middleware, rate limiting, i18n, caches
   src/grpc/                 # tonic adapters for gRPC-Web contexts
   src/bin/seed/             # deterministic demo/staging dataset (`make db-seed`)
-  database/postgres/        # 0001_v1_baseline.sql, seed.sql, patches/ catalog (head v32)
-  tests/                    # 83 integration test files (79 require DATABASE_URL)
+  database/postgres/        # 0001_v1_baseline.sql, seed.sql, patches/ catalog (gen 1 head v3)
+  tests/                    # 84 integration test files (80 require DATABASE_URL)
 hotel-web-fe/               # React frontend (staff SPA, guest.html, salim-inn/)
   src/features/<domain>/    # 26 feature modules
   src/api/                  # ky client + 24 REST services + Connect-ES gRPC adapters
@@ -111,12 +111,13 @@ make db-seed       # optional deterministic staging dataset
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `POSTGRES_PASSWORD` | Docker Compose | DB password (`:?` required) |
+| `POSTGRES_PASSWORD`, `HOTEL_APP_PASSWORD` | Docker Compose | DB passwords (`:?` required; `hotel_app` is the least-privilege runtime role) |
 | `JWT_SECRET` | Always | JWT signing secret, ≥ 32 chars; rotation invalidates staff tokens |
-| `TOTP_ENCRYPTION_KEY` | Production | 32-byte base64/hex or ≥32-char ASCII key for AES-256-GCM TOTP encryption at rest |
+| `TOTP_ENCRYPTION_KEY` | Non-dev (`staging`/`prod`) | 32-byte base64/hex or ≥32-char ASCII key for AES-256-GCM TOTP encryption at rest |
 | `DATABASE_URL` | Backend outside Docker | e.g. `postgres://hotel_admin:<pw>@127.0.0.1:5432/hotel_management` |
-| `APP_ENV` / `ENVIRONMENT` | Production | `development`/`staging`/`production` (`APP_ENV` wins); prod refuses insecure combos |
-| `ALLOWED_ORIGINS` | Production | Comma-separated CORS origins (HTTPS, non-localhost in prod) |
+| `APP_ENV` / `ENVIRONMENT` | Production | `development`/`staging`/`production` (`APP_ENV` wins); non-dev refuses insecure combos |
+| `ALLOWED_ORIGINS` | Non-dev (`staging`/`prod`) | Comma-separated CORS origins (HTTPS, non-localhost) |
+| `PASSKEY_RP_ID` | Non-dev (`staging`/`prod`) | WebAuthn relying-party domain (non-localhost) |
 | `BACKEND_PORT` | No | API port, default `3030` |
 
 See [.env.example](.env.example), [hotel-app-be/.env.example](hotel-app-be/.env.example), and [hotel-web-fe/.env.example](hotel-web-fe/.env.example). Never commit real `.env` files.
@@ -143,7 +144,7 @@ Schema changes go in both `0001_v1_baseline.sql` **and** a registered patch in `
 ## Documentation
 
 - [Feature registry](docs/features.md) — per-feature delivery status across Web, Backend, Desktop & Android
-- [Architecture](docs/architecture/overview.md) · [ADRs 001–016](docs/architecture/decision-records.md)
+- [Architecture](docs/architecture/overview.md) · [ADRs 001–017](docs/architecture/decision-records.md)
 - [API contract](docs/api/README.md) · generated [openapi.json](docs/api/openapi.json) (CI-enforced)
 - [Development guide](docs/development.md) · [Dependencies](docs/dependencies.md) · [Design system](docs/design-system.md)
 - [Database lifecycle & seed data](hotel-app-be/database/README.md) · [Data transfer (`hotel-backup` v1)](docs/guides/data-transfer.md)
@@ -154,8 +155,8 @@ Schema changes go in both `0001_v1_baseline.sql` **and** a registered patch in `
 
 ## Status
 
-- **Implemented:** Web staff PMS, Salim Inn public landing, guest portal + anonymous single/group bookings, Rust backend + PostgreSQL schema through patch `0032`, desktop app (`hotel-desktop/`), and native Android staff app (`hotel-android/`) — details in [docs/features.md](docs/features.md).
-- **In progress:** gRPC-Web rollout (5 services / 47 RPCs live behind opt-in flags; host deploy matchers need `/hotel.*` before production activation), desktop OS code-signing certs, Android release keystore distribution, and the PostgreSQL 19 GA migration (patches 0015/0016/0021/0022 cleared beta4 reverts).
+- **Implemented:** Web staff PMS, Salim Inn public landing, guest portal + anonymous single/group bookings, hot-swappable seasonal themes, Rust backend + PostgreSQL V1 baseline + post-fold patches `0002`–`0003`, desktop app (`hotel-desktop/`), and native Android staff app (`hotel-android/`) — details in [docs/features.md](docs/features.md).
+- **In progress:** gRPC-Web rollout (5 services / 47 RPCs live behind opt-in flags), desktop OS code-signing certs, Android release keystore distribution, and the PostgreSQL 19 GA migration (beta4 reverts already cleared in the consolidated V1 baseline).
 - **Planned / gated:** SMS notification channel, automated PayPal refund reconciliation, PDPA retention purge jobs (awaiting counsel sign-off), and live host backup/restore drill ([docs/security.md](docs/security.md)).
 
 Assessed as *ready with conditions* — see [docs/security.md](docs/security.md).

@@ -118,7 +118,7 @@ export function ConfirmDialog({
         </Typography>
       </DialogContent>
 
-      <DialogActions sx={{ px: 3, pb: 2.5, pt: 1 }}>
+      <DialogActions sx={{ px: 3, pt: 1, pb: { xs: 'calc(12px + var(--sab, 0px))', sm: 2.5 } }}>
         <Button onClick={onCancel} color="inherit">
           {cancelText ?? t('actions.cancel')}
         </Button>

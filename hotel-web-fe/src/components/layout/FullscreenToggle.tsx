@@ -1,5 +1,5 @@
 import React from 'react';
-import { IconButton, Tooltip } from '@mui/material';
+import { Box, IconButton, Tooltip } from '@mui/material';
 import FullscreenIcon from '@mui/icons-material/Fullscreen';
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
 import { shouldUseDesktopRuntime } from '../../desktop/runtimeApi';
@@ -25,18 +25,20 @@ export const FullscreenToggle: React.FC = () => {
   const Icon = active ? FullscreenExitIcon : FullscreenIcon;
 
   return (
-    <Tooltip title={label}>
-      <IconButton
-        aria-label={label}
-        aria-pressed={active}
-        onClick={() => {
-          void toggle();
-        }}
-        sx={{ flexShrink: 0, color: 'text.secondary' }}
-      >
-        <Icon fontSize="small" />
-      </IconButton>
-    </Tooltip>
+    <Box sx={{ display: { xs: 'none', sm: 'inline-flex' }, flexShrink: 0 }}>
+      <Tooltip title={label}>
+        <IconButton
+          aria-label={label}
+          aria-pressed={active}
+          onClick={() => {
+            void toggle();
+          }}
+          sx={{ flexShrink: 0, color: 'text.secondary' }}
+        >
+          <Icon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+    </Box>
   );
 };
 

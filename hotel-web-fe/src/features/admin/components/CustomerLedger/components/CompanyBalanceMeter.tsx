@@ -81,8 +81,8 @@ const CompanyBalanceMeter: React.FC<CompanyBalanceMeterProps> = ({
       sx={{
         display: 'grid',
         gridTemplateColumns: {
-          xs: '1fr',
-          sm: 'repeat(2, 1fr)',
+          xs: 'repeat(2, minmax(0, 1fr))',
+          sm: 'repeat(2, minmax(0, 1fr))',
           lg: `repeat(${cells.length}, minmax(0, 1fr))`,
         },
         bgcolor: 'action.hover',
@@ -94,15 +94,14 @@ const CompanyBalanceMeter: React.FC<CompanyBalanceMeterProps> = ({
         <Box
           key={c.key}
           sx={{
-            px: 2.5,
+            px: { xs: 1.5, sm: 2.5 },
             py: 1.5,
             borderRight: {
-              xs: 'none',
+              xs: idx % 2 === 0 && idx < cells.length - 1 ? '1px solid' : 'none',
               lg: idx < cells.length - 1 ? '1px solid' : 'none',
             },
             borderBottom: {
-              xs: idx < cells.length - 1 ? '1px solid' : 'none',
-              sm: idx < cells.length - 2 ? '1px solid' : 'none',
+              xs: idx < cells.length - 2 || (cells.length % 2 === 1 && idx === cells.length - 2) ? '1px solid' : 'none',
               lg: 'none',
             },
             borderColor: 'divider',

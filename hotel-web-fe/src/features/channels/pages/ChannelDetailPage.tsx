@@ -6,12 +6,13 @@ import {
   Chip,
   Paper,
   Skeleton,
-  Tab,
-  Tabs,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { useNavigate } from '@tanstack/react-router';
+
+import { ResponsiveTabs } from '../../../components';
+import type { ResponsiveTabItem } from '../../../components';
 
 import EmptyState from '../../../components/common/EmptyState';
 import PageHeader from '../../../components/common/PageHeader';
@@ -68,6 +69,36 @@ const ChannelDetailPage = ({ channelId }: Props) => {
       )}`
     : undefined;
 
+  const detailTabs: ResponsiveTabItem[] = useMemo(
+    () => [
+      { value: 'rules', label: t('detail.tabs.rules') },
+      { value: 'commission', label: t('detail.tabs.commission') },
+      { value: 'mappings', label: t('detail.tabs.mappings') },
+      { value: 'preview', label: t('detail.tabs.preview') },
+    ],
+    [t],
+  );
+  const mobileAddAction =
+    tab === 'rules' && canWrite ? (
+      <Button
+        size="small"
+        variant="contained"
+        startIcon={<AddIcon />}
+        onClick={() => setRuleDialog({ open: true, rule: null })}
+      >
+        {t('rules.new')}
+      </Button>
+    ) : tab === 'commission' && canWrite ? (
+      <Button
+        size="small"
+        variant="contained"
+        startIcon={<AddIcon />}
+        onClick={() => setCommissionDialog({ open: true, rule: null })}
+      >
+        {t('commission.new')}
+      </Button>
+    ) : undefined;
+
   return (
     <Box>
       <PageHeader
@@ -101,6 +132,29 @@ const ChannelDetailPage = ({ channelId }: Props) => {
             )}
           </Box>
         }
+        mobilePrimaryAction={
+          mobileAddAction ?? (
+            <Button
+              size="small"
+              startIcon={<ArrowBackIcon />}
+              onClick={() => navigate({ to: '/channels' })}
+            >
+              {t('detail.back')}
+            </Button>
+          )
+        }
+        overflowActions={
+          mobileAddAction
+            ? [
+                {
+                  id: 'back',
+                  label: t('detail.back'),
+                  icon: <ArrowBackIcon fontSize="small" />,
+                  onClick: () => navigate({ to: '/channels' }),
+                },
+              ]
+            : undefined
+        }
       />
 
       {channel && !channel.is_active && (
@@ -109,19 +163,14 @@ const ChannelDetailPage = ({ channelId }: Props) => {
         </Alert>
       )}
 
-      <Tabs
-        value={tab}
-        onChange={(_, value: DetailTab) => setTab(value)}
-        variant="scrollable"
-        scrollButtons="auto"
-        allowScrollButtonsMobile
-        sx={{ mb: 2 }}
-      >
-        <Tab value="rules" label={t('detail.tabs.rules')} />
-        <Tab value="commission" label={t('detail.tabs.commission')} />
-        <Tab value="mappings" label={t('detail.tabs.mappings')} />
-        <Tab value="preview" label={t('detail.tabs.preview')} />
-      </Tabs>
+      <Box sx={{ mb: 2 }}>
+        <ResponsiveTabs
+          tabs={detailTabs}
+          value={tab}
+          onChange={(value) => setTab(value as DetailTab)}
+          ariaLabel={channel?.name ?? t('detail.title')}
+        />
+      </Box>
 
       {tab === 'rules' && (
         <Paper variant="outlined" sx={{ borderRadius: 3, p: 2 }}>

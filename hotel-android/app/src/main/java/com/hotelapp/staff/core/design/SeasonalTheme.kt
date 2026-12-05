@@ -1,0 +1,341 @@
+package com.hotelapp.staff.core.design
+
+import androidx.compose.ui.graphics.Color
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+enum class SeasonalTheme(
+    val wireKey: String,
+    val label: String,
+) {
+    NORMAL("normal", "Classic"),
+    CHRISTMAS("christmas", "Christmas"),
+    HARI_RAYA("hari_raya", "Hari Raya"),
+    CHINESE_NEW_YEAR("chinese_new_year", "Chinese New Year"),
+    DEEPAVALI("deepavali", "Deepavali"),
+    NEW_YEAR("new_year", "New Year"),
+    MERDEKA("merdeka", "Merdeka");
+
+    companion object {
+        fun fromWireKey(raw: String?): SeasonalTheme {
+            if (raw.isNullOrBlank()) return NORMAL
+            val cleaned = raw.trim().trim('"').lowercase()
+            return entries.firstOrNull { it.wireKey == cleaned } ?: NORMAL
+        }
+    }
+}
+
+fun parseAndroidSurfaceEnabled(rawJson: String?): Boolean {
+    if (rawJson.isNullOrBlank()) return true
+    return runCatching {
+        val element = Json.parseToJsonElement(rawJson)
+        val obj = element as? JsonObject ?: return true
+        obj["android_staff"]?.jsonPrimitive?.booleanOrNull ?: true
+    }.getOrDefault(true)
+}
+
+fun resolveSeasonalHotelColors(
+    base: HotelExtendedColors,
+    season: SeasonalTheme,
+): HotelExtendedColors {
+    if (season == SeasonalTheme.NORMAL) return base
+    return if (base.isDark) {
+        when (season) {
+            SeasonalTheme.NORMAL -> base
+            SeasonalTheme.CHRISTMAS -> base.copy(
+                surfaceApp = Color(0xFF0B1016),
+                surfaceBase = Color(0xFF121922),
+                surfaceRaised = Color(0xFF16202B),
+                surfaceOverlay = Color(0xFF1B2634),
+                surfaceSunken = Color(0xFF090D12),
+                surfaceHover = Color(0xFF212F40),
+                surfaceActive = Color(0xFF28384C),
+                surfaceSelected = Color(0x247CC4EA),
+                textPrimary = Color(0xFFEDF3F8),
+                textSecondary = Color(0xFFB2C0CE),
+                textMuted = Color(0xFF8A95A5),
+                textDisabled = Color(0xFF5A6574),
+                borderSubtle = Color(0xFF1F2B39),
+                borderBase = Color(0xFF2B3A4D),
+                borderStrong = Color(0xFF3F526A),
+                primaryMain = Color(0xFF7CC4EA),
+                primaryContrastText = Color(0xFF0B1924),
+                primaryOnSurface = Color(0xFF93D3F4),
+                primarySubtle = Color(0x247CC4EA),
+                primarySubtleBorder = Color(0x617CC4EA),
+                secondaryMain = Color(0xFFE06C75),
+                secondaryContrastText = Color(0xFF1C0D10),
+            )
+            SeasonalTheme.HARI_RAYA -> base.copy(
+                surfaceApp = Color(0xFF091310),
+                surfaceBase = Color(0xFF102019),
+                surfaceRaised = Color(0xFF152820),
+                surfaceOverlay = Color(0xFF1A3027),
+                surfaceSunken = Color(0xFF070E0C),
+                surfaceHover = Color(0xFF1F392E),
+                surfaceActive = Color(0xFF264538),
+                surfaceSelected = Color(0x2458C796),
+                textPrimary = Color(0xFFEDF4F0),
+                textSecondary = Color(0xFFB3C6BC),
+                textMuted = Color(0xFF8F9E95),
+                textDisabled = Color(0xFF5A6B62),
+                borderSubtle = Color(0xFF1C3228),
+                borderBase = Color(0xFF284538),
+                borderStrong = Color(0xFF3C6251),
+                primaryMain = Color(0xFF58C796),
+                primaryContrastText = Color(0xFF071A12),
+                primaryOnSurface = Color(0xFF6ED9AA),
+                primarySubtle = Color(0x2458C796),
+                primarySubtleBorder = Color(0x6158C796),
+                secondaryMain = Color(0xFFDEC078),
+                secondaryContrastText = Color(0xFF191307),
+            )
+            SeasonalTheme.CHINESE_NEW_YEAR -> base.copy(
+                surfaceApp = Color(0xFF140B0C),
+                surfaceBase = Color(0xFF1E1113),
+                surfaceRaised = Color(0xFF261618),
+                surfaceOverlay = Color(0xFF2E1B1E),
+                surfaceSunken = Color(0xFF100809),
+                surfaceHover = Color(0xFF372124),
+                surfaceActive = Color(0xFF42282C),
+                surfaceSelected = Color(0x26E3B45A),
+                textPrimary = Color(0xFFF6ECE9),
+                textSecondary = Color(0xFFCFBDBE),
+                textMuted = Color(0xFFA49597),
+                textDisabled = Color(0xFF726264),
+                borderSubtle = Color(0xFF342023),
+                borderBase = Color(0xFF462C30),
+                borderStrong = Color(0xFF613E43),
+                primaryMain = Color(0xFFE3B45A),
+                primaryContrastText = Color(0xFF1F1406),
+                primaryOnSurface = Color(0xFFECC77D),
+                primarySubtle = Color(0x26E3B45A),
+                primarySubtleBorder = Color(0x66E3B45A),
+                secondaryMain = Color(0xFFE56B6F),
+                secondaryContrastText = Color(0xFF1F090A),
+            )
+            SeasonalTheme.DEEPAVALI -> base.copy(
+                surfaceApp = Color(0xFF110D17),
+                surfaceBase = Color(0xFF1A1424),
+                surfaceRaised = Color(0xFF211A2E),
+                surfaceOverlay = Color(0xFF292038),
+                surfaceSunken = Color(0xFF0D0A12),
+                surfaceHover = Color(0xFF312743),
+                surfaceActive = Color(0xFF3B2F50),
+                surfaceSelected = Color(0x24F0AE52),
+                textPrimary = Color(0xFFF3EEF9),
+                textSecondary = Color(0xFFC6BCD6),
+                textMuted = Color(0xFF9D95AB),
+                textDisabled = Color(0xFF696177),
+                borderSubtle = Color(0xFF2B223B),
+                borderBase = Color(0xFF3A2F4F),
+                borderStrong = Color(0xFF52436E),
+                primaryMain = Color(0xFFF0AE52),
+                primaryContrastText = Color(0xFF211405),
+                primaryOnSurface = Color(0xFFF4C076),
+                primarySubtle = Color(0x24F0AE52),
+                primarySubtleBorder = Color(0x61F0AE52),
+                secondaryMain = Color(0xFFC48CE8),
+                secondaryContrastText = Color(0xFF180C22),
+            )
+            SeasonalTheme.NEW_YEAR -> base.copy(
+                surfaceApp = Color(0xFF0B0D13),
+                surfaceBase = Color(0xFF13161E),
+                surfaceRaised = Color(0xFF171B25),
+                surfaceOverlay = Color(0xFF1B202C),
+                surfaceSunken = Color(0xFF080A0E),
+                surfaceHover = Color(0xFF222838),
+                surfaceActive = Color(0xFF2A3245),
+                surfaceSelected = Color(0x24E2BE68),
+                textPrimary = Color(0xFFF3EFE6),
+                textSecondary = Color(0xFFC2BCB0),
+                textMuted = Color(0xFF8E95A4),
+                textDisabled = Color(0xFF5D6370),
+                borderSubtle = Color(0xFF232836),
+                borderBase = Color(0xFF31384B),
+                borderStrong = Color(0xFF48526B),
+                primaryMain = Color(0xFFE2BE68),
+                primaryContrastText = Color(0xFF1A1408),
+                primaryOnSurface = Color(0xFFE8C97E),
+                primarySubtle = Color(0x24E2BE68),
+                primarySubtleBorder = Color(0x61E2BE68),
+                secondaryMain = Color(0xFF9BB2E0),
+                secondaryContrastText = Color(0xFF0E1522),
+            )
+            SeasonalTheme.MERDEKA -> base.copy(
+                surfaceApp = Color(0xFF0A0F1D),
+                surfaceBase = Color(0xFF11182C),
+                surfaceRaised = Color(0xFF162038),
+                surfaceOverlay = Color(0xFF1C2743),
+                surfaceSunken = Color(0xFF070B15),
+                surfaceHover = Color(0xFF223052),
+                surfaceActive = Color(0xFF293A62),
+                surfaceSelected = Color(0x24F0C24B),
+                textPrimary = Color(0xFFF1F4FB),
+                textSecondary = Color(0xFFB4C0D9),
+                textMuted = Color(0xFF8F9BB8),
+                textDisabled = Color(0xFF5E6A85),
+                borderSubtle = Color(0xFF1E2A48),
+                borderBase = Color(0xFF2B3A60),
+                borderStrong = Color(0xFF3E5180),
+                primaryMain = Color(0xFFF0C24B),
+                primaryContrastText = Color(0xFF1D1504),
+                primaryOnSurface = Color(0xFFF5CF6B),
+                primarySubtle = Color(0x24F0C24B),
+                primarySubtleBorder = Color(0x61F0C24B),
+                secondaryMain = Color(0xFF80AEFF),
+                secondaryContrastText = Color(0xFF091933),
+            )
+        }
+    } else {
+        when (season) {
+            SeasonalTheme.NORMAL -> base
+            SeasonalTheme.CHRISTMAS -> base.copy(
+                surfaceApp = Color(0xFFF1F5F8),
+                surfaceBase = Color(0xFFFAFBFD),
+                surfaceRaised = Color(0xFFFFFFFF),
+                surfaceOverlay = Color(0xFFFFFFFF),
+                surfaceSunken = Color(0xFFE7EEF4),
+                surfaceHover = Color(0xFFE9F0F6),
+                surfaceActive = Color(0xFFDCE6EF),
+                surfaceSelected = Color(0x1A1B5E86),
+                textPrimary = Color(0xFF16202A),
+                textSecondary = Color(0xFF485462),
+                textMuted = Color(0xFF5D6675),
+                textDisabled = Color(0xFF9CA6B2),
+                borderSubtle = Color(0xFFDDE6EE),
+                borderBase = Color(0xFFC6D4E0),
+                borderStrong = Color(0xFF9BB0C2),
+                primaryMain = Color(0xFF1B5E86),
+                primaryContrastText = Color(0xFFFFFFFF),
+                primaryOnSurface = Color(0xFF154D6F),
+                primarySubtle = Color(0x1C1B5E86),
+                primarySubtleBorder = Color(0x571B5E86),
+                secondaryMain = Color(0xFFA6323C),
+                secondaryContrastText = Color(0xFFFFFFFF),
+            )
+            SeasonalTheme.HARI_RAYA -> base.copy(
+                surfaceApp = Color(0xFFF1F5F0),
+                surfaceBase = Color(0xFFFAFDF9),
+                surfaceRaised = Color(0xFFFFFFFF),
+                surfaceOverlay = Color(0xFFFFFFFF),
+                surfaceSunken = Color(0xFFE6EDE5),
+                surfaceHover = Color(0xFFE8EFE7),
+                surfaceActive = Color(0xFFDCE6DB),
+                surfaceSelected = Color(0x1A146B48),
+                textPrimary = Color(0xFF16241C),
+                textSecondary = Color(0xFF46574D),
+                textMuted = Color(0xFF5A675E),
+                textDisabled = Color(0xFF9AA89F),
+                borderSubtle = Color(0xFFDBE5DA),
+                borderBase = Color(0xFFC4D4C3),
+                borderStrong = Color(0xFF98B097),
+                primaryMain = Color(0xFF146B48),
+                primaryContrastText = Color(0xFFFFFFFF),
+                primaryOnSurface = Color(0xFF10583B),
+                primarySubtle = Color(0x1C146B48),
+                primarySubtleBorder = Color(0x57146B48),
+                secondaryMain = Color(0xFF7B5D1E),
+                secondaryContrastText = Color(0xFFFFFFFF),
+            )
+            SeasonalTheme.CHINESE_NEW_YEAR -> base.copy(
+                surfaceApp = Color(0xFFF9F2EC),
+                surfaceBase = Color(0xFFFFFCF9),
+                surfaceRaised = Color(0xFFFFFFFF),
+                surfaceOverlay = Color(0xFFFFFFFF),
+                surfaceSunken = Color(0xFFF2E7DD),
+                surfaceHover = Color(0xFFF4EAE1),
+                surfaceActive = Color(0xFFEBDCCF),
+                surfaceSelected = Color(0x1AA6262C),
+                textPrimary = Color(0xFF261817),
+                textSecondary = Color(0xFF5D4B48),
+                textMuted = Color(0xFF685E5A),
+                textDisabled = Color(0xFFABA09C),
+                borderSubtle = Color(0xFFEADCD2),
+                borderBase = Color(0xFFD9C5B8),
+                borderStrong = Color(0xFFBC9F8E),
+                primaryMain = Color(0xFFA6262C),
+                primaryContrastText = Color(0xFFFFFDF9),
+                primaryOnSurface = Color(0xFF941E24),
+                primarySubtle = Color(0x1AA6262C),
+                primarySubtleBorder = Color(0x57A6262C),
+                secondaryMain = Color(0xFF7D5614),
+                secondaryContrastText = Color(0xFFFFFDF7),
+            )
+            SeasonalTheme.DEEPAVALI -> base.copy(
+                surfaceApp = Color(0xFFF6F2F8),
+                surfaceBase = Color(0xFFFDFBFF),
+                surfaceRaised = Color(0xFFFFFFFF),
+                surfaceOverlay = Color(0xFFFFFFFF),
+                surfaceSunken = Color(0xFFECE5F1),
+                surfaceHover = Color(0xFFEFE9F4),
+                surfaceActive = Color(0xFFE4DAEC),
+                surfaceSelected = Color(0x1A6D2E8F),
+                textPrimary = Color(0xFF211829),
+                textSecondary = Color(0xFF544960),
+                textMuted = Color(0xFF635D6E),
+                textDisabled = Color(0xFFA39CAD),
+                borderSubtle = Color(0xFFE5DCEB),
+                borderBase = Color(0xFFD2C4DC),
+                borderStrong = Color(0xFFAF9BBE),
+                primaryMain = Color(0xFF6D2E8F),
+                primaryContrastText = Color(0xFFFFFFFF),
+                primaryOnSurface = Color(0xFF5B247A),
+                primarySubtle = Color(0x1C6D2E8F),
+                primarySubtleBorder = Color(0x576D2E8F),
+                secondaryMain = Color(0xFF914F08),
+                secondaryContrastText = Color(0xFFFFFFFF),
+            )
+            SeasonalTheme.NEW_YEAR -> base.copy(
+                surfaceApp = Color(0xFFF5F3EE),
+                surfaceBase = Color(0xFFFCFBF8),
+                surfaceRaised = Color(0xFFFFFFFF),
+                surfaceOverlay = Color(0xFFFFFFFF),
+                surfaceSunken = Color(0xFFEAE6DD),
+                surfaceHover = Color(0xFFEEEBE3),
+                surfaceActive = Color(0xFFE4DFD4),
+                surfaceSelected = Color(0x1A7F5B12),
+                textPrimary = Color(0xFF191815),
+                textSecondary = Color(0xFF4E4B44),
+                textMuted = Color(0xFF5E5B53),
+                textDisabled = Color(0xFF9F9B92),
+                borderSubtle = Color(0xFFE5E0D5),
+                borderBase = Color(0xFFD2CBB9),
+                borderStrong = Color(0xFFB0A68E),
+                primaryMain = Color(0xFF7F5B12),
+                primaryContrastText = Color(0xFFFFFFFF),
+                primaryOnSurface = Color(0xFF6E4E0E),
+                primarySubtle = Color(0x1A7F5B12),
+                primarySubtleBorder = Color(0x527F5B12),
+                secondaryMain = Color(0xFF2F4C7A),
+                secondaryContrastText = Color(0xFFFFFFFF),
+            )
+            SeasonalTheme.MERDEKA -> base.copy(
+                surfaceApp = Color(0xFFF2F4F9),
+                surfaceBase = Color(0xFFFAFBFD),
+                surfaceRaised = Color(0xFFFFFFFF),
+                surfaceOverlay = Color(0xFFFFFFFF),
+                surfaceSunken = Color(0xFFE4E8F2),
+                surfaceHover = Color(0xFFE9EDF6),
+                surfaceActive = Color(0xFFDCE2EF),
+                surfaceSelected = Color(0x1A143B87),
+                textPrimary = Color(0xFF111827),
+                textSecondary = Color(0xFF45516B),
+                textMuted = Color(0xFF59647D),
+                textDisabled = Color(0xFF9CA6BA),
+                borderSubtle = Color(0xFFDFE4F0),
+                borderBase = Color(0xFFC8D1E4),
+                borderStrong = Color(0xFF9EACC9),
+                primaryMain = Color(0xFF143B87),
+                primaryContrastText = Color(0xFFFFFFFF),
+                primaryOnSurface = Color(0xFF143B87),
+                primarySubtle = Color(0x1A143B87),
+                primarySubtleBorder = Color(0x52143B87),
+                secondaryMain = Color(0xFFA61F31),
+                secondaryContrastText = Color(0xFFFFFFFF),
+            )
+        }
+    }
+}

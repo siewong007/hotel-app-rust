@@ -1,4 +1,5 @@
 import {
+  Box,
   Card,
   CardContent,
   Divider,
@@ -6,24 +7,35 @@ import {
   Radio,
   RadioGroup,
   Switch,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import { useGuestThemePreference } from '../../theme/guestThemePreference';
 import type { GuestThemePreference } from '../../theme/guestTokens';
 import { useOptionalSeasonalTheme } from '../../../../router/SeasonalThemeContext';
+import {
+  DEFAULT_SEASONAL_INTENSITY,
+  SEASONAL_INTENSITIES,
+  type SeasonalIntensity,
+} from '../../../../theme';
 import { useTranslation } from '../../../../i18n';
 
 /**
  * Appearance preference (System / Light / Dark + local festive animations
- * toggle during active seasons) for the guest portal.
- * Renders nothing without GuestThemePreferenceContext — staff-document compat
- * renders and bare tests simply skip it.
+ * and intensity selector during active seasons) for the guest portal.
  */
 export function AppearancePreferenceCard() {
   const themePreference = useGuestThemePreference();
-  const { seasonalTheme, effectsEnabled, onEffectsEnabledChange } =
-    useOptionalSeasonalTheme();
+  const {
+    seasonalTheme,
+    effectsEnabled,
+    onEffectsEnabledChange,
+    effectsIntensity = DEFAULT_SEASONAL_INTENSITY,
+    onEffectsIntensityChange,
+  } = useOptionalSeasonalTheme();
   const { t } = useTranslation('guestPortal');
+  const { t: tAdmin } = useTranslation('admin');
   if (!themePreference) return null;
   const { preference, onPreferenceChange } = themePreference;
 
@@ -78,6 +90,28 @@ export function AppearancePreferenceCard() {
             <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
               {t('preferences.seasonalEffectsHint')}
             </Typography>
+            {effectsEnabled && onEffectsIntensityChange && (
+              <Box sx={{ mt: 1.5 }}>
+                <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.75 }}>
+                  {t('preferences.seasonalIntensity')}
+                </Typography>
+                <ToggleButtonGroup
+                  size="small"
+                  exclusive
+                  value={effectsIntensity}
+                  onChange={(_, val: SeasonalIntensity | null) => {
+                    if (val) onEffectsIntensityChange(val);
+                  }}
+                  aria-label={t('preferences.seasonalIntensity')}
+                >
+                  {SEASONAL_INTENSITIES.map((tier) => (
+                    <ToggleButton key={tier} value={tier}>
+                      {tAdmin(`settings.seasonalIntensity.options.${tier}`)}
+                    </ToggleButton>
+                  ))}
+                </ToggleButtonGroup>
+              </Box>
+            )}
           </>
         )}
       </CardContent>

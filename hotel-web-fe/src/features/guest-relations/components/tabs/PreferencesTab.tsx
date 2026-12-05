@@ -317,9 +317,9 @@ const PreferencesTab: React.FC<PreferencesTabProps> = ({ guestId, profile, canEd
             {t('preferences.emptySection', { section: label.toLowerCase() })}
           </Typography>
         ) : (
-          <Stack spacing={1}>
+          <Stack spacing={{ xs: 1.5, sm: 1 }}>
             {rows.map((row) => (
-              <Stack key={row.rowId} direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              <Stack key={row.rowId} direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
                 <TextField
                   label={t('preferences.key')}
                   size="small"
@@ -332,32 +332,35 @@ const PreferencesTab: React.FC<PreferencesTabProps> = ({ guestId, profile, canEd
                   sx={{ flex: { sm: 2 } }}
                   placeholder={category === 'room' ? t('preferences.keyPlaceholderRoom') : t('preferences.keyPlaceholder')}
                 />
-                <TextField
-                  label={t('preferences.value')}
-                  size="small"
-                  value={row.value}
-                  onChange={(event) =>
-                    handleRowChange(category, row.rowId, 'value', event.target.value)
-                  }
-                  slotProps={{ htmlInput: { maxLength: MAX_VALUE_CHARS } }}
-                  disabled={!canEdit || saving}
-                  sx={{ flex: { sm: 3 } }}
-                  placeholder={category === 'room' ? t('preferences.valuePlaceholderRoom') : t('preferences.valuePlaceholder')}
-                />
-                {canEdit && (
-                  <Tooltip title={t('preferences.removeRow')}>
-                    <span>
-                      <IconButton
-                        size="small"
-                        onClick={() => handleRemoveRow(category, row.rowId)}
-                        disabled={saving}
-                        aria-label={t('preferences.removeAria', { section: label })}
-                      >
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                )}
+                <Stack direction="row" spacing={1} sx={{ flex: { sm: 3 }, alignItems: 'center' }}>
+                  <TextField
+                    label={t('preferences.value')}
+                    size="small"
+                    value={row.value}
+                    onChange={(event) =>
+                      handleRowChange(category, row.rowId, 'value', event.target.value)
+                    }
+                    slotProps={{ htmlInput: { maxLength: MAX_VALUE_CHARS } }}
+                    disabled={!canEdit || saving}
+                    sx={{ flex: 1 }}
+                    placeholder={category === 'room' ? t('preferences.valuePlaceholderRoom') : t('preferences.valuePlaceholder')}
+                  />
+                  {canEdit && (
+                    <Tooltip title={t('preferences.removeRow')}>
+                      <span>
+                        <IconButton
+                          size="small"
+                          onClick={() => handleRemoveRow(category, row.rowId)}
+                          disabled={saving}
+                          aria-label={t('preferences.removeAria', { section: label })}
+                          sx={{ minWidth: { xs: 44 }, minHeight: { xs: 44 } }}
+                        >
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                  )}
+                </Stack>
               </Stack>
             ))}
           </Stack>

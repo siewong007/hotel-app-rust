@@ -16,6 +16,7 @@ import type { Room } from '../../../../../types';
 import { formatHotelDate } from '../../../../../utils/date';
 import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { SearchAndFilters } from '../../../../../components/common/SearchAndFilters';
+import StatStrip from '../../../../../components/common/StatStrip';
 import { useTranslation } from '../../../../../i18n/useTranslation';
 import type { RoomStatusType } from '../../../config';
 import { getStatusAccentColor } from '../../../config';
@@ -423,9 +424,9 @@ const RoomManagementHeader: React.FC<RoomManagementHeaderProps> = ({
           </Typography>
         </Box>
 
-        {/* Quick Stats - interactive filter tiles */}
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          {([
+        {/* Quick Stats - StatStrip on phone, interactive filter tiles on desktop */}
+        {(() => {
+          const statItems = ([
             { count: availableCount, label: t('header.statAvailable'), status: 'available' as const, show: true },
             { count: occupiedCount, label: t('header.statOccupied'), status: 'occupied' as const, show: true },
             { count: reservedCount, label: t('header.statReserved'), status: 'reserved' as const, show: true },
@@ -433,47 +434,67 @@ const RoomManagementHeader: React.FC<RoomManagementHeaderProps> = ({
             { count: maintenanceCount, label: t('header.statMaintenance'), status: 'maintenance' as const, show: maintenanceCount > 0 || statusFilter === 'maintenance' },
           ])
             .map((s) => ({ ...s, color: getStatusAccentColor(s.status) }))
-            .filter((s) => s.show)
-            .map((s) => {
-              const selected = statusFilter === s.status;
-              return (
-                <Box
-                  key={s.label}
-                  component="button"
-                  type="button"
-                  aria-pressed={selected}
-                  aria-label={t('header.statFilterAria', { status: s.label, count: s.count })}
-                  onClick={() => onStatusFilterChange(selected ? 'all' : s.status)}
-                  sx={{
-                    px: 1.75,
-                    py: 0.85,
-                    minWidth: 64,
-                    borderRadius: 1.5,
-                    textAlign: 'center',
-                    cursor: 'pointer',
-                    font: 'inherit',
-                    bgcolor: selected ? tint(s.color, 20) : tint(s.color, 12),
-                    border: '1px solid',
-                    borderColor: selected ? s.color : tint(s.color, 40),
-                    boxShadow: selected ? `0 0 0 1px ${s.color}` : 'none',
-                    color: s.color,
-                    transition: 'transform 120ms ease, background-color 120ms ease, box-shadow 120ms ease',
-                    '&:hover': {
-                      bgcolor: tint(s.color, 20),
-                      transform: 'translateY(-1px)',
-                    },
-                  }}
-                >
-                  <Typography sx={{ fontWeight: 800, fontSize: '1.1rem', lineHeight: 1 }}>
-                    {s.count}
-                  </Typography>
-                  <Typography variant="caption" sx={{ fontWeight: 600, fontSize: '0.65rem', letterSpacing: 0.3 }}>
-                    {s.label}
-                  </Typography>
-                </Box>
-              );
-            })}
-        </Box>
+            .filter((s) => s.show);
+
+          if (isPhone) {
+            return (
+              <StatStrip
+                sx={{ width: '100%' }}
+                items={statItems.map((s) => ({
+                  key: s.status,
+                  label: s.label,
+                  value: s.count,
+                  color: s.color,
+                  onClick: () => onStatusFilterChange(statusFilter === s.status ? 'all' : s.status),
+                }))}
+              />
+            );
+          }
+
+          return (
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              {statItems.map((s) => {
+                const selected = statusFilter === s.status;
+                return (
+                  <Box
+                    key={s.label}
+                    component="button"
+                    type="button"
+                    aria-pressed={selected}
+                    aria-label={t('header.statFilterAria', { status: s.label, count: s.count })}
+                    onClick={() => onStatusFilterChange(selected ? 'all' : s.status)}
+                    sx={{
+                      px: 1.75,
+                      py: 0.85,
+                      minWidth: 64,
+                      borderRadius: 1.5,
+                      textAlign: 'center',
+                      cursor: 'pointer',
+                      font: 'inherit',
+                      bgcolor: selected ? tint(s.color, 20) : tint(s.color, 12),
+                      border: '1px solid',
+                      borderColor: selected ? s.color : tint(s.color, 40),
+                      boxShadow: selected ? `0 0 0 1px ${s.color}` : 'none',
+                      color: s.color,
+                      transition: 'transform 120ms ease, background-color 120ms ease, box-shadow 120ms ease',
+                      '&:hover': {
+                        bgcolor: tint(s.color, 20),
+                        transform: 'translateY(-1px)',
+                      },
+                    }}
+                  >
+                    <Typography sx={{ fontWeight: 800, fontSize: '1.1rem', lineHeight: 1 }}>
+                      {s.count}
+                    </Typography>
+                    <Typography variant="caption" sx={{ fontWeight: 600, fontSize: '0.65rem', letterSpacing: 0.3 }}>
+                      {s.label}
+                    </Typography>
+                  </Box>
+                );
+              })}
+            </Box>
+          );
+        })()}
       </Box>
 
       {/* Filters: phone → search + badged sheet via SearchAndFilters;

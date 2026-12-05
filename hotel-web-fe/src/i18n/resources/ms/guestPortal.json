@@ -1045,6 +1045,7 @@
     "savedEnabled": "E-mel {{topic}} dihidupkan.",
     "seasonalEffects": "Animasi perayaan",
     "seasonalEffectsHint": "Paparkan kesan bermusim halus (seperti salji turun atau cahaya pelita) pada peranti ini.",
+    "seasonalIntensity": "Tahap keamatan kesan",
     "subtitle": "Anda hanya menerima topik e-mel yang anda pilih. Semua komunikasi pilihan memerlukan persetujuan anda.",
     "themeDark": "Gelap",
     "themeLight": "Cerah",
@@ -1242,5 +1243,18 @@
     "subtitle": "Salin kod sekarang, atau pilih baucar semasa anda menempah.",
     "totalCount": "{{count}} keseluruhan",
     "validUntil": "Sah sehingga {{date}}"
+  },
+  "seasonalBanner": {
+    "defaultCta": "Terokai penginapan",
+    "codeChip": "Kod: {{code}}",
+    "dismissAria": "Tutup sepanduk perayaan",
+    "greetings": {
+      "christmas": "Salam Sejahtera · Raikan Krismas dengan penginapan mesra di Salim Inn",
+      "hari_raya": "Selamat Hari Raya Aidilfitri · Penginapan penuh kemesraan menanti anda",
+      "chinese_new_year": "Gong Xi Fa Cai · Sambut Tahun Baru Cina penuh tuah bersama kami",
+      "deepavali": "Selamat Hari Deepavali · Raikan Pesta Cahaya bersama kami",
+      "new_year": "Selamat Tahun Baharu · Mulakan tahun baharu di Salim Inn",
+      "merdeka": "Selamat Hari Kebangsaan & Hari Malaysia · Kami mengalu-alukan kedatangan anda"
+    }
   }
 }

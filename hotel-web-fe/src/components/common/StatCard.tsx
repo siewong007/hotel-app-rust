@@ -117,6 +117,8 @@ export const StatCard = React.memo(function StatCard({
       <CardContent
         sx={[
           {
+            p: { xs: 1.5, sm: 2.25 },
+            '&:last-child': { pb: { xs: 1.5, sm: 2.25 } },
             position: isGradient ? 'relative' : undefined,
             zIndex: isGradient ? 1 : undefined,
           },
@@ -125,11 +127,12 @@ export const StatCard = React.memo(function StatCard({
       >
         <Box
           sx={{
-            display: "flex",
+            display: 'flex',
             alignItems: headerAlignItems,
-            justifyContent: "space-between"
+            justifyContent: 'space-between',
+            gap: 1,
           }}>
-          <Box>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
             {titlePlacement === 'top' && (
               <Typography
                 color="text.secondary"
@@ -203,12 +206,13 @@ export const StatCard = React.memo(function StatCard({
                 {
                   background: iconBackground || defaultIconBackground,
                   borderRadius: 2,
-                  p: 1.5,
+                  p: { xs: 1, sm: 1.5 },
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
+                  flexShrink: 0,
                   color: valueColor,
-                  '& svg': { fontSize: 28 },
+                  '& svg': { fontSize: { xs: 20, sm: 28 } },
                 },
                 ...toSxArray(iconSx),
               ]}

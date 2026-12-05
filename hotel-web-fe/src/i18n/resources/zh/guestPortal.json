@@ -1054,6 +1054,7 @@
     "savedEnabled": "{{topic}}邮件已开启。",
     "seasonalEffects": "节日动画效果",
     "seasonalEffectsHint": "在此设备上显示柔和的节日氛围效果（如飘雪或灯影）。",
+    "seasonalIntensity": "动画效果强度",
     "subtitle": "您只会收到所选主题的邮件。所有可选通讯都需要您主动订阅。",
     "themeDark": "深色",
     "themeLight": "浅色",
@@ -1251,5 +1252,18 @@
     "subtitle": "现在复制代码，或在预订时选择优惠券。",
     "totalCount": "共 {{count}} 张",
     "validUntil": "有效期至 {{date}}"
+  },
+  "seasonalBanner": {
+    "defaultCta": "立即预订住宿",
+    "codeChip": "优惠码：{{code}}",
+    "dismissAria": "关闭节日横幅",
+    "greetings": {
+      "christmas": "佳节愉快 · 在 Salim Inn 欢度温馨圣诞假期",
+      "hari_raya": "祝贺开斋节快乐 · 诚挚款待与节庆住宿等您体验",
+      "chinese_new_year": "恭喜发财 · 诚邀您欢聚新春吉祥之夜",
+      "deepavali": "祝贺屠妖节快乐 · 与我们共庆万灯节光辉",
+      "new_year": "新年快乐 · 在 Salim Inn 迎接璀璨新一年",
+      "merdeka": "国庆日与马来西亚日快乐 · 诚挚欢迎您的光临"
+    }
   }
 }

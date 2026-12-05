@@ -1,4 +1,6 @@
 import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from 'vite';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
@@ -77,10 +79,105 @@ function inlineLandingCss(): Plugin {
   };
 }
 
+interface VersionManifest {
+  version: string;
+  commit: string | null;
+  buildId: string;
+  builtAt: string;
+}
+
+function readPackageVersion(): string {
+  const pkgRaw = readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8');
+  const parsed = JSON.parse(pkgRaw) as { version?: unknown };
+  return typeof parsed.version === 'string' && parsed.version.trim()
+    ? parsed.version.trim()
+    : '0.0.0';
+}
+
+function sanitizeCommit(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!/^[0-9a-zA-Z_-]+$/.test(trimmed)) return null;
+  return trimmed.slice(0, 12);
+}
+
+function resolveVersionManifest(
+  env: Record<string, string>,
+  command: 'serve' | 'build',
+): VersionManifest {
+  const version = readPackageVersion();
+  let commit = sanitizeCommit(env.VITE_APP_COMMIT || process.env.VITE_APP_COMMIT);
+  if (!commit && command === 'build') {
+    try {
+      const stdout = execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], {
+        cwd: import.meta.dirname,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      commit = sanitizeCommit(stdout);
+    } catch {
+      commit = null;
+    }
+  }
+  const builtAt =
+    (env.VITE_APP_BUILT_AT || process.env.VITE_APP_BUILT_AT || '').trim() ||
+    new Date().toISOString();
+  const buildId =
+    command === 'serve'
+      ? `${version}+dev`
+      : commit
+        ? `${version}+${commit}`
+        : `${version}+${builtAt}`;
+
+  return {
+    version,
+    commit,
+    buildId,
+    builtAt,
+  };
+}
+
+function appVersionManifest(manifest: VersionManifest): Plugin {
+  const serialized = `${JSON.stringify(manifest, null, 2)}\n`;
+  return {
+    name: 'app-version-manifest',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: serialized,
+      });
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = (req.url ?? '').split('?')[0];
+        if (req.method === 'GET' && path === '/version.json') {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.end(serialized);
+          return;
+        }
+        next();
+      });
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = (req.url ?? '').split('?')[0];
+        if (path === '/version.json') {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        }
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   const isTauri = TAURI_MODES.has(mode);
   const isProductionBuild = command === 'build' && mode !== 'development';
+  const versionManifest = resolveVersionManifest(env, command);
   // A local Docker backend normally listens on 3030. Allow developers whose
   // port is already occupied (for example by an older container) to direct
   // Vite at the backend they actually started without changing source.
@@ -92,8 +189,12 @@ export default defineConfig(({ mode, command }) => {
   proxy[WEATHER_PATH] = { target: 'https://api.met.no', changeOrigin: true, rewrite: () => MET_PATH, headers: { 'User-Agent': MET_USER_AGENT } };
 
   return {
+    define: {
+      __APP_VERSION_MANIFEST__: JSON.stringify(versionManifest),
+    },
     plugins: [
       guestHtmlFallback(),
+      appVersionManifest(versionManifest),
       ...(isTauri ? [] : [inlineLandingCss()]),
       // Must come before React plugin to inject the generated route tree before TSX transform
       tanstackRouter({

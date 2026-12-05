@@ -22,6 +22,14 @@ pub fn mark_process_started() {
 
 const RECENT_FAILURES_LIMIT: i64 = 25;
 
+pub fn build_version_metadata() -> (&'static str, Option<&'static str>, Option<&'static str>) {
+    (
+        env!("CARGO_PKG_VERSION"),
+        option_env!("HOTEL_BUILD_COMMIT").filter(|s| !s.is_empty()),
+        option_env!("HOTEL_BUILD_TIMESTAMP").filter(|s| !s.is_empty()),
+    )
+}
+
 pub async fn system_health(pool: &DbPool) -> Result<SystemHealthResponse, ApiError> {
     // The fact that this query answers at all is the liveness check — a pool
     // that cannot execute SELECT 1 fails the request with a 5xx, which is the
@@ -37,8 +45,12 @@ pub async fn system_health(pool: &DbPool) -> Result<SystemHealthResponse, ApiErr
     } else {
         Vec::new()
     };
+    let (version, commit, built_at) = build_version_metadata();
 
     Ok(SystemHealthResponse {
+        version,
+        commit,
+        built_at,
         database: "ok",
         uptime_seconds: PROCESS_STARTED.elapsed().as_secs(),
         metrics: metrics::snapshot(),
@@ -121,4 +133,34 @@ pub async fn mark_all_notifications_read(pool: &DbPool, user_id: i64) -> Result<
     let names: Vec<String> = permissions.iter().cloned().collect();
     repository::mark_all_notifications_read(pool, user_id, &names).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::system::models::EmailQueueHealth;
+
+    #[test]
+    fn build_version_metadata_matches_cargo_package_version() {
+        let (version, commit, built_at) = build_version_metadata();
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
+        let response = SystemHealthResponse {
+            version,
+            commit,
+            built_at,
+            database: "ok",
+            uptime_seconds: 42,
+            metrics: metrics::snapshot(),
+            email_queue: EmailQueueHealth {
+                queued: 0,
+                sending: 0,
+                failed: 0,
+                sent_24h: 0,
+            },
+            jobs: Vec::new(),
+            job_runs_enabled: false,
+        };
+        let json = serde_json::to_value(&response).expect("SystemHealthResponse serializes");
+        assert_eq!(json["version"], env!("CARGO_PKG_VERSION"));
+    }
 }

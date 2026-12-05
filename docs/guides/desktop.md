@@ -25,7 +25,7 @@ bun run dev:no-prepare         # tauri dev skipping prepare
 bun run desktop:prepare        # cache-aware step 1–5 preparation
 bun run desktop:prepare:force  # force-rebuild all prepared outputs
 bun run sync:resources         # sync backend baseline, seed, and patches into src-tauri/database/
-bun run test:scripts           # run Bun unit tests for provision/sync scripts (31 tests)
+bun run test:scripts           # run Bun unit tests for desktop scripts (34 tests across 4 files)
 
 bun run build                  # release binary + platform installers
 bun run build:no-bundle        # release binary without installer bundling
@@ -37,7 +37,7 @@ bun run package:portable       # create portable .zip (win/mac) or .tar.gz (linu
 
 ### Cache-Aware `desktop:prepare` Steps
 
-1. **Provision embedded PostgreSQL** into `src-tauri/pgsql/` (~44 MB, gitignored). Fast-paths if binaries already match `CONFIGURED_POSTGRES_MAJOR_VERSION` (`src-tauri/src/postgres.rs`). Exits `2` (hard failure) if an on-disk tree reports the wrong build identity.
+1. **Provision embedded PostgreSQL** into `src-tauri/pgsql/` (~44 MB, gitignored). Fast-paths if binaries and `.provision-manifest.json` already match `CONFIGURED_POSTGRES_MAJOR_VERSION` + `CONFIGURED_POSTGRES_BUILD_IDENTITY` (`src-tauri/src/postgres.rs`) and pass platform self-containment checks. Exits `2` (hard failure) if an on-disk tree reports the wrong build identity.
 2. **Sync backend database resources** (`0001_v1_baseline.sql`, `seed.sql`, `patches/manifest.tsv`, `_begin.sql`, `_end.sql`, `000N_*.sql`) into `src-tauri/database/` when changed (verified by CI `db-mirror` job).
 3. **Build Tauri frontend bundle** (`hotel-web-fe/dist/`, skipped if inputs & `VITE_*`/`TAURI_ENV_*` unchanged).
 4. **Compile backend sidecar** (`hotel-app-be`; `build:fast`/`build:debug` use `DESKTOP_BACKEND_PROFILE=debug`).
@@ -48,12 +48,20 @@ Cache stamps live in `src-tauri/target/desktop-build-cache/`. Release Cargo prof
 ### Runtime Environment Variables (Sidecar)
 
 ```bash
-HOTEL_DESKTOP_MODE=true        # binds 127.0.0.1 on dynamic free port from BACKEND_PORT
-BACKEND_PORT=3030
+HOTEL_DESKTOP_MODE=1           # enables desktop mode (sidecar accepts 1|true|yes)
+DATABASE_URL=...               # points strictly to embedded PG on 127.0.0.1:5433
+BACKEND_PORT=3030              # chosen by shell; pinned strictly when DESKTOP_INSTANCE_NONCE is set
+JWT_SECRET=...                 # per-launch random 64-byte hex in release
+TOTP_ENCRYPTION_KEY=...        # persisted in <data dir>/totp-encryption-key.txt
+DESKTOP_INSTANCE_NONCE=...     # echoed on X-Desktop-Instance readiness/auth checks
+DESKTOP_CLIENT_TOKEN=...       # shared secret verified in constant time (X-Desktop-Client-Token)
+ALLOWED_ORIGINS=tauri://localhost,http://tauri.localhost
 SKIP_EMAIL_VERIFICATION=true
+TRUST_PROXY_HEADERS=false
 RUST_LOG=info
-HOTEL_LOG_DIR=./logs
 ```
+
+Sidecar stdout/stderr is captured by Tauri and written via `logging.rs` to `<data dir>/logs/desktop-YYYY-MM-DD.log` (mode `0600` on Unix).
 
 > **Accepted session limitation:** The Tauri webview loads from `tauri://localhost` / `http://tauri.localhost` while the sidecar serves `http://127.0.0.1:<port>`, so `SameSite=Lax` refresh cookies never cross origins — staff re-authenticate after app restarts.
 
@@ -76,20 +84,21 @@ Reference from-source build recipes live in `.github/workflows/desktop-build.yml
 ## 4. Platform Packaging, OS Signing & CI
 
 - **Windows**: NSIS (`-setup.exe`, primary per-user installer under `%LOCALAPPDATA%` with `installer-hooks.nsh` cleanly stopping sidecar/`postgres.exe`), MSI (on `v*` tag releases via WiX), portable `.zip`. WebView2 bootstrapper runs automatically; app must not run elevated (`postgres` rejects Admin/root).
-  - **Signing secrets**: `WINDOWS_CERT_PFX_BASE64` + `WINDOWS_CERT_PASSWORD` (imported per CI run; takes precedence), or `WINDOWS_CERT_THUMBPRINT`, plus optional `WINDOWS_SIGN_TIMESTAMP_URL`.
+  - **Signing secrets**: `WINDOWS_CERT_PFX_BASE64` + `WINDOWS_CERT_PASSWORD` (imported per CI run; takes precedence), or `WINDOWS_CERT_THUMBPRINT`, plus `WINDOWS_SIGN_TIMESTAMP_URL` (enforces `https://`; defaults to `https://timestamp.digicert.com`).
 - **macOS**: `.app` + `.dmg` (aarch64). `scripts/sign-macos-resources.sh` signs Mach-O binaries in `pgsql/` and the sidecar before `tauri build`; `scripts/notarize-macos.sh` notarizes and staples `.dmg` when secrets exist.
-  - **Signing secrets**: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `KEYCHAIN_PASSWORD`, plus either App Store Connect API (`APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8`) or Apple ID (`APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`).
+  - **Signing secrets**: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `KEYCHAIN_PASSWORD`, plus either App Store Connect API (`APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8`) or a local keychain profile (`APPLE_NOTARY_KEYCHAIN_PROFILE`; `APPLE_ID`/`--password` CLI auth was removed from `scripts/notarize-macos.sh`).
 - **CI pipelines**:
   - `ci.yml` checks desktop Rust compilation/tests on Linux & Windows against placeholder resources on every PR.
-  - `.github/workflows/desktop-build.yml` builds full installers across macOS, Windows, and Linux on `v*` tags and manual `workflow_dispatch` (including Linux `.deb` install + `xvfb` launch smoke, `.rpm` `fedora:41` install smoke, and Windows NSIS `/S` smoke), with a `timeout 3600` guard around known upstream `tauri-bundler` RPM hangs (`tauri-apps/tauri#15698`).
+  - `.github/workflows/desktop-build.yml` builds across macOS, Windows, and Linux on `v*` tags and manual `workflow_dispatch` (including Linux `.deb` install + `xvfb` launch smoke, `.rpm` `fedora:41` install smoke, and Windows NSIS `/S` smoke), with a `timeout 3600` guard around known upstream `tauri-bundler` RPM hangs (`tauri-apps/tauri#15698`).
 
-> **Note:** Absence of OS signing secrets produces unsigned OS installers, whereas **updater signing (`TAURI_SIGNING_PRIVATE_KEY` + `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) is always mandatory** because `createUpdaterArtifacts: true` and `pubkey` are armed in `tauri.conf.json`.
+> **Note:** Signing secrets (`APPLE_*`, `WINDOWS_CERT_*`, `TAURI_SIGNING_PRIVATE_KEY`, `VITE_DESKTOP_UPDATER_ENABLED=true`) are injected **only on `v*` tag releases** (never on `workflow_dispatch`, which produces binary-only or unsigned bundles). Tagged releases fail closed if `TAURI_SIGNING_PRIVATE_KEY` is missing because `createUpdaterArtifacts: true` and `pubkey` are armed in `tauri.conf.json`.
 
 ---
 
-## 5. Auto-Updater
+## 5. Auto-Updater & IPC Security
 
-- **Plugins & Commands**: `tauri-plugin-updater` + `tauri-plugin-process` registered in `src-tauri/src/lib.rs`, exposing `check_for_updates`, `install_update`, and `restart_app` (`src-tauri/src/commands.rs`) gated by `updater:default` / `process:default` capabilities and `VITE_DESKTOP_UPDATER_ENABLED=true`.
+- **Plugins & Commands**: `tauri_plugin_shell` + `tauri_plugin_updater` registered in `src-tauri/src/lib.rs` (`tauri-plugin-process` and `updater:default`/`process:default` capabilities were removed; capabilities grant `core:default` only). Privileged IPC commands (`check_for_updates`, `install_update`, `restart_app` via `AppHandle::request_restart()`, `restart_backend`, `backup_database`, `restore_database`, `list_backups`, `get_logs`, `open_*_folder`, and non-upgrade `upgrade_database_from_backup`) enforce RBAC in Rust (`commands.rs::require_desktop_permission`) by verifying the caller's Bearer JWT against `/api/auth/access` with `X-Desktop-Client-Token` and `X-Desktop-Instance`.
+- **Hardening**: `tauri.conf.json` restricts CSP to local/loopback origins + `frame-src 'self' blob:` (no third-party payment origins); `lib.rs` enforces a single-instance lock (`<data dir>/.desktop.lock`, `0600`, symlink-checked) and `0700` Unix permissions on private data dirs (`data_dir`, `logs`, `backups`, `private_uploads`); `postgres.rs` sets `unix_socket_directories = ''` (TCP `127.0.0.1` only).
 - **Endpoint**: `https://github.com/siewong007/hotel-app-rust/releases/latest/download/latest.json` verified against the baked minisign `pubkey`.
 - **Frontend UX**: `src/desktop/UpdateNotifier.tsx` checks quietly 15s after launch + every 6h; `src/desktop/UpdateChecker.tsx` on System Health provides manual checks.
 - **Release flow**: Tag an annotated commit matching `tauri.conf.json` `version` (`git tag -a v0.3.0 ... && git push origin v0.3.0`). `desktop-build.yml`'s `desktop-release` job runs `scripts/build-update-manifest.mjs`, builds `latest.json`, and uploads installers + `*.sig` assets to GitHub Releases. Verify live output with `curl -sL https://github.com/siewong007/hotel-app-rust/releases/latest/download/latest.json`.
@@ -100,11 +109,11 @@ Reference from-source build recipes live in `.github/workflows/desktop-build.yml
 
 Unlike `hotel-backup` v1 JSON exports ([data-transfer.md](data-transfer.md)), desktop managed backups capture the entire bundled PostgreSQL cluster plus uploaded files.
 
-- **Artifacts** (stored in `<data dir>/backups/`, newest 14 pairs retained):
-  - `hotel-backup-YYYYMMDD-HHMMSS.dump` (custom-format `pg_dump`, verified with `pg_restore --list`)
+- **Artifacts** (stored in `<data dir>/backups/`, created with `create_new` + mode `0600`, symlink-refused; newest 14 pairs retained):
+  - `hotel-backup-YYYYMMDD-HHMMSS.dump` (custom-format `pg_dump`, verified with `pg_restore --list` TOC allowlist rejecting `EVENT TRIGGER`, `FOREIGN DATA WRAPPER`, `FOREIGN SERVER`, `USER MAPPING`, `LANGUAGE`/`PROCEDURAL LANGUAGE`, `ACCESS METHOD`, `TRANSFORM`, `CAST`, and non-allowlisted extensions)
   - `hotel-backup-YYYYMMDD-HHMMSS-uploads.tar.gz` (`uploads/` + `private_uploads/`)
 - **Data directory**: `~/Library/Application Support/HotelApp` (macOS), `%LOCALAPPDATA%\HotelApp` (Windows), `~/.local/share/HotelApp` (Linux).
-- **Schedule & UI**: First backup ~2 min after startup, then every 24h. Managed in `/data-transfer` → **Local backups** (path-restricted to data dir via `ensure_within_data_dir`). Every in-app restore writes a `hotel-backup-<now>.dump` safety backup first before swapping upload trees and restarting.
+- **Schedule & UI**: First backup ~2 min after startup, then every 24h. Managed in `/data-transfer` → **Local backups** (path-restricted to `<data dir>/backups/` via `ensure_within_backups_dir`). Every in-app restore writes a `hotel-backup-<now>.dump` safety backup first before swapping upload trees and restarting.
 - **Major-version upgrades**: On PG build mismatch at boot, the app offers **Restore from backup** and retires the old directory to `pgdata-pg<ver>-retired-<ts>`.
 - **CLI restore** (against running bundled Postgres on port `5433`, password in `<data dir>/postgres-password.txt`):
 

@@ -91,7 +91,7 @@ export const MobileNavBar: React.FC = () => {
           sx={{
             height: MOBILE_NAV_HEIGHT,
             bgcolor: 'transparent',
-            '& .MuiBottomNavigationAction-root': { minWidth: 0, color: 'text.secondary' },
+            '& .MuiBottomNavigationAction-root': { minWidth: 0, px: 0.5, color: 'text.secondary' },
             '& .MuiBottomNavigationAction-root.Mui-selected': { color: 'primary.main' },
             '& .MuiBottomNavigationAction-label': {
               fontSize: '0.68rem',
@@ -104,6 +104,9 @@ export const MobileNavBar: React.FC = () => {
               maxWidth: '100%',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
+            },
+            '& .MuiBottomNavigationAction-label.Mui-selected': {
+              fontSize: '0.68rem',
             },
           }}
         >

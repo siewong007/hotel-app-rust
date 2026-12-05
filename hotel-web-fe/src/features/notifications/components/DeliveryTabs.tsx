@@ -28,6 +28,8 @@ interface DeliveryTabsProps {
   emptyMessage: string;
   /** Hide the built-in tab strip when the host already renders tier tabs. */
   showTabs?: boolean;
+  /** Avoid nested scroll containers on full-page mobile views. */
+  unboundedOnPhone?: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export const DeliveryTabs: React.FC<DeliveryTabsProps> = ({
   items,
   emptyMessage,
   showTabs = true,
+  unboundedOnPhone = false,
 }) => {
   const { t } = useTranslation('notifications');
   return (
@@ -49,14 +52,19 @@ export const DeliveryTabs: React.FC<DeliveryTabsProps> = ({
       value={tier}
       onChange={(_, next: TierFilter) => onTierChange(next)}
       variant="fullWidth"
-      sx={{ minHeight: 36, '& .MuiTab-root': { minHeight: 36, fontSize: '0.78rem' } }}
+      sx={{ '& .MuiTab-root': { fontSize: '0.78rem' } }}
     >
       {(Object.keys(TIER_TAB_KEYS) as TierFilter[]).map((key) => (
         <Tab key={key} value={key} label={t(TIER_TAB_KEYS[key])} />
       ))}
     </Tabs>
     )}
-    <Box sx={{ maxHeight: 420, overflowY: 'auto' }}>
+    <Box
+      sx={{
+        maxHeight: unboundedOnPhone ? { xs: 'none', sm: 420 } : 420,
+        overflowY: unboundedOnPhone ? { xs: 'visible', sm: 'auto' } : 'auto',
+      }}
+    >
       {items.length === 0 ? (
         <Box sx={{ px: 2, py: 5, textAlign: 'center', color: 'text.secondary' }}>
           <Typography sx={{ fontSize: '0.85rem' }}>{emptyMessage}</Typography>

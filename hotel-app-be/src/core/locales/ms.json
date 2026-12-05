@@ -84,6 +84,14 @@
       "unsubscribe": "Nyahlanggan",
       "spamNote": "Jika mesej ini tidak berada dalam peti masuk Utama anda, semak folder Spam dan Promosi serta tandakan sebagai bukan spam supaya mesej seterusnya sampai."
     },
+    "seasonal": {
+      "christmas": "Salam Sejahtera · Selamat Hari Krismas daripada kami",
+      "hari_raya": "Selamat Hari Raya Aidilfitri · Maaf Zahir dan Batin",
+      "chinese_new_year": "Gong Xi Fa Cai · Selamat Tahun Baru Cina",
+      "deepavali": "Selamat Menyambut Hari Deepavali · Cahaya kebahagiaan untuk anda",
+      "new_year": "Selamat Tahun Baharu · Penginapan penuh keceriaan menanti anda",
+      "merdeka": "Selamat Hari Kebangsaan & Hari Malaysia"
+    },
     "preArrival": {
       "subject": "Penginapan anda di {{hotel}} bermula tidak lama lagi · {{booking}}",
       "preheader": "Penginapan {{booking}} anda di {{hotel}} bermula pada {{checkIn}}.",

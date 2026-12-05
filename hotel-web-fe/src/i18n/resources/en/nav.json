@@ -223,7 +223,9 @@
     "christmas": "Merry Christmas — Winter wonderland theme active",
     "hari_raya": "Selamat Hari Raya Aidilfitri",
     "chinese_new_year": "Gong Xi Fa Cai — Happy Lunar New Year",
-    "deepavali": "Happy Deepavali — Festival of Lights"
+    "deepavali": "Happy Deepavali — Festival of Lights",
+    "new_year": "Happy New Year — Countdown & Fireworks",
+    "merdeka": "Selamat Hari Kebangsaan & Hari Malaysia"
   },
   "mobile": {
     "primary": "Primary navigation",

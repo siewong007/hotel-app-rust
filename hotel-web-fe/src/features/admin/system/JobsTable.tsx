@@ -1,5 +1,5 @@
-import React from 'react';
-import { Chip, Tooltip, Typography } from '@mui/material';
+import React, { useState } from 'react';
+import { Chip, Collapse, Tooltip, Typography } from '@mui/material';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlined';
 
@@ -40,6 +40,7 @@ const StatusChip: React.FC<{ status: string; label: string }> = ({ status, label
 
 export const JobsTable: React.FC<{ jobs: JobHealth[] }> = ({ jobs }) => {
   const { t } = useTranslation('admin');
+  const [expandedErrorJob, setExpandedErrorJob] = useState<string | null>(null);
   const jobName = (name: string) =>
     JOB_LABEL_KEYS[name] ? t(JOB_LABEL_KEYS[name]) : name;
 
@@ -131,20 +132,40 @@ export const JobsTable: React.FC<{ jobs: JobHealth[] }> = ({ jobs }) => {
       data={jobs}
       columns={columns}
       getRowId={(job) => job.job_name}
+      mobileCardFlush
       // Sits inside the page's outlined Card: no second Paper border.
       containerProps={{ sx: { borderRadius: 0, boxShadow: 'none', bgcolor: 'transparent' } }}
-      renderMobileCard={(job) => (
-        <MobileCardRow
-          title={jobName(job.job_name)}
-          subtitle={t('jobs.cardSubtitle', {
-            at: formatRelativeTime(job.last_run_at),
-            runs: job.runs_24h,
-            failures: job.failures_24h,
-          })}
-          meta={job.last_error ? t('jobs.lastError', { error: job.last_error }) : t('jobs.lastRunDuration', { duration: formatDuration(job.last_duration_ms) })}
-          status={<StatusChip status={job.last_status} label={statusLabel(t, 'job', job.last_status)} />}
-        />
-      )}
+      renderMobileCard={(job) => {
+        const isExpanded = expandedErrorJob === job.job_name;
+        return (
+          <MobileCardRow
+            title={jobName(job.job_name)}
+            subtitle={t('jobs.cardSubtitle', {
+              at: formatRelativeTime(job.last_run_at),
+              runs: job.runs_24h,
+              failures: job.failures_24h,
+            })}
+            wrapSubtitle
+            meta={job.last_error ? t('jobs.lastError', { error: job.last_error }) : t('jobs.lastRunDuration', { duration: formatDuration(job.last_duration_ms) })}
+            wrapMeta
+            status={<StatusChip status={job.last_status} label={statusLabel(t, 'job', job.last_status)} />}
+            onClick={job.last_error ? () => setExpandedErrorJob(isExpanded ? null : job.job_name) : undefined}
+            footer={
+              job.last_error ? (
+                <Collapse in={isExpanded} unmountOnExit sx={{ width: '100%' }}>
+                  <Typography
+                    variant="caption"
+                    color="error.main"
+                    sx={{ display: 'block', fontFamily: 'monospace', overflowWrap: 'anywhere', pt: 0.5 }}
+                  >
+                    {job.last_error}
+                  </Typography>
+                </Collapse>
+              ) : undefined
+            }
+          />
+        );
+      }}
     />
   );
 };

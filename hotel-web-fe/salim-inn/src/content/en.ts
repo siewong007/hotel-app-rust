@@ -54,6 +54,10 @@ export interface Copy {
     atmosphere: string;
     atmosphereHint: string;
     festiveEffects: string;
+    seasonIntensity: string;
+    seasonIntensities: { subtle: string; standard: string; festive: string };
+    festiveSound: string;
+    promoBannerCta: string;
     close: string;
     modes: { auto: string; day: string; sunset: string; night: string; rain: string };
     sky: { clear: string; partly: string; overcast: string; fog: string; lightRain: string; rain: string; heavyRain: string; thunder: string };
@@ -334,6 +338,10 @@ export const en: Copy = {
     atmosphere: 'Atmosphere',
     atmosphereHint: 'Auto follows Sibu’s weather. The other modes change only how the film looks.',
     festiveEffects: 'Festive effects',
+    seasonIntensity: 'Intensity',
+    seasonIntensities: { subtle: 'Subtle', standard: 'Standard', festive: 'Festive' },
+    festiveSound: 'Festive soundscape (optional)',
+    promoBannerCta: 'View offer',
     close: 'Close',
     modes: { auto: 'Auto', day: 'Day', sunset: 'Sunset', night: 'Night', rain: 'Rain' },
     sky: { clear: 'Clear', partly: 'Partly cloudy', overcast: 'Overcast', fog: 'Fog', lightRain: 'Light rain', rain: 'Rain', heavyRain: 'Heavy rain', thunder: 'Thunderstorm' },

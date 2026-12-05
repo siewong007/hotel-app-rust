@@ -26,7 +26,7 @@ const HelpArticlePage: React.FC<HelpArticlePageProps> = ({ slug }) => {
   const { t } = useTranslation('help');
   const { hasPermission } = useAuth();
   const theme = useTheme();
-  const isWide = useMediaQuery(theme.breakpoints.up('lg'));
+  const isWide = useMediaQuery(theme.breakpoints.up('lg'), { noSsr: true });
   const articles = useHelpArticles();
   const article = getArticleBySlug(articles, slug);
 

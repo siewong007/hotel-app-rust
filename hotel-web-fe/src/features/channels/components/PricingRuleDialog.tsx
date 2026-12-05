@@ -127,7 +127,7 @@ export const PricingRuleDialog = ({ open, rule, saving, onClose, onSubmit }: Pro
       <DialogTitle>
         {rule ? t('rulesDialog.editTitle') : t('rulesDialog.newTitle')}
       </DialogTitle>
-      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+      <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {error && (
           <Alert severity="warning" onClose={() => setError(null)}>
             {error}
@@ -190,11 +190,13 @@ export const PricingRuleDialog = ({ open, rule, saving, onClose, onSubmit }: Pro
           label={t('rulesDialog.effectiveFrom')}
           value={form.effective_from}
           onChange={(next) => set({ effective_from: next })}
+          margin="none"
         />
         <ModernDatePicker
           label={t('rulesDialog.effectiveTo')}
           value={form.effective_to}
           onChange={(next) => set({ effective_to: next })}
+          margin="none"
         />
         {!windowValid && (
           <Alert severity="error">{t('rulesDialog.windowError')}</Alert>
@@ -228,7 +230,7 @@ export const PricingRuleDialog = ({ open, rule, saving, onClose, onSubmit }: Pro
           minRows={2}
         />
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
         <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
         <Button variant="contained" onClick={submit} disabled={!valid || saving}>
           {t('common:actions.save')}

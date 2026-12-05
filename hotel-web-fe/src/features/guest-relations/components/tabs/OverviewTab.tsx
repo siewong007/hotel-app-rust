@@ -42,7 +42,7 @@ const SectionCard: React.FC<{ title: React.ReactNode; children: React.ReactNode 
   title,
   children,
 }) => (
-  <Paper variant="outlined" sx={{ p: 2 }}>
+  <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 } }}>
     <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1.5 }}>
       {title}
     </Typography>
@@ -118,8 +118,8 @@ const OverviewTab: React.FC<OverviewTabProps> = ({
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' },
-          gap: 1.5,
+          gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' },
+          gap: { xs: 1, sm: 1.5 },
         }}
       >
         <ProfileMetric label={t('overview.metrics.completedStays')} value={summary.completed_stays} />

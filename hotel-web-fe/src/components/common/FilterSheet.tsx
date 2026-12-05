@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, Button, Stack } from '@mui/material';
+import { Button, Stack } from '@mui/material';
 import { BottomSheet } from './BottomSheet';
 import { useTranslation } from '../../i18n';
 
@@ -30,35 +30,33 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
 }) => {
   const { t } = useTranslation('common');
   return (
-  <BottomSheet
-    open={open}
-    onClose={onClose}
-    title={title ?? t('filters.title')}
-  >
-    <Stack spacing={2}>{children}</Stack>
-    <Stack
-      direction="row"
-      spacing={1.5}
-      sx={{
-        mt: 2.5,
-        '& > *': { flex: 1 },
-      }}
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      title={title ?? t('filters.title')}
+      footer={
+        <Stack
+          direction="row"
+          spacing={1.5}
+          sx={{ '& > *': { flex: 1 } }}
+        >
+          {onReset ? (
+            <Button variant="outlined" onClick={onReset} fullWidth>
+              {t('actions.reset')}
+            </Button>
+          ) : null}
+          <Button
+            variant="contained"
+            onClick={onApply ?? onClose}
+            fullWidth
+          >
+            {t('filters.apply')}
+          </Button>
+        </Stack>
+      }
     >
-      {onReset ? (
-        <Button variant="outlined" onClick={onReset} fullWidth>
-          {t('actions.reset')}
-        </Button>
-      ) : null}
-      <Button
-        variant="contained"
-        onClick={onApply ?? onClose}
-        fullWidth
-      >
-        {t('filters.apply')}
-      </Button>
-    </Stack>
-    <Box sx={{ height: 4 }} />
-  </BottomSheet>
+      <Stack spacing={2}>{children}</Stack>
+    </BottomSheet>
   );
 };
 

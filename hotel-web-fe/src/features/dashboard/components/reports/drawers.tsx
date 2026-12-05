@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Box, Stack } from '@mui/material';
 import { Icon, IconName } from './Icon';
 import { AGEING_TONE, Money, Pill } from './charts';
 import { HotelBarChart, useChartTheme } from '../../../../components/charts';
 import { useReportsFormat } from './formatContext';
 import { useIsPhone } from '../../../../hooks/useIsPhone';
 import { BottomSheet } from '../../../../components/common/BottomSheet';
+import { MobileCardRow } from '../../../../components/data-table/MobileCardRow';
 import { useTranslation } from '../../../../i18n';
 import { formatStatusLabel } from '../../../../utils/formatters';
 import type { ReportsModel } from './reportsModel';
@@ -76,6 +78,7 @@ export type DrawerState =
 
 export const OutstandingDrawer: React.FC<{ open: boolean; onClose: () => void; model: ReportsModel }> = ({ open, onClose, model }) => {
   const { t, tOr } = useTranslation('dashboard');
+  const isPhone = useIsPhone();
   const { fmtMoney, symbol } = useReportsFormat();
   const { palette, status } = useChartTheme();
   const [tab, setTab] = useState<'guests' | 'company'>('guests');
@@ -132,6 +135,24 @@ export const OutstandingDrawer: React.FC<{ open: boolean; onClose: () => void; m
         </button>
       </div>
 
+      {isPhone ? (
+        <Box sx={{ mt: 1 }}>
+          {rows.map((r, i) => (
+            <MobileCardRow
+              key={i}
+              title={r.name}
+              subtitle={`${r.ref} · ${r.stay || r.terms}`}
+              status={
+                <Stack spacing={0.25} sx={{ alignItems: 'flex-end' }}>
+                  <Money value={r.bal} tone="due" prefix={symbol} />
+                  <Pill tone={ageTone(r.ageKey)} sm>{r.age}</Pill>
+                </Stack>
+              }
+              wrapSubtitle
+            />
+          ))}
+        </Box>
+      ) : (
       <table className="dw-table">
         <thead><tr><th>{tab === 'guests' ? t('reports.outstanding.guest') : t('reports.outstanding.company')}</th><th>{t('reports.outstanding.colAgeing')}</th><th className="num">{t('reports.outstanding.colBalance')}</th></tr></thead>
         <tbody>
@@ -147,12 +168,14 @@ export const OutstandingDrawer: React.FC<{ open: boolean; onClose: () => void; m
           ))}
         </tbody>
       </table>
+      )}
     </Drawer>
   );
 };
 
 export const OccupancyDrawer: React.FC<{ open: boolean; onClose: () => void; model: ReportsModel }> = ({ open, onClose, model }) => {
   const { t } = useTranslation('dashboard');
+  const isPhone = useIsPhone();
   const { fmtPct } = useReportsFormat();
   const { primary, status } = useChartTheme();
   const occupied = model.live.inHouse;
@@ -202,6 +225,20 @@ export const OccupancyDrawer: React.FC<{ open: boolean; onClose: () => void; mod
       </div>
 
       <div className="dw-sech">{t('reports.occupancy.departuresToday')} <span className="dw-sech-ct">{model.departures.length}</span></div>
+      {isPhone ? (
+        <Box>
+          {model.departures.map((d, i) => (
+            <MobileCardRow
+              key={i}
+              title={d.name}
+              subtitle={`${d.type} · ${t('reports.checkoutAt', { time: d.out })}`}
+              meta={t('reports.roomLabel', { room: d.room })}
+              status={<DepartureBalance bal={d.bal} />}
+              wrapSubtitle
+            />
+          ))}
+        </Box>
+      ) : (
       <table className="dw-table">
         <thead><tr><th>{t('reports.colGuest')}</th><th>{t('reports.colRoom')}</th><th className="num">{t('reports.colBalance')}</th></tr></thead>
         <tbody>
@@ -214,6 +251,7 @@ export const OccupancyDrawer: React.FC<{ open: boolean; onClose: () => void; mod
           ))}
         </tbody>
       </table>
+      )}
     </Drawer>
   );
 };
@@ -226,7 +264,8 @@ const DepartureBalance: React.FC<{ bal: number }> = ({ bal }) => {
 
 export const RevenueDrawer: React.FC<{ open: boolean; onClose: () => void; metric?: string; model: ReportsModel }> = ({ open, onClose, metric, model }) => {
   const { t } = useTranslation('dashboard');
-  const { fmtPct, symbol } = useReportsFormat();
+  const isPhone = useIsPhone();
+  const { fmtMoney, fmtPct, symbol } = useReportsFormat();
   const titleMap: Record<string, [string, IconName]> = {
     roomRev: [t('reports.titles.roomRev'), 'coins'], totalRev: [t('reports.titles.totalRev'), 'coins'],
     adr: [t('reports.titles.adr'), 'gauge'], revpar: [t('reports.titles.revpar'), 'gauge'],
@@ -262,6 +301,20 @@ export const RevenueDrawer: React.FC<{ open: boolean; onClose: () => void; metri
       </div>
 
       <div className="dw-sech">{t('reports.revenue.byRoomType')}</div>
+      {isPhone ? (
+        <Box>
+          {model.roomTypes.map((r, i) => (
+            <MobileCardRow
+              key={i}
+              title={r.type}
+              subtitle={t('reports.occupancy.tooltipRooms', { count: r.rooms })}
+              meta={`ADR ${fmtMoney(r.adr)} · ${fmtPct(r.occ, 0)}`}
+              status={<Money value={r.rev} prefix={symbol} />}
+              wrapMeta
+            />
+          ))}
+        </Box>
+      ) : (
       <table className="dw-table">
         <thead><tr><th>{t('reports.colType')}</th><th className="num">ADR</th><th className="num">{t('reports.colOcc')}</th><th className="num">{t('reports.colRevenue')}</th></tr></thead>
         <tbody>
@@ -275,12 +328,14 @@ export const RevenueDrawer: React.FC<{ open: boolean; onClose: () => void; metri
           ))}
         </tbody>
       </table>
+      )}
     </Drawer>
   );
 };
 
 export const FlowDrawer: React.FC<{ open: boolean; onClose: () => void; mode?: 'arrivals' | 'departures'; model: ReportsModel }> = ({ open, onClose, mode, model }) => {
   const { t, tOr } = useTranslation('dashboard');
+  const isPhone = useIsPhone();
   const { symbol } = useReportsFormat();
   const isArr = mode === 'arrivals';
   const rows = isArr ? model.arrivals : model.departures;
@@ -293,6 +348,31 @@ export const FlowDrawer: React.FC<{ open: boolean; onClose: () => void; mode?: '
         <span className="spacer" />
         <button className="btn sm primary"><Icon name="arrow-right" size={13} /> {t('reports.flow.openFrontDesk')}</button>
       </>}>
+      {isPhone ? (
+        <Box>
+          {rows.map((r, i) => {
+            const arr = r as ReportsModel['arrivals'][number];
+            const dep = r as ReportsModel['departures'][number];
+            return (
+              <MobileCardRow
+                key={i}
+                title={r.name}
+                subtitle={`${r.type} · ${isArr ? tOr(`bookings:channels.${arr.source}`, formatStatusLabel(arr.source, arr.source)) : t('reports.checkoutAt', { time: dep.out })}`}
+                meta={isArr ? `${t('reports.colEta')}: ${arr.eta}` : t('reports.roomLabel', { room: dep.room })}
+                status={
+                  <Stack spacing={0.25} sx={{ alignItems: 'flex-end' }}>
+                    {isArr
+                      ? <span className="mono" style={{ fontWeight: 700 }}>{arr.nights}</span>
+                      : (dep.bal > 0 ? <Money value={dep.bal} tone="due" prefix={symbol} /> : <Pill tone="green" sm dot={false}>{t('reports.settled')}</Pill>)}
+                    {isArr && arr.vip ? <Pill tone="amber" sm>VIP</Pill> : null}
+                  </Stack>
+                }
+                wrapSubtitle
+              />
+            );
+          })}
+        </Box>
+      ) : (
       <table className="dw-table">
         <thead><tr><th>{t('reports.colGuest')}</th><th>{isArr ? t('reports.colEta') : t('reports.colRoom')}</th><th className="num">{isArr ? t('reports.colNights') : t('reports.colBalance')}</th></tr></thead>
         <tbody>
@@ -315,6 +395,7 @@ export const FlowDrawer: React.FC<{ open: boolean; onClose: () => void; mode?: '
           })}
         </tbody>
       </table>
+      )}
     </Drawer>
   );
 };

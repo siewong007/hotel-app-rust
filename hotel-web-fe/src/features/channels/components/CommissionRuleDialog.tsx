@@ -91,7 +91,7 @@ export const CommissionRuleDialog = ({ open, rule, saving, onClose, onSubmit }: 
       <DialogTitle>
         {rule ? t('commissionDialog.editTitle') : t('commissionDialog.newTitle')}
       </DialogTitle>
-      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+      <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <TextField
           select
           label={t('commissionDialog.type')}
@@ -135,11 +135,13 @@ export const CommissionRuleDialog = ({ open, rule, saving, onClose, onSubmit }: 
           label={t('rulesDialog.effectiveFrom')}
           value={form.effective_from}
           onChange={(next) => set({ effective_from: next })}
+          margin="none"
         />
         <ModernDatePicker
           label={t('rulesDialog.effectiveTo')}
           value={form.effective_to}
           onChange={(next) => set({ effective_to: next })}
+          margin="none"
         />
         {!windowValid && <Alert severity="error">{t('rulesDialog.windowError')}</Alert>}
         <TextField
@@ -157,7 +159,7 @@ export const CommissionRuleDialog = ({ open, rule, saving, onClose, onSubmit }: 
           minRows={2}
         />
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
         <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
         <Button variant="contained" onClick={submit} disabled={!valid || saving}>
           {t('common:actions.save')}

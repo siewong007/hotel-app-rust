@@ -18,6 +18,7 @@ import {
   Warning as WarningIcon,
   CheckCircle as CheckCircleIcon,
 } from '@mui/icons-material';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useTranslation } from '../../../i18n';
 
 interface AccountDeactivationProps {
@@ -32,6 +33,7 @@ const AccountDeactivation: React.FC<AccountDeactivationProps> = ({
   onReactivate,
 }) => {
   const { t } = useTranslation('auth');
+  const isPhone = useIsPhone();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);
@@ -190,7 +192,7 @@ const AccountDeactivation: React.FC<AccountDeactivationProps> = ({
           </Button>
         </CardContent>
       </Card>
-      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth fullScreen={isPhone}>
         <DialogTitle>
           <Box
             sx={{
@@ -240,7 +242,7 @@ const AccountDeactivation: React.FC<AccountDeactivationProps> = ({
           )}
         </DialogContent>
 
-        <DialogActions>
+        <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
           <Button onClick={() => setDialogOpen(false)} disabled={loading}>
             {t('common:actions.cancel')}
           </Button>

@@ -1,6 +1,8 @@
 import { useEffect, type FC } from 'react';
+import { Box } from '@mui/material';
 import { useAuth } from '../../auth/AuthContext';
 import { useTranslation } from '../../i18n';
+import LogoLoader from '../common/LogoLoader';
 
 const LandingPage: FC = () => {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -18,9 +20,11 @@ const LandingPage: FC = () => {
     window.location.replace(landingUrl);
   }, [isLoading, landingUrl]);
 
-  // role="status" makes the aria-label legal (a bare div can't be named) and
-  // announces the wait politely while the redirect resolves.
-  return isLoading ? <div role="status" aria-label={t('aria.loadingPage')} /> : null;
+  return isLoading ? (
+    <Box aria-label={t('aria.loadingPage')}>
+      <LogoLoader variant="fullScreen" />
+    </Box>
+  ) : null;
 };
 
 export default LandingPage;

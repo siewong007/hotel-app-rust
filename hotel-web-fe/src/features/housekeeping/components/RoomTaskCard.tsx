@@ -2,14 +2,8 @@ import {
   Box,
   Button,
   Chip,
-  Divider,
   IconButton,
-  ListItemIcon,
-  ListItemText,
-  Menu,
-  MenuItem,
   Stack,
-  Tooltip,
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
@@ -23,7 +17,8 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import PersonOffIcon from '@mui/icons-material/PersonOff';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
-import { useState } from 'react';
+import ActionsMenu, { type ActionMenuItem } from '../../../components/common/ActionsMenu';
+import { COARSE_HIT_AREA_SX } from '../../../components/common/touchTarget';
 import StatusChip from '../../../components/common/StatusChip';
 import { statusLabel } from '../../../i18n/statusLabel';
 import { useTranslation } from '../../../i18n/useTranslation';
@@ -71,7 +66,6 @@ interface RoomTaskCardProps extends HousekeepingActionContext {
 
 function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
   const { t } = useTranslation('housekeeping');
-  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const task = room.open_task;
   const meta = roomStatusMeta(room.status);
   const busy = ctx.busyTaskId === task?.id;
@@ -79,11 +73,66 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
   const showAddTask = !task && canCreateTaskForStatus(room.status) && ctx.canCreate;
   const typeTone = task ? TASK_TYPE_META[task.task_type]?.tone : undefined;
 
-  const closeMenu = () => setMenuAnchor(null);
-  const menuItem = (handler?: (task: HousekeepingTask) => void) => () => {
-    closeMenu();
-    if (task && handler) handler(task);
-  };
+  const menuActions: ActionMenuItem[] = [
+    {
+      id: 'room-details',
+      label: t('card.menuRoomDetails'),
+      icon: <InfoOutlinedIcon fontSize="small" />,
+      onClick: () => actions.onViewRoom(room),
+    },
+    {
+      id: 'edit-task',
+      label: t('card.menuEditTask'),
+      icon: <EditIcon fontSize="small" />,
+      onClick: () => task && actions.onEditTask(task),
+      hidden: !(task && ctx.canUpdate),
+    },
+    {
+      id: 'reassign-task',
+      label: t('card.menuReassign'),
+      icon: <PersonOffIcon fontSize="small" />,
+      onClick: () => task && actions.onEditTask(task),
+      hidden: !(task?.assigned_to && ctx.canUpdate),
+    },
+    {
+      id: 'void-task',
+      label: t('card.menuVoidTask'),
+      icon: <EventBusyIcon fontSize="small" />,
+      onClick: () => task && actions.onVoidTask(task),
+      destructive: true,
+      hidden: !(task && task.status !== 'completed' && task.status !== 'void' && ctx.canUpdate),
+    },
+    {
+      id: 'update-status',
+      label: t('card.menuUpdateStatus'),
+      icon: <SwapHorizIcon fontSize="small" />,
+      onClick: () => actions.onUpdateRoomStatus(room),
+      hidden: !ctx.canUpdateRoomStatus,
+    },
+    {
+      id: 'report-maintenance',
+      label: t('card.menuReportMaintenance'),
+      icon: <BuildIcon fontSize="small" />,
+      onClick: () => actions.onReportMaintenance(room),
+      hidden: !ctx.canWriteMaintenance,
+    },
+  ];
+
+  const menuTrigger = (
+    <ActionsMenu
+      actions={menuActions}
+      title={t('card.moreActionsRoom', { room: room.room_number })}
+      trigger={
+        <IconButton
+          size="small"
+          aria-label={t('card.moreActionsRoom', { room: room.room_number })}
+          sx={COARSE_HIT_AREA_SX}
+        >
+          <MoreVertIcon fontSize="small" />
+        </IconButton>
+      }
+    />
+  );
 
   return (
     <Box
@@ -96,7 +145,28 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
       }}
     >
       <Stack spacing={1}>
-        <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1, alignItems: 'center' }}>
+        <Box
+          component="button"
+          type="button"
+          onClick={() => actions.onViewRoom(room)}
+          sx={{
+            width: '100%',
+            display: 'flex',
+            justifyContent: 'space-between',
+            gap: 1,
+            alignItems: 'center',
+            p: 0,
+            m: 0,
+            border: 0,
+            bgcolor: 'transparent',
+            color: 'inherit',
+            textAlign: 'left',
+            font: 'inherit',
+            cursor: 'pointer',
+            borderRadius: 0.75,
+            '&:hover': { bgcolor: 'action.hover' },
+          }}
+        >
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="subtitle2" noWrap>
               {t('card.roomN', { number: room.room_number })}
@@ -107,7 +177,7 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
             </Typography>
           </Box>
           <StatusChip status={room.status} domain="room" tone={meta.tone} />
-        </Stack>
+        </Box>
 
         {task ? (
           <>
@@ -162,6 +232,7 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
                   disabled={busy}
                   aria-label={t('card.startAria', { type: statusLabel(t, 'task_type', task.task_type), room: room.room_number })}
                   onClick={() => actions.onStartTask(task)}
+                  sx={COARSE_HIT_AREA_SX}
                 >
                   {t('card.start')}
                 </Button>
@@ -175,6 +246,7 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
                   disabled={busy}
                   aria-label={t('card.completeAria', { type: statusLabel(t, 'task_type', task.task_type), room: room.room_number })}
                   onClick={() => actions.onCompleteTask(task)}
+                  sx={COARSE_HIT_AREA_SX}
                 >
                   {t('card.complete')}
                 </Button>
@@ -187,20 +259,12 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
                   disabled={busy}
                   aria-label={t('card.assignAria', { room: room.room_number })}
                   onClick={() => actions.onAssignMe(task)}
+                  sx={COARSE_HIT_AREA_SX}
                 >
                   {t('card.assignMe')}
                 </Button>
               ) : null}
-              <Tooltip title={t('card.moreActions')}>
-                <IconButton
-                  size="small"
-                  aria-label={t('card.moreActionsRoom', { room: room.room_number })}
-                  aria-haspopup="menu"
-                  onClick={(event) => setMenuAnchor(event.currentTarget)}
-                >
-                  <MoreVertIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
+              {menuTrigger}
             </Stack>
           </>
         ) : (
@@ -212,6 +276,7 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
                 startIcon={<AddIcon />}
                 aria-label={t('card.addTaskAria', { room: room.room_number })}
                 onClick={() => actions.onNewTask(room)}
+                sx={COARSE_HIT_AREA_SX}
               >
                 {t('card.addTask')}
               </Button>
@@ -220,90 +285,10 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
                 {t('card.noOpenTask')}
               </Typography>
             )}
-            <Tooltip title={t('card.moreActions')}>
-              <IconButton
-                size="small"
-                aria-label={t('card.moreActionsRoom', { room: room.room_number })}
-                aria-haspopup="menu"
-                onClick={(event) => setMenuAnchor(event.currentTarget)}
-              >
-                <MoreVertIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
+            {menuTrigger}
           </Stack>
         )}
       </Stack>
-
-      <Menu
-        anchorEl={menuAnchor}
-        open={Boolean(menuAnchor)}
-        onClose={closeMenu}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-      >
-        <MenuItem
-          onClick={() => {
-            closeMenu();
-            actions.onViewRoom(room);
-          }}
-        >
-          <ListItemIcon>
-            <InfoOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText>{t('card.menuRoomDetails')}</ListItemText>
-        </MenuItem>
-        {task && ctx.canUpdate ? (
-          <MenuItem onClick={menuItem(actions.onEditTask)}>
-            <ListItemIcon>
-              <EditIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText>{t('card.menuEditTask')}</ListItemText>
-          </MenuItem>
-        ) : null}
-        {task?.assigned_to && ctx.canUpdate ? (
-          <MenuItem onClick={menuItem(actions.onEditTask)}>
-            <ListItemIcon>
-              <PersonOffIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText>{t('card.menuReassign')}</ListItemText>
-          </MenuItem>
-        ) : null}
-        {task && task.status !== 'completed' && task.status !== 'void' && ctx.canUpdate ? (
-          <MenuItem onClick={menuItem(actions.onVoidTask)}>
-            <ListItemIcon>
-              <EventBusyIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText>{t('card.menuVoidTask')}</ListItemText>
-          </MenuItem>
-        ) : null}
-        <Divider />
-        {ctx.canUpdateRoomStatus ? (
-          <MenuItem
-            onClick={() => {
-              closeMenu();
-              actions.onUpdateRoomStatus(room);
-            }}
-          >
-            <ListItemIcon>
-              <SwapHorizIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText>{t('card.menuUpdateStatus')}</ListItemText>
-          </MenuItem>
-        ) : null}
-        {ctx.canWriteMaintenance ? (
-          <MenuItem
-            onClick={() => {
-              closeMenu();
-              actions.onReportMaintenance(room);
-            }}
-          >
-            <ListItemIcon>
-              <BuildIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText>{t('card.menuReportMaintenance')}</ListItemText>
-          </MenuItem>
-        ) : null}
-      </Menu>
     </Box>
   );
 }

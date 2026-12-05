@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Canonical architecture reference for the Hotel Property Management System (`2026-11-25`). It consolidates system layers, request/database/reservation/payment/realtime flows, the gRPC-Web transport, and the Guest Relations CRM boundary into one document. Architectural rationale lives in [decision-records.md](decision-records.md); setup commands live in [../development.md](../development.md).
+Canonical architecture reference for the Hotel Property Management System (`2026-12-05`). It consolidates system layers, request/database/reservation/payment/realtime flows, the gRPC-Web transport, and the Guest Relations CRM boundary into one document. Architectural rationale lives in [decision-records.md](decision-records.md); setup commands live in [../development.md](../development.md).
 
 ## System overview
 
@@ -29,12 +29,12 @@ Browser (React / MUI / TanStack Router and Query)
                               └─ PostgreSQL
 ```
 
-In production the edge has two hops: **Caddy** terminates TLS and applies security headers, then splits by path — `/api/*`, `/uploads/*`, `/health`, `/ws*` go to `backend:3030` (and `deploy/Caddyfile` also includes `/hotel.*`), and everything else goes to `frontend:80`, an **nginx:1.31-alpine** container serving three built documents (`hotel-web-fe/Dockerfile`, `hotel-web-fe/nginx.conf`): the staff SPA (`index.html`), the guest portal (`guest.html`), and the public landing page (`salim-inn/index.html`). nginx answers a cookie-less request for `/` with a 302 redirect to `/salim-inn/` (what crawlers and link previewers see). Caddy's `@backend` matcher is meant to stay aligned with `PROXY_PREFIXES` in `hotel-web-fe/vite.config.ts` (`/api`, `/uploads`, `/health`, `/ws`, `/hotel.`); `deploy/Caddyfile` already routes `/hotel.*`, whereas the generated host site matchers in `deploy/deploy.sh` and `deploy/deploy-staging.sh` do not yet include `/hotel.*`, so gRPC flags stay off outside development until those scripts match.
+In production the edge has two hops: **Caddy** terminates TLS and applies security headers, then splits by path — `/api/*`, `/uploads/*`, `/health`, `/ws*`, and `/hotel.*` go to `backend:3030`, and everything else goes to `frontend:80`, an **nginx:1.31-alpine** container serving three built documents (`hotel-web-fe/Dockerfile`, `hotel-web-fe/nginx.conf`): the staff SPA (`index.html`), the guest portal (`guest.html`), and the public landing page (`salim-inn/index.html`). nginx answers a cookie-less request for `/` with a 302 redirect to `/salim-inn/` (what crawlers and link previewers see). `deploy/Caddyfile`, `deploy/deploy.sh`, and `deploy/deploy-staging.sh` all align `@backend` with `PROXY_PREFIXES` in `hotel-web-fe/vite.config.ts` (`/api`, `/uploads`, `/health`, `/ws`, `/hotel.`), enforce `trusted_proxies_strict` + `Cf-Connecting-Ip`, redact sensitive headers/URI tokens from access logs, and cap `@backend` request bodies at `15MB` (`260MB` for `/api/data-transfer/import/uploads`), while `VITE_GRPC_CONTEXTS` remains unset/off by default for controlled opt-in rollout.
 
 Three transports share the single Axum process:
 
 - **REST/JSON under `/api`** — the primary contract for web, desktop, and Android.
-- **gRPC + gRPC-Web (Connect)** — tonic services merged into the same router at `/hotel.<package>.<Service>/<Method>` plus health and reflection (ADR 014).
+- **gRPC + gRPC-Web (Connect)** — tonic services merged into the same router at `/hotel.<package>.<Service>/<Method>` plus health and dev-only-by-default reflection (`GRPC_REFLECTION_ENABLED`) (ADR 014).
 - **WebSocket** — staff data-change notifications and availability, loyalty, and support sockets (ADR 015). There is no SSE endpoint.
 
 ### Desktop flow
@@ -46,9 +46,9 @@ Tauri webview
           └─ bundled PostgreSQL under src-tauri/pgsql/
 ```
 
-Desktop mode is signalled by `HOTEL_DESKTOP_MODE`. The webview learns the dynamically probed backend port via Tauri IPC; the sidecar receives an explicit `ALLOWED_ORIGINS` list (`tauri://localhost` / `http://tauri.localhost`). Embedded PostgreSQL initializes via baseline → seed → patch catalog (`src-tauri/src/postgres/patches.rs`).
+Desktop mode is signalled by `HOTEL_DESKTOP_MODE`. The webview learns the backend port via Tauri IPC; the sidecar receives an explicit `ALLOWED_ORIGINS` list (`tauri://localhost` / `http://tauri.localhost`), pins `BACKEND_PORT` when `DESKTOP_INSTANCE_NONCE` is set (`X-Desktop-Instance`), and enforces per-launch `DESKTOP_CLIENT_TOKEN` (`X-Desktop-Client-Token`) plus strict localhost `Host` validation via `enforce_desktop_local_guard`. Embedded PostgreSQL initializes via baseline → seed → patch catalog (`src-tauri/src/postgres/patches.rs`).
 
-> **Engine versions differ by surface.** Server/Docker/CI run `postgres:19beta3`; the desktop bundle is **19beta2**, pinned by `CONFIGURED_POSTGRES_BUILD_IDENTITY` in `hotel-desktop/src-tauri/src/postgres.rs` and enforced by `hotel-desktop/scripts/provision-pgsql.mjs`. The bundled `pgsql/` tree is git-ignored and provisioned locally. Bumping it requires re-provisioning and a data-directory rebuild ("Restore from backup"). 19 Beta 4 reverted SQL/PGQ and `SPLIT/MERGE PARTITION`; patches 0015/0016 removed both from the schema and must run on `19beta3` before any dump-and-restore upgrade ([../guides/deployment.md](../guides/deployment.md#postgresql-engine-upgrade-dump-and-restore)).
+> **Engine versions differ by surface.** Server/Docker/CI run `postgres:19beta3`; the desktop bundle is **19beta2**, pinned by `CONFIGURED_POSTGRES_BUILD_IDENTITY` in `hotel-desktop/src-tauri/src/postgres.rs` and enforced by `hotel-desktop/scripts/provision-pgsql.mjs`. The bundled `pgsql/` tree is git-ignored and provisioned locally. Bumping it requires re-provisioning and a data-directory rebuild ("Restore from backup"). 19 Beta 4 reverted SQL/PGQ and `SPLIT/MERGE PARTITION`; historical pre-fold patches 0015/0016 (now folded into `0001_v1_baseline.sql`) removed both from the schema, so ensure any pre-fold `19beta3` database has converged before dump-and-restore ([../guides/deployment.md](../guides/deployment.md#postgresql-engine-upgrade-dump-and-restore)).
 
 ### Android staff flow
 
@@ -69,10 +69,10 @@ Authentication uses in-memory JWT access tokens plus an AES-GCM encrypted refres
 hotel-app-be/      Rust 1.95.0 backend (Axum 0.8, SQLx 0.9, tonic 0.14, PostgreSQL 19)
 hotel-web-fe/      React 19 + TypeScript ~6.0 frontend (Vite 8, MUI 9, TanStack)
 hotel-desktop/     Tauri 2 desktop wrapper (Rust sidecar + embedded PostgreSQL)
-hotel-android/     Kotlin 2.2.21 / Jetpack Compose Material 3 native Android staff app
+hotel-android/     Kotlin 2.4.21 / Jetpack Compose Material 3 native Android staff app
 docs/              Consolidated documentation (index: docs/README.md)
 proto/             gRPC contract of record (buf v2 module)
-deploy/            Production + staging compose files, Caddyfile, deploy scripts
+deploy/            Shared Compose file (prod/staging), Caddyfile, DB least-privilege SQL, deploy scripts
 scripts/           Repo gates: doc links, desktop DB mirror, proto mirror, gRPC bench
 infra/             Terraform OCI Always Free dev environment
 .github/workflows/ CI, Android CI, security, desktop packaging, Docker, and deploy pipelines
@@ -107,12 +107,12 @@ Forty domain directories live in `modules/<domain>/` — 38 are merged into `rou
 
 Cross-cutting machinery:
 
-- `core/auth.rs` — JWT issue/verify, bcrypt hashing, TOTP secret encryption at rest (`TOTP_ENCRYPTION_KEY`, required in production), passkey support, session/refresh-token lifecycle.
+- `core/auth.rs` — session-bound JWT issue/verify (`enforce_active_session` + `SESSION_CACHE_TTL_SECS=5` cache), bcrypt hashing (72-byte cap), TOTP secret encryption at rest (`TOTP_ENCRYPTION_KEY`, required in all non-development environments: `staging`/`production`), passkey support, and refresh-token rotation with `refresh_token_history` multi-rotation reuse revocation.
 - `core/middleware.rs` — `require_auth`, `check_permission`; `<resource>:manage` implies all actions on that resource.
-- `core/db.rs` — pool creation, per-connection hotel timezone from `system_settings.timezone`, `hotel_today()` business-day helper, decimal/UUID helpers.
+- `core/db.rs` — pool creation (`DATABASE_MAX_CONNECTIONS >= 4`), per-connection hotel timezone from `system_settings.timezone`, `hotel_today()` business-day helper, decimal/UUID helpers.
 - `core/rate_limiter.rs` — shared fixed-window limiter over `rate_limit_buckets` (multi-replica safe; supersedes ADR 005).
 - `services/audit.rs` — append-only audit log called from mutating handlers.
-- Background loops spawned in `main.rs` via `core::leader::spawn_exclusive` (PostgreSQL advisory locks — one replica per loop): night audit, payment receipts, unpaid online-hold release, communications delivery worker & campaign scheduler, and hourly session-retention + rate-limit bucket prune. `core::cache_bus::spawn_listener` applies cross-replica cache invalidation and data-change fan-out via `pg_notify`.
+- Background loops spawned in `main.rs` via `core::leader::spawn_exclusive_multiplexed` over one dedicated non-pooled advisory-lock connection: night audit, payment receipts, unpaid online-hold release (including daily arrival-day hold reconciliation at `new_reservation_visible_time`), communications campaign scheduler, conditional `comms_worker` (spawned only when `SMTP_HOST` + `SMTP_FROM_EMAIL` are set), and `maintenance` (10-min `rate_limit_buckets` prune + hourly `session_retention`, expired passkey/2FA challenges, 30-day eKYC/support idempotency keys, and abandoned `data_transfer` staged uploads). `core::cache_bus::spawn_listener_url` runs on its own dedicated non-pooled connection to invalidate RBAC, settings, and active-session caches and rebroadcast WebSocket domains via `pg_notify`.
 - Error handling: `ApiError` variants map to HTTP status + JSON body (`{"error": ..., "code"?: ...}`); internal details stay in server logs.
 
 ## Frontend architecture
@@ -131,7 +131,7 @@ components/         Shared UI (data-table, dialogs, layout, common, charts)
 hooks/              Shared hooks (useApi, usePermissions, useOnlineStatus, sockets, …)
 guest/              Guest-facing app shell — separate `guest.html` Vite entry
 desktop/            Tauri runtime helpers (service gate, IPC bridge)
-theme/              MUI theme + semantic token layer (see ../design-system.md)
+theme/              MUI theme, semantic tokens & seasonal themes (see ../design-system.md)
 i18n/               In-house Intl-based i18n engine + JSON locale bundles (30 namespaces)
 utils/              date.ts, errorMessage, errorReporter, pagination, sanitization, …
 ```
@@ -169,7 +169,8 @@ database/postgres/migrations/0001_v1_baseline.sql   (V1 baseline, fresh installs
       → database/postgres/patches/                   (manifest.tsv-ordered, sha256-verified)
 ```
 
-- Every additive schema change lands in **both** the baseline (fresh installs) and a new catalog patch (installed DBs). Only files registered in `patches/manifest.tsv` (generation 1, reset to empty at `1.1` after folding 0002–0038; future iterative patches start at version 2) execute, and shipped versions/checksums are immutable.
+- Every additive schema change lands in **both** the baseline (fresh installs) and a new catalog patch (installed DBs). Only files registered in `patches/manifest.tsv` (generation 1; versions `2–38` were folded into the baseline on `2026-11-29` and post-fold iterative patches resumed at version 2 — currently `1.3`) execute, and shipped versions/checksums are immutable; `deploy/deploy{,-staging}.sh` automatically retire verified pre-fold `1.2..1.37/38` lineages before applying post-fold patches.
+- Production and staging split database privileges (`deploy/db-least-privilege.sql`, ADR 017): `hotel_admin` owns the schema and runs baseline/patches/backups, while the backend runtime connects as least-privilege `hotel_app` using only two allowlisted `SECURITY DEFINER` runtime capabilities (`public.transfer_import_ddl` and `public.maintain_audit_partition`).
 - Each patch runs as `_begin.sql` + `<patch>.sql` + `_end.sql` in a single transaction under `pg_advisory_xact_lock`, verifying the recorded V1 baseline checksum (`unsupported V1 baseline checksum` aborts legacy layouts) and skipping already-applied revisions via `\if`.
 - Backend startup validates `manifest.tsv` via `core/schema_catalog.rs` and refuses to boot if any compiled-in revision is missing or mismatched. Revisions newer than the build are accepted for safe app rollback.
 - Full lifecycle, executor table, `seed` binary (`make db-seed`, 800000–899999 id band), and failure recovery live in [../../hotel-app-be/database/README.md](../../hotel-app-be/database/README.md).
@@ -222,7 +223,7 @@ flowchart LR
 
 ## Authentication & authorization
 
-- **Staff login**: username/password → short-lived JWT access token + revocable HttpOnly refresh token row (30d TTL on web, encrypted Keystore storage on Android, `SameSite=Lax` web limitation on desktop webview). Optional TOTP 2FA with hashed recovery codes; secrets are AES-256-GCM encrypted at rest under `TOTP_ENCRYPTION_KEY` (required in production startup). Enrolling TOTP requires confirming the account password. Accounts with a passkey can satisfy 2FA via `/auth/passkey/2fa/*`; registering a passkey requires password or TOTP step-up (`modules/passkey/service.rs`). Account lockout (5 failed attempts / 30 min) applies to both password and passkey logins. `require_two_factor_roles` + `require_two_factor_grace_days` enforce role-based enrollment when configured.
+- **Staff login**: username/password → short-lived session-bound JWT access token (`sid` verified via `enforce_active_session` with a 5s `cache_bus`-invalidated local cache) + revocable HttpOnly refresh token row (30d TTL on web, encrypted Keystore storage on Android, `SameSite=Lax` web limitation on desktop webview; prior rotated tokens tracked in `refresh_token_history` to revoke compromised sessions on replay). Optional TOTP 2FA with hashed recovery codes; secrets are AES-256-GCM encrypted at rest under `TOTP_ENCRYPTION_KEY` (required in all non-development startup: `staging`/`production`). Enrolling TOTP requires confirming the account password. Accounts with a passkey can satisfy 2FA via `/auth/passkey/2fa/*`; registering a passkey requires password or TOTP step-up (`modules/passkey/service.rs`). Account lockout (5 failed attempts / 30 min) applies to both password and passkey logins. `require_two_factor_roles` + `require_two_factor_grace_days` enforce role-based enrollment when configured.
 - **Guest portal**: separate guest registration/login sessions; anonymous booking mints a 256-bit booking access token (SHA-256 hashed at rest, expiring relative to the stay); a booking-number + guest-name lookup (`verify_guest_booking`) mints a 48-hour pre-check-in token; Turnstile protects public forms; Google Sign-In/One Tap federates both surfaces.
 - **Authorization**: `check_permission(pool, user_id, "<resource>:<action>")` at the route layer; `<resource>:manage` implies all actions of that resource. Priority hierarchy: `super_admin` → `manager` (150; owns users/roles/permissions/teams/`data_transfer:*`) → `admin` (100) → operational roles → `guest`.
 - **Webhooks**: `/api/webhooks/paypal` carries no bearer auth by design — each delivery is signature-verified against PayPal and IP rate-limited.
@@ -259,9 +260,9 @@ stateDiagram-v2
     completed --> [*]
 ```
 
-- **Overlap-blocking statuses**: `bookings_no_room_date_overlap` (updated in patch `0032`) blocks room/date overlap across `pending`, `pending_payment`, `pending_confirmation`, `confirmed`, `checked_in`, `auto_checked_in`, `late_checkout`, `partial_complimentary`, and `fully_complimentary`.
-- **Arrival-day holds**: `reconcile_room_holds` (patch `0018`) sets physical `rooms.status = 'reserved'` only on the arrival day so future bookings do not block current walk-ins.
-- **Channel check-in holdback**: channel-attributed online check-ins post only channel-settled room charges (`settlement_payment_methods`, patch `0023`), holding back desk-collected charges (`tourism_tax_amount`, `extra_bed_charge`, upgrade differences) for reception settlement.
+- **Overlap-blocking statuses & boundaries**: `bookings_no_room_date_overlap` blocks room/date overlap across `pending`, `pending_payment`, `pending_confirmation`, `confirmed`, `checked_in`, `auto_checked_in`, `late_checkout`, `partial_complimentary`, and `fully_complimentary`. Conflict and availability queries align with checkout-exclusive `[)` occupancy (`daterange(check_in_date, GREATEST(check_out_date, check_in_date + 1), '[)')`), permitting back-to-back stays and back-to-back hourly stays.
+- **Arrival-day holds**: `reconcile_room_holds` sets physical `rooms.status = 'reserved'` only on the arrival day so future bookings do not block current walk-ins.
+- **Channel check-in holdback**: channel-attributed online check-ins post only channel-settled room charges (`settlement_payment_methods`), holding back desk-collected charges (`tourism_tax_amount`, `extra_bed_charge`, upgrade differences) for reception settlement.
 - **Complimentary & void**: `comp_void`, `partial_complimentary`, and `fully_complimentary` model complimentary stays alongside the main flow. Voiding reverses payment/loyalty/unpaid-ledger effects; reactivation re-checks room availability.
 
 ### Anonymous online single & group booking
@@ -287,7 +288,7 @@ sequenceDiagram
     API->>DB: SHA-256(token) lookup; expiry vs stay dates
 ```
 
-- `allocate_room_tx` steers selection using the optional soft `bookings.smoking_preference` (patch `0009`), filling non-smoking rooms first when unspecified without ever blocking availability.
+- `allocate_room_tx` steers selection using the optional soft `bookings.smoking_preference`, filling non-smoking rooms first when unspecified without ever blocking availability.
 - `claim_account` upgrades an anonymous guest record into a portal account later.
 
 ### Payments, PayPal webhooks, idempotency & checkout deposit guard
@@ -316,11 +317,11 @@ flowchart TD
 - **Bank-transfer claims**: Guest submissions create a `pending` payment row, audit `payment_pending_approval`, and notify `payments:read` staff (`bank_transfer_pending`). Staff resolve on `/payment-approvals` (or Android Pending Payments); PayPal rows cannot be manually approved, and staff rejection is refused after manual booking confirmation.
 - **Idempotency & deposits**: Staff booking/ledger payment endpoints require a client `idempotency_key` paired with a SHA-256 `idempotency_fingerprint` enforced by partial unique indexes `(booking_id, idempotency_key)` and `(ledger_id, idempotency_key)`. Exact replay returns the original row; payload mismatch returns `409`. `PaymentRepository::refund_deposit` caps keycard deposit refunds by held deposit (`bookings.deposit_amount` when `deposit_paid` is positive, else sum of completed `deposit` payments; one refund + partial refunds supported).
 - **Checkout deposit guard**: `ensure_checkout_balance_resolved` (`modules/bookings/lifecycle.rs`, mirrored in web `features/invoices/hooks/useDepositResolution.ts`) gates `checked_out`/`completed` transitions: (1) billable balance minus non-deposit payments must be zero unless company-billed to the city ledger, and (2) held deposits (max of ledger deposits vs `bookings.deposit_amount` legacy mirror) must already be refunded, forfeited (`deposit_forfeited`), or waived prior to the checkout request.
-- **Closed-day reversals & ledger reporting**: Voiding payments closed by night audit posts reversing journal entries (`void_reversal_date`, patch `0019`). `customer_ledgers` includes nullable booking stay dates (`check_in_date`, `check_out_date`), prevents duplicate active reversals via `uq_customer_ledgers_active_reversal` and duplicate room charges via `uq_customer_ledgers_booking_room_charge` (patch `0032`).
+- **Closed-day reversals, group pay & city-ledger accounting**: Voiding payments closed by night audit posts reversing journal entries (`void_reversal_date`). Grouped rooms must be paid as a single group payment (single-room payment attempts return `409 group_one_payment`, and group Take Payment aligns with hotel `payment_methods` including `Debit Card` and `Credit Card`). City-ledger receipts debit the actual tender account (Cash / Bank Transfer) and credit City Ledger AR on the payment date without writing a booking `payments` row, and sync `invoices.paid_amount`/`status`/`paid_at`. `customer_ledgers` includes nullable booking stay dates (`check_in_date`, `check_out_date`) and prevents duplicate active reversals via `uq_customer_ledgers_active_reversal` and duplicate room charges via `uq_customer_ledgers_booking_room_charge`.
 
 ### Hotel business day, revenue attribution & segments
 
-- **Business day**: `system_settings.timezone` is applied to every pooled PostgreSQL connection (`core/db.rs`), making SQL `CURRENT_DATE` the hotel day. Always use `hotel_today(executor)` in Rust — never `chrono::Local`/`Utc`.
+- **Business day & stay-date revenue**: `system_settings.timezone` is applied to every pooled PostgreSQL connection (`core/db.rs`), making SQL `CURRENT_DATE` the hotel day. Always use `hotel_today(executor)` in Rust — never `chrono::Local`/`Utc`. Stay-date revenue reports (`modules/analytics/repository.rs`) allocate room revenue across occupied nights with checkout-exclusive boundaries and cent-exact totals.
 - **Channel & promo economics**: `bookings.booking_channel_id` + `channel_pricing_snapshot` + `commission_amount` + `net_revenue` freeze economics at write time (ADR 013). Promotions allocate across stay nights in `voucher_redemption_allocations` via the single pricing engine `modules/promotions/pricing.rs::calculate_promotion_pricing`.
 - **Guest segments & comms**: `guest_segments` JSONB rules compile live in `modules/segments/rules.rs` to parameterized SQL (no materialized member list). `email_campaigns.segment_id` intersects with suppression, topic opt-in, and per-campaign dedup inside `modules/communications/`'s leased SMTP outbox worker.
 
@@ -363,10 +364,10 @@ Tonic gRPC + `tonic_web::GrpcWebLayer` services run inside the same Axum server 
 | `MaintenanceService` | `hotel.housekeeping.v1` | 4 | `maintenance` |
 | `GuestService` | `hotel.guests.v1` | 12 | `guests` |
 
-- **Locations**: `proto/` (buf v2 contract), `hotel-app-be/proto/hotel/` (mirror verified by `make proto-mirror-check`), `hotel-app-be/src/grpc/{rooms,housekeeping,guests,auth,convert,error,idempotency,server}.rs` (plus `tonic-health` and `tonic-reflection`), `hotel-web-fe/src/gen/` (`buf generate`), and `hotel-web-fe/src/api/grpc/{flags.ts,convert.ts,*.ts}`.
+- **Locations**: `proto/` (buf v2 contract), `hotel-app-be/proto/hotel/` (mirror verified by `make proto-mirror-check`), `hotel-app-be/src/grpc/{rooms,housekeeping,guests,auth,convert,error,idempotency,server}.rs` (plus `tonic-health` and dev-only-by-default `tonic-reflection` gated by `GRPC_REFLECTION_ENABLED`), `hotel-web-fe/src/gen/` (`buf generate`), and `hotel-web-fe/src/api/grpc/{flags.ts,convert.ts,*.ts}`. Server hardening adds per-IP (`limit_grpc_ip`) and per-user rate limiting, a `2 MiB` max decode limit (`MAX_GRPC_DECODE_BYTES`), session-bound auth (`is_session_active`), and per-user (`512`) / global (`10,000`) idempotency cache bounds.
 - **Contract rules (`src/grpc/convert.rs`)**: `hotel.common.v1.Money { int64 amount_minor; string currency_code }` (×100 over major `numeric(…,2)`), `google.type.Decimal` for ratings/percentages/hours, `google.type.Date` + UTC `Timestamp`, AIP-122 `{collection}/{id}` names, `request_id` idempotency, `FieldMask` + explicit clear booleans, `_UNSPECIFIED = 0` enums, unique response wrappers, and `ToApiError` status mapping.
 - **Browser selection**: `grpcEnabled(ctx)` checks localStorage `grpcContexts` override first, then `VITE_GRPC_CONTEXTS` build default, otherwise defaults to REST.
-- **Rollout status**: Off by default (`VITE_GRPC_CONTEXTS` unset). `deploy/Caddyfile` routes `/hotel.*`, while the host deploy scripts (`deploy/deploy.sh`, `deploy/deploy-staging.sh`) do not yet match `/hotel.*`; keep flags off outside development and desktop until those host scripts route `/hotel.*`. WebSockets, multipart uploads, webhooks, auth/sessions, and `/health` stay REST permanently. Benchmark with `scripts/bench-rest-vs-grpc.sh`.
+- **Rollout status**: Off by default (`VITE_GRPC_CONTEXTS` unset). `deploy/Caddyfile` and the host deploy scripts (`deploy/deploy.sh`, `deploy/deploy-staging.sh`) all route `/hotel.*`; client flags remain opt-in (REST default) for controlled rollout. WebSockets, multipart uploads, webhooks, auth/sessions, and `/health` stay REST permanently. Benchmark with `scripts/bench-rest-vs-grpc.sh`.
 
 ## Guest Relations CRM boundary
 
@@ -386,5 +387,5 @@ Canonical per-feature delivery statuses live in [../features.md](../features.md)
 - All money/status transitions run in PostgreSQL transactions; never swallow errors with `let _ = sqlx::query(...)` inside a transaction (aborts the txn — use a savepoint or propagate).
 - `bookings_no_room_date_overlap` enforces room-date exclusivity in Postgres; allocation uses `FOR UPDATE` / `FOR UPDATE SKIP LOCKED`.
 - PayPal capture mismatches after money moves never auto-resolve — they log `paypal_*_conflict` for staff review.
-- Every mutating handler records `services/audit.rs`, and `audit_logs` + all partitions enforce append-only via database triggers (patch `0022`).
+- Every mutating handler records `services/audit.rs`, and `audit_logs` + all partitions enforce dual-layer append-only integrity: `prevent_audit_log_mutation` triggers (owner-only `app.allow_audit_mutation` escape hatch; `transfer_import_ddl` refuses `triggers_off` on `audit_logs`) plus `hotel_app` write-revocations across `audit_logs` partitions and six compliance/forensic tables (ADR 008, ADR 017).
 - Every new backend router merges into `routes/mod.rs`; every new top-level API prefix registers in both `PROXY_PREFIXES` (`vite.config.ts`) and `ROOT_API_PREFIXES` (`runtimeApi.ts`, checked by `origin-parity.test.mjs`) as well as production edge matchers; every new web page registers in both `src/routes/` and `src/navigation/routeRegistry.tsx`.

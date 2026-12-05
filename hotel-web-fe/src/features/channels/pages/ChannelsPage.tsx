@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   Alert,
@@ -6,13 +6,13 @@ import {
   Button,
   Paper,
   Skeleton,
-  Tab,
-  Tabs,
   TextField,
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 
+import { ResponsiveTabs } from '../../../components';
+import type { ResponsiveTabItem } from '../../../components';
 import EmptyState from '../../../components/common/EmptyState';
 import PageHeader from '../../../components/common/PageHeader';
 import { useConfirm } from '../../../components/common/ConfirmProvider';
@@ -45,6 +45,14 @@ const ChannelsPage = () => {
   const mutations = useChannelMutations();
   const matrix = useChannelMatrix(tab === 'matrix' ? matrixDate : undefined);
 
+  const pageTabs: ResponsiveTabItem[] = useMemo(
+    () => [
+      { value: 'channels', label: t('tabs.channels') },
+      { value: 'matrix', label: t('tabs.matrix') },
+    ],
+    [t],
+  );
+
   return (
     <Box>
       <PageHeader
@@ -61,12 +69,28 @@ const ChannelsPage = () => {
             </Button>
           ) : undefined
         }
+        mobilePrimaryAction={
+          tab === 'channels' && canWrite ? (
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => setDialog({ open: true, channel: null })}
+            >
+              {t('actions.newChannel')}
+            </Button>
+          ) : undefined
+        }
       />
 
-      <Tabs value={tab} onChange={(_, value: ChannelsTab) => setTab(value)} sx={{ mb: 2 }}>
-        <Tab value="channels" label={t('tabs.channels')} />
-        <Tab value="matrix" label={t('tabs.matrix')} />
-      </Tabs>
+      <Box sx={{ mb: 2 }}>
+        <ResponsiveTabs
+          tabs={pageTabs}
+          value={tab}
+          onChange={(value) => setTab(value as ChannelsTab)}
+          ariaLabel={t('title')}
+        />
+      </Box>
 
       {tab === 'channels' && (
         <Paper variant="outlined" sx={{ borderRadius: 3, p: 2 }}>
@@ -103,7 +127,7 @@ const ChannelsPage = () => {
 
       {tab === 'matrix' && (
         <Paper variant="outlined" sx={{ borderRadius: 3, p: 2 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
             <TextField
               type="date"
               size="small"

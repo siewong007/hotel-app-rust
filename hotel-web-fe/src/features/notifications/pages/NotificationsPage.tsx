@@ -3,14 +3,14 @@ import {
   Box,
   Button,
   Chip,
+  FormControl,
   IconButton,
+  InputLabel,
   MenuItem,
   Pagination,
   Paper,
   Select,
   Stack,
-  Tab,
-  Tabs,
   TextField,
   Tooltip,
   Typography,
@@ -21,6 +21,9 @@ import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import SearchIcon from '@mui/icons-material/Search';
 
 import PageHeader from '../../../components/common/PageHeader';
+import { ResponsiveTabs } from '../../../components/common/ResponsiveTabs';
+import { SearchAndFilters } from '../../../components/common/SearchAndFilters';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useAuth } from '../../../auth/AuthContext';
 import { useResetOnChange } from '../../../hooks/useResetOnChange';
 import { useTranslation, statusLabel } from '../../../i18n';
@@ -73,6 +76,7 @@ type InboxPriorityFilter = 'all' | StaffNotificationPriority;
  */
 const NotificationsPage: React.FC = () => {
   const { user, hasPermission } = useAuth();
+  const isPhone = useIsPhone();
   const { t } = useTranslation('notifications');
   const searchParams = useBrowserSearchParams();
   const urlFilter = searchParams.get('filter');
@@ -141,8 +145,13 @@ const NotificationsPage: React.FC = () => {
   const headerSubtitle =
     section === 'deliveries' && canReadFeed ? t('pageSubtitle') : t('inboxSubtitle');
 
+  const activeFilterCount =
+    (statusFilter !== 'action_needed' ? 1 : 0) +
+    (priorityFilter !== 'all' ? 1 : 0) +
+    (categoryFilter !== 'all' ? 1 : 0);
+
   return (
-    <Box sx={{ p: { xs: 2, sm: 3 } }}>
+    <Box sx={{ p: { xs: 0, sm: 3 } }}>
       <PageHeader
         title={headerTitle}
         subtitle={headerSubtitle}
@@ -182,33 +191,53 @@ const NotificationsPage: React.FC = () => {
       />
 
       {canReadFeed && (
-        <Tabs
-          value={section}
-          onChange={(_, next: PageSection) => setSection(next)}
-          sx={{ mb: 2, borderBottom: '1px solid', borderColor: 'divider' }}
-        >
-          <Tab
-            value="inbox"
-            label={
-              staffUnread > 0
-                ? `${t('tabs.actionInbox')} (${staffUnread})`
-                : t('tabs.actionInbox')
-            }
+        <Box sx={{ mb: 2 }}>
+          <ResponsiveTabs
+            value={section}
+            onChange={(next) => setSection(next as PageSection)}
+            tabs={[
+              {
+                value: 'inbox',
+                label: t('tabs.actionInbox'),
+                badge: staffUnread > 0 ? staffUnread : undefined,
+              },
+              { value: 'deliveries', label: t('tabs.guestDeliveries') },
+            ]}
           />
-          <Tab value="deliveries" label={t('tabs.guestDeliveries')} />
-        </Tabs>
+        </Box>
       )}
 
       {section === 'inbox' ? (
         <Stack spacing={2}>
-          <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
-            <Stack spacing={1.5}>
-              <Stack
-                direction={{ xs: 'column', sm: 'row' }}
-                spacing={1.5}
-                sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}
-              >
-                <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 0.75 }}>
+          <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
+            <SearchAndFilters
+              activeFilterCount={activeFilterCount}
+              onReset={() => {
+                setStatusFilter('action_needed');
+                setPriorityFilter('all');
+                setCategoryFilter('all');
+              }}
+              search={
+                <TextField
+                  fullWidth
+                  size={isPhone ? 'medium' : 'small'}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t('filters.searchPlaceholder')}
+                  slotProps={{
+                    htmlInput: {
+                      'aria-label': t('filters.searchPlaceholder'),
+                    },
+                    input: {
+                      startAdornment: (
+                        <SearchIcon fontSize="small" sx={{ mr: 0.75, color: 'text.secondary' }} />
+                      ),
+                    },
+                  }}
+                />
+              }
+              chipsRow={
+                <>
                   {(
                     [
                       ['action_needed', t('filters.actionNeeded')],
@@ -225,56 +254,52 @@ const NotificationsPage: React.FC = () => {
                       onClick={() => setStatusFilter(value)}
                     />
                   ))}
-                </Stack>
-
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ minWidth: { sm: 340 } }}>
+                  {!isPhone &&
+                    CATEGORY_OPTIONS.map((category) => (
+                      <Chip
+                        key={category}
+                        size="small"
+                        clickable
+                        label={category === 'all' ? t('categories.all') : categoryLabel(category, t)}
+                        color={categoryFilter === category ? 'secondary' : 'default'}
+                        variant={categoryFilter === category ? 'filled' : 'outlined'}
+                        onClick={() => setCategoryFilter(category)}
+                      />
+                    ))}
+                </>
+              }
+            >
+              <FormControl size={isPhone ? 'medium' : 'small'} fullWidth>
+                <InputLabel>{t('filters.allPriorities')}</InputLabel>
+                <Select
+                  label={t('filters.allPriorities')}
+                  value={priorityFilter}
+                  onChange={(e) => setPriorityFilter(e.target.value as InboxPriorityFilter)}
+                  aria-label={t('filters.allPriorities')}
+                >
+                  <MenuItem value="all">{t('filters.allPriorities')}</MenuItem>
+                  <MenuItem value="urgent">{t('staffPriority.urgent')}</MenuItem>
+                  <MenuItem value="high">{t('staffPriority.high')}</MenuItem>
+                  <MenuItem value="normal">{t('staffPriority.normal')}</MenuItem>
+                </Select>
+              </FormControl>
+              {isPhone ? (
+                <FormControl size="medium" fullWidth>
+                  <InputLabel>{t('categories.all')}</InputLabel>
                   <Select
-                    size="small"
-                    value={priorityFilter}
-                    onChange={(e) => setPriorityFilter(e.target.value as InboxPriorityFilter)}
-                    aria-label={t('filters.allPriorities')}
-                    sx={{ minWidth: 140 }}
+                    label={t('categories.all')}
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value as 'all' | StaffNotificationCategory)}
                   >
-                    <MenuItem value="all">{t('filters.allPriorities')}</MenuItem>
-                    <MenuItem value="urgent">{t('staffPriority.urgent')}</MenuItem>
-                    <MenuItem value="high">{t('staffPriority.high')}</MenuItem>
-                    <MenuItem value="normal">{t('staffPriority.normal')}</MenuItem>
+                    {CATEGORY_OPTIONS.map((category) => (
+                      <MenuItem key={category} value={category}>
+                        {category === 'all' ? t('categories.all') : categoryLabel(category, t)}
+                      </MenuItem>
+                    ))}
                   </Select>
-
-                  <TextField
-                    size="small"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={t('filters.searchPlaceholder')}
-                    slotProps={{
-                      htmlInput: {
-                        'aria-label': t('filters.searchPlaceholder'),
-                      },
-                      input: {
-                        startAdornment: (
-                          <SearchIcon fontSize="small" sx={{ mr: 0.75, color: 'text.secondary' }} />
-                        ),
-                      },
-                    }}
-                    sx={{ flex: 1 }}
-                  />
-                </Stack>
-              </Stack>
-
-              <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', gap: 0.75 }}>
-                {CATEGORY_OPTIONS.map((category) => (
-                  <Chip
-                    key={category}
-                    size="small"
-                    clickable
-                    label={category === 'all' ? t('categories.all') : categoryLabel(category, t)}
-                    color={categoryFilter === category ? 'secondary' : 'default'}
-                    variant={categoryFilter === category ? 'filled' : 'outlined'}
-                    onClick={() => setCategoryFilter(category)}
-                  />
-                ))}
-              </Stack>
-            </Stack>
+                </FormControl>
+              ) : null}
+            </SearchAndFilters>
           </Paper>
 
           {filteredItems.length === 0 ? (
@@ -417,6 +442,7 @@ const NotificationsPage: React.FC = () => {
           >
             <DeliveryTabs
               tier={tier}
+              unboundedOnPhone
               onTierChange={(next) => {
                 setTier(next);
                 setPage(1);
@@ -437,6 +463,8 @@ const NotificationsPage: React.FC = () => {
                 page={page}
                 onChange={(_, next) => setPage(next)}
                 color="primary"
+                size={isPhone ? 'small' : 'medium'}
+                siblingCount={isPhone ? 0 : 1}
               />
             </Box>
           ) : (

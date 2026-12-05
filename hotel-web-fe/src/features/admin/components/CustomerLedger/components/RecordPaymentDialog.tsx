@@ -45,6 +45,7 @@ import type {
 import { asMoney, formatDateForDisplay, formatDateForInput } from '../helpers';
 import { PAYMENT_METHODS } from '../constants';
 import { isGreaterMoney, isPositiveMoney, subtractMoney, sumMoney, toMoneyNumber } from '../../../../../utils/money';
+import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../../i18n';
 import { formatStatusLabel } from '../../../../../utils/formatters';
 
@@ -368,7 +369,7 @@ const EntryModeBody: React.FC<EntryModeProps> = (props) => {
                   >
                     <ListItemText
                       primary={
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pr: 6 }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, pr: { xs: 11, sm: 9 } }}>
                           <Typography variant="body1" sx={{ fontWeight: 'medium' }}>
                             {formatCurrency(toMoneyNumber(payment.payment_amount))}
                           </Typography>
@@ -523,17 +524,17 @@ const CompanyModeBody: React.FC<CompanyModeProps> = (props) => {
             <Grid size={12}>
               <Paper variant="outlined" sx={{ p: 2, bgcolor: 'var(--hotel-surface-sunken)' }}>
                 <Grid container spacing={1}>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="caption" sx={{ color: 'text.secondary' }}>{t('ledger.payment.selectedEntries')}</Typography>
                     <Typography variant="body2">{t('ledger.payment.entriesCount', { count: paymentCompanyLedgers.length, selected: selectedLedgersForPayment.length, total: paymentCompanyLedgers.length })}</Typography>
                   </Grid>
-                  <Grid size={3}>
+                  <Grid size={{ xs: 6, sm: 3 }}>
                     <Typography variant="caption" sx={{ color: 'text.secondary' }}>{t('ledger.payment.totalAmount')}</Typography>
                     <Typography variant="body2">
                       {formatCurrency(selectedLedgersForPayment.reduce((sum, l) => sumMoney([sum, l.amount]), 0))}
                     </Typography>
                   </Grid>
-                  <Grid size={3}>
+                  <Grid size={{ xs: 6, sm: 3 }}>
                     <Typography variant="caption" sx={{ color: 'text.secondary' }}>{t('ledger.payment.totalBalanceDue')}</Typography>
                     <Typography variant="body2" sx={{ color: 'error.main', fontWeight: 600 }}>
                       {formatCurrency(selectedDue)}
@@ -618,12 +619,13 @@ const RecordPaymentDialog: React.FC<RecordPaymentDialogProps> = (props) => {
           return isGreaterMoney(amt, companyDue);
         })();
 
+  const isPhone = useIsPhone();
   const busy = mode === 'entry' ? props.processingPayment : props.processingCompanyPayment;
   const submitLabel = busy ? t('common:state.processing') : t('ledger.payment.record');
   const entryOnRecordTab = mode === 'entry' && props.paymentTab === 0;
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth={mode === 'entry' ? 'md' : 'sm'} fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth={mode === 'entry' ? 'md' : 'sm'} fullWidth fullScreen={isPhone}>
       <DialogTitle>
         {mode === 'entry' ? (
           <>{t('ledger.payment.titleEntry', { company: props.paymentLedger?.company_name ?? '' })}</>
@@ -637,7 +639,7 @@ const RecordPaymentDialog: React.FC<RecordPaymentDialogProps> = (props) => {
       <DialogContent>
         {mode === 'entry' ? <EntryModeBody {...props} /> : <CompanyModeBody {...props} />}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
         <Button onClick={onClose}>{mode === 'entry' ? t('common:actions.close') : t('common:actions.cancel')}</Button>
         {(mode === 'company' || entryOnRecordTab) && (
           <Button

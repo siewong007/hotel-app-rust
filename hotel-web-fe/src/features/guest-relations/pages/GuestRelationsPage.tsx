@@ -40,6 +40,7 @@ import { validateEmail } from '../../../utils/validation';
 import { emitApiNotification } from '../../../utils/apiNotifications';
 import { getPaginationState, normalizePage, toPaginationSearchParams } from '../../../utils/pagination';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import {
   useApplyGuestTourismFromLastCheckIn,
   useCreateGuest,
@@ -92,6 +93,7 @@ const emptyGuestForm = (): GuestFormData => ({
 
 const GuestRelationsPage: React.FC = () => {
   const { t } = useTranslation('guests');
+  const isPhone = useIsPhone();
   const [pageSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const confirm = useConfirm();
@@ -487,7 +489,7 @@ const GuestRelationsPage: React.FC = () => {
   };
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 }, color: GUEST_DESIGN.ink }}>
+    <Box sx={{ px: { xs: 0, md: 3 }, py: { xs: 1, md: 3 }, color: GUEST_DESIGN.ink }}>
       {pageError && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
           {pageError}
@@ -530,6 +532,26 @@ const GuestRelationsPage: React.FC = () => {
             </Button>
           </>
         }
+        mobilePrimaryAction={
+          <Button
+            startIcon={<AddIcon />}
+            onClick={handleCreateClick}
+            variant="contained"
+            size="small"
+            sx={{ textTransform: 'none' }}
+          >
+            {t('page.addGuest')}
+          </Button>
+        }
+        overflowActions={[
+          {
+            id: 'export-csv',
+            label: t('page.exportCsv'),
+            icon: <ExportIcon fontSize="small" />,
+            disabled: loading,
+            onClick: handleExportGuests,
+          },
+        ]}
       />
 
       <StatStrip items={statItems} sx={{ mb: 2 }} />
@@ -570,6 +592,8 @@ const GuestRelationsPage: React.FC = () => {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 0.5,
             px: 2,
             py: 1.25,
             bgcolor: GUEST_DESIGN.paper2,
@@ -616,8 +640,10 @@ const GuestRelationsPage: React.FC = () => {
           <Box
             sx={{
               display: 'flex',
+              flexDirection: { xs: 'column', sm: 'row' },
               justifyContent: 'space-between',
               alignItems: 'center',
+              gap: { xs: 1, sm: 0 },
               px: 2,
               py: 1.5,
               bgcolor: GUEST_DESIGN.paper2,
@@ -638,8 +664,9 @@ const GuestRelationsPage: React.FC = () => {
               page={guestPagination.currentPage}
               onChange={(_, page) => setCurrentPage(page)}
               size="small"
-              showFirstButton
-              showLastButton
+              siblingCount={isPhone ? 0 : 1}
+              showFirstButton={!isPhone}
+              showLastButton={!isPhone}
               sx={{
                 '& .MuiPaginationItem-root': { fontSize: 12, fontWeight: 600 },
                 '& .Mui-selected': { bgcolor: `${GUEST_DESIGN.green700} !important`, color: '#fff' },

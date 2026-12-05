@@ -72,6 +72,7 @@ import { LogoLoader } from '../../../components';
 import { ActionsMenu } from '../../../components/common/ActionsMenu';
 import type { ActionMenuItem } from '../../../components/common/ActionsMenu';
 import { SearchAndFilters } from '../../../components/common/SearchAndFilters';
+import StatStrip from '../../../components/common/StatStrip';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { COARSE_HIT_AREA_SX } from '../../../components/common/touchTarget';
 import { BulkPriceDialog } from '../bulkPrices/BulkPriceDialog';
@@ -656,7 +657,7 @@ const RoomConfigurationPage: React.FC = () => {
 
   if (!hasAccess) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box sx={{ p: { xs: 0, sm: 2, md: 3 } }}>
         <Alert severity="warning">
           {t('config.forbidden')}
         </Alert>
@@ -888,7 +889,7 @@ const RoomConfigurationPage: React.FC = () => {
   );
 
   return (
-    <Box sx={{ p: 3, maxWidth: 1480, mx: 'auto' }}>
+    <Box sx={{ p: { xs: 0, sm: 2, md: 3 }, maxWidth: 1480, mx: 'auto' }}>
       {/* Page header */}
       <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 3, flexWrap: 'wrap', mb: 2.25 }}>
         <Box>
@@ -943,6 +944,24 @@ const RoomConfigurationPage: React.FC = () => {
         </Alert>
       )}
       {/* Stats strip */}
+      {isPhone ? (
+        <StatStrip
+          sx={{ mb: 2 }}
+          items={[
+            { key: 'total', label: t('config.statTotal'), value: counts.total },
+            {
+              key: 'avail',
+              label: t('config.roomStatus.available'),
+              value: counts.avail,
+              color: C.emerald,
+              hint: t('config.ofStock', { percent: counts.total ? Math.round((counts.avail / counts.total) * 100) : 0 }),
+            },
+            { key: 'unav', label: t('config.statUnavailable'), value: counts.unav, color: C.rose },
+            { key: 'maint', label: t('config.roomStatus.maintenance'), value: counts.maint, color: C.amber },
+            { key: 'types', label: t('config.statTypes'), value: counts.types, color: C.blue },
+          ]}
+        />
+      ) : (
       <Box
         sx={{
           display: 'flex',
@@ -966,6 +985,7 @@ const RoomConfigurationPage: React.FC = () => {
         <StatCard label={t('config.roomStatus.maintenance')} value={counts.maint} color={C.amber} />
         <StatCard label={t('config.statTypes')} value={counts.types} color={C.blue} />
       </Box>
+      )}
       {/* Toolbar: phone → search + badged filter sheet via SearchAndFilters;
           desktop → the same controls in the original inline row. */}
       {isPhone ? (
@@ -1269,7 +1289,7 @@ const RoomConfigurationPage: React.FC = () => {
                   <Box
                     sx={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))',
+                      gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fill, minmax(168px, 1fr))' },
                       gap: 1.25,
                     }}
                   >
@@ -1362,7 +1382,7 @@ const RoomConfigurationPage: React.FC = () => {
           </Box>
 
           <SectionHeader>{t('config.secBasics')}</SectionHeader>
-          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.25 }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.25 }}>
             <TextField
               size="small"
               label={t('common:field.name')}
@@ -1426,7 +1446,7 @@ const RoomConfigurationPage: React.FC = () => {
           </Box>
 
           <SectionHeader>{t('config.secCapacity')}</SectionHeader>
-          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.25, alignItems: 'start' }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.25, alignItems: 'start' }}>
             <Box>
               <TextField
                 size="small"
@@ -1464,7 +1484,7 @@ const RoomConfigurationPage: React.FC = () => {
             />
           </Box>
           {typeForm.allows_extra_bed && (
-            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.25, mt: 1.5 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.25, mt: 1.5 }}>
               <TextField
                 size="small"
                 label={t('config.maxExtraBeds')}
@@ -1545,7 +1565,7 @@ const RoomConfigurationPage: React.FC = () => {
           {editingType ? (
             <>
               {(editingType.images ?? []).length > 0 && (
-                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1 }}>
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)' }, gap: 1 }}>
                   {(editingType.images ?? []).map((url, index) => (
                     <Box
                       key={url}
@@ -1638,7 +1658,7 @@ const RoomConfigurationPage: React.FC = () => {
           )}
         </Box>
 
-        <Box sx={{ p: '14px 22px', borderTop: `1px solid ${C.border}`, bgcolor: C.surface2, display: 'flex', alignItems: 'center', gap: 1.25 }}>
+        <Box sx={{ px: { xs: 2, sm: '22px' }, pt: '14px', pb: { xs: 'calc(14px + var(--sab, 0px))', sm: '14px' }, borderTop: `1px solid ${C.border}`, bgcolor: C.surface2, display: 'flex', alignItems: 'center', gap: 1.25 }}>
           {editingType && (
             <Button
               color="error"
@@ -1680,7 +1700,7 @@ const RoomConfigurationPage: React.FC = () => {
               onChange={(e) => setRoomForm({ ...roomForm, room_number: e.target.value })}
               helperText={t('config.roomNumberHelper')}
             />
-            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
               <TextField
                 label={t('fields.floor')}
                 type="number"
@@ -1727,7 +1747,7 @@ const RoomConfigurationPage: React.FC = () => {
             />
           </Box>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={() => setAddingRoomFor(null)}>{t('common:actions.cancel')}</Button>
           <Button
             variant="contained"
@@ -1773,7 +1793,7 @@ const RoomConfigurationPage: React.FC = () => {
             </Alert>
           </Box>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={() => setEditingRoom(null)}>{t('common:actions.cancel')}</Button>
           <Button
             variant="contained"
@@ -1798,7 +1818,7 @@ const RoomConfigurationPage: React.FC = () => {
             {t('config.deleteRoomBody')}
           </Typography>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={() => setDeletingRoom(null)}>{t('common:actions.cancel')}</Button>
           <Button variant="contained" color="error" onClick={handleDeleteRoom} disabled={formLoading}>
             {formLoading ? <CircularProgress size={20} /> : t('config.deleteRoomTitle')}
@@ -1821,7 +1841,7 @@ const RoomConfigurationPage: React.FC = () => {
             {t('config.deleteTypeBody')}
           </Typography>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={() => setTypeDeleteTarget(null)}>{t('common:actions.cancel')}</Button>
           <Button variant="contained" color="error" onClick={handleDeleteType} disabled={formLoading}>
             {formLoading ? <CircularProgress size={20} /> : t('common:actions.delete')}

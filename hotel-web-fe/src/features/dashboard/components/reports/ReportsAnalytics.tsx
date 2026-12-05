@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Skeleton, Box } from '@mui/material';
+import { Alert, Badge, Button, MenuItem, Skeleton, Box, Stack, TextField } from '@mui/material';
+import FilterListIcon from '@mui/icons-material/FilterList';
 import { useCurrency } from '../../../../hooks/useCurrency';
 import { useIsPhone } from '../../../../hooks/useIsPhone';
 import { CollapsibleSection } from '../../../../components/common/CollapsibleSection';
+import { FilterSheet } from '../../../../components/common/FilterSheet';
 import { useAuth } from '../../../../auth/AuthContext';
 import { getHotelSettings } from '../../../../utils/hotelSettings';
 import {
@@ -204,6 +206,8 @@ const ReportsAnalyticsInner: React.FC = () => {
   const tickBudget = useTickBudget();
   const [query, setQuery] = useState<ReportsQuery>({ rangeDays: 30, compare: 'prev' });
   const [drawer, setDrawer] = useState<DrawerState>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeSheetFilterCount = (query.roomTypeId != null ? 1 : 0) + (query.channelId != null ? 1 : 0);
   const hotelName = getHotelSettings().hotel_name;
 
   const canViewRevenue =
@@ -253,7 +257,19 @@ const ReportsAnalyticsInner: React.FC = () => {
       <div className="filters">
         <Seg value={query.rangeDays} onChange={(rangeDays) => setQuery((q) => ({ ...q, rangeDays }))}
           options={RANGE_OPTIONS.map((v) => ({ v, l: t('reports.rangeDays', { count: v }) }))} />
-        {!isPhone && (
+        {isPhone ? (
+          <Badge badgeContent={activeSheetFilterCount} color="primary">
+            <Button
+              size="small"
+              variant={activeSheetFilterCount > 0 ? 'contained' : 'outlined'}
+              startIcon={<FilterListIcon fontSize="small" />}
+              onClick={() => setFiltersOpen(true)}
+              sx={{ minHeight: 40, borderRadius: 2, textTransform: 'none', fontWeight: 600 }}
+            >
+              {t('common:actions.filter')}
+            </Button>
+          </Badge>
+        ) : (
           <>
             <FSelect icon="bed" label={t('reports.filters.roomType')} value={String(query.roomTypeId ?? 'all')}
               onChange={(v) => setQuery((q) => ({ ...q, roomTypeId: v === 'all' ? undefined : Number(v) }))}
@@ -521,6 +537,45 @@ const ReportsAnalyticsInner: React.FC = () => {
           </div>
         </>
       )}
+
+      <FilterSheet
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        onReset={() => setQuery((q) => ({ ...q, roomTypeId: undefined, channelId: undefined }))}
+      >
+        <Stack spacing={2}>
+          <TextField
+            select
+            fullWidth
+            label={t('reports.filters.roomType')}
+            value={String(query.roomTypeId ?? 'all')}
+            onChange={(e) => setQuery((q) => ({ ...q, roomTypeId: e.target.value === 'all' ? undefined : Number(e.target.value) }))}
+          >
+            <MenuItem value="all">{t('common:field.all')}</MenuItem>
+            {model.roomTypes.map((r) => (
+              <MenuItem key={r.id} value={String(r.id)}>
+                {r.type}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            fullWidth
+            label={t('reports.filters.source')}
+            value={String(query.channelId ?? 'all')}
+            onChange={(e) => setQuery((q) => ({ ...q, channelId: e.target.value === 'all' ? undefined : Number(e.target.value) }))}
+          >
+            <MenuItem value="all">{t('common:field.all')}</MenuItem>
+            {model.sources
+              .filter((s) => s.channelId != null)
+              .map((s) => (
+                <MenuItem key={String(s.channelId)} value={String(s.channelId)}>
+                  {s.label}
+                </MenuItem>
+              ))}
+          </TextField>
+        </Stack>
+      </FilterSheet>
 
       {/* DRAWERS */}
       <OutstandingDrawer open={drawer?.type === 'outstanding'} onClose={close} model={model} />

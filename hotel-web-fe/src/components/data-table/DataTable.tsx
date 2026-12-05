@@ -11,9 +11,8 @@ import {
   Box,
   Typography,
   Skeleton,
-  useMediaQuery,
-  useTheme,
 } from '@mui/material';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import {
   flexRender,
   useTable,
@@ -79,6 +78,11 @@ export interface DataTableProps<TData extends RowData> {
    * it the table scrolls horizontally as before.
    */
   renderMobileCard?: (row: TData) => React.ReactNode;
+  /**
+   * Omit outer `p: 2` on mobile card wrappers — use when `renderMobileCard`
+   * renders `<MobileCardRow />`, which already owns its horizontal/vertical padding.
+   */
+  mobileCardFlush?: boolean;
   globalFilter?: string;
   onRowClick?: (row: TData) => void;
   initialSorting?: SortingState;
@@ -96,6 +100,7 @@ export function DataTable<TData extends RowData>({
   loading = false,
   loadingRowCount = 6,
   renderMobileCard,
+  mobileCardFlush = false,
   globalFilter,
   onRowClick,
   initialSorting,
@@ -126,8 +131,8 @@ export function DataTable<TData extends RowData>({
   });
 
   const rows = table.getRowModel().rows;
-  const theme = useTheme();
-  const isMobileList = useMediaQuery(theme.breakpoints.down('sm')) && Boolean(renderMobileCard);
+  const isPhone = useIsPhone();
+  const isMobileList = isPhone && Boolean(renderMobileCard);
 
   const emptyState = (
     <Box sx={{ py: 4, textAlign: 'center' }}>
@@ -159,7 +164,7 @@ export function DataTable<TData extends RowData>({
                 key={row.id}
                 onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                 sx={{
-                  p: 2,
+                  p: mobileCardFlush ? 0 : 2,
                   borderBottom: '1px solid',
                   borderColor: 'divider',
                   cursor: onRowClick ? 'pointer' : undefined,
@@ -268,7 +273,7 @@ export function DataTable<TData extends RowData>({
             aria-label={t('pagination.previous')}
             onClick={() => table.previousPage()}
             disabled={!table.getCanPreviousPage()}
-            sx={{ minWidth: 40, minHeight: 40, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', px: 1, py: 0.5, cursor: 'pointer', border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', '&:disabled': { opacity: 0.4, cursor: 'default' } }}
+            sx={{ minWidth: 40, minHeight: 40, '@media (pointer: coarse)': { minWidth: 44, minHeight: 44 }, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', px: 1, py: 0.5, cursor: 'pointer', border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', '&:disabled': { opacity: 0.4, cursor: 'default' } }}
           >
             ‹
           </Box>
@@ -277,7 +282,7 @@ export function DataTable<TData extends RowData>({
             aria-label={t('pagination.next')}
             onClick={() => table.nextPage()}
             disabled={!table.getCanNextPage()}
-            sx={{ minWidth: 40, minHeight: 40, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', px: 1, py: 0.5, cursor: 'pointer', border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', '&:disabled': { opacity: 0.4, cursor: 'default' } }}
+            sx={{ minWidth: 40, minHeight: 40, '@media (pointer: coarse)': { minWidth: 44, minHeight: 44 }, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', px: 1, py: 0.5, cursor: 'pointer', border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', '&:disabled': { opacity: 0.4, cursor: 'default' } }}
           >
             ›
           </Box>

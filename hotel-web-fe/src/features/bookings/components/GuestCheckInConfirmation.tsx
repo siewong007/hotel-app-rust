@@ -16,8 +16,8 @@ export const GuestCheckInConfirmation: React.FC = () => {
   const navigate = useNavigate();
 
   return (
-    <Container maxWidth="sm" sx={{ mt: { xs: 3, sm: 8 } }}>
-      <Paper elevation={3} sx={{ p: 4, textAlign: 'center' }}>
+    <Container maxWidth="sm" sx={{ mt: { xs: 2, sm: 8 }, mb: 4 }}>
+      <Paper elevation={3} sx={{ p: { xs: 2.5, sm: 4 }, textAlign: 'center' }}>
         <Box sx={{ mb: 3 }}>
           <CheckCircleIcon
             sx={{ fontSize: 80, color: 'success.main' }}
@@ -58,7 +58,13 @@ export const GuestCheckInConfirmation: React.FC = () => {
           variant="contained"
           fullWidth
           size="large"
-          onClick={() => window.close()}
+          onClick={() => {
+            if (window.opener) {
+              window.close();
+            } else {
+              navigate('/guest-portal');
+            }
+          }}
         >
           {t('common:actions.close')}
         </Button>

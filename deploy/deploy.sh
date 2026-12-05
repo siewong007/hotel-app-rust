@@ -89,6 +89,7 @@ required_payload=(
   database/patches/_end.sql
   database/patches/0002_seasonal_theme.sql
   database/patches/0003_security_hardening.sql
+  database/patches/0004_seasonal_theme_enhancements.sql
   database/db-least-privilege.sql
 )
 for payload in "${required_payload[@]}"; do
@@ -381,6 +382,7 @@ install_release_files() {
   install -m 0644 "$RELEASE_DIR/database/patches/_end.sql" "$APP_DIR/database/patches/_end.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0002_seasonal_theme.sql" "$APP_DIR/database/patches/0002_seasonal_theme.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0003_security_hardening.sql" "$APP_DIR/database/patches/0003_security_hardening.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0004_seasonal_theme_enhancements.sql" "$APP_DIR/database/patches/0004_seasonal_theme_enhancements.sql"
   install -m 0644 "$RELEASE_DIR/database/db-least-privilege.sql" "$APP_DIR/database/db-least-privilege.sql"
   # The backend image runs as uid/gid 1000. Bind-mounted application state must
   # stay writable by that non-root user across container replacements.

@@ -11,7 +11,7 @@ cd hotel-app-be
 HOTEL_APP_UPDATE_OPENAPI=1 cargo test --all-features --test openapi_drift
 ```
 
-The OpenAPI document is a method+path index (475 operations across 399
+The OpenAPI document is a method+path index (477 operations across 400
 paths). This page documents the cross-cutting contract every endpoint shares;
 for per-endpoint request/response shapes read the handler and model files —
 `src/modules/<domain>/handlers.rs` and `src/modules/<domain>/models.rs` are
@@ -32,10 +32,10 @@ the source of truth.
 | Surface | Mechanism |
 |---|---|
 | Staff API (`/api/**`) | `Authorization: Bearer <access_token>` — short-lived JWT minted by `POST /api/auth/login` or `POST /api/auth/refresh` |
-| Refresh | HttpOnly cookie on the refresh endpoint; tokens are revocable DB rows |
-| Guest portal (`/api/guest-portal/**`) | Guest session cookie/bearer from `/api/guest-portal/auth/*`; booking access tokens (anonymous-booking credential, SHA-256 at rest) and 48-hour pre-check-in tokens |
+| Refresh | HttpOnly cookie on `/api/auth/refresh`; atomic rotation with `refresh_token_history` reuse-detection revocation; `Origin` checked on `/api/auth/{refresh,logout,session-hint}` |
+| Guest portal (`/api/guest-portal/**`) | Guest bearer session minted by `POST /api/guest-portal/session` (SHA-256 in DB; `Authorization: Bearer` / WS subprotocol); booking access tokens via `X-Booking-Access-Token` header (preferred; required on `claim-account`, SHA-256 at rest) and 48-hour pre-check-in tokens |
 | Webhooks (`/api/webhooks/paypal`) | **No bearer** — PayPal signature verification + IP rate limit |
-| Public endpoints | `/api/booking/{offers,room-types,quote,reservations,groups*}` (anonymous single/group booking, IP rate-limited, PDPA consent-gated), `/api/promotions`, `/api/promotions/{slug}`, auth/guest-portal public routes, `/health` |
+| Public endpoints | `/api/booking/{offers,room-types,quote,reservations,group-quote,group-reservations}` (anonymous single/group booking, IP rate-limited, PDPA consent-gated), `GET /api/settings/public`, `/api/communications/unsubscribe/{token}`, `/api/promotions`, `/api/promotions/{slug}`, auth/guest-portal public routes, `/health` |
 
 Authorization: after auth, route wrappers call
 `check_permission("<resource>:<action>")` — e.g. `bookings:read`,
@@ -53,26 +53,29 @@ until they establish a password through an independently verified recovery flow.
 
 ## Error format
 
-Errors serialize as `{"error": "<message>"}`; stable machine-readable `code`
-fields exist where the client must branch:
+Every `ApiError` serializes as `{"error": "<message>", "code": "<snake_case>"}`
+plus `"request_id"` inside a request scope (also echoed in the `x-request-id`
+response header; non-`ApiError` rejections normalize to `{"error", "request_id"}`):
 
 | Status | Variant | Notes |
 |---|---|---|
-| 400 | BadRequest | validation/body errors |
-| 401 | Unauthorized | missing/expired token → client does one refresh-and-retry |
-| 403 | Forbidden | permission denied, or `code: "two_factor_enrollment_required"` |
-| 404 | NotFound | |
-| 409 | Conflict | duplicates, idempotency-key conflicts, `code: "guest_name_taken"` |
-| 422 | ProfileIncomplete | carries `missing_fields` list |
-| 429 | TooManyRequests | some responses carry `Retry-After` (client honors it) |
-| 500 | Internal / Database | generic message; detail stays in server logs |
-| 503 | ServiceUnavailable | e.g. PayPal/Turnstile/SMTP unreachable — fails closed |
+| 400 | BadRequest / AutoCheckinBlocked | `bad_request`; `auto_checkin_blocked` (carries `block_code`) |
+| 401 | Unauthorized / TwoFactor* | `unauthorized` (client does one refresh-and-retry); `two_factor_required` (`mfa_token`, `available_methods`); `two_factor_invalid` (`attempts_remaining`); `two_factor_expired` |
+| 403 | Forbidden / TwoFactorEnrollmentRequired | `forbidden`; `two_factor_enrollment_required` |
+| 404 | NotFound | `not_found` |
+| 409 | Conflict / Group* / StaleWrite | `conflict`, `guest_name_taken`, `group_room_checked_in`, `group_busy`, `group_paid`, `group_one_payment`, `stale_write` (`conflicts`) |
+| 422 | ProfileIncomplete | `profile_incomplete`; carries `missing_profile_fields` list |
+| 429 | TooManyRequests | `rate_limited`; carries `Retry-After` where applicable (client honors it) |
+| 500 | Internal / Database | `server_error`; generic message; detail stays in server logs |
+| 503 | ServiceUnavailable | `service_unavailable`; e.g. PayPal/Turnstile/SMTP unreachable — fails closed |
 
 ## Rate limiting
 
 Fixed-window limits shared through the `rate_limit_buckets` PostgreSQL table
-per category (login `sensitive`, writes, portal tokens, webhooks, general) —
-multi-replica safe and fail-open on database error (ADR 005 is superseded).
+per category (`auth`, `register`, `sensitive`, `refresh`, `reauth_user`,
+`resend_verification_email`, `admin_read`/`admin_write`, `channel_preview`,
+`guest_portal_*`/`public_booking_*`, `webhook`, `grpc_ip`/`grpc_user`,
+`ws_connect_ip`) — multi-replica safe and fail-open on database error (ADR 005 is superseded).
 `Retry-After` is returned where applicable.
 
 ## Idempotency
@@ -98,8 +101,8 @@ version older than `ConsentDocument::current_version()` (`2026-11-18`) fail with
 
 ## Endpoint domains
 
-Grouped by path prefix. Counts are operations in `openapi.json`, 475 in total across
-399 paths, recounted 2026-11-18 by iterating `paths[*]` methods; each operation is
+Grouped by path prefix. Counts are operations in `openapi.json`, 477 in total across
+400 paths, recounted 2026-12-05 by iterating `paths[*]` methods; each operation is
 counted under the first matching row:
 
 | Prefix | Ops | Domain |
@@ -113,12 +116,12 @@ counted under the first matching row:
 | `/api/users*` | 17 | Staff user management |
 | `/api/ekyc*` | 16 | eKYC submissions + review queue |
 | `/api/rbac/*` | 15 | Role/permission management |
-| `/api/ledgers*`, `/api/payments*`, `/api/invoices*` | 31 | Money, invoices, settlement locks |
+| `/api/ledgers*`, `/api/payments*`, `/api/invoices*` | 32 | Money, invoices, settlement locks |
 | `/api/profile*` | 14 | Self-service profile/settings |
 | `/api/teams*` | 8 | Team management |
 | `/api/data-transfer/*` | 9 | `hotel-backup` JSON export + staged import pipeline — see below |
 | `/api/night-audit*`, `/api/audit-logs*`, `/api/analytics*`, `/api/insights*`, `/api/reports*` | 21 | Ops intelligence |
-| `/api/{housekeeping,maintenance,support,communications,settings,booking-channels,companies,search,rate-plans,market-codes,rate-codes,rate-management,complimentary,revenue,promotions,loyalty,guest-relations,system,updates,channel-*}*` | 76 | Assorted domains |
+| `/api/{booking-groups,housekeeping,maintenance,support,communications,settings,booking-channels,companies,search,rate-plans,market-codes,rate-codes,rate-management,complimentary,revenue,promotions,loyalty,guest-relations,system,updates,channel-*}*` | 77 | Assorted domains |
 | `/api/webhooks/paypal` | 1 | PayPal signature-verified events |
 | `/health`, `/ws/status` | 2 | Infrastructure probes (root level) |
 
@@ -132,26 +135,27 @@ where the file and request mode are known:
 
 - `GET /api/data-transfer/export/preview` — `data_transfer:view`
   (`export_sensitive` when the scope is sensitive); super-admin for the
-  protected `system` scope.
+  protected `system` scope; `admin_write` rate limit + 2-permit concurrency semaphore.
 - `GET /api/data-transfer/export` — `data_transfer:export` (`standard`) or
   `export_sensitive` + step-up (`full`, `backup`); `system` adds the
-  super-admin flag and a required `X-Backup-Passphrase` header.
+  super-admin flag and a required `X-Backup-Passphrase` header; `admin_write`
+  rate limit + 2-permit concurrency semaphore.
 - `POST /api/data-transfer/step-up` — re-authentication (password + TOTP)
-  minting the `X-Step-Up` token; auth + IP rate limit only.
+  minting the `X-Step-Up` token; auth + IP (`sensitive`) and user (`reauth_user`) rate limits.
 - `GET /api/data-transfer/history` — `data_transfer:view`.
-- `POST /api/data-transfer/import/uploads` — `data_transfer:import`; streams
-  the backup file (≤256 MB) to a staged upload; returns
-  `{uploadId, bytes, detectedFormat}`.
-- `POST /api/data-transfer/import/preview` — `data_transfer:import`;
-  `{uploadId}` → pre-flight diff.
-- `POST /api/data-transfer/import/execute` — `data_transfer:import` plus
-  conditional `import_sensitive` / `override` / `restore` (+ step-up on
-  restore) depending on the file and request;
-  `{uploadId, mode, onConflict?, tables?, confirm: true}` → `202 {jobId}`.
-- `GET /api/data-transfer/import/jobs/{jobId}` — `data_transfer:import`;
-  poll job status/result.
+- `POST /api/data-transfer/import/uploads` — `data_transfer:import`, IP rate-limited
+  (`sensitive`); streams the backup file (≤256 MB; capped at 3 staged uploads/user
+  and 1 GiB total) bound to uploader `user_id`; returns `{uploadId, bytes, detectedFormat}`.
+- `POST /api/data-transfer/import/preview` — `data_transfer:import` + uploader
+  ownership (or super-admin); `{uploadId, passphrase?}` → pre-flight diff.
+- `POST /api/data-transfer/import/execute` — `data_transfer:import` + uploader
+  ownership + `admin_write` rate limit plus conditional `import_sensitive` /
+  `override` / `restore` (+ step-up on restore) depending on the file and request;
+  `{uploadId, mode, onConflict?, tables?, passphrase?, confirm: true}` → `202 {jobId}`.
+- `GET /api/data-transfer/import/jobs/{jobId}` — `data_transfer:import` + job
+  ownership (or super-admin); poll job status/result.
 - `DELETE /api/data-transfer/import/uploads/{uploadId}` —
-  `data_transfer:import`; discard a staged file.
+  `data_transfer:import` + uploader ownership (or super-admin); discard a staged file.
 
 The file format, entity coverage, and semantics are documented in
 [`../guides/data-transfer.md`](../guides/data-transfer.md).
@@ -170,9 +174,13 @@ root-level paths — a strangler migration, not a second API surface
 | `hotel.housekeeping.v1.MaintenanceService` | `/hotel.housekeeping.v1.MaintenanceService/<Method>` |
 | `hotel.guests.v1.GuestService` | `/hotel.guests.v1.GuestService/<Method>` |
 
-gRPC health and reflection (v1 + v1alpha) are also mounted for tooling.
+gRPC health is always mounted; reflection (v1 + v1alpha) is mounted only in
+`development` by default (`GRPC_REFLECTION_ENABLED=true` opts in elsewhere).
+Services enforce a `2 MiB` max decode size, per-IP (`grpc_ip`, 600/min) +
+per-user (`grpc_user`, 300/min) rate limits, and mutating-RPC `request_id`
+idempotency (1h TTL, 512 entries/user, 10k global cap).
 Authorization mirrors the REST routes — the adapters in `src/grpc/` call the
-same permission checks and service layer, so a method and its REST twin have
+same permission checks, session check, and service layer, so a method and its REST twin have
 identical access rules. Protobuf contracts live in `proto/`; the browser
 clients in `hotel-web-fe/src/gen/` are generated from them and enabled per
 context (`rooms`, `housekeeping`, `maintenance`, `guests`) by
@@ -184,9 +192,10 @@ Contract rules, RPC map and rollout state: [`../architecture/overview.md#grpc-we
 
 WebSocket upgrades live under `/api`: `/api/updates/socket` (staff data-change
 hub, `modules/realtime` — token via `Sec-WebSocket-Protocol`, session checked
-before upgrade), `/api/admin/loyalty/socket` (staff loyalty),
+before upgrade, rejects guest-only accounts), `/api/admin/loyalty/socket` (staff loyalty),
 `/api/guest-portal/me/{loyalty,support}/socket` (guest), and
-`/api/guest-portal/me/availability` (availability push). Payloads are domain
+`/api/guest-portal/me/availability` (availability push). Handshakes validate
+`Origin` and enforce `ws_connect_ip` (120/min/IP) plus per-user rate/slot limits. Payloads are domain
 names only — clients refetch through permission-checked REST queries. Clients
 reconnect with capped exponential backoff and lagged-drop is logged
 server-side. There is no SSE endpoint (ADR 015). `/ws/status` is a plain JSON

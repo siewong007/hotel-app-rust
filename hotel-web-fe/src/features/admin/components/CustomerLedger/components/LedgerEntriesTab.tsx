@@ -182,6 +182,15 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
         onPageSizeChange(parseInt(event.target.value, 10));
       }}
       labelRowsPerPage={t('ledger.entries.perPage')}
+      sx={{
+        '& .MuiTablePagination-toolbar': {
+          flexWrap: { xs: 'wrap', sm: 'nowrap' },
+          justifyContent: { xs: 'flex-end', sm: 'normal' },
+          px: { xs: 1, sm: 2 },
+          gap: 0.5,
+        },
+        '& .MuiTablePagination-spacer': { display: { xs: 'none', sm: 'block' } },
+      }}
     />
   );
 
@@ -252,8 +261,8 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
               width: '100%',
               flexWrap: 'nowrap',
               overflowX: 'auto',
-              mx: -2.5,
-              px: 2.5,
+              mx: -1.5,
+              px: 1.5,
               scrollbarWidth: 'none',
               '&::-webkit-scrollbar': { display: 'none' },
               '& .MuiChip-root': { flexShrink: 0 },
@@ -344,7 +353,9 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
                 <MobileCardRow
                   title={entry.description}
                   subtitle={`${entry.folio_number || `#${entry.id}`}${entry.room_number ? ` · ${t('ledger.roomWithNumber', { number: entry.room_number })}` : ''} · ${formatDateForDisplay(entry.posting_date || entry.created_at)}`}
+                  wrapSubtitle
                   meta={`${entry.invoice_number || t('ledger.notInvoiced')} · ${isPositiveMoney(balance) ? t('ledger.metaDue', { amount: formatCurrency(balance) }) : t('ledger.metaPaid', { amount: formatCurrency(paid) })}`}
+                  wrapMeta
                   status={<LedgerStatusBadge status={uiStatus} />}
                   footer={entryCardFooter(entry, loadingInvoice)}
                 />

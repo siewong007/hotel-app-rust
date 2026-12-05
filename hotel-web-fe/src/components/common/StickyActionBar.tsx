@@ -49,6 +49,7 @@ export const StickyActionBar: React.FC<StickyActionBarProps> = ({
       sx={{
         display: 'flex',
         alignItems: 'center',
+        flexWrap: { xs: 'wrap', sm: 'nowrap' },
         gap: 1.25,
         px: 2,
         py: 1.25,
@@ -76,12 +77,16 @@ export const StickyActionBar: React.FC<StickyActionBarProps> = ({
           variant="body2"
           component="div"
           noWrap
-          sx={{ flex: 1, minWidth: 0, fontWeight: 600 }}
+          sx={{
+            flex: { xs: secondary ? '1 1 100%' : 1, sm: 1 },
+            minWidth: 0,
+            fontWeight: 600,
+          }}
         >
           {summary}
         </Typography>
       ) : (
-        <Box sx={{ flex: 1 }} />
+        <Box sx={{ flex: 1, display: { xs: secondary ? 'none' : 'block', sm: 'block' } }} />
       )}
       {secondary}
       {primary}

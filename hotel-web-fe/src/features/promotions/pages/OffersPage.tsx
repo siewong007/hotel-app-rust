@@ -11,7 +11,7 @@ export default function OffersPage() {
   return (
     <GuestPortalThemeProvider>
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-      <Container component="main" maxWidth="lg" sx={{ py: { xs: 4, md: 6 } }}>
+      <Container component="main" maxWidth="lg" sx={{ py: { xs: 3, md: 6 }, pb: { xs: 10, md: 6 } }}>
         <Stack spacing={1} sx={{ mb: 3 }}>
           <Typography variant="overline" sx={{ color: 'var(--hotel-primary-text)', fontWeight: 700, letterSpacing: '0.12em' }}>
             {t('dashboard.sections.offers')}

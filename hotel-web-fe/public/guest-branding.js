@@ -39,13 +39,33 @@
       hari_raya: true,
       chinese_new_year: true,
       deepavali: true,
+      new_year: true,
+      merdeka: true,
     };
+    const surface = document.documentElement.dataset.bootSurface;
     const cached = localStorage.getItem('hotelSettings');
     const parsed = cached ? JSON.parse(cached) : null;
     const rawSeason = parsed && typeof parsed.seasonal_theme === 'string'
       ? parsed.seasonal_theme.trim().toLowerCase()
       : 'normal';
-    document.documentElement.dataset.season = allowedSeasons[rawSeason] ? rawSeason : 'normal';
+    var resolvedSeason = allowedSeasons[rawSeason] ? rawSeason : 'normal';
+    var surfaces = parsed && parsed.seasonal_theme_surfaces && typeof parsed.seasonal_theme_surfaces === 'object'
+      ? parsed.seasonal_theme_surfaces
+      : null;
+    var surfaceKey = surface === 'guest' ? 'guest_portal' : 'staff_pms';
+    if (surfaces && surfaces[surfaceKey] === false) {
+      resolvedSeason = 'normal';
+    }
+    document.documentElement.dataset.season = resolvedSeason;
+
+    var rawIntensity =
+      localStorage.getItem('seasonalEffectsIntensity') ||
+      (parsed && typeof parsed.seasonal_effects_intensity === 'string'
+        ? parsed.seasonal_effects_intensity
+        : 'standard');
+    var cleanIntensity = String(rawIntensity).replace(/["\s]/g, '').toLowerCase();
+    document.documentElement.dataset.seasonIntensity =
+      cleanIntensity === 'subtle' || cleanIntensity === 'festive' ? cleanIntensity : 'standard';
 
     const hotelName = parsed ? parsed.hotel_name : null;
     if (typeof hotelName === 'string' && hotelName.trim()) {

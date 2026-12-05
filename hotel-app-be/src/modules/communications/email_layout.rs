@@ -4,7 +4,81 @@
 //! table-based with inline styles so the branded header still renders.
 
 use super::validation::html_escape;
+use crate::core::db::DbPool;
 use crate::core::i18n::Locale;
+use crate::core::settings_cache;
+use crate::modules::settings::service::{
+    DEFAULT_SEASONAL_THEME, SEASONAL_THEME_KEY, SEASONAL_THEME_SURFACES_KEY,
+    normalize_seasonal_theme, parse_seasonal_surfaces,
+};
+
+struct SeasonalEmailChrome {
+    header_bg: &'static str,
+    stripe_bg: &'static str,
+    cta_bg: &'static str,
+    greeting_key: &'static str,
+}
+
+fn seasonal_chrome(season: Option<&str>) -> Option<SeasonalEmailChrome> {
+    let clean = season?.trim().to_ascii_lowercase();
+    match clean.as_str() {
+        "christmas" => Some(SeasonalEmailChrome {
+            header_bg: "#102436",
+            stripe_bg: "#7CC4EA",
+            cta_bg: "#1A6D99",
+            greeting_key: "email.seasonal.christmas",
+        }),
+        "hari_raya" => Some(SeasonalEmailChrome {
+            header_bg: "#0F3124",
+            stripe_bg: "#D8B25E",
+            cta_bg: "#0C7456",
+            greeting_key: "email.seasonal.hari_raya",
+        }),
+        "chinese_new_year" => Some(SeasonalEmailChrome {
+            header_bg: "#4C1016",
+            stripe_bg: "#ECC25E",
+            cta_bg: "#B2242A",
+            greeting_key: "email.seasonal.chinese_new_year",
+        }),
+        "deepavali" => Some(SeasonalEmailChrome {
+            header_bg: "#2F1746",
+            stripe_bg: "#F2B449",
+            cta_bg: "#68389A",
+            greeting_key: "email.seasonal.deepavali",
+        }),
+        "new_year" => Some(SeasonalEmailChrome {
+            header_bg: "#151A25",
+            stripe_bg: "#DEC17B",
+            cta_bg: "#7C5D18",
+            greeting_key: "email.seasonal.new_year",
+        }),
+        "merdeka" => Some(SeasonalEmailChrome {
+            header_bg: "#102854",
+            stripe_bg: "#E7B93F",
+            cta_bg: "#B62034",
+            greeting_key: "email.seasonal.merdeka",
+        }),
+        _ => None,
+    }
+}
+
+/// Resolve the active seasonal theme for hospitality guest emails (`None` when
+/// `seasonal_theme` is `normal` or the `guest_emails` surface toggle is off).
+/// Security/auth emails must never call this and must always render neutrally.
+pub async fn resolve_active_email_season(pool: &DbPool) -> Option<String> {
+    let raw_season =
+        settings_cache::get_string(pool, SEASONAL_THEME_KEY, DEFAULT_SEASONAL_THEME).await;
+    let normalized = normalize_seasonal_theme(&raw_season)
+        .unwrap_or_else(|_| DEFAULT_SEASONAL_THEME.to_string());
+    if normalized == DEFAULT_SEASONAL_THEME {
+        return None;
+    }
+    let raw_surfaces = settings_cache::get_string(pool, SEASONAL_THEME_SURFACES_KEY, "{}").await;
+    if !parse_seasonal_surfaces(&raw_surfaces).guest_emails {
+        return None;
+    }
+    Some(normalized)
+}
 
 pub struct Cta<'a> {
     pub label: &'a str,
@@ -155,6 +229,30 @@ pub fn details_table(rows: &[(&str, &str)]) -> String {
 }
 
 pub fn render(email: GuestEmail<'_>) -> RenderedEmail {
+    render_with_season(email, None)
+}
+
+/// Render transactional email chrome with an optional festive accent header/CTA
+/// for hospitality emails. Leaves `identity_seal_html` untouched.
+pub fn render_with_season(email: GuestEmail<'_>, seasonal_theme: Option<&str>) -> RenderedEmail {
+    let chrome = seasonal_chrome(seasonal_theme);
+    let header_bg = chrome.as_ref().map(|c| c.header_bg).unwrap_or("#102a21");
+    let stripe_bg = chrome.as_ref().map(|c| c.stripe_bg).unwrap_or("#d9b572");
+    let cta_bg = chrome.as_ref().map(|c| c.cta_bg).unwrap_or("#0E8C6A");
+    let greeting_text = chrome
+        .as_ref()
+        .map(|c| email.locale.message(c.greeting_key))
+        .unwrap_or("");
+    let greeting_html = if greeting_text.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div style=\"margin-top:6px;font-family:Arial,Helvetica,sans-serif;font-size:12px;\
+             letter-spacing:0.04em;color:{stripe_bg};\">{greeting}</div>",
+            greeting = html_escape(greeting_text),
+        )
+    };
+
     let locale = email.locale;
     let hotel = hotel_display_name();
     let hotel_html = html_escape(&hotel);
@@ -167,7 +265,7 @@ pub fn render(email: GuestEmail<'_>) -> RenderedEmail {
         Some(Cta { label, url }) => format!(
             "<table role=\"presentation\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:28px 0 8px;\">\
                <tr>\
-                 <td bgcolor=\"#0E8C6A\" style=\"border-radius:8px;\">\
+                 <td bgcolor=\"{cta_bg}\" style=\"border-radius:8px;\">\
                    <a href=\"{url}\" style=\"display:inline-block;padding:12px 22px;color:#ffffff;\
                       text-decoration:none;font-weight:700;font-size:14px;\
                       font-family:Arial,Helvetica,sans-serif;\">{label}</a>\
@@ -193,12 +291,13 @@ pub fn render(email: GuestEmail<'_>) -> RenderedEmail {
                style=\"max-width:600px;width:100%;background:#ffffff;border-radius:12px;\
                        overflow:hidden;border:1px solid #e6eee9;\">\
           <tr>\
-            <td style=\"background:#102a21;padding:22px 28px;\">\
+            <td style=\"background:{header_bg};padding:22px 28px;\">\
               <div style=\"font-family:Georgia,'Times New Roman',serif;font-size:22px;\
                           letter-spacing:0.08em;color:#fffdf7;\">{hotel_html}</div>\
+              {greeting_html}\
             </td>\
           </tr>\
-          <tr><td style=\"height:4px;background:#d9b572;font-size:0;line-height:0;\">&nbsp;</td></tr>\
+          <tr><td style=\"height:4px;background:{stripe_bg};font-size:0;line-height:0;\">&nbsp;</td></tr>\
           <tr>\
             <td style=\"padding:28px;font-family:Arial,Helvetica,sans-serif;color:#102a21;\
                         font-size:15px;line-height:1.55;\">\
@@ -224,7 +323,14 @@ pub fn render(email: GuestEmail<'_>) -> RenderedEmail {
         cta = cta_html,
     );
 
-    let mut text = format!("{hotel}\n{heading}\n\n{}\n", email.inner_text.trim());
+    let mut text = if greeting_text.is_empty() {
+        format!("{hotel}\n{heading}\n\n{}\n", email.inner_text.trim())
+    } else {
+        format!(
+            "{hotel} — {greeting_text}\n{heading}\n\n{}\n",
+            email.inner_text.trim()
+        )
+    };
     if let Some(Cta { label, url }) = email.cta {
         text.push_str(&format!("\n{label}: {url}\n"));
     }
@@ -367,5 +473,38 @@ mod tests {
             "https://saliminn.my/guest-checkin"
         );
         assert_eq!(absolute_url("portal"), "https://saliminn.my/portal");
+    }
+
+    #[test]
+    fn seasonal_chrome_accents_all_festive_seasons_and_preserves_normal() {
+        let normal = render(sample());
+        let explicit_normal = render_with_season(sample(), Some("normal"));
+        assert_eq!(normal.html, explicit_normal.html);
+        assert_eq!(normal.text, explicit_normal.text);
+
+        for season in [
+            "christmas",
+            "hari_raya",
+            "chinese_new_year",
+            "deepavali",
+            "new_year",
+            "merdeka",
+        ] {
+            let rendered = render_with_season(sample(), Some(season));
+            let greeting_key = format!("email.seasonal.{season}");
+            let expected_greeting = Locale::default_locale().message(&greeting_key);
+            assert!(
+                rendered.html.contains(&html_escape(expected_greeting)),
+                "html missing seasonal greeting for {season}"
+            );
+            assert!(
+                rendered.text.contains(expected_greeting),
+                "text missing seasonal greeting for {season}"
+            );
+            assert!(
+                !rendered.html.contains("background:#102a21;padding:22px"),
+                "{season} should override default header palette"
+            );
+        }
     }
 }

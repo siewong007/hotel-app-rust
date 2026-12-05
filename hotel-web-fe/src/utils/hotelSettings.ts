@@ -2,8 +2,17 @@
 
 import { DEFAULT_LOCALE, matchLocale, type LocaleCode } from '../i18n/locales';
 import {
+  DEFAULT_SEASONAL_INTENSITY,
+  DEFAULT_SEASONAL_PROMO_BANNER,
+  DEFAULT_SEASONAL_SURFACES,
   DEFAULT_SEASONAL_THEME,
+  normalizeSeasonalIntensity,
+  normalizeSeasonalPromoBanner,
+  normalizeSeasonalSurfaces,
   normalizeSeasonalTheme,
+  type SeasonalIntensity,
+  type SeasonalPromoBannerConfig,
+  type SeasonalSurfaceConfig,
   type SeasonalTheme,
 } from '../theme/seasons';
 import { toMoneyNumber } from './money';
@@ -45,6 +54,9 @@ export interface HotelSettings {
   timezone: string;
   default_locale: LocaleCode; // Fallback language for guests without a language preference
   seasonal_theme: SeasonalTheme; // Hotel-wide seasonal theme across web interfaces
+  seasonal_theme_surfaces: SeasonalSurfaceConfig;
+  seasonal_effects_intensity: SeasonalIntensity;
+  seasonal_promo_banner: SeasonalPromoBannerConfig;
   deposit_amount: number; // Default deposit amount for check-in
   service_tax_rate: number; // Percentage (e.g., 8 for 8%)
   tourism_tax_rate: number; // Per night tourism tax
@@ -93,6 +105,9 @@ const DEFAULT_SETTINGS: HotelSettings = {
   timezone: 'Asia/Kuala_Lumpur',
   default_locale: DEFAULT_LOCALE,
   seasonal_theme: DEFAULT_SEASONAL_THEME,
+  seasonal_theme_surfaces: { ...DEFAULT_SEASONAL_SURFACES },
+  seasonal_effects_intensity: DEFAULT_SEASONAL_INTENSITY,
+  seasonal_promo_banner: { ...DEFAULT_SEASONAL_PROMO_BANNER },
   deposit_amount: 50,
   service_tax_rate: 8, // 8% service tax
   tourism_tax_rate: 10, // RM 10 per night for tourists (Malaysia standard)
@@ -272,6 +287,9 @@ export const getHotelSettings = (): HotelSettings => {
         new_reservation_visible_time: normalizeClockTime(merged.new_reservation_visible_time),
         default_locale: matchLocale(merged.default_locale) ?? DEFAULT_SETTINGS.default_locale,
         seasonal_theme: normalizeSeasonalTheme(merged.seasonal_theme),
+        seasonal_theme_surfaces: normalizeSeasonalSurfaces(merged.seasonal_theme_surfaces),
+        seasonal_effects_intensity: normalizeSeasonalIntensity(merged.seasonal_effects_intensity),
+        seasonal_promo_banner: normalizeSeasonalPromoBanner(merged.seasonal_promo_banner),
         support_enabled: normalizeBoolean(merged.support_enabled, DEFAULT_SETTINGS.support_enabled),
         support_categories: normalizeStringList(
           merged.support_categories,
@@ -324,6 +342,8 @@ export const getHotelSettings = (): HotelSettings => {
   }
   return {
     ...DEFAULT_SETTINGS,
+    seasonal_theme_surfaces: { ...DEFAULT_SEASONAL_SURFACES },
+    seasonal_promo_banner: { ...DEFAULT_SEASONAL_PROMO_BANNER },
     support_categories: [...DEFAULT_SETTINGS.support_categories],
     rate_codes: [...DEFAULT_SETTINGS.rate_codes],
     market_codes: [...DEFAULT_SETTINGS.market_codes],

@@ -86,7 +86,7 @@ const FirstLoginPasskeyPrompt: React.FC<FirstLoginPasskeyPromptProps> = ({ open,
           </Alert>
         )}
       </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
+      <DialogActions sx={{ px: 3, pb: { xs: 'calc(12px + var(--sab, 0px))', sm: 2 } }}>
         <Button onClick={onClose} disabled={loading}>
           {t('passkeys.firstLoginSkip')}
         </Button>

@@ -114,7 +114,7 @@ export default function RoomStatusUpdateDialog({
               disabled={saving}
             >
               {targets.map((target) => (
-                <MenuItem key={target} value={target}>
+                <MenuItem key={target} value={target} sx={{ whiteSpace: 'normal', py: 1 }}>
                   {statusLabel(t, 'room', target)} — {t(TARGET_HINT_KEYS[target] ?? 'statusDialog.hintMaintenance')}
                 </MenuItem>
               ))}
@@ -132,7 +132,7 @@ export default function RoomStatusUpdateDialog({
           />
         </Stack>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 } }}>
         <Button onClick={onClose} disabled={saving}>
           {t('common:actions.cancel')}
         </Button>

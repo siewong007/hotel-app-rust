@@ -78,15 +78,18 @@ const FIREWORK_VERT = /* glsl */ `
   uniform float uTime;
   uniform float uScale;
   uniform vec3 uBurstCenters[4];
+  uniform vec4 uBurstTimeOffsets;
   varying float vAlpha;
   varying float vColorSlot;
   varying float vTailFade;
   void main() {
     float cycleLen = 6.6;
     float idx = aMeta.x;
-    float localT = mod(uTime + idx * 1.65, cycleLen);
+    int slot = int(clamp(idx, 0.0, 3.0));
+    float offset = slot == 0 ? uBurstTimeOffsets.x : slot == 1 ? uBurstTimeOffsets.y : slot == 2 ? uBurstTimeOffsets.z : uBurstTimeOffsets.w;
+    float localT = mod(uTime + idx * 1.65 + offset, cycleLen);
     float burstStart = 1.05;
-    vec3 center = uBurstCenters[int(clamp(idx, 0.0, 3.0))];
+    vec3 center = uBurstCenters[slot];
 
     float tailStep = floor(aMeta.w * 3.99); // 0 = bright head, 1..3 = willow trail samples
     float tailLag = tailStep * 0.052;
@@ -285,6 +288,36 @@ const DECOR_PRESETS: Record<Exclude<Season, 'normal'>, DecorPreset> = {
     fwC: 0xff7096,
     fwIntensity: 0.94,
   },
+  new_year: {
+    seasonIdx: 4,
+    cableColor: 0xd9b572,
+    lightA: 0xfff4cf,
+    lightB: 0xe2be68,
+    lightC: 0x9bb2e0,
+    ambA: 0xe2be68,
+    ambB: 0x9bb2e0,
+    ambMode: 0,
+    ambIntensity: 0.52,
+    fwA: 0xfff4cf,
+    fwB: 0xe2be68,
+    fwC: 0x9bb2e0,
+    fwIntensity: 1.0,
+  },
+  merdeka: {
+    seasonIdx: 5,
+    cableColor: 0x2455b8,
+    lightA: 0xf0c24b,
+    lightB: 0x80aeff,
+    lightC: 0xef5a68,
+    ambA: 0xf0c24b,
+    ambB: 0x80aeff,
+    ambMode: 1,
+    ambIntensity: 0.82,
+    fwA: 0xf0c24b,
+    fwB: 0x80aeff,
+    fwC: 0xef5a68,
+    fwIntensity: 0.94,
+  },
 };
 
 function pushCatenaryPoint(out: number[], x: number, y: number, z: number) {
@@ -305,6 +338,9 @@ export class SeasonalWorldDecor {
   private skyAmbience: THREE.Points;
   private active = false;
   private densityScale: number;
+  private nextBurstSlot = 0;
+  private baseFwIntensity = 0.85;
+  private baseAmbIntensity = 0.42;
 
   constructor(densityScale = 1) {
     this.densityScale = densityScale;
@@ -471,6 +507,7 @@ export class SeasonalWorldDecor {
         uTime: { value: 0 },
         uScale: { value: 1 },
         uBurstCenters: { value: burstCenters },
+        uBurstTimeOffsets: { value: new THREE.Vector4(0, 0, 0, 0) },
         uFwA: { value: new THREE.Color(0xd4f1ff) },
         uFwB: { value: new THREE.Color(0xf7d88a) },
         uFwC: { value: new THREE.Color(0xffffff) },
@@ -547,36 +584,75 @@ export class SeasonalWorldDecor {
     fu.uFwB.value.setHex(preset.fwB);
     fu.uFwC.value.setHex(preset.fwC);
     fu.uFwIntensity.value = preset.fwIntensity;
+    this.baseFwIntensity = preset.fwIntensity;
 
     const au = this.skyAmbienceMat.uniforms;
     au.uMode.value = preset.ambMode;
     au.uAmbA.value.setHex(preset.ambA);
     au.uAmbB.value.setHex(preset.ambB);
     au.uAmbIntensity.value = preset.ambIntensity;
+    this.baseAmbIntensity = preset.ambIntensity;
+  }
+
+  /**
+   * Unprojects a canvas click `(ndcX, ndcY)` into the outdoor sky above Salim Inn
+   * and triggers a celebratory willow firework burst at that 3D sky point.
+   */
+  triggerBurstAt(ndcX: number, ndcY: number, camera: THREE.Camera): boolean {
+    if (!this.enabled || this.densityScale <= 0 || !this.active) return false;
+    const target = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(camera);
+    const dir = target.sub(camera.position).normalize();
+    if (dir.y < -0.08) return false;
+    const burstPos = camera.position.clone().addScaledVector(dir, 58);
+    if (burstPos.y < 18) burstPos.y = 22;
+
+    const slot = this.nextBurstSlot % 4;
+    this.nextBurstSlot = (this.nextBurstSlot + 1) % 4;
+    const centers = this.fireworksMat.uniforms.uBurstCenters.value as THREE.Vector3[];
+    centers[slot].copy(burstPos);
+
+    const offsets = this.fireworksMat.uniforms.uBurstTimeOffsets.value as THREE.Vector4;
+    const uTime = this.fireworksMat.uniforms.uTime.value as number;
+    const cycleLen = 6.6;
+    const desiredLocalT = 1.06;
+    const nextOffset = (((desiredLocalT - (uTime + slot * 1.65)) % cycleLen) + cycleLen) % cycleLen;
+    if (slot === 0) offsets.x = nextOffset;
+    else if (slot === 1) offsets.y = nextOffset;
+    else if (slot === 2) offsets.z = nextOffset;
+    else offsets.w = nextOffset;
+    return true;
   }
 
   isAnimating(): boolean {
     return this.group.visible;
   }
 
-  update(dt: number, outdoorAmount: number, dusk: number): void {
-    const show = this.enabled && this.densityScale > 0 && this.active && outdoorAmount > 0.02;
+  update(dt: number, outdoorAmount: number, dusk: number, intensityScale = 1): void {
+    const show =
+      this.enabled &&
+      this.densityScale > 0 &&
+      this.active &&
+      outdoorAmount > 0.02 &&
+      intensityScale > 0.01;
     this.group.visible = show;
     if (!show) return;
 
+    const clampedScale = Math.max(0.25, Math.min(1.4, intensityScale));
     const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
     const lu = this.facadeLightsMat.uniforms;
     lu.uTime.value = (lu.uTime.value + dt) % 3600;
     lu.uScale.value = dpr;
-    lu.uIntensity.value = (0.48 + 0.52 * dusk) * outdoorAmount;
-    this.cablesMat.opacity = 0.65 * outdoorAmount;
+    lu.uIntensity.value = (0.42 + 0.58 * dusk) * outdoorAmount * clampedScale;
+    this.cablesMat.opacity = (0.55 + 0.25 * dusk) * outdoorAmount;
 
     const fu = this.fireworksMat.uniforms;
     fu.uTime.value = (fu.uTime.value + dt) % 3600;
     fu.uScale.value = dpr;
+    fu.uFwIntensity.value = this.baseFwIntensity * clampedScale;
 
     const au = this.skyAmbienceMat.uniforms;
     au.uTime.value = (au.uTime.value + dt) % 3600;
     au.uScale.value = dpr;
+    au.uAmbIntensity.value = this.baseAmbIntensity * (0.55 + 0.45 * dusk) * clampedScale;
   }
 }

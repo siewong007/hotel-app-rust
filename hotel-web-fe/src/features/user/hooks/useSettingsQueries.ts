@@ -2,7 +2,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminService, type PublicSetting, type SystemSetting } from '../../../api/admin.service';
 import { queryKeys } from '../../../api/queryKeys';
 import { applyDefaultLocale, matchLocale } from '../../../i18n';
-import { normalizeSeasonalTheme } from '../../../theme/seasons';
+import {
+  normalizeSeasonalIntensity,
+  normalizeSeasonalPromoBanner,
+  normalizeSeasonalSurfaces,
+  normalizeSeasonalTheme,
+} from '../../../theme/seasons';
 import {
   REPORT_DISPLAY_FONT_SIZE_MAX,
   REPORT_DISPLAY_FONT_SIZE_MIN,
@@ -31,6 +36,9 @@ const DB_SETTING_KEYS = [
   'timezone',
   'default_locale',
   'seasonal_theme',
+  'seasonal_theme_surfaces',
+  'seasonal_effects_intensity',
+  'seasonal_promo_banner',
   'deposit_amount',
   'service_tax_rate',
   'tourism_tax_rate',
@@ -145,6 +153,15 @@ const mergeSystemSettings = (
     seasonal_theme: normalizeSeasonalTheme(
       values.get('seasonal_theme') ?? localSettings.seasonal_theme
     ),
+    seasonal_theme_surfaces: normalizeSeasonalSurfaces(
+      values.get('seasonal_theme_surfaces') ?? localSettings.seasonal_theme_surfaces
+    ),
+    seasonal_effects_intensity: normalizeSeasonalIntensity(
+      values.get('seasonal_effects_intensity') ?? localSettings.seasonal_effects_intensity
+    ),
+    seasonal_promo_banner: normalizeSeasonalPromoBanner(
+      values.get('seasonal_promo_banner') ?? localSettings.seasonal_promo_banner
+    ),
     deposit_amount: parseNumberSetting(values.get('deposit_amount'), localSettings.deposit_amount),
     service_tax_rate: parseNumberSetting(values.get('service_tax_rate'), localSettings.service_tax_rate),
     tourism_tax_rate: parseNumberSetting(values.get('tourism_tax_rate'), localSettings.tourism_tax_rate),
@@ -245,7 +262,7 @@ const mergeSystemSettings = (
 
 const serializeDbSetting = (key: DbSettingKey, settings: HotelSettings) => {
   const value = settings[key];
-  if (Array.isArray(value)) {
+  if (typeof value === 'object' && value !== null) {
     return JSON.stringify(value);
   }
   return String(value);

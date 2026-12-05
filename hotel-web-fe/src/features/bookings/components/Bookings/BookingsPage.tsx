@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
   Box,
-  Typography,
   Card,
   Button,
   Alert,
@@ -34,10 +33,13 @@ import BookingSummarySection from './BookingSummarySection';
 import BookingFiltersBar from './BookingFiltersBar';
 import BookingListPanel from './BookingListPanel';
 import { useTranslation } from '../../../../i18n';
+import { useIsPhone } from '../../../../hooks/useIsPhone';
+import PageHeader from '../../../../components/common/PageHeader';
 import BookingDetailDrawer from './BookingDetailDrawer';
 
 const BookingsPage: React.FC = () => {
   const { t } = useTranslation('bookings');
+  const isPhone = useIsPhone();
   const [pageSearchParams, setPageSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
@@ -241,37 +243,47 @@ const BookingsPage: React.FC = () => {
     searchQuery || roomNumberFilter || paymentMethodFilter || onlineChannelFilter || statusFilter !== 'all' || dateFilter !== 'all'
   );
 
+  const newBookingBtn = (
+    <Button
+      variant="contained"
+      startIcon={<AddIcon />}
+      onClick={() => setCreateDialogOpen(true)}
+      disabled={rooms.length === 0}
+      sx={{ minHeight: 44, px: { xs: 2, sm: 2.5 }, bgcolor: 'primary.main', '&:hover': { bgcolor: 'primary.dark' } }}
+    >
+      {t('page.newBooking')}
+    </Button>
+  );
+
   return (
     <Box sx={{ pb: 4 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: { xs: 'flex-start', md: 'center' }, gap: 2, mb: 3, flexDirection: { xs: 'column', md: 'row' } }}>
-        <Box>
-          <Typography variant="overline" sx={{ color: 'text.secondary', fontWeight: 900, letterSpacing: 2 }}>
-            {t('page.kicker', { date: formatOperationalDate() })}
-          </Typography>
-          <Typography variant="h4" sx={{ fontWeight: 900, color: 'text.primary', lineHeight: 1.05 }}>
-            {t('title')}
-          </Typography>
-        </Box>
-        <Stack direction="row" spacing={1}>
-          <Button
-            variant="outlined"
-            startIcon={<RefreshIcon />}
-            onClick={reloadBookingData}
-            sx={{ minHeight: 44 }}
-          >
-            {t('common:actions.refresh')}
-          </Button>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => setCreateDialogOpen(true)}
-            disabled={rooms.length === 0}
-            sx={{ minHeight: 44, px: 2.5, bgcolor: 'primary.main', '&:hover': { bgcolor: 'primary.dark' } }}
-          >
-            {t('page.newBooking')}
-          </Button>
-        </Stack>
-      </Box>
+      <PageHeader
+        kicker={t('page.kicker', { date: formatOperationalDate() })}
+        title={t('title')}
+        mobilePrimaryAction={newBookingBtn}
+        overflowActions={[
+          {
+            id: 'refresh',
+            label: t('common:actions.refresh'),
+            icon: <RefreshIcon fontSize="small" />,
+            onClick: reloadBookingData,
+          },
+        ]}
+        actions={
+          <Stack direction="row" spacing={1}>
+            <Button
+              variant="outlined"
+              startIcon={<RefreshIcon />}
+              onClick={reloadBookingData}
+              sx={{ minHeight: 44 }}
+            >
+              {t('common:actions.refresh')}
+            </Button>
+            {newBookingBtn}
+          </Stack>
+        }
+        sx={{ mb: { xs: 2, sm: 3 } }}
+      />
       {error && (
         <Alert
           severity="error"
@@ -305,6 +317,7 @@ const BookingsPage: React.FC = () => {
         activeView={bookingView}
         onSelectView={selectBookingView}
         onTakePayment={handleTakePaymentAction}
+        hidePhoneChips={isPhone}
       />
       <Grid container spacing={2.5} sx={{
         alignItems: "stretch"

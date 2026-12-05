@@ -357,6 +357,13 @@ async fn main() {
             core::leader::LOCK_COMMS_SCHED,
             |p| async move { modules::communications::scheduler::run(p).await },
         ),
+        // Evaluate scheduled festive theme windows every 60 seconds and hot-swap
+        // when a holiday window opens or closes.
+        core::leader::LeaderTask::new(
+            "seasonal_theme",
+            core::leader::LOCK_SEASONAL_THEME,
+            |p| async move { modules::settings::seasonal_scheduler::run(p).await },
+        ),
         // Housekeeping loop:
         // * prune stale rate-limit buckets every 10 minutes
         // * hourly session retention + expired auth challenges + 30d idempotency key + staged upload cleanup

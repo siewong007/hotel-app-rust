@@ -1,6 +1,9 @@
 import {
+  Box,
   Chip,
   IconButton,
+  Paper,
+  Stack,
   Switch,
   Table,
   TableBody,
@@ -12,7 +15,9 @@ import {
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 
+import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import { TableScroll } from '../../../components/data-table/TableScroll';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useTranslation } from '../../../i18n/useTranslation';
 import { formatStatusLabel } from '../../../utils/formatters';
 import { toNumber } from '../../../utils/currency';
@@ -36,6 +41,76 @@ export const CommissionRulesTable = ({
   onDelete,
 }: Props) => {
   const { t, tOr } = useTranslation('channels');
+  const isPhone = useIsPhone();
+
+  if (isPhone) {
+    return (
+      <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+        {rules.map((rule) => {
+          const amount =
+            rule.commission_type === 'percentage'
+              ? `${toNumber(rule.value)}%`
+              : String(toNumber(rule.value));
+          return (
+            <Box
+              key={rule.id}
+              sx={{ borderBottom: '1px solid', borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}
+            >
+              <MobileCardRow
+                title={`${tOr(`commissionTypes.${rule.commission_type}`, formatStatusLabel(rule.commission_type))} · ${amount}`}
+                subtitle={tOr(`commissionScopes.${rule.scope}`, formatStatusLabel(rule.scope))}
+                meta={`${rule.effective_from} → ${rule.effective_to ?? t('rules.openEnded')} · ${t('commission.columns.priority')}: ${rule.priority}`}
+                wrapMeta
+                onClick={canWrite ? () => onEdit(rule) : undefined}
+                status={
+                  <Chip
+                    size="small"
+                    label={rule.is_active ? t('status.active') : t('status.inactive')}
+                    color={rule.is_active ? 'success' : 'default'}
+                    variant={rule.is_active ? 'filled' : 'outlined'}
+                  />
+                }
+                footer={
+                  canWrite || canManage ? (
+                    <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', width: '100%' }}>
+                      {canWrite && (
+                        <>
+                          <Switch
+                            size="small"
+                            checked={rule.is_active}
+                            onChange={(event) => onToggleActive(rule, event.target.checked)}
+                            slotProps={{ input: { 'aria-label': rule.is_active ? t('rules.disable') : t('rules.enable') } }}
+                          />
+                          <IconButton
+                            size="small"
+                            aria-label={t('list.edit')}
+                            onClick={() => onEdit(rule)}
+                            sx={{ minWidth: 44, minHeight: 44 }}
+                          >
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        </>
+                      )}
+                      {canManage && (
+                        <IconButton
+                          size="small"
+                          aria-label={t('common:actions.delete')}
+                          onClick={() => onDelete(rule)}
+                          sx={{ minWidth: 44, minHeight: 44 }}
+                        >
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      )}
+                    </Stack>
+                  ) : undefined
+                }
+              />
+            </Box>
+          );
+        })}
+      </Paper>
+    );
+  }
 
   return (
     <TableScroll stickyFirstColumn>

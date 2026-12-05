@@ -21,14 +21,63 @@ export const SEASONAL_THEMES = [
   'hari_raya',
   'chinese_new_year',
   'deepavali',
+  'new_year',
+  'merdeka',
 ] as const;
 
 export type SeasonalTheme = (typeof SEASONAL_THEMES)[number];
 
-export type SeasonalEffectKind = 'none' | 'snow' | 'raya' | 'cny' | 'deepavali';
+export type SeasonalEffectKind =
+  | 'none'
+  | 'snow'
+  | 'raya'
+  | 'cny'
+  | 'deepavali'
+  | 'new_year'
+  | 'merdeka';
 
 export const DEFAULT_SEASONAL_THEME: SeasonalTheme = 'normal';
 export const SEASONAL_EFFECTS_STORAGE_KEY = 'seasonalEffectsEnabled';
+export const SEASONAL_INTENSITY_STORAGE_KEY = 'seasonalEffectsIntensity';
+export const SEASONAL_PREVIEW_STORAGE_KEY = 'seasonalThemePreview';
+
+export const SEASONAL_SURFACES = [
+  'guest_landing',
+  'guest_portal',
+  'staff_pms',
+  'android_staff',
+  'guest_emails',
+] as const;
+
+export type SeasonalSurface = (typeof SEASONAL_SURFACES)[number];
+
+export type SeasonalSurfaceConfig = Record<SeasonalSurface, boolean>;
+
+export const DEFAULT_SEASONAL_SURFACES: SeasonalSurfaceConfig = {
+  guest_landing: true,
+  guest_portal: true,
+  staff_pms: true,
+  android_staff: true,
+  guest_emails: true,
+};
+
+export const SEASONAL_INTENSITIES = ['subtle', 'standard', 'festive'] as const;
+export type SeasonalIntensity = (typeof SEASONAL_INTENSITIES)[number];
+export const DEFAULT_SEASONAL_INTENSITY: SeasonalIntensity = 'standard';
+
+export interface SeasonalPromoBannerConfig {
+  enabled: boolean;
+  custom_message: string;
+  promo_code: string;
+  cta_label: string;
+}
+
+export const DEFAULT_SEASONAL_PROMO_BANNER: SeasonalPromoBannerConfig = {
+  enabled: false,
+  custom_message: '',
+  promo_code: '',
+  cta_label: '',
+};
 
 export interface GuestBrandAccent {
   bg: string;
@@ -784,6 +833,350 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
       },
     },
   },
+  new_year: {
+    id: 'new_year',
+    effect: 'new_year',
+    swatch: { primary: '#E2BE68', secondary: '#9BB2E0', surface: '#13161E' },
+    labelKey: 'settings.seasons.new_year.label',
+    shortLabelKey: 'settings.seasons.new_year.short',
+    descriptionKey: 'settings.seasons.new_year.description',
+    staff: {
+      dark: {
+        surfaces: {
+          app: '#0B0D13',
+          base: '#13161E',
+          raised: '#171B25',
+          overlay: '#1B202C',
+          sunken: '#080A0E',
+          hover: '#222838',
+          active: '#2A3245',
+          selected: 'rgba(226, 190, 104, 0.14)',
+        },
+        text: {
+          primary: '#F3EFE6',
+          secondary: '#C2BCB0',
+          muted: '#8E95A4',
+          disabled: '#5D6370',
+        },
+        border: {
+          subtle: '#232836',
+          base: '#31384B',
+          strong: '#48526B',
+        },
+        primary: {
+          main: '#E2BE68',
+          hover: '#ECCD80',
+          active: '#CFA84D',
+          subtle: 'rgba(226, 190, 104, 0.14)',
+          subtleBorder: 'rgba(226, 190, 104, 0.38)',
+          contrastText: '#1A1408',
+          onSurface: '#E8C97E',
+        },
+        secondary: {
+          main: '#9BB2E0',
+          contrastText: '#0E1522',
+        },
+        chartSeries: ['#E2BE68', '#9BB2E0', '#63C29B', '#DF9D67', '#BC9FE0'],
+        tooltipBg: '#161B26',
+        focusRing: 'rgba(226, 190, 104, 0.55)',
+      },
+      light: {
+        surfaces: {
+          app: '#F5F3EE',
+          base: '#FCFBF8',
+          raised: '#FFFFFF',
+          overlay: '#FFFFFF',
+          sunken: '#EAE6DD',
+          hover: '#EEEBE3',
+          active: '#E4DFD4',
+          selected: 'rgba(127, 91, 18, 0.10)',
+        },
+        text: {
+          primary: '#191815',
+          secondary: '#4E4B44',
+          muted: '#5E5B53',
+          disabled: '#9F9B92',
+        },
+        border: {
+          subtle: '#E5E0D5',
+          base: '#D2CBB9',
+          strong: '#B0A68E',
+        },
+        primary: {
+          main: '#7F5B12',
+          hover: '#6C4C0E',
+          active: '#593E0A',
+          subtle: 'rgba(127, 91, 18, 0.10)',
+          subtleBorder: 'rgba(127, 91, 18, 0.32)',
+          contrastText: '#FFFFFF',
+          onSurface: '#6E4E0E',
+        },
+        secondary: {
+          main: '#2F4C7A',
+          contrastText: '#FFFFFF',
+        },
+        tooltipBg: '#191815',
+        focusRing: 'rgba(127, 91, 18, 0.45)',
+      },
+    },
+    guest: {
+      dark: {
+        surfaces: {
+          app: '#0B0D13',
+          base: '#13161E',
+          raised: '#171B25',
+          overlay: '#1B202C',
+          sunken: '#080A0E',
+          hover: '#222838',
+          active: '#2A3245',
+          selected: 'rgba(226, 190, 104, 0.14)',
+        },
+        text: {
+          primary: '#F3EFE6',
+          secondary: '#C2BCB0',
+          muted: '#8E95A4',
+          disabled: '#5D6370',
+        },
+        border: {
+          subtle: '#232836',
+          base: '#31384B',
+          strong: '#48526B',
+        },
+        primary: {
+          main: '#E2BE68',
+          hover: '#ECCD80',
+          active: '#CFA84D',
+          subtle: 'rgba(226, 190, 104, 0.14)',
+          subtleBorder: 'rgba(226, 190, 104, 0.38)',
+          contrastText: '#1A1408',
+          onSurface: '#E8C97E',
+        },
+        secondary: {
+          main: '#9BB2E0',
+          contrastText: '#0E1522',
+        },
+        focusRing: 'rgba(226, 190, 104, 0.55)',
+      },
+      light: {
+        surfaces: {
+          app: '#F5F3EE',
+          base: '#FCFBF8',
+          raised: '#FFFFFF',
+          overlay: '#FFFFFF',
+          sunken: '#EAE6DD',
+          hover: '#EEEBE3',
+          active: '#E4DFD4',
+          selected: 'rgba(127, 91, 18, 0.10)',
+        },
+        text: {
+          primary: '#191815',
+          secondary: '#4E4B44',
+          muted: '#5E5B53',
+          disabled: '#9F9B92',
+        },
+        border: {
+          subtle: '#E5E0D5',
+          base: '#D2CBB9',
+          strong: '#B0A68E',
+        },
+        primary: {
+          main: '#7F5B12',
+          hover: '#6C4C0E',
+          active: '#593E0A',
+          subtle: 'rgba(127, 91, 18, 0.10)',
+          subtleBorder: 'rgba(127, 91, 18, 0.32)',
+          contrastText: '#FFFFFF',
+          onSurface: '#6E4E0E',
+        },
+        secondary: {
+          main: '#2F4C7A',
+          contrastText: '#FFFFFF',
+        },
+        focusRing: 'rgba(127, 91, 18, 0.45)',
+      },
+      brand: {
+        bg: '#0E1118',
+        muted: '#C8C1B2',
+        accent: '#E2BE68',
+        accentHover: '#ECCD80',
+        accentActive: '#CFA84D',
+        accentText: '#1A1408',
+        border: 'rgba(226, 190, 104, 0.38)',
+      },
+    },
+  },
+  merdeka: {
+    id: 'merdeka',
+    effect: 'merdeka',
+    swatch: { primary: '#1E50B5', secondary: '#F0C24B', surface: '#11182C' },
+    labelKey: 'settings.seasons.merdeka.label',
+    shortLabelKey: 'settings.seasons.merdeka.short',
+    descriptionKey: 'settings.seasons.merdeka.description',
+    staff: {
+      dark: {
+        surfaces: {
+          app: '#0A0F1D',
+          base: '#11182C',
+          raised: '#162038',
+          overlay: '#1C2743',
+          sunken: '#070B15',
+          hover: '#223052',
+          active: '#293A62',
+          selected: 'rgba(240, 194, 75, 0.14)',
+        },
+        text: {
+          primary: '#F1F4FB',
+          secondary: '#B4C0D9',
+          muted: '#8F9BB8',
+          disabled: '#5E6A85',
+        },
+        border: {
+          subtle: '#1E2A48',
+          base: '#2B3A60',
+          strong: '#3E5180',
+        },
+        primary: {
+          main: '#F0C24B',
+          hover: '#F5CF6B',
+          active: '#DEB039',
+          subtle: 'rgba(240, 194, 75, 0.14)',
+          subtleBorder: 'rgba(240, 194, 75, 0.38)',
+          contrastText: '#1D1504',
+          onSurface: '#F5CF6B',
+        },
+        secondary: {
+          main: '#80AEFF',
+          contrastText: '#091933',
+        },
+        chartSeries: ['#F0C24B', '#80AEFF', '#EF7D88', '#68CFA4', '#C4A6FF'],
+        tooltipBg: '#162038',
+        focusRing: 'rgba(240, 194, 75, 0.55)',
+      },
+      light: {
+        surfaces: {
+          app: '#F2F4F9',
+          base: '#FAFBFD',
+          raised: '#FFFFFF',
+          overlay: '#FFFFFF',
+          sunken: '#E4E8F2',
+          hover: '#E9EDF6',
+          active: '#DCE2EF',
+          selected: 'rgba(20, 59, 135, 0.10)',
+        },
+        text: {
+          primary: '#111827',
+          secondary: '#45516B',
+          muted: '#59647D',
+          disabled: '#9CA6BA',
+        },
+        border: {
+          subtle: '#DFE4F0',
+          base: '#C8D1E4',
+          strong: '#9EACC9',
+        },
+        primary: {
+          main: '#143B87',
+          hover: '#103172',
+          active: '#0D275C',
+          subtle: 'rgba(20, 59, 135, 0.10)',
+          subtleBorder: 'rgba(20, 59, 135, 0.32)',
+          contrastText: '#FFFFFF',
+          onSurface: '#143B87',
+        },
+        secondary: {
+          main: '#A61F31',
+          contrastText: '#FFFFFF',
+        },
+        tooltipBg: '#111827',
+        focusRing: 'rgba(20, 59, 135, 0.45)',
+      },
+    },
+    guest: {
+      dark: {
+        surfaces: {
+          app: '#0A0F1D',
+          base: '#11182C',
+          raised: '#162038',
+          overlay: '#1C2743',
+          sunken: '#070B15',
+          hover: '#223052',
+          active: '#293A62',
+          selected: 'rgba(240, 194, 75, 0.14)',
+        },
+        text: {
+          primary: '#F1F4FB',
+          secondary: '#B4C0D9',
+          muted: '#8F9BB8',
+          disabled: '#5E6A85',
+        },
+        border: {
+          subtle: '#1E2A48',
+          base: '#2B3A60',
+          strong: '#3E5180',
+        },
+        primary: {
+          main: '#F0C24B',
+          hover: '#F5CF6B',
+          active: '#DEB039',
+          subtle: 'rgba(240, 194, 75, 0.14)',
+          subtleBorder: 'rgba(240, 194, 75, 0.38)',
+          contrastText: '#1D1504',
+          onSurface: '#F5CF6B',
+        },
+        secondary: {
+          main: '#80AEFF',
+          contrastText: '#091933',
+        },
+        focusRing: 'rgba(240, 194, 75, 0.55)',
+      },
+      light: {
+        surfaces: {
+          app: '#F2F4F9',
+          base: '#FAFBFD',
+          raised: '#FFFFFF',
+          overlay: '#FFFFFF',
+          sunken: '#E4E8F2',
+          hover: '#E9EDF6',
+          active: '#DCE2EF',
+          selected: 'rgba(20, 59, 135, 0.10)',
+        },
+        text: {
+          primary: '#111827',
+          secondary: '#45516B',
+          muted: '#59647D',
+          disabled: '#9CA6BA',
+        },
+        border: {
+          subtle: '#DFE4F0',
+          base: '#C8D1E4',
+          strong: '#9EACC9',
+        },
+        primary: {
+          main: '#143B87',
+          hover: '#103172',
+          active: '#0D275C',
+          subtle: 'rgba(20, 59, 135, 0.10)',
+          subtleBorder: 'rgba(20, 59, 135, 0.32)',
+          contrastText: '#FFFFFF',
+          onSurface: '#143B87',
+        },
+        secondary: {
+          main: '#A61F31',
+          contrastText: '#FFFFFF',
+        },
+        focusRing: 'rgba(20, 59, 135, 0.45)',
+      },
+      brand: {
+        bg: '#0B1B42',
+        muted: '#C3D1EE',
+        accent: '#F0C24B',
+        accentHover: '#F5CF6B',
+        accentActive: '#DEB039',
+        accentText: '#1D1504',
+        border: 'rgba(240, 194, 75, 0.4)',
+      },
+    },
+  },
 };
 
 const SEASONAL_THEME_SET = new Set<string>(SEASONAL_THEMES);
@@ -808,6 +1201,59 @@ export function normalizeSeasonalEffectsEnabled(value: unknown): boolean {
     }
   }
   return true;
+}
+
+const SEASONAL_INTENSITY_SET = new Set<string>(SEASONAL_INTENSITIES);
+
+export function normalizeSeasonalIntensity(value: unknown): SeasonalIntensity {
+  if (typeof value !== 'string') return DEFAULT_SEASONAL_INTENSITY;
+  const normalized = value.trim().toLowerCase();
+  return SEASONAL_INTENSITY_SET.has(normalized)
+    ? (normalized as SeasonalIntensity)
+    : DEFAULT_SEASONAL_INTENSITY;
+}
+
+export function normalizeSeasonalSurfaces(value: unknown): SeasonalSurfaceConfig {
+  let obj: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      obj = JSON.parse(value);
+    } catch {
+      return { ...DEFAULT_SEASONAL_SURFACES };
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    return { ...DEFAULT_SEASONAL_SURFACES };
+  }
+  const record = obj as Record<string, unknown>;
+  return {
+    guest_landing: typeof record.guest_landing === 'boolean' ? record.guest_landing : true,
+    guest_portal: typeof record.guest_portal === 'boolean' ? record.guest_portal : true,
+    staff_pms: typeof record.staff_pms === 'boolean' ? record.staff_pms : true,
+    android_staff: typeof record.android_staff === 'boolean' ? record.android_staff : true,
+    guest_emails: typeof record.guest_emails === 'boolean' ? record.guest_emails : true,
+  };
+}
+
+export function normalizeSeasonalPromoBanner(value: unknown): SeasonalPromoBannerConfig {
+  let obj: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      obj = JSON.parse(value);
+    } catch {
+      return { ...DEFAULT_SEASONAL_PROMO_BANNER };
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    return { ...DEFAULT_SEASONAL_PROMO_BANNER };
+  }
+  const record = obj as Record<string, unknown>;
+  return {
+    enabled: Boolean(record.enabled),
+    custom_message: typeof record.custom_message === 'string' ? record.custom_message.trim().slice(0, 240) : '',
+    promo_code: typeof record.promo_code === 'string' ? record.promo_code.trim().toUpperCase().slice(0, 40) : '',
+    cta_label: typeof record.cta_label === 'string' ? record.cta_label.trim().slice(0, 60) : '',
+  };
 }
 
 function applyTokenOverride(base: DesignTokens, override?: TokenOverride): DesignTokens {

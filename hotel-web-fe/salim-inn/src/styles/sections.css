@@ -123,6 +123,11 @@
   .after .photo-card:first-child { grid-column: span 2; grid-row: auto; }
   .after .faq-section { grid-template-columns: 1fr; gap: 28px; }
 }
+@media (max-width: 760px) {
+  .after .room-card .room-book { min-height: 44px; }
+  .after .detail a.detail__map,
+  .after .photo-card figcaption a { display: inline-flex; align-items: center; min-height: 44px; }
+}
 @media (max-width: 560px) {
   .after { padding-inline: 18px; }
   .after .cta { padding: 28px; }

@@ -4,10 +4,13 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Container,
+  FormControlLabel,
   Paper,
   Snackbar,
   Stack,
+  TextField,
   Typography,
 } from '@mui/material';
 import CloudDoneOutlinedIcon from '@mui/icons-material/CloudDoneOutlined';
@@ -54,6 +57,10 @@ const OnlineInventoryPage = () => {
   const { t } = useTranslation('onlineInventory');
   const today = formatLocalDate();
   const isPhone = useIsPhone();
+  const [rangeOpen, setRangeOpen] = useState(false);
+  const [rangeRoomTypeIds, setRangeRoomTypeIds] = useState<number[]>([]);
+  const [rangeFrom, setRangeFrom] = useState('');
+  const [rangeTo, setRangeTo] = useState('');
   const confirm = useConfirm();
   const { format } = useCurrency();
   const formatPrice = (value: string) => format(Number(value));
@@ -267,6 +274,16 @@ const OnlineInventoryPage = () => {
           selectedCount={sel.selected.size}
           selectMode={canEdit ? selectMode : undefined}
           onToggleSelectMode={canEdit ? toggleSelectMode : undefined}
+          onOpenRangeSelect={
+            canEdit && isPhone
+              ? () => {
+                  setRangeRoomTypeIds(inv.roomTypes.map((rt) => rt.room_type_id));
+                  setRangeFrom(visibleDates[0] ?? start);
+                  setRangeTo(visibleDates[visibleDates.length - 1] ?? start);
+                  setRangeOpen(true);
+                }
+              : undefined
+          }
           minStart={minStart}
           maxStart={maxStart}
         />
@@ -515,6 +532,86 @@ const OnlineInventoryPage = () => {
         />
       )}
 
+      {canEdit && rangeOpen && (
+        <BottomSheet
+          open
+          onClose={() => setRangeOpen(false)}
+          title={t('bulk.editSelectedCells')}
+          footer={
+            <Stack direction="row" spacing={1} sx={{ width: '100%' }}>
+              <Button variant="outlined" fullWidth onClick={() => setRangeOpen(false)}>
+                {t('common:actions.cancel')}
+              </Button>
+              <Button
+                variant="contained"
+                fullWidth
+                disabled={rangeRoomTypeIds.length === 0 || !rangeFrom || !rangeTo || rangeFrom > rangeTo}
+                onClick={() => {
+                  const picked: CellKey[] = [];
+                  for (const date of visibleDates) {
+                    if (date < rangeFrom || date > rangeTo) continue;
+                    for (const roomTypeId of rangeRoomTypeIds) {
+                      const key = cellKey(roomTypeId, date);
+                      if (inv.cells.has(key)) picked.push(key);
+                    }
+                  }
+                  if (picked.length > 0) {
+                    setSelectMode(true);
+                    sel.setSelected(picked);
+                    setRangeOpen(false);
+                    setBulkOpen(true);
+                  }
+                }}
+              >
+                {t('common:actions.apply')}
+              </Button>
+            </Stack>
+          }
+        >
+          <Stack spacing={1.5}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
+              <TextField
+                type="date"
+                size="small"
+                label={t('common:time.startDate')}
+                value={rangeFrom}
+                onChange={(event) => setRangeFrom(event.target.value)}
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+              <TextField
+                type="date"
+                size="small"
+                label={t('common:time.endDate')}
+                value={rangeTo}
+                onChange={(event) => setRangeTo(event.target.value)}
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+            </Box>
+            <Stack spacing={0.25}>
+              {inv.roomTypes.map((rt) => (
+                <FormControlLabel
+                  key={rt.room_type_id}
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={rangeRoomTypeIds.includes(rt.room_type_id)}
+                      onChange={() =>
+                        setRangeRoomTypeIds((curr) =>
+                          curr.includes(rt.room_type_id)
+                            ? curr.filter((id) => id !== rt.room_type_id)
+                            : [...curr, rt.room_type_id],
+                        )
+                      }
+                    />
+                  }
+                  label={rt.room_type_name}
+                />
+              ))}
+            </Stack>
+          </Stack>
+        </BottomSheet>
+      )}
+
       <BottomSheet
         open={canEdit && bulkOpen}
         onClose={() => setBulkOpen(false)}
@@ -533,6 +630,7 @@ const OnlineInventoryPage = () => {
         onClose={inv.clearSuccessMessage}
         message={inv.successMessage}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        sx={{ bottom: { xs: 'calc(76px + var(--sab, 0px))', sm: 24 } }}
       />
     </Container>
   );

@@ -107,7 +107,7 @@ export const ChannelDialog = ({ open, channel, saving, onClose, onSubmit }: Prop
       <DialogTitle>
         {channel ? t('dialog.editTitle') : t('dialog.newTitle')}
       </DialogTitle>
-      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+      <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <TextField
           label={t('fields.name')}
           value={form.name}
@@ -207,7 +207,7 @@ export const ChannelDialog = ({ open, channel, saving, onClose, onSubmit }: Prop
           label={t('fields.active')}
         />
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
         <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
         <Button variant="contained" onClick={submit} disabled={!valid || saving}>
           {t('common:actions.save')}

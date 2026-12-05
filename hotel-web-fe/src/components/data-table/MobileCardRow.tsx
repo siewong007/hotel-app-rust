@@ -22,6 +22,10 @@ export interface MobileCardRowProps {
    * still needs to lead somewhere.
    */
   footer?: React.ReactNode;
+  /** Allow subtitle text to wrap across lines instead of single-line ellipsis. */
+  wrapSubtitle?: boolean;
+  /** Allow meta text to wrap across lines instead of single-line ellipsis. */
+  wrapMeta?: boolean;
 }
 
 /**
@@ -39,6 +43,8 @@ export const MobileCardRow: React.FC<MobileCardRowProps> = ({
   onClick,
   selected = false,
   footer,
+  wrapSubtitle = false,
+  wrapMeta = false,
 }) => {
   const body = (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, width: '100%', minWidth: 0 }}>
@@ -47,12 +53,20 @@ export const MobileCardRow: React.FC<MobileCardRowProps> = ({
           {title}
         </Typography>
         {subtitle ? (
-          <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }} noWrap>
+          <Typography
+            variant="body2"
+            sx={{ color: 'text.secondary', mt: 0.25, ...(wrapSubtitle && { overflowWrap: 'anywhere' }) }}
+            noWrap={!wrapSubtitle}
+          >
             {subtitle}
           </Typography>
         ) : null}
         {meta ? (
-          <Typography variant="caption" sx={{ color: 'text.secondary', mt: 0.25, display: 'block' }} noWrap>
+          <Typography
+            variant="caption"
+            sx={{ color: 'text.secondary', mt: 0.25, display: 'block', ...(wrapMeta && { overflowWrap: 'anywhere' }) }}
+            noWrap={!wrapMeta}
+          >
             {meta}
           </Typography>
         ) : null}

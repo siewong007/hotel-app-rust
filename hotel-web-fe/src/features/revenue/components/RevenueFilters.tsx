@@ -34,8 +34,11 @@ const RevenueFilters: React.FC<RevenueFiltersProps> = ({ value, onChange }) => {
     <Box
       sx={{
         display: 'grid',
-        gridTemplateColumns: { xs: '1fr', sm: 'repeat(4, minmax(0, 1fr))' },
-        gap: 2,
+        gridTemplateColumns: {
+          xs: 'repeat(2, minmax(0, 1fr))',
+          sm: 'repeat(4, minmax(0, 1fr))',
+        },
+        gap: { xs: 1.5, sm: 2 },
         mb: 3,
       }}
     >
@@ -55,7 +58,7 @@ const RevenueFilters: React.FC<RevenueFiltersProps> = ({ value, onChange }) => {
         size="small"
         minDate={value.from}
       />
-      <FormControl size="small" fullWidth>
+      <FormControl size="small" fullWidth sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' } }}>
         <InputLabel id="revenue-room-type-label">{t('filters.roomType')}</InputLabel>
         <Select
           labelId="revenue-room-type-label"
@@ -77,7 +80,7 @@ const RevenueFilters: React.FC<RevenueFiltersProps> = ({ value, onChange }) => {
           ))}
         </Select>
       </FormControl>
-      <FormControl size="small" fullWidth>
+      <FormControl size="small" fullWidth sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' } }}>
         <InputLabel id="revenue-channel-label">{t('filters.channel')}</InputLabel>
         <Select
           labelId="revenue-channel-label"

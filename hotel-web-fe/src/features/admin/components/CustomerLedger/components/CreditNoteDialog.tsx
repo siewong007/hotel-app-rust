@@ -16,6 +16,7 @@ import {
 import { CreditScore as CreditNoteIcon } from '@mui/icons-material';
 import type { Company, CustomerLedger } from '../../../../../types';
 import { asMoney } from '../helpers';
+import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../../i18n';
 
 interface CreditNoteDialogProps {
@@ -50,8 +51,9 @@ const CreditNoteDialog: React.FC<CreditNoteDialogProps> = ({
   formatCurrency,
 }) => {
   const { t } = useTranslation('finance');
+  const isPhone = useIsPhone();
   return (
-  <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+  <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth fullScreen={isPhone}>
     <DialogTitle>
       <Box
         sx={{
@@ -138,7 +140,7 @@ const CreditNoteDialog: React.FC<CreditNoteDialogProps> = ({
         </Grid>
       </Grid>
     </DialogContent>
-    <DialogActions>
+    <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
       <Button onClick={onClose} disabled={processingCreditNote}>
         {t('common:actions.cancel')}
       </Button>

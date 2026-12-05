@@ -16,6 +16,7 @@ import {
 } from '@mui/material';
 import type { CustomerLedger, CustomerLedgerUpdateRequest } from '../../../../../types';
 import { isPositiveMoney, toMoneyNumber } from '../../../../../utils/money';
+import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { useTranslation, statusLabel } from '../../../../../i18n';
 import { EXPENSE_TYPES } from '../constants';
 import { isLedgerVoided } from '../helpers';
@@ -64,8 +65,9 @@ const EditLedgerDialog: React.FC<EditLedgerDialogProps> = ({
   currencySymbol,
 }) => {
   const { t } = useTranslation('finance');
+  const isPhone = useIsPhone();
   return (
-  <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+  <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth fullScreen={isPhone}>
     <DialogTitle>{t('ledger.editDialog.title', { ref: editingLedger?.invoice_number || `#${editingLedger?.id}` })}</DialogTitle>
     <DialogContent>
       <Grid container spacing={2} sx={{ mt: 1 }}>
@@ -208,7 +210,7 @@ const EditLedgerDialog: React.FC<EditLedgerDialogProps> = ({
         </Grid>
       </Grid>
     </DialogContent>
-    <DialogActions>
+    <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
       <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
       <Button onClick={onUpdate} variant="contained" disabled={updating}>
         {updating ? t('ledger.editDialog.updating') : t('ledger.editDialog.updateEntry')}

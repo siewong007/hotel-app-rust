@@ -18,14 +18,12 @@ import {
   Select,
   Stack,
   Switch,
-  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
-  Tabs,
   TextField,
   Tooltip,
   Typography,
@@ -58,7 +56,8 @@ import {
 } from '../hooks/useLoyaltyAdmin';
 import { useLoyaltySocket } from '../hooks/useLoyaltySocket';
 import { useIsPhone } from '../../../hooks/useIsPhone';
-import { LogoLoader } from '../../../components';
+import { LogoLoader, PageHeader, ResponsiveTabs, StatStrip, StickyActionBar } from '../../../components';
+import type { ResponsiveTabItem, StatStripItem } from '../../../components';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import { formatNumber, statusLabel, useTranslation } from '../../../i18n';
 import { formatHotelDate, formatHotelDateTime } from '../../../utils/date';
@@ -86,26 +85,6 @@ const REDEMPTION_STATUS_COLOR: Record<LoyaltyRedemptionStatus, 'warning' | 'succ
 // Overview
 // ---------------------------------------------------------------------------
 
-const StatCard: React.FC<{ label: string; value: string; hint?: string }> = ({ label, value, hint }) => (
-  <Paper variant="outlined" sx={{ p: 2, flex: '1 1 180px', minWidth: 180 }}>
-    <Typography variant="caption" sx={{
-      color: "text.secondary"
-    }}>
-      {label}
-    </Typography>
-    <Typography variant="h5" component="div" sx={{ fontWeight: 600 }}>
-      {value}
-    </Typography>
-    {hint && (
-      <Typography variant="caption" sx={{
-        color: "text.secondary"
-      }}>
-        {hint}
-      </Typography>
-    )}
-  </Paper>
-);
-
 const OverviewTab: React.FC = () => {
   const { t } = useTranslation('loyalty');
   const membersQuery = useLoyaltyMembers();
@@ -124,18 +103,16 @@ const OverviewTab: React.FC = () => {
   if (membersQuery.isLoading) return <Loading />;
   if (membersQuery.error) return <Alert severity="error">{errMessage(membersQuery.error, t('portal.overview.loadMembersFailed'))}</Alert>;
 
+  const overviewStats: StatStripItem[] = [
+    { key: 'members', label: t('portal.overview.totalMembers'), value: fmt(members.length), hint: t('portal.overview.activeHint', { count: stats.active }) },
+    { key: 'available', label: t('portal.overview.availablePoints'), value: fmt(stats.availablePoints) },
+    { key: 'lifetime', label: t('portal.overview.lifetimePoints'), value: fmt(stats.lifetimePoints) },
+    { key: 'pending', label: t('portal.overview.pendingRedemptions'), value: fmt(pendingQuery.data?.length ?? 0), hint: t('portal.overview.pendingHint') },
+  ];
+
   return (
     <Stack spacing={3}>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-        <StatCard label={t('portal.overview.totalMembers')} value={fmt(members.length)} hint={t('portal.overview.activeHint', { count: stats.active })} />
-        <StatCard label={t('portal.overview.availablePoints')} value={fmt(stats.availablePoints)} />
-        <StatCard label={t('portal.overview.lifetimePoints')} value={fmt(stats.lifetimePoints)} />
-        <StatCard
-          label={t('portal.overview.pendingRedemptions')}
-          value={fmt(pendingQuery.data?.length ?? 0)}
-          hint={t('portal.overview.pendingHint')}
-        />
-      </Box>
+      <StatStrip items={overviewStats} />
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600, mb: 1 }}>
           {t('portal.overview.byTier')}
@@ -212,12 +189,14 @@ const MemberDetailDialog: React.FC<{ memberId: number | null; onClose: () => voi
         {detailQuery.error && <Alert severity="error">{errMessage(detailQuery.error, t('portal.members.loadMemberFailed'))}</Alert>}
         {detail && (
           <Stack spacing={3}>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-              <StatCard label={t('portal.members.member')} value={detail.member.guest_name} hint={detail.member.member_number} />
-              <StatCard label={t('portal.members.tier')} value={detail.member.tier_name} />
-              <StatCard label={t('portal.members.availablePoints')} value={fmt(detail.member.available_points)} />
-              <StatCard label={t('portal.members.lifetimePoints')} value={fmt(detail.member.lifetime_points)} />
-            </Box>
+            <StatStrip
+              items={[
+                { key: 'member', label: t('portal.members.member'), value: detail.member.guest_name, hint: detail.member.member_number },
+                { key: 'tier', label: t('portal.members.tier'), value: detail.member.tier_name },
+                { key: 'available', label: t('portal.members.availablePoints'), value: fmt(detail.member.available_points) },
+                { key: 'lifetime', label: t('portal.members.lifetimePoints'), value: fmt(detail.member.lifetime_points) },
+              ]}
+            />
 
             <Box>
               <Typography variant="subtitle2" component="h3" gutterBottom>
@@ -258,7 +237,7 @@ const MemberDetailDialog: React.FC<{ memberId: number | null; onClose: () => voi
                   size="small"
                   value={points}
                   onChange={(e) => setPoints(e.target.value)}
-                  sx={{ width: 140 }}
+                  sx={{ width: { xs: '100%', sm: 140 } }}
                   slotProps={{
                     htmlInput: { min: 1 }
                   }}
@@ -270,7 +249,12 @@ const MemberDetailDialog: React.FC<{ memberId: number | null; onClose: () => voi
                   onChange={(e) => setReason(e.target.value)}
                   fullWidth
                 />
-                <Button variant="contained" onClick={handleGiftPoints} disabled={giftPoints.isPending}>
+                <Button
+                  variant="contained"
+                  onClick={handleGiftPoints}
+                  disabled={giftPoints.isPending}
+                  sx={{ width: { xs: '100%', sm: 'auto' }, minHeight: { xs: 44, sm: 'auto' }, flexShrink: 0 }}
+                >
                   {t('portal.members.giftPoints')}
                 </Button>
               </Stack>
@@ -351,7 +335,7 @@ const MemberDetailDialog: React.FC<{ memberId: number | null; onClose: () => voi
           </Stack>
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
         <Button onClick={onClose}>{t('common:actions.close')}</Button>
       </DialogActions>
     </Dialog>
@@ -575,7 +559,7 @@ const RewardDialog: React.FC<{
             multiline
             minRows={2}
           />
-          <Stack direction="row" spacing={2}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
               label={t('portal.rewards.fieldCategory')}
               value={form.category}
@@ -590,7 +574,7 @@ const RewardDialog: React.FC<{
               fullWidth
             />
           </Stack>
-          <Stack direction="row" spacing={2}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
               label={t('portal.rewards.fieldInventory')}
               type="number"
@@ -606,7 +590,7 @@ const RewardDialog: React.FC<{
               fullWidth
             />
           </Stack>
-          <Stack direction="row" spacing={2}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
               label={t('portal.rewards.fieldValidFrom')}
               type="date"
@@ -636,7 +620,7 @@ const RewardDialog: React.FC<{
             multiline
             minRows={2}
           />
-          <Stack direction="row" spacing={3}>
+          <Stack direction="row" spacing={{ xs: 1.5, sm: 3 }} useFlexGap sx={{ flexWrap: 'wrap' }}>
             <FormControlLabel
               control={
                 <Switch checked={!!form.requires_approval} onChange={(e) => set('requires_approval', e.target.checked)} />
@@ -650,7 +634,7 @@ const RewardDialog: React.FC<{
           </Stack>
         </Stack>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
         <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
         <Button variant="contained" onClick={handleSave} disabled={busy}>
           {reward ? t('common:actions.save') : t('common:actions.create')}
@@ -987,7 +971,7 @@ const RedemptionsTab: React.FC = () => {
             autoFocus
           />
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={() => setRejectTarget(null)}>{t('common:actions.cancel')}</Button>
           <Button color="error" variant="contained" onClick={handleReject} disabled={reject.isPending}>
             {t('portal.redemptions.reject')}
@@ -1004,6 +988,7 @@ const RedemptionsTab: React.FC = () => {
 
 const RulesTab: React.FC = () => {
   const { t } = useTranslation('loyalty');
+  const isPhone = useIsPhone();
   const rulesQuery = useLoyaltyRules();
   const updateRules = useUpdateLoyaltyRules();
   const [form, setForm] = useState<LoyaltyRulesInput | null>(null);
@@ -1043,7 +1028,7 @@ const RulesTab: React.FC = () => {
   };
 
   return (
-    <Paper variant="outlined" sx={{ p: 3, maxWidth: 560 }}>
+    <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, maxWidth: 560 }}>
       <Stack spacing={2}>
         <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600 }}>
           {t('portal.rules.title')}
@@ -1095,11 +1080,21 @@ const RulesTab: React.FC = () => {
           }
           label={t('portal.rules.approvalRequired')}
         />
-        <Box>
-          <Button variant="contained" onClick={handleSave} disabled={updateRules.isPending}>
-            {t('portal.rules.save')}
-          </Button>
-        </Box>
+        {isPhone ? (
+          <StickyActionBar
+            primary={
+              <Button fullWidth variant="contained" onClick={handleSave} disabled={updateRules.isPending}>
+                {t('portal.rules.save')}
+              </Button>
+            }
+          />
+        ) : (
+          <Box>
+            <Button variant="contained" onClick={handleSave} disabled={updateRules.isPending}>
+              {t('portal.rules.save')}
+            </Button>
+          </Box>
+        )}
       </Stack>
     </Paper>
   );
@@ -1118,40 +1113,45 @@ const Loading: React.FC = () => <LogoLoader variant="page" />;
 const LoyaltyPortal: React.FC = () => {
   const { t } = useTranslation('loyalty');
   useLoyaltySocket();
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState('0');
+  const tabs: ResponsiveTabItem[] = useMemo(
+    () => [
+      { value: '0', label: t('portal.tabs.overview') },
+      { value: '1', label: t('portal.tabs.members') },
+      { value: '2', label: t('portal.tabs.rewards') },
+      { value: '3', label: t('portal.tabs.redemptions') },
+      { value: '4', label: t('portal.tabs.rules') },
+    ],
+    [t],
+  );
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 } }}>
-      <Stack
-        direction="row"
-        sx={{
-          justifyContent: "space-between",
-          alignItems: "center",
-          mb: 2
-        }}>
-        <Typography variant="h4" component="h1" sx={{ fontWeight: 600 }}>
-          {t('portal.title')}
-        </Typography>
-        <Tooltip title={t('portal.refresh')}>
-          <Button startIcon={<RefreshIcon />} onClick={() => window.location.reload()} size="small">
+    <Box sx={{ px: { xs: 0, md: 3 }, py: { xs: 1, md: 3 } }}>
+      <PageHeader
+        title={t('portal.title')}
+        actions={
+          <Tooltip title={t('portal.refresh')}>
+            <Button startIcon={<RefreshIcon />} onClick={() => window.location.reload()} size="small">
+              {t('portal.refresh')}
+            </Button>
+          </Tooltip>
+        }
+        mobilePrimaryAction={
+          <Button startIcon={<RefreshIcon />} onClick={() => window.location.reload()} size="small" variant="outlined">
             {t('portal.refresh')}
           </Button>
-        </Tooltip>
-      </Stack>
+        }
+      />
       <Paper variant="outlined" sx={{ mb: 2 }}>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
-          <Tab label={t('portal.tabs.overview')} />
-          <Tab label={t('portal.tabs.members')} />
-          <Tab label={t('portal.tabs.rewards')} />
-          <Tab label={t('portal.tabs.redemptions')} />
-          <Tab label={t('portal.tabs.rules')} />
-        </Tabs>
+        <Box sx={{ px: { xs: 1.5, sm: 0 }, py: { xs: 1, sm: 0 } }}>
+          <ResponsiveTabs tabs={tabs} value={tab} onChange={setTab} ariaLabel={t('portal.title')} />
+        </Box>
       </Paper>
-      {tab === 0 && <OverviewTab />}
-      {tab === 1 && <MembersTab />}
-      {tab === 2 && <RewardsTab />}
-      {tab === 3 && <RedemptionsTab />}
-      {tab === 4 && <RulesTab />}
+      {tab === '0' && <OverviewTab />}
+      {tab === '1' && <MembersTab />}
+      {tab === '2' && <RewardsTab />}
+      {tab === '3' && <RedemptionsTab />}
+      {tab === '4' && <RulesTab />}
     </Box>
   );
 };

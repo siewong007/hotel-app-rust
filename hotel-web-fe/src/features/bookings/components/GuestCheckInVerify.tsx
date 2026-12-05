@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from '../../../router';
 import {
   Container,
   Paper,
+  Stack,
   Typography,
   Button,
   Box,
@@ -81,8 +82,8 @@ export const GuestCheckInVerify: React.FC = () => {
 
   if (error || !booking || !guest) {
     return (
-      <Container maxWidth="sm" sx={{ mt: 8 }}>
-        <Paper elevation={3} sx={{ p: 4 }}>
+      <Container maxWidth="sm" sx={{ mt: { xs: 2, sm: 8 }, mb: 4 }}>
+        <Paper elevation={3} sx={{ p: { xs: 2.5, sm: 4 } }}>
           <Alert severity="error" role="alert">
             {error || t('checkin.verify.errors.notFound')}
           </Alert>
@@ -122,8 +123,8 @@ export const GuestCheckInVerify: React.FC = () => {
   };
 
   return (
-    <Container maxWidth="md" sx={{ mt: 8, mb: 4 }}>
-      <Paper elevation={3} sx={{ p: 4 }}>
+    <Container maxWidth="md" sx={{ mt: { xs: 2, sm: 8 }, mb: 4 }}>
+      <Paper elevation={3} sx={{ p: { xs: 2.5, sm: 4 } }}>
         <Box sx={{ textAlign: 'center', mb: 4 }}>
           <Typography variant="h4" component="h1" gutterBottom>
             {t('checkin.verify.title')}
@@ -140,39 +141,39 @@ export const GuestCheckInVerify: React.FC = () => {
             {t('checkin.verify.guestInfo')}
           </Typography>
           <Divider sx={{ mb: 2 }} />
-          <Grid container spacing={2}>
-            <Grid size={6}>
+          <Grid container spacing={{ xs: 0.75, sm: 2 }}>
+            <Grid size={{ xs: 12, sm: 5 }}>
               <Typography variant="body2" sx={{
                 color: "text.secondary"
               }}>
                 {t('checkin.verify.fields.name')}
               </Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 7 }}>
               <Typography variant="body2" sx={{
                 fontWeight: "bold"
               }}>
                 {guest.nick_name}
               </Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 5 }}>
               <Typography variant="body2" sx={{
                 color: "text.secondary"
               }}>
                 {t('checkin.verify.fields.email')}
               </Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 7 }}>
               <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{guest.email}</Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 5 }}>
               <Typography variant="body2" sx={{
                 color: "text.secondary"
               }}>
                 {t('checkin.verify.fields.phone')}
               </Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 7 }}>
               <Typography variant="body2">{guest.phone || t('checkin.verify.notProvided')}</Typography>
             </Grid>
           </Grid>
@@ -183,69 +184,69 @@ export const GuestCheckInVerify: React.FC = () => {
             {t('checkin.verify.stayInfo')}
           </Typography>
           <Divider sx={{ mb: 2 }} />
-          <Grid container spacing={2}>
-            <Grid size={6}>
+          <Grid container spacing={{ xs: 0.75, sm: 2 }}>
+            <Grid size={{ xs: 12, sm: 5 }}>
               <Typography variant="body2" sx={{
                 color: "text.secondary"
               }}>
                 {t('checkin.verify.fields.bookingNumber')}
               </Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 7 }}>
               <Typography variant="body2" sx={{
                 fontWeight: "bold"
               }}>
                 {booking.folio_number || booking.id}
               </Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 5 }}>
               <Typography variant="body2" sx={{
                 color: "text.secondary"
               }}>
                 {t('checkin.verify.fields.checkIn')}
               </Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 7 }}>
               <Typography variant="body2">{formatDate(booking.check_in_date)}</Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 5 }}>
               <Typography variant="body2" sx={{
                 color: "text.secondary"
               }}>
                 {t('checkin.verify.fields.checkOut')}
               </Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 7 }}>
               <Typography variant="body2">{formatDate(booking.check_out_date)}</Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 5 }}>
               <Typography variant="body2" sx={{
                 color: "text.secondary"
               }}>
                 {t('checkin.verify.fields.nights')}
               </Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 7 }}>
               <Typography variant="body2">{calculateNights()}</Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 5 }}>
               <Typography variant="body2" sx={{
                 color: "text.secondary"
               }}>
                 {t('checkin.verify.fields.roomType')}
               </Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 7 }}>
               <Typography variant="body2">{booking.room_type || t('checkin.verify.standardRoom')}</Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 5 }}>
               <Typography variant="body2" sx={{
                 color: "text.secondary"
               }}>
                 {t('checkin.verify.fields.guests')}
               </Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 7 }}>
               <Typography variant="body2">
                 {t('checkin.verify.adults', { count: booking.number_of_guests || 1 })}
               </Typography>
@@ -259,23 +260,23 @@ export const GuestCheckInVerify: React.FC = () => {
           </Alert>
         )}
 
-        <Box sx={{ display: 'flex', gap: 2 }}>
+        <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1.5}>
           <Button
             variant="outlined"
             onClick={() => navigate('/guest-checkin')}
-            sx={{ flex: 1 }}
+            sx={{ flex: 1, minHeight: 44 }}
           >
             {t('common:actions.cancel')}
           </Button>
           <Button
             variant="contained"
             onClick={handleContinue}
-            sx={{ flex: 1 }}
+            sx={{ flex: 1, minHeight: 44 }}
             size="large"
           >
             {t('checkin.verify.continue')}
           </Button>
-        </Box>
+        </Stack>
       </Paper>
     </Container>
   );

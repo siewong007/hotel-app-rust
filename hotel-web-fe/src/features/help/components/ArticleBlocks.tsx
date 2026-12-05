@@ -24,7 +24,7 @@ const ArticleBlocks: React.FC<ArticleBlocksProps> = ({ blocks }) => (
               id={`section-${index}`}
               variant="h6"
               component="h2"
-              sx={{ fontWeight: 700, scrollMarginTop: '130px', mt: index === 0 ? 0 : 1 }}
+              sx={{ fontWeight: 700, scrollMarginTop: { xs: '148px', sm: '130px' }, mt: index === 0 ? 0 : 1 }}
             >
               {block.text}
             </Typography>

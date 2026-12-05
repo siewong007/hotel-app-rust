@@ -96,6 +96,7 @@ mod postgres_tests {
         assert!(failures.iter().any(|f| f.job_name == JOB_A));
 
         let health = service::system_health(&pool).await.expect("system_health");
+        assert_eq!(health.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(health.database, "ok");
         assert!(health.job_runs_enabled);
         assert!(health.jobs.iter().any(|j| j.job_name == JOB_A));

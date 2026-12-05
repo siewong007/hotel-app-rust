@@ -21,6 +21,9 @@ import SystemHealthPage from './SystemHealthPage';
 import { expectNoCriticalAxeViolations } from '../../../test/axe';
 
 const healthy: SystemHealthResponse = {
+  version: '0.3.0',
+  commit: 'c009dafb1234',
+  built_at: '2026-12-05T10:00:00Z',
   database: 'ok',
   uptime_seconds: 90061,
   metrics: {
@@ -66,6 +69,7 @@ describe('SystemHealthPage', () => {
     render(<SystemHealthPage />);
     expect(screen.getByText('System Health')).toBeTruthy();
     expect(screen.getByText('Connected')).toBeTruthy();
+    expect(screen.getByText('v0.3.0 (c009daf)')).toBeTruthy();
     expect(screen.getByText('1,204')).toBeTruthy();
     expect(screen.getByText(/58 sent in the last 24h/)).toBeTruthy();
   });

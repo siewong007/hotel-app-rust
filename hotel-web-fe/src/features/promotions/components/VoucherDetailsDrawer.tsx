@@ -234,7 +234,7 @@ export function VoucherDetailsDrawer({
         </IconButton>
       </Stack>
 
-      <Box sx={{ p: 2.5, overflowY: 'auto' }}>
+      <Box sx={{ px: 2.5, pt: 2.5, pb: 'calc(16px + var(--sab, 0px))', overflowY: 'auto' }}>
         {voucherQuery.isLoading ? (
           <Stack spacing={2}>
             <Skeleton variant="text" width="60%" sx={{ fontSize: '1.2rem' }} />

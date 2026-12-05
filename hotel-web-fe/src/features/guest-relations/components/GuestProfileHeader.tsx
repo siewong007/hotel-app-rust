@@ -84,21 +84,21 @@ const GuestProfileHeader: React.FC<GuestProfileHeaderProps> = ({
   const vipStatus = guest.vip_status?.trim();
 
   return (
-    <Paper variant="outlined" sx={{ p: { xs: 2, md: 2.5 } }}>
+    <Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2.5 } }}>
       <Stack
         direction={{ xs: 'column', md: 'row' }}
-        spacing={2.5}
+        spacing={{ xs: 2, md: 2.5 }}
         sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', md: 'flex-start' } }}
       >
-        <Stack direction="row" spacing={2} sx={{ minWidth: 0, flex: 1 }}>
+        <Stack direction="row" spacing={{ xs: 1.5, sm: 2 }} sx={{ minWidth: 0, flex: 1 }}>
           <Avatar
             sx={{
-              width: 64,
-              height: 64,
+              width: { xs: 48, sm: 64 },
+              height: { xs: 48, sm: 64 },
               bgcolor: bg,
               color: fg,
               fontWeight: 800,
-              fontSize: 22,
+              fontSize: { xs: 18, sm: 22 },
               flexShrink: 0,
             }}
           >
@@ -200,7 +200,12 @@ const GuestProfileHeader: React.FC<GuestProfileHeaderProps> = ({
           direction="row"
           spacing={1}
           useFlexGap
-          sx={{ flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: { xs: 'flex-start', md: 'flex-end' } }}
+          sx={{
+            flexWrap: 'wrap',
+            alignItems: 'flex-start',
+            justifyContent: { xs: 'flex-start', md: 'flex-end' },
+            '& .MuiButton-root': { minHeight: { xs: 38, sm: 'auto' } },
+          }}
         >
           {canEdit && (
             <Button

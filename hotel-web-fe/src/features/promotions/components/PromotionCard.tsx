@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
   Box,
   Button,
@@ -5,10 +8,12 @@ import {
   CardActions,
   CardContent,
   Chip,
+  Collapse,
   Divider,
   Stack,
   Typography,
 } from '@mui/material';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useTranslation } from '../../../i18n';
 import type { Promotion } from '../types';
 import { formatPromotionDate, formatPromotionDiscount } from '../utils';
@@ -35,6 +40,8 @@ export function PromotionCard({
   onSignIn,
 }: PromotionCardProps) {
   const { t } = useTranslation('guestPortal');
+  const isPhone = useIsPhone();
+  const [termsOpen, setTermsOpen] = useState(false);
   const claimEnd = formatPromotionDate(promotion.claim_ends_at);
   const stayStart = formatPromotionDate(promotion.stay_starts_on);
   const stayEnd = formatPromotionDate(promotion.stay_ends_on);
@@ -104,19 +111,47 @@ export function PromotionCard({
           ) : null}
           {promotion.terms ? (
             <Box sx={{ mt: 1 }}>
-              <Typography variant="caption" sx={{
-                fontWeight: 600
-              }}>
-                {t('offers.terms')}
-              </Typography>
-              <Typography
-                variant="caption"
-                sx={{
-                  color: "text.secondary",
-                  display: "block"
-                }}>
-                {promotion.terms}
-              </Typography>
+              {isPhone ? (
+                <>
+                  <Button
+                    size="small"
+                    variant="text"
+                    onClick={() => setTermsOpen((prev) => !prev)}
+                    endIcon={termsOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+                    aria-expanded={termsOpen}
+                    sx={{ px: 0.5, minHeight: 44 }}
+                  >
+                    {t('offers.terms')}
+                  </Button>
+                  <Collapse in={termsOpen} unmountOnExit>
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: "text.secondary",
+                        display: "block",
+                        mt: 0.5,
+                      }}>
+                      {promotion.terms}
+                    </Typography>
+                  </Collapse>
+                </>
+              ) : (
+                <>
+                  <Typography variant="caption" sx={{
+                    fontWeight: 600
+                  }}>
+                    {t('offers.terms')}
+                  </Typography>
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      color: "text.secondary",
+                      display: "block"
+                    }}>
+                    {promotion.terms}
+                  </Typography>
+                </>
+              )}
             </Box>
           ) : null}
         </Stack>

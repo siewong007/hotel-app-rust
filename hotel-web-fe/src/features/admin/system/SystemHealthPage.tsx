@@ -16,6 +16,7 @@ import { useSystemHealth } from './hooks';
 import { JobsTable } from './JobsTable';
 import { LogoLoader } from '../../../components';
 import { UpdateChecker } from '../../../desktop/UpdateChecker';
+import { WebUpdateCard } from './WebUpdateCard';
 import { useTranslation } from '../../../i18n';
 import { formatNumber } from '../../../i18n/format';
 
@@ -55,7 +56,7 @@ const SystemHealthPage: React.FC = () => {
   const health = useSystemHealth();
 
   return (
-    <Box sx={{ p: 3 }}>
+    <Box sx={{ p: { xs: 0, sm: 3 } }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
         <Box sx={{ flex: 1 }}>
           <Typography variant="h5" sx={{ fontWeight: 700 }}>
@@ -134,6 +135,11 @@ const SystemHealthPage: React.FC = () => {
               {/* Desktop-only: renders null (no grid cell) unless the updater
                   flag armed this build. */}
               <UpdateChecker />
+              {/* Web-only: renders null inside the desktop Tauri shell. */}
+              <WebUpdateCard
+                backendVersion={health.data.version}
+                backendCommit={health.data.commit}
+              />
             </Grid>
 
             <Card variant="outlined" sx={{ mb: 3 }}>

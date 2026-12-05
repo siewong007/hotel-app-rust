@@ -274,7 +274,7 @@ const InteractionForm: React.FC<InteractionFormProps> = ({
         spacing={{ xs: 0, sm: 2 }}
         sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}
       >
-        <Stack direction="row" spacing={2}>
+        <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
           <FormControlLabel
             control={
               <Checkbox

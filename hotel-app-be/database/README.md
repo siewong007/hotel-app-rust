@@ -42,16 +42,21 @@ make db-patch DATABASE_URL="$DATABASE_URL"
 ```
 
 The final `make db-patch` step reads `patches/manifest.tsv` and applies its
-catalog in order. The V1 convergence catalogs (first versions 2–23, and then
+catalog in order. Prior V1 convergence catalogs (versions 2–23, and then
 versions 2–38 on `2026-11-29`) were folded into `migrations/0001_v1_baseline.sql`
-and `seed.sql`, and the catalog was reset to empty so fresh installs carry every
-object and bootstrap grant directly in those two files. Future iterative changes
-append to `patches/manifest.tsv` starting at version 2.
-A database that still records a pre-fold lineage aborts on a
-checksum-mismatch guard; the one-time lineage reset runbook is in
-`docs/guides/deployment.md`. An empty catalog is valid steady state: the
-runner then prints `patch catalog is empty; nothing to apply` and records
-nothing beyond the baseline revision (`1.1`).
+and `seed.sql` so fresh installs carry every folded object and bootstrap grant
+directly in those two files. Post-fold iterative changes resume in
+`patches/manifest.tsv` starting at version 2 (currently head `1.3`:
+`0002_seasonal_theme.sql` and `0003_security_hardening.sql`; `patches/manifest.tsv`
+is the authoritative list).
+`deploy/deploy.sh` and `deploy/deploy-staging.sh` automatically retire verified
+pre-fold `1.2..1.37/38` lineages before applying post-fold patches; a manual or
+local database that still records a pre-fold lineage aborts on a
+checksum-mismatch guard and uses the one-time lineage reset runbook in
+`docs/guides/deployment.md`. Whenever a future fold resets the catalog to empty,
+that empty catalog is valid steady state: the runner prints
+`patch catalog is empty; nothing to apply` and records nothing beyond the
+baseline revision (`1.1`).
 
 `seed.sql` creates all required system/reference records and fresh-install
 bootstrap records, then records the completed V1 revision. It is not a startup
@@ -184,10 +189,15 @@ Reference date: every stay/schedule date derives from the hotel business date,
 so the dataset never goes stale. Pin it for reproducible runs:
 
 ```bash
-cargo run --bin seed -- --all --ref-date 2026-01-15
+SEED_STAFF_PASSWORD='<min-12-chars>' cargo run --bin seed -- --all --ref-date 2026-01-15
+# Or on a loopback database only:
+# cargo run --bin seed -- --all --ref-date 2026-01-15 --allow-dev-default-password
 ```
 
-Auth fixtures: every seeded user shares the development-only password
+Auth fixtures: `SEED_STAFF_PASSWORD` (at least 12 characters) is required when
+invoking the `seed` binary directly; `--allow-dev-default-password` (passed
+automatically by `make db-seed` when `SEED_STAFF_PASSWORD` is unset) is permitted
+only on loopback databases and assigns the development-only password
 `HotelStaging2026!` (`*.stg` / `*_stg` accounts such as `manager_stg`,
 `frontdesk_amy`, `finance_mei`, `marketing_nadia`, `hk_siti`, plus a
 `guest_portal` portal login, an inactive and a locked account). Never reuse
@@ -235,18 +245,21 @@ is recorded inside `details`.
 
 ## Compatible V1 patching
 
-The catalog is live and ready for future iterations: V1 convergence patches
-(versions 2–23 originally, and versions 2–38 on `2026-11-29`) were folded into
-`migrations/0001_v1_baseline.sql` and `seed.sql`, and the catalog was reset to
-empty. `patches/manifest.tsv` is the catalog of record, so do not hardcode its
-contents elsewhere. Whenever the catalog is non-empty, fresh installs already
-carry every patched object from the baseline, so each patch body is a no-op
-there — but the patch still runs and records its revision row, keeping fresh and
-patched-forward databases on the same supported revision. Databases that still
+The catalog is live and actively used for post-fold iterations: V1 convergence
+patches (versions 2–23 originally, and versions 2–38 on `2026-11-29`) were folded
+into `migrations/0001_v1_baseline.sql` and `seed.sql`, after which iterative
+patches resumed at version 2 (`patches/manifest.tsv` is the catalog of record,
+currently at `0002_seasonal_theme.sql` and `0003_security_hardening.sql` — do
+not hardcode its contents elsewhere). Whenever the catalog is non-empty, fresh
+installs already carry every patched object from the baseline, so each patch body
+is a no-op there — but the patch still runs and records its revision row, keeping
+fresh and patched-forward databases on the same supported revision. `deploy/deploy.sh`
+and `deploy/deploy-staging.sh` automatically retire verified pre-fold `1.2..1.37/38`
+lineages before running `apply-patches.sh`; local/manual databases that still
 record pre-fold 1.2+ revisions hit the checksum-mismatch guard and converge by
 the one-time lineage reset in `docs/guides/deployment.md`; unversioned or legacy
 layouts converge by rebuild, not patching. Future additive changes append to
-the catalog starting at version 2 exactly as described below.
+the catalog as described below.
 
 `patches/manifest.tsv` is the catalog. Each row is five tab-separated fields —
 generation, version, name, `sha256:` checksum, file — and the runner rejects a
@@ -284,8 +297,7 @@ Where it is applied:
 | Context | Application point |
 |---|---|
 | Server / local | `make db-patch DATABASE_URL="…"` (also the last step of `make db-baseline`) |
-| Local Docker Compose | the one-shot `db-patches` service, which the `backend` container waits on; with only `postgres` up, run `docker compose run --rm db-patches` |
-| Production deploy | `deploy/deploy.sh` — after the verified backup, after PostgreSQL alone is up, before the application containers are activated |
+| Production & staging deploy | `deploy/deploy{,-staging}.sh` — after the verified backup, after PostgreSQL alone is up, runs pre-fold lineage retirement (`retire_folded_v1_patch_lineage`), `apply-patches.sh`, and `deploy/db-least-privilege.sql` role provisioning before activating app containers |
 | Desktop | the Tauri launcher, after it recognizes a fresh or V1 database and before it starts the backend sidecar, streaming the bundled catalog to the bundled `psql` |
 | Backend startup | never — it validates and refuses, it does not patch |
 
@@ -352,9 +364,10 @@ legacy layouts rather than mutating them automatically.
 The baseline defines no SQL/PGQ property graph. It used to create
 `public.hotel_graph` as pure query surface that no application code read, but
 PostgreSQL 19 Beta 4 reverted SQL/PGQ, and the release candidate and GA follow:
-they reject every `PROPERTY GRAPH` statement as a syntax error. Patch
-`0015_drop_hotel_property_graph.sql` drops the graph from databases installed
-earlier. Apply it while a database is still on 19beta3: a beta3 `pg_dump` of a
+they reject every `PROPERTY GRAPH` statement as a syntax error. Historical pre-fold
+patch `0015_drop_hotel_property_graph.sql` (folded into the baseline and retired
+on `2026-11-29`) removed the graph from databases installed earlier. Ensure any
+pre-fold database has converged while still on `19beta3`: a beta3 `pg_dump` of a
 database that still holds the graph fails to restore onto beta4 or later.
 
 `audit_logs` is append-only in the database, not just by convention. A
@@ -366,30 +379,42 @@ parts, all running `prevent_audit_log_mutation()`:
   an UPDATE or DELETE fails whether it names the parent or a partition;
 - a statement-level `BEFORE TRUNCATE` trigger on each partition. TRUNCATE
   triggers cannot be row-level and are never cloned, so
-  `ensure_audit_logs_truncate_guards()` adds them. Partition upkeep
-  (`AuditRepository::ensure_upcoming_partitions`), the seed bin and the
-  install-time loop call it right after `ensure_audit_logs_partition()`, and
-  patch `0022_audit_logs_append_only_guards.sql` ran it once on installed
-  databases. It sits next to that function rather than inside it because
-  patches 0016 and 0021 accept only their own definitions of
-  `ensure_audit_logs_partition()`. A partition created any other way refuses
-  UPDATE and DELETE at once, and TRUNCATE from the next upkeep run.
+  `ensure_audit_logs_truncate_guards()` adds them.
+
+For runtime partition upkeep, `AuditRepository::ensure_upcoming_partitions` calls
+`public.maintain_audit_partition(date)` (`SECURITY DEFINER`, UTC-pinned,
+`SET search_path = pg_catalog, public, pg_temp`), which safely creates upcoming
+partitions (migrating late-month rows via `DETACH PARTITION` / `ATTACH PARTITION`),
+attaches `trg_audit_logs_no_truncate`, and revokes `UPDATE, DELETE, TRUNCATE` on
+each child partition from `hotel_app`. Install-time loops and `seed` sections
+run as the owner and call `ensure_audit_logs_partition()` plus
+`ensure_audit_logs_truncate_guards()`.
 
 Integration tests and the seed bin open the guard with
-`SET app.allow_audit_mutation = 'on'`, which the users → `audit_logs`
-`ON DELETE SET NULL` key also needs: deleting any user runs an UPDATE on
-`audit_logs`. A data-transfer restore uses `ALTER TABLE … DISABLE TRIGGER USER`
-instead, which also switches off the cloned row triggers. DDL (`DETACH`, `DROP`,
-`DISABLE TRIGGER`) is out of scope: the guard stops accidental and
-application-level mutation, not the database owner.
+`SET app.allow_audit_mutation = 'on'`, which `prevent_audit_log_mutation()` now
+restricts to the table owner (`pg_has_role(current_user, owner, 'USAGE')`) — the
+unprivileged runtime role `hotel_app` cannot use that escape hatch. A
+data-transfer restore **no longer** disables triggers on `public.audit_logs`
+(`DataTransferRepository::set_transfer_triggers` skips it, and
+`public.transfer_import_ddl` explicitly refuses `triggers_off` on
+`public.audit_logs` with `42501`).
 
-Production and staging ran without any of this until patch 0022 (2026-10-12):
-their databases predate the baseline's guard (added 2026-09-13 without a
-patch), so `prevent_audit_log_mutation()` and the parent trigger were missing
-there. Patch 0022 creates whatever is missing and converges the rest. The
-late-month move in `ensure_audit_logs_partition()` (patch 0021) needs no escape
-hatch: `DETACH PARTITION` drops the cloned row trigger from the detached
-default, so its `DELETE` runs unguarded, and `ATTACH` clones it back.
+### Least-privilege runtime role (`hotel_app`)
+
+Production and staging deploy scripts split database privileges via
+`deploy/db-least-privilege.sql` (ADR 017): `hotel_admin` owns the schema and
+runs baseline, patches, and backups, while the backend runtime connects as
+`hotel_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE`, no schema `CREATE`, no writes
+on `hotel_schema_revisions`, and `UPDATE`/`DELETE`/`TRUNCATE` revoked on
+`audit_logs`, all its partitions, and six compliance/forensic tables:
+`ekyc_access_events`, `ekyc_decision_history`, `ekyc_sensitive_reveals`,
+`consent_records`, `notification_consent_events`, and `booking_history`,
+converged for existing databases in `0003_security_hardening.sql`). All
+user-defined `public` functions pin `search_path = pg_catalog, public, pg_temp`,
+and runtime DDL needs run exclusively through two allowlisted `SECURITY DEFINER`
+functions (`public.transfer_import_ddl` and `public.maintain_audit_partition`).
+Verify privilege invariants against a disposable cluster with
+`deploy/tests/run-runtime-privileges.sh` (see `docs/guides/deployment.md`).
 
 ## PostgreSQL 19 optimization
 

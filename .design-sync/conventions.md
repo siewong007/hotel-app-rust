@@ -35,7 +35,7 @@ The bundle also re-exports the MUI primitives you'll most often need for layout/
 ## The components
 
 - **`StatCard`** — dashboard metric card. `title` + `value` are required; add `icon`, `subtitle`, `trend={{ value, label }}`, and `appearance="gradient"` (with a `gradient` CSS string) for hero cards. Accepts all MUI `CardProps`.
-- **`DataTable`** — TanStack-Table-backed table. Pass `data` (row objects) and `columns` (`{ accessorKey, header, cell? }[]`); `emptyMessage`, `enablePagination`, `pageSize`, `onRowClick` are optional.
+- **`DataTable`** — TanStack-Table-backed table. Pass `data` (row objects) and `columns` (`{ accessorKey, header, cell? }[]`); `emptyMessage`, `enablePagination`, `pageSize`, `onRowClick`, `loading`, `loadingRowCount`, `renderMobileCard`, and `containerProps` are optional.
 - **`TabPanel`** — pair with MUI `<Tabs>`; renders `children` only when `value === index`.
 - **`ModernDatePicker`** — controlled date field; `label`, `value` (`YYYY-MM-DD`), `onChange` required; supports `error`/`helperText`, `size`, `required`.
 - **`BrandMark`** — the Salim Inn monogram as inline SVG; `size` in px, `decorative` hides it from assistive tech.
@@ -43,7 +43,7 @@ The bundle also re-exports the MUI primitives you'll most often need for layout/
 
 ## Where the truth lives
 
-Read each component's `<Name>.d.ts` (the exact prop contract) and `<Name>.prompt.md` (usage) before composing. The theme itself is defined in `src/theme/index.ts` in the source repo, built from the semantic tokens in `src/theme/tokens.ts` — refer to those for the full palette in both modes.
+Read each component's `<Name>.d.ts` (the exact prop contract) and `<Name>.prompt.md` (usage) before composing. The theme itself is defined in `src/theme/index.ts` in the source repo, built from the semantic tokens in `src/theme/tokens.ts` and seasonal palettes in `src/theme/seasons.ts` (default `'normal'`) — refer to those for the full palette in both modes.
 
 ## One idiomatic example
 

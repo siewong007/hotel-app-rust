@@ -1,6 +1,5 @@
 import {
   Alert,
-  Badge,
   Box,
   Button,
   Container,
@@ -11,8 +10,6 @@ import {
   Paper,
   Select,
   Stack,
-  Tab,
-  Tabs,
   TextField,
   Tooltip,
   Typography,
@@ -21,6 +18,9 @@ import { Refresh as RefreshIcon, Search as SearchIcon } from '@mui/icons-materia
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useAuth } from '../../../auth/AuthContext';
 import { getQueryErrorMessage } from '../../../api/queryConfig';
+import { ResponsiveTabs, SearchAndFilters } from '../../../components';
+import type { ResponsiveTabItem } from '../../../components';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useTranslation } from '../../../i18n/useTranslation';
 import { statusLabel } from '../../../i18n/statusLabel';
 import type {
@@ -82,6 +82,7 @@ function metricForQueue(queue: SupportQueue, metrics?: SupportQueueMetrics): num
 export default function SupportManagementPage() {
   const { hasPermission, user } = useAuth();
   const { t } = useTranslation('support');
+  const isPhone = useIsPhone();
   const pageSearchParams = useBrowserSearchParams();
   const routedSearch = pageSearchParams.get('search')?.trim() || '';
   const routedQueue = pageSearchParams.get('queue')?.trim() || '';
@@ -93,6 +94,7 @@ export default function SupportManagementPage() {
     search: routedSearch || undefined,
   }));
   const [selectedConversationId, setSelectedConversationId] = useState<number>();
+  const [mobileShowDetail, setMobileShowDetail] = useState(false);
   const [autoSelectedSearch, setAutoSelectedSearch] = useState('');
   const deferredSearch = useDeferredValue(params.search);
   const queryParams = useMemo(() => ({ ...params, search: deferredSearch }), [deferredSearch, params]);
@@ -135,6 +137,7 @@ export default function SupportManagementPage() {
       if (exact) {
         setAutoSelectedSearch(routedSearch);
         setSelectedConversationId(exact.id);
+        setMobileShowDetail(true);
         return;
       }
     }
@@ -147,9 +150,22 @@ export default function SupportManagementPage() {
     setParams(current => ({ ...current, ...updates, page: updates.page ?? 1 }));
   };
 
-  const handleQueueChange = (_: React.SyntheticEvent, queue: SupportQueue) => {
-    updateParams({ queue, page: 1 });
+  const handleQueueChange = (queueValue: string) => {
+    setMobileShowDetail(false);
+    updateParams({ queue: queueValue as SupportQueue, page: 1 });
   };
+
+  const queueTabs = useMemo<ResponsiveTabItem[]>(
+    () =>
+      SUPPORT_QUEUE_TABS.map((tab) => ({
+        value: tab.value,
+        label: t(tab.labelKey),
+        badge: metricForQueue(tab.value, listData?.metrics),
+      })),
+    [listData?.metrics, t],
+  );
+  const activeFilterCount = (params.status ? 1 : 0) + (params.priority ? 1 : 0);
+  const showPhoneDetail = isPhone && mobileShowDetail && Boolean(selectedConversationId);
 
   const handleAction = async (payload: SupportActionPayload) => {
     if (!selectedConversationId) throw new Error(t('detail.actionFailed'));
@@ -167,16 +183,16 @@ export default function SupportManagementPage() {
   };
 
   return (
-    <Container maxWidth="xl" sx={{ py: 3 }}>
+    <Container maxWidth="xl" disableGutters={isPhone} sx={{ py: { xs: 1, sm: 3 } }}>
       <Stack spacing={2}>
         <Stack
-          direction={{ xs: 'column', sm: 'row' }}
+          direction="row"
           sx={{
             justifyContent: "space-between",
-            alignItems: { sm: 'center' },
+            alignItems: 'center',
             gap: 1
           }}>
-          <Box>
+          <Box sx={{ minWidth: 0 }}>
             <Typography variant="h5">{t('page.title')}</Typography>
             <Typography variant="body2" sx={{
               color: "text.secondary"
@@ -190,6 +206,7 @@ export default function SupportManagementPage() {
                 aria-label={t('page.refreshAria')}
                 onClick={refresh}
                 disabled={queueQuery.isFetching || detailQuery.isFetching}
+                sx={{ minWidth: { xs: 44 }, minHeight: { xs: 44 } }}
               >
                 <RefreshIcon />
               </IconButton>
@@ -205,80 +222,74 @@ export default function SupportManagementPage() {
         ) : null}
 
         <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
-          <Tabs
-            value={params.queue ?? 'waiting_for_staff'}
-            onChange={handleQueueChange}
-            variant="scrollable"
-            scrollButtons="auto"
-            aria-label={t('page.tabsAria')}
-            sx={{ px: 1, borderBottom: 1, borderColor: 'divider' }}
-          >
-            {SUPPORT_QUEUE_TABS.map(tab => {
-              const count = metricForQueue(tab.value, listData?.metrics);
-              return (
-                <Tab
-                  key={tab.value}
-                  value={tab.value}
-                  label={count === undefined ? t(tab.labelKey) : (
-                    <Badge color="primary" badgeContent={count} max={999} sx={{ '& .MuiBadge-badge': { right: -12, top: 5 } }}>
-                      <Box component="span" sx={{ pr: 1 }}>{t(tab.labelKey)}</Box>
-                    </Badge>
-                  )}
+          {!showPhoneDetail && (
+            <>
+              <Box sx={{ px: { xs: 1.5, sm: 1 }, py: { xs: 1, sm: 0 }, borderBottom: 1, borderColor: 'divider' }}>
+                <ResponsiveTabs
+                  tabs={queueTabs}
+                  value={params.queue ?? 'waiting_for_staff'}
+                  onChange={handleQueueChange}
+                  ariaLabel={t('page.tabsAria')}
                 />
-              );
-            })}
-          </Tabs>
+              </Box>
 
-          <Box sx={{ p: 1.5, bgcolor: 'background.default', borderBottom: 1, borderColor: 'divider' }}>
-            <Stack direction={{ xs: 'column', md: 'row' }} sx={{
-              gap: 1
-            }}>
-              <TextField
-                size="small"
-                label={t('page.searchLabel')}
-                placeholder={t('page.searchPlaceholder')}
-                value={params.search ?? ''}
-                onChange={(event) => updateParams({ search: event.target.value })}
-                sx={{ minWidth: { md: 300 }, flex: 1 }}
-                slotProps={{
-                  input: { startAdornment: <SearchIcon fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} /> }
-                }}
-              />
-              <FormControl size="small" sx={{ minWidth: 180 }}>
-                <InputLabel id="support-status-filter">{t('page.statusLabel')}</InputLabel>
-                <Select
-                  labelId="support-status-filter"
-                  label={t('page.statusLabel')}
-                  value={params.status ?? 'all'}
-                  onChange={(event) => updateParams({
-                    status: event.target.value === 'all' ? undefined : event.target.value as SupportConversationStatus,
-                  })}
+              <Box sx={{ p: 1.5, bgcolor: 'background.default', borderBottom: 1, borderColor: 'divider' }}>
+                <SearchAndFilters
+                  activeFilterCount={activeFilterCount}
+                  onReset={() => setParams(INITIAL_PARAMS)}
+                  search={
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label={t('page.searchLabel')}
+                      placeholder={t('page.searchPlaceholder')}
+                      value={params.search ?? ''}
+                      onChange={(event) => updateParams({ search: event.target.value })}
+                      slotProps={{
+                        input: { startAdornment: <SearchIcon fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} /> }
+                      }}
+                    />
+                  }
                 >
-                  <MenuItem value="all">{t('page.allStatuses')}</MenuItem>
-                  {SUPPORT_STATUS_OPTIONS.map(status => (
-                    <MenuItem key={status} value={status}>{statusLabel(t, 'support', status)}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-              <FormControl size="small" sx={{ minWidth: 150 }}>
-                <InputLabel id="support-priority-filter">{t('page.priorityLabel')}</InputLabel>
-                <Select
-                  labelId="support-priority-filter"
-                  label={t('page.priorityLabel')}
-                  value={params.priority ?? 'all'}
-                  onChange={(event) => updateParams({
-                    priority: event.target.value === 'all' ? undefined : event.target.value as SupportPriority,
-                  })}
-                >
-                  <MenuItem value="all">{t('page.allPriorities')}</MenuItem>
-                  {SUPPORT_PRIORITY_OPTIONS.map(priority => (
-                    <MenuItem key={priority} value={priority}>{statusLabel(t, 'priority', priority)}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-              <Button variant="text" onClick={() => setParams(INITIAL_PARAMS)}>{t('common:actions.reset')}</Button>
-            </Stack>
-          </Box>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel id="support-status-filter">{t('page.statusLabel')}</InputLabel>
+                    <Select
+                      labelId="support-status-filter"
+                      label={t('page.statusLabel')}
+                      value={params.status ?? 'all'}
+                      onChange={(event) => updateParams({
+                        status: event.target.value === 'all' ? undefined : event.target.value as SupportConversationStatus,
+                      })}
+                    >
+                      <MenuItem value="all">{t('page.allStatuses')}</MenuItem>
+                      {SUPPORT_STATUS_OPTIONS.map(status => (
+                        <MenuItem key={status} value={status}>{statusLabel(t, 'support', status)}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel id="support-priority-filter">{t('page.priorityLabel')}</InputLabel>
+                    <Select
+                      labelId="support-priority-filter"
+                      label={t('page.priorityLabel')}
+                      value={params.priority ?? 'all'}
+                      onChange={(event) => updateParams({
+                        priority: event.target.value === 'all' ? undefined : event.target.value as SupportPriority,
+                      })}
+                    >
+                      <MenuItem value="all">{t('page.allPriorities')}</MenuItem>
+                      {SUPPORT_PRIORITY_OPTIONS.map(priority => (
+                        <MenuItem key={priority} value={priority}>{statusLabel(t, 'priority', priority)}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  {!isPhone && (
+                    <Button variant="text" onClick={() => setParams(INITIAL_PARAMS)}>{t('common:actions.reset')}</Button>
+                  )}
+                </SearchAndFilters>
+              </Box>
+            </>
+          )}
 
           <Box
             sx={{
@@ -288,35 +299,43 @@ export default function SupportManagementPage() {
               minHeight: { lg: 580 },
             }}
           >
-            <Box sx={{ minHeight: { xs: 420, lg: 0 }, borderRight: { lg: 1 }, borderColor: 'divider' }}>
-              <SupportConversationList
-                conversations={conversations}
-                selectedConversationId={selectedConversationId}
-                isLoading={queueQuery.isLoading}
-                isFetching={queueQuery.isFetching}
-                total={listData?.total ?? 0}
-                page={listData?.page ?? params.page ?? 1}
-                pageSize={listData?.page_size ?? params.page_size ?? 20}
-                onSelect={setSelectedConversationId}
-                onPageChange={(page) => updateParams({ page })}
-                onPageSizeChange={(pageSize) => updateParams({ page_size: pageSize, page: 1 })}
-              />
-            </Box>
-            <Box sx={{ minHeight: { xs: 600, lg: 0 }, borderTop: { xs: 1, lg: 0 }, borderColor: 'divider' }}>
-              <SupportConversationDetail
-                detail={detailQuery.data}
-                isLoading={detailQuery.isLoading}
-                agents={agentsQuery.data ?? []}
-                currentUserId={user?.id === undefined ? undefined : Number(user.id)}
-                canWrite={canWrite}
-                canAssign={canAssign}
-                canEscalate={canEscalate}
-                canManage={canManage}
-                isBusy={isBusy}
-                onAction={handleAction}
-                onSendMessage={handleSendMessage}
-              />
-            </Box>
+            {(!isPhone || !showPhoneDetail) && (
+              <Box sx={{ minHeight: { xs: 360, lg: 0 }, borderRight: { lg: 1 }, borderColor: 'divider' }}>
+                <SupportConversationList
+                  conversations={conversations}
+                  selectedConversationId={selectedConversationId}
+                  isLoading={queueQuery.isLoading}
+                  isFetching={queueQuery.isFetching}
+                  total={listData?.total ?? 0}
+                  page={listData?.page ?? params.page ?? 1}
+                  pageSize={listData?.page_size ?? params.page_size ?? 20}
+                  onSelect={(conversationId) => {
+                    setSelectedConversationId(conversationId);
+                    if (isPhone) setMobileShowDetail(true);
+                  }}
+                  onPageChange={(page) => updateParams({ page })}
+                  onPageSizeChange={(pageSize) => updateParams({ page_size: pageSize, page: 1 })}
+                />
+              </Box>
+            )}
+            {(!isPhone || showPhoneDetail) && (
+              <Box sx={{ minHeight: { xs: 420, lg: 0 }, borderColor: 'divider' }}>
+                <SupportConversationDetail
+                  detail={detailQuery.data}
+                  isLoading={detailQuery.isLoading}
+                  agents={agentsQuery.data ?? []}
+                  currentUserId={user?.id === undefined ? undefined : Number(user.id)}
+                  canWrite={canWrite}
+                  canAssign={canAssign}
+                  canEscalate={canEscalate}
+                  canManage={canManage}
+                  isBusy={isBusy}
+                  onBack={isPhone ? () => setMobileShowDetail(false) : undefined}
+                  onAction={handleAction}
+                  onSendMessage={handleSendMessage}
+                />
+              </Box>
+            )}
           </Box>
         </Paper>
       </Stack>

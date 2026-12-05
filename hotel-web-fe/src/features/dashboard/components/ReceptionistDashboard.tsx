@@ -55,7 +55,7 @@ import { dateFormatter, statusLabel } from '../../../i18n';
 import { Room, BookingUpdateRequest, CheckInRequest } from '../../../types';
 import { useCurrency } from '../../../hooks/useCurrency';
 import { useIsPhone } from '../../../hooks/useIsPhone';
-import { Link } from '../../../router';
+import { Link, useNavigate } from '../../../router';
 import { NewReservationsStrip } from './NewReservationsStrip';
 import { getHotelSetting, getHotelSettings } from '../../../utils/hotelSettings';
 import { getBookingChannelInfo } from '../../bookings/utils/bookingChannel';
@@ -67,6 +67,8 @@ import { formatHoldRange, isArrivalHoldVisible, selectSoonestHoldingBooking } fr
 import { hotelMinutesOfDay, parseLocalDate, toHotelDateString } from '../../../utils/date';
 import { isRoomHoldingReservationStatus } from '../../../constants/booking.constants';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
+import { ResponsiveTabs } from '../../../components/common/ResponsiveTabs';
+import StatStrip from '../../../components/common/StatStrip';
 import { useTranslation } from '../../../i18n/useTranslation';
 
 interface RoomStatus {
@@ -139,6 +141,7 @@ const PHONE_ROOM_SECTIONS: ReadonlyArray<{
 const ReceptionistDashboard: React.FC = () => {
   const { t } = useTranslation('bookings');
   const isPhone = useIsPhone();
+  const navigate = useNavigate();
   const { hasRole } = useAuth();
   const isReceptionist = hasRole('receptionist') || hasRole('manager') || hasRole('admin');
   const hasLoadedRef = useRef(false);
@@ -160,6 +163,8 @@ const ReceptionistDashboard: React.FC = () => {
   const [checkinModalOpen, setCheckinModalOpen] = useState(false);
   const [checkinBooking, setCheckinBooking] = useState<any>(null);
   const [processingCheckIn, setProcessingCheckIn] = useState(false);
+  const [checkInError, setCheckInError] = useState<string | null>(null);
+  const [phoneTab, setPhoneTab] = useState<'today' | 'rooms'>('today');
   const [ciPaymentChoice, setCiPaymentChoice] = useState<'pay_now' | 'pay_later'>('pay_later');
   const [ciPaymentMethod, setCiPaymentMethod] = useState('Cash');
   const [ciAmountPaid, setCiAmountPaid] = useState(0);
@@ -388,6 +393,7 @@ const ReceptionistDashboard: React.FC = () => {
           : Math.max(0, subtractMoney(totalAmt, toMoneyNumber(booking.total_paid)));
       const alreadyPaid = booking.payment_status === 'paid' || !isPositiveMoney(remainingDue);
       const settingsDeposit = getHotelSettings().deposit_amount;
+      setCheckInError(null);
       setCheckinBooking(booking);
       setCiPaymentChoice('pay_later');
       setCiPaymentMethod(booking.payment_method || 'Cash');
@@ -419,12 +425,13 @@ const ReceptionistDashboard: React.FC = () => {
 
   const handleConfirmCheckIn = async () => {
     if (!checkinBooking) return;
+    setCheckInError(null);
     if (!ciIcNumber.trim()) {
-      setError(t('checkIn.icRequiredError'));
+      setCheckInError(t('checkIn.icRequiredError'));
       return;
     }
     if (ciDepositChoice === 'receive' && Number(ciDepositAmount) <= 0) {
-      setError(t('checkIn.depositRequiredError'));
+      setCheckInError(t('checkIn.depositRequiredError'));
       return;
     }
     try {
@@ -460,7 +467,7 @@ const ReceptionistDashboard: React.FC = () => {
       setCheckinBooking(null);
       loadDashboardData();
     } catch (err) {
-      setError(errorMessage(err, t('checkIn.failed')));
+      setCheckInError(errorMessage(err, t('checkIn.failed')));
     } finally {
       setProcessingCheckIn(false);
     }
@@ -639,7 +646,7 @@ const ReceptionistDashboard: React.FC = () => {
   return (
     <Box>
       {/* Header */}
-      <Box sx={{ mb: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <Box sx={{ mb: { xs: 2, sm: 4 }, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
         <Box>
           <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 700, color: 'text.primary' }}>
             {t('dashboard:frontDesk.title')}
@@ -655,6 +662,44 @@ const ReceptionistDashboard: React.FC = () => {
         </IconButton>
       </Box>
       {/* Summary Stats */}
+      {isPhone ? (
+        <StatStrip
+          sx={{ mb: 2 }}
+          items={[
+            {
+              key: 'available',
+              label: t('dashboard:frontDesk.cards.availableRooms'),
+              value: availableRooms,
+              icon: <AvailableIcon fontSize="small" />,
+              color: 'var(--hotel-success)',
+              onClick: () => navigate('/room-management?status=available'),
+            },
+            {
+              key: 'occupied',
+              label: t('dashboard:frontDesk.cards.occupiedRooms'),
+              value: occupiedRooms,
+              icon: <OccupiedIcon fontSize="small" />,
+              color: 'var(--hotel-warning)',
+              onClick: () => navigate('/room-management?status=occupied'),
+            },
+            {
+              key: 'reserved',
+              label: t('dashboard:frontDesk.cards.reservedRooms'),
+              value: reservedRooms,
+              icon: <CalendarIcon fontSize="small" />,
+              color: 'var(--hotel-info)',
+              onClick: () => navigate('/room-management?status=reserved'),
+            },
+            {
+              key: 'occupancy',
+              label: t('dashboard:frontDesk.cards.occupancyRate'),
+              value: `${occupancyRate}%`,
+              icon: <HotelIcon fontSize="small" />,
+              color: 'var(--hotel-primary)',
+            },
+          ]}
+        />
+      ) : (
       <Grid container spacing={{ xs: 1.25, sm: 2 }} sx={{ mb: 3 }}>
         <Grid size={{ xs: 6, sm: 6, md: 3 }}>
           <Box
@@ -773,6 +818,29 @@ const ReceptionistDashboard: React.FC = () => {
           </Card>
         </Grid>
       </Grid>
+      )}
+      {isPhone && (
+        <Box sx={{ mb: 2 }}>
+          <ResponsiveTabs
+            value={phoneTab}
+            onChange={(val) => setPhoneTab(val as 'today' | 'rooms')}
+            tabs={[
+              {
+                value: 'today',
+                label: t('common:time.today'),
+                badge: todayActivity.check_ins + todayActivity.check_outs,
+              },
+              {
+                value: 'rooms',
+                label: t('dashboard:frontDesk.statusOverview'),
+                badge: rooms.length,
+              },
+            ]}
+          />
+        </Box>
+      )}
+      {(!isPhone || phoneTab === 'today') && (
+        <>
       {/* Today's Activity */}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid size={{ xs: 12, md: 4 }}>
@@ -844,7 +912,14 @@ const ReceptionistDashboard: React.FC = () => {
                           variant="outlined"
                           color="success"
                           onClick={() => void handleCheckInFromRoom(arrival.booking_id)}
-                          sx={{ flexShrink: 0, textTransform: 'none', fontWeight: 700, py: 0.25, px: 1.25 }}
+                          sx={{
+                            flexShrink: 0,
+                            textTransform: 'none',
+                            fontWeight: 700,
+                            py: 0.25,
+                            px: 1.25,
+                            '@media (pointer: coarse)': { minHeight: 44, px: 1.5 },
+                          }}
                         >
                           {t('dashboard:frontDesk.quickCheckIn')}
                         </Button>
@@ -997,7 +1072,10 @@ const ReceptionistDashboard: React.FC = () => {
         </Grid>
       </Grid>
       <NewReservationsStrip refreshKey={newReservationsRefresh} />
-      {/* Room Status Grid */}
+        </>
+      )}
+      {(!isPhone || phoneTab === 'rooms') && (
+      /* Room Status Grid */
       <Card>
         <CardContent>
           <Box
@@ -1060,7 +1138,19 @@ const ReceptionistDashboard: React.FC = () => {
           </Box>
 
           {/* Interactive Legend */}
-          <Box sx={{ mb: { xs: 2, sm: 3 }, display: 'flex', flexWrap: 'wrap', gap: { xs: 1, sm: 1.5 } }}>
+          <Box
+            sx={{
+              mb: { xs: 2, sm: 3 },
+              display: 'flex',
+              flexWrap: { xs: 'nowrap', sm: 'wrap' },
+              overflowX: { xs: 'auto', sm: 'visible' },
+              scrollbarWidth: 'none',
+              '&::-webkit-scrollbar': { display: 'none' },
+              pb: { xs: 0.5, sm: 0 },
+              '& > *': { flexShrink: 0 },
+              gap: { xs: 1, sm: 1.5 },
+            }}
+          >
             {([
               {
                 key: 'available' as const,
@@ -1143,19 +1233,27 @@ const ReceptionistDashboard: React.FC = () => {
                     collapseOnPhone={!needsAttention}
                     sx={{ mb: 1 }}
                   >
-                    {sectionRooms.map((room) => (
-                      <MobileCardRow
-                        key={room.id}
-                        title={`Room ${room.room_number}`}
-                        subtitle={room.current_guest}
-                        status={<StatusChip status={room.status} label={
-                          (room.status === 'reserved' || room.status === 'reserved_dirty') && room.check_in_date && room.check_out_date
-                            ? `${getStatusLabel(room.status)} · ${formatHoldRange(room.check_in_date, room.check_out_date)}`
-                            : getStatusLabel(room.status)
-                        } />}
-                        onClick={() => handleRoomClick(room)}
-                      />
-                    ))}
+                    {sectionRooms.map((room) => {
+                      const holdRange =
+                        (room.status === 'reserved' || room.status === 'reserved_dirty') && room.check_in_date && room.check_out_date
+                          ? formatHoldRange(room.check_in_date, room.check_out_date)
+                          : null;
+                      const metaParts = [
+                        room.current_guest ? room.room_type : null,
+                        holdRange,
+                      ].filter(Boolean);
+                      return (
+                        <MobileCardRow
+                          key={room.id}
+                          title={t('dashboard:frontDesk.roomPrefix', { number: room.room_number })}
+                          subtitle={room.current_guest || room.room_type}
+                          meta={metaParts.length > 0 ? metaParts.join(' · ') : undefined}
+                          wrapMeta
+                          status={<StatusChip status={room.status} label={getStatusLabel(room.status)} />}
+                          onClick={() => handleRoomClick(room)}
+                        />
+                      );
+                    })}
                   </CollapsibleSection>
                 );
               })}
@@ -1377,6 +1475,7 @@ const ReceptionistDashboard: React.FC = () => {
           )}
         </CardContent>
       </Card>
+      )}
       {/* Room Status Change Dialog */}
       {statusDialogOpen && (
         <RoomEventDialog
@@ -1394,8 +1493,8 @@ const ReceptionistDashboard: React.FC = () => {
         />
       )}
       {/* Check-In Dialog */}
-      <Dialog open={checkinModalOpen} onClose={() => { if (!processingCheckIn) { setCheckinModalOpen(false); setCheckinBooking(null); } }} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ bgcolor: 'var(--hotel-success-bg)', color: 'var(--hotel-success)', py: 2, px: 3 }}>
+      <Dialog open={checkinModalOpen} onClose={() => { if (!processingCheckIn) { setCheckinModalOpen(false); setCheckinBooking(null); setCheckInError(null); } }} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ bgcolor: 'var(--hotel-success-bg)', color: 'var(--hotel-success)', py: 2, px: { xs: 2, sm: 3 } }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
             <LoginIcon sx={{ fontSize: 28 }} />
             <Typography variant="h6" component="span" sx={{ fontWeight: 600 }}>
@@ -1403,7 +1502,12 @@ const ReceptionistDashboard: React.FC = () => {
             </Typography>
           </Box>
         </DialogTitle>
-        <DialogContent sx={{ pt: 3 }}>
+        <DialogContent sx={{ pt: 3, px: { xs: 2, sm: 3 } }}>
+          {checkInError && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {checkInError}
+            </Alert>
+          )}
           {checkinBooking && (
             <Box>
               <Paper elevation={0} sx={{ p: 2, mb: 2, bgcolor: 'var(--hotel-surface-sunken)', borderRadius: 2 }}>
@@ -1418,7 +1522,7 @@ const ReceptionistDashboard: React.FC = () => {
                       fontWeight: 600
                     }}>{checkinBooking.guest_name || t('dashboard:frontDesk.guestFallback')}</Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="caption" sx={{
                       color: "text.secondary"
                     }}>{t('checkIn.summary.checkIn')}</Typography>
@@ -1428,7 +1532,7 @@ const ReceptionistDashboard: React.FC = () => {
                       {fmtDayName(checkinBooking.check_in_date)}
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="caption" sx={{
                       color: "text.secondary"
                     }}>{t('checkIn.summary.checkOut')}</Typography>
@@ -1438,7 +1542,7 @@ const ReceptionistDashboard: React.FC = () => {
                       {fmtDayName(checkinBooking.check_out_date)}
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="caption" sx={{
                       color: "text.secondary"
                     }}>{t('checkIn.summary.roomType')}</Typography>
@@ -1446,7 +1550,7 @@ const ReceptionistDashboard: React.FC = () => {
                       fontWeight: 500
                     }}>{checkinBooking.room_type || t('dashboard:frontDesk.notAvailable')}</Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="caption" sx={{
                       color: "text.secondary"
                     }}>{t('checkIn.summary.totalAmount')}</Typography>
@@ -1459,13 +1563,13 @@ const ReceptionistDashboard: React.FC = () => {
 
               <Typography variant="subtitle2" component="h3" color="primary" sx={{ mb: 1 }}>{t('checkIn.guestInformation')}</Typography>
               <Grid container spacing={1.5} sx={{ mb: 2 }}>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <TextField fullWidth size="small" required label={t('checkIn.icPassport')} value={ciIcNumber}
                     onChange={(e) => setCiIcNumber(e.target.value)}
                     error={!ciIcNumber.trim()}
                     helperText={!ciIcNumber.trim() ? t('checkIn.icRequired') : ' '} />
                 </Grid>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <TextField fullWidth size="small" type="tel" label={t('checkIn.phone')} value={ciPhone}
                     onChange={(e) => setCiPhone(e.target.value)} helperText={t('checkIn.phoneOptional')} />
                 </Grid>
@@ -1486,7 +1590,7 @@ const ReceptionistDashboard: React.FC = () => {
                       })}
                     </Alert>
                   )}
-                  <ToggleButtonGroup value={ciPaymentChoice} exclusive onChange={(_, val) => { if (val) setCiPaymentChoice(val); }} fullWidth size="small" sx={{ mb: 1.5 }}>
+                  <ToggleButtonGroup value={ciPaymentChoice} exclusive onChange={(_, val) => { if (val) setCiPaymentChoice(val); }} fullWidth size="small" orientation={isPhone ? 'vertical' : 'horizontal'} sx={{ mb: 1.5 }}>
                     <ToggleButton value="pay_now" color="success" sx={{ py: 1, fontWeight: 600 }}>
                       <PaymentIcon sx={{ mr: 0.5, fontSize: 18 }} /> {t('checkIn.makePaymentNow')}
                     </ToggleButton>
@@ -1496,7 +1600,7 @@ const ReceptionistDashboard: React.FC = () => {
                   </ToggleButtonGroup>
                   {ciPaymentChoice === 'pay_now' && (
                     <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <FormControl fullWidth size="small">
                           <InputLabel>{t('checkIn.paymentMethod')}</InputLabel>
                           <Select value={ciPaymentMethod} onChange={(e) => setCiPaymentMethod(e.target.value as string)} label={t('checkIn.paymentMethod')}>
@@ -1504,7 +1608,7 @@ const ReceptionistDashboard: React.FC = () => {
                           </Select>
                         </FormControl>
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <TextField fullWidth size="small" label={t('checkIn.amountPaid')} type="number" value={ciAmountPaid} onChange={(e) => setCiAmountPaid(parseFloat(e.target.value) || 0)}
                           slotProps={{
                             input: { startAdornment: <InputAdornment position="start">{currencySymbol}</InputAdornment>, inputProps: { min: 0, step: 0.01 } }
@@ -1519,7 +1623,7 @@ const ReceptionistDashboard: React.FC = () => {
               )}
 
               <Typography variant="subtitle2" component="h3" color="primary" sx={{ mb: 1 }}>{t('checkIn.depositSection')}</Typography>
-              <ToggleButtonGroup value={ciDepositChoice} exclusive onChange={(_, val) => { if (val) setCiDepositChoice(val); }} fullWidth size="small" sx={{ mb: 1.5 }}>
+              <ToggleButtonGroup value={ciDepositChoice} exclusive onChange={(_, val) => { if (val) setCiDepositChoice(val); }} fullWidth size="small" orientation={isPhone ? 'vertical' : 'horizontal'} sx={{ mb: 1.5 }}>
                 <ToggleButton value="receive" color="success" sx={{ py: 1, fontWeight: 600 }}>
                   <PaymentIcon sx={{ mr: 0.5, fontSize: 18 }} /> {t('checkIn.receiveDeposit')}
                 </ToggleButton>
@@ -1529,7 +1633,7 @@ const ReceptionistDashboard: React.FC = () => {
               </ToggleButtonGroup>
               {ciDepositChoice === 'receive' && (
                 <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <FormControl fullWidth size="small">
                       <InputLabel>{t('checkIn.depositMethod')}</InputLabel>
                       <Select value={ciDepositMethod} onChange={(e) => setCiDepositMethod(e.target.value as string)} label={t('checkIn.depositMethod')}>
@@ -1537,7 +1641,7 @@ const ReceptionistDashboard: React.FC = () => {
                       </Select>
                     </FormControl>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <TextField fullWidth size="small" label={t('checkIn.depositAmount')} type="number" value={ciDepositAmount} onChange={(e) => setCiDepositAmount(parseFloat(e.target.value) || 0)}
                       slotProps={{
                         input: { startAdornment: <InputAdornment position="start">{currencySymbol}</InputAdornment>, inputProps: { min: 0, step: 0.01 } }
@@ -1552,8 +1656,8 @@ const ReceptionistDashboard: React.FC = () => {
             </Box>
           )}
         </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2, bgcolor: 'var(--hotel-surface-sunken)', borderTop: 1, borderColor: 'divider' }}>
-          <Button onClick={() => { setCheckinModalOpen(false); setCheckinBooking(null); }} disabled={processingCheckIn}>{t('common:actions.cancel')}</Button>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pt: 2, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 }, bgcolor: 'var(--hotel-surface-sunken)', borderTop: 1, borderColor: 'divider' }}>
+          <Button onClick={() => { setCheckinModalOpen(false); setCheckinBooking(null); setCheckInError(null); }} disabled={processingCheckIn}>{t('common:actions.cancel')}</Button>
           <Button variant="contained" color="success" onClick={handleConfirmCheckIn} disabled={processingCheckIn || !ciIcNumber.trim()}
             startIcon={processingCheckIn ? <CircularProgress size={20} color="inherit" /> : <LoginIcon />}>
             {processingCheckIn ? t('checkIn.processing') : t('checkIn.checkInNow')}

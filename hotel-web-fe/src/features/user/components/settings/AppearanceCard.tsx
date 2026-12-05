@@ -1,6 +1,7 @@
 import React from "react";
 import {
   Box,
+  Button,
   ButtonBase,
   Card,
   CardContent,
@@ -20,15 +21,25 @@ import {
   Celebration as CelebrationIcon,
   Check as CheckIcon,
   DarkMode as DarkModeIcon,
+  Flag as FlagIcon,
+  Flare as SparklesIcon,
   LightMode as LightModeIcon,
   NightsStay as NightsStayIcon,
   Palette as PaletteIcon,
+  VisibilityOutlined as VisibilityOutlinedIcon,
 } from "@mui/icons-material";
 
 import {
+  DEFAULT_SEASONAL_INTENSITY,
+  DEFAULT_SEASONAL_PROMO_BANNER,
+  DEFAULT_SEASONAL_SURFACES,
   DEFAULT_SEASONAL_THEME,
+  SEASONAL_INTENSITIES,
   SEASONAL_THEME_REGISTRY,
   SEASONAL_THEMES,
+  type SeasonalIntensity,
+  type SeasonalPromoBannerConfig,
+  type SeasonalSurfaceConfig,
   type SeasonalTheme,
   type ThemeMode,
 } from "../../../../theme";
@@ -38,6 +49,8 @@ import {
   MIN_GLASS_BLUR_PX,
 } from "../../../../theme/glassBlur";
 import { useTranslation } from "../../../../i18n";
+import { SeasonalSchedulePanel } from "./SeasonalSchedulePanel";
+import { SeasonalScopeAndPromoPanel } from "./SeasonalScopeAndPromoPanel";
 
 interface AppearanceCardProps {
   themeMode: ThemeMode;
@@ -46,10 +59,18 @@ interface AppearanceCardProps {
   onGlassBlurChange: (px: number) => void;
   seasonalTheme?: SeasonalTheme;
   onSeasonalThemeChange?: (season: SeasonalTheme) => Promise<void> | void;
+  onPreviewSeason?: (season: SeasonalTheme) => void;
   isUpdatingSeason?: boolean;
   canManageSeason?: boolean;
   effectsEnabled?: boolean;
   onEffectsEnabledChange?: (enabled: boolean) => void;
+  effectsIntensity?: SeasonalIntensity;
+  onEffectsIntensityChange?: (intensity: SeasonalIntensity) => void;
+  surfaces?: SeasonalSurfaceConfig;
+  onSurfacesChange?: (surfaces: SeasonalSurfaceConfig) => Promise<void>;
+  promoBanner?: SeasonalPromoBannerConfig;
+  onPromoBannerChange?: (banner: SeasonalPromoBannerConfig) => Promise<void>;
+  showSchedules?: boolean;
 }
 
 const SEASON_ICONS: Record<SeasonalTheme, React.ReactNode> = {
@@ -58,12 +79,14 @@ const SEASON_ICONS: Record<SeasonalTheme, React.ReactNode> = {
   hari_raya: <NightsStayIcon fontSize="small" />,
   chinese_new_year: <CelebrationIcon fontSize="small" />,
   deepavali: <AutoAwesomeIcon fontSize="small" />,
+  new_year: <SparklesIcon fontSize="small" />,
+  merdeka: <FlagIcon fontSize="small" />,
 };
 
 /**
  * "Appearance" card of SettingsPage: local light/dark mode + backdrop blur,
- * hotel-wide hot-swappable seasonal theme selector, and local festive-effects
- * toggle.
+ * hotel-wide hot-swappable seasonal theme selector, session preview, intensity
+ * and surface controls, festive calendar schedules, and local animations toggle.
  */
 export function AppearanceCard({
   themeMode,
@@ -72,10 +95,18 @@ export function AppearanceCard({
   onGlassBlurChange,
   seasonalTheme = DEFAULT_SEASONAL_THEME,
   onSeasonalThemeChange,
+  onPreviewSeason,
   isUpdatingSeason = false,
   canManageSeason = false,
   effectsEnabled = true,
   onEffectsEnabledChange,
+  effectsIntensity = DEFAULT_SEASONAL_INTENSITY,
+  onEffectsIntensityChange,
+  surfaces = DEFAULT_SEASONAL_SURFACES,
+  onSurfacesChange,
+  promoBanner = DEFAULT_SEASONAL_PROMO_BANNER,
+  onPromoBannerChange,
+  showSchedules = false,
 }: AppearanceCardProps) {
   const { t } = useTranslation('admin');
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
@@ -157,34 +188,20 @@ export function AppearanceCard({
             const def = SEASONAL_THEME_REGISTRY[seasonId];
             const selected = seasonalTheme === seasonId;
             return (
-              <ButtonBase
+              <Box
                 key={seasonId}
-                type="button"
-                aria-pressed={selected}
-                disabled={!canSwitchSeason || isUpdatingSeason}
-                onClick={() => {
-                  if (canSwitchSeason && !selected) {
-                    void onSeasonalThemeChange?.(seasonId);
-                  }
-                }}
                 sx={{
                   position: 'relative',
                   overflow: 'hidden',
                   display: 'flex',
-                  alignItems: 'flex-start',
-                  justifyContent: 'space-between',
-                  gap: 1.5,
-                  pt: 2.25,
-                  pb: 1.85,
-                  px: 1.85,
+                  flexDirection: 'column',
                   borderRadius: 2,
-                  textAlign: 'left',
                   border: '1px solid',
                   borderColor: selected ? 'primary.main' : 'divider',
                   bgcolor: selected ? 'var(--hotel-primary-subtle)' : 'var(--hotel-surface-raised)',
                   backgroundImage: `radial-gradient(circle at 92% 16%, color-mix(in srgb, ${def.swatch.primary} ${selected ? '22%' : '11%'}, transparent), transparent 58%)`,
                   boxShadow: selected ? `0 6px 20px -6px color-mix(in srgb, ${def.swatch.primary} 38%, transparent)` : 'none',
-                  transition: 'border-color 180ms ease, background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease',
+                  transition: 'border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease',
                   '&::before': {
                     content: '""',
                     position: 'absolute',
@@ -195,45 +212,86 @@ export function AppearanceCard({
                     background: `linear-gradient(90deg, ${def.swatch.primary}, ${def.swatch.secondary})`,
                     opacity: selected ? 1 : 0.68,
                   },
-                  '&:hover:not(:disabled)': {
-                    transform: 'translateY(-1px)',
-                    borderColor: 'primary.main',
-                    bgcolor: selected ? 'var(--hotel-primary-subtle)' : 'action.hover',
-                  },
-                  '&.Mui-disabled': {
-                    opacity: selected ? 1 : 0.7,
-                    cursor: 'default',
-                  },
                 }}
               >
-                <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-                    <Box
-                      component="span"
-                      sx={{
-                        display: 'inline-flex',
-                        color: selected ? 'primary.main' : 'text.secondary',
-                      }}
-                    >
-                      {SEASON_ICONS[seasonId]}
+                <ButtonBase
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={!canSwitchSeason || isUpdatingSeason}
+                  onClick={() => {
+                    if (canSwitchSeason && !selected) {
+                      void onSeasonalThemeChange?.(seasonId);
+                    }
+                  }}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: 1.5,
+                    pt: 2.25,
+                    pb: canSwitchSeason && onPreviewSeason && seasonId !== 'normal' ? 1.15 : 1.85,
+                    px: 1.85,
+                    width: '100%',
+                    textAlign: 'left',
+                    flex: 1,
+                    '&:hover:not(:disabled)': {
+                      bgcolor: selected ? 'transparent' : 'action.hover',
+                    },
+                    '&.Mui-disabled': {
+                      opacity: selected ? 1 : 0.7,
+                      cursor: 'default',
+                    },
+                  }}
+                >
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                      <Box
+                        component="span"
+                        sx={{
+                          display: 'inline-flex',
+                          color: selected ? 'primary.main' : 'text.secondary',
+                        }}
+                      >
+                        {SEASON_ICONS[seasonId]}
+                      </Box>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700, color: 'text.primary' }}>
+                        {t(def.labelKey)}
+                      </Typography>
                     </Box>
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: 'text.primary' }}>
-                      {t(def.labelKey)}
+                    <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
+                      {t(def.descriptionKey)}
                     </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 1 }} aria-hidden="true">
+                      <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: def.swatch.surface, border: '1px solid', borderColor: 'divider' }} />
+                      <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: def.swatch.primary }} />
+                      <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: def.swatch.secondary }} />
+                    </Box>
                   </Box>
-                  <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
-                    {t(def.descriptionKey)}
-                  </Typography>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 1 }} aria-hidden="true">
-                    <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: def.swatch.surface, border: '1px solid', borderColor: 'divider' }} />
-                    <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: def.swatch.primary }} />
-                    <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: def.swatch.secondary }} />
+                  {selected && (
+                    <CheckIcon fontSize="small" sx={{ color: 'primary.main', flexShrink: 0, mt: 0.25 }} />
+                  )}
+                </ButtonBase>
+                {canSwitchSeason && onPreviewSeason && seasonId !== 'normal' && (
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      justifyContent: 'flex-end',
+                      px: 1.5,
+                      pb: 1,
+                    }}
+                  >
+                    <Button
+                      size="small"
+                      variant="text"
+                      startIcon={<VisibilityOutlinedIcon fontSize="small" />}
+                      onClick={() => onPreviewSeason(seasonId)}
+                      sx={{ minHeight: 28, px: 1, fontSize: '0.75rem' }}
+                    >
+                      {t('settings.seasonalPreview.previewButton')}
+                    </Button>
                   </Box>
-                </Box>
-                {selected && (
-                  <CheckIcon fontSize="small" sx={{ color: 'primary.main', flexShrink: 0, mt: 0.25 }} />
                 )}
-              </ButtonBase>
+              </Box>
             );
           })}
         </Box>
@@ -255,6 +313,42 @@ export function AppearanceCard({
                 : t('settings.seasonalEffectsHint')}
             </Typography>
           </Box>
+        )}
+
+        {effectsEnabled && !reduceMotion && onEffectsIntensityChange && (
+          <Box sx={{ mt: 2 }}>
+            <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
+              {t('settings.seasonalIntensity.label')}
+            </Typography>
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={effectsIntensity}
+              onChange={(_, val: SeasonalIntensity | null) => {
+                if (val) onEffectsIntensityChange(val);
+              }}
+              aria-label={t('settings.seasonalIntensity.label')}
+            >
+              {SEASONAL_INTENSITIES.map((tier) => (
+                <ToggleButton key={tier} value={tier}>
+                  {t(`settings.seasonalIntensity.options.${tier}`)}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          </Box>
+        )}
+
+        {canSwitchSeason && (
+          <>
+            <SeasonalScopeAndPromoPanel
+              surfaces={surfaces}
+              onSurfacesChange={onSurfacesChange}
+              promoBanner={promoBanner}
+              onPromoBannerChange={onPromoBannerChange}
+              isUpdating={isUpdatingSeason}
+            />
+            {showSchedules && <SeasonalSchedulePanel canManage={canSwitchSeason} />}
+          </>
         )}
 
         <Divider sx={{ my: 4 }} />

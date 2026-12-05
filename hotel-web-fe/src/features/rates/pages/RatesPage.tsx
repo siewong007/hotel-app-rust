@@ -5,14 +5,15 @@ import {
   Button,
   Paper,
   Skeleton,
-  Tab,
-  Tabs,
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import EditCalendarIcon from '@mui/icons-material/EditCalendar';
+
+import { ResponsiveTabs } from '../../../components';
+import type { ResponsiveTabItem } from '../../../components';
 
 import EmptyState from '../../../components/common/EmptyState';
 import PageHeader from '../../../components/common/PageHeader';
@@ -80,6 +81,14 @@ const RatesPage = () => {
     return days;
   }, [calendar.calendar]);
 
+  const pageTabs: ResponsiveTabItem[] = useMemo(
+    () => [
+      { value: 'calendar', label: t('tabs.calendar') },
+      ...(canReadPlans ? [{ value: 'plans', label: t('tabs.plans') }] : []),
+    ],
+    [canReadPlans, t],
+  );
+
   return (
     <Box>
       <PageHeader
@@ -105,20 +114,44 @@ const RatesPage = () => {
             </Box>
           ) : undefined
         }
+        mobilePrimaryAction={
+          canManagePlans ? (
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => setPlanDialog({ open: true, plan: null })}
+            >
+              {t('actions.newPlan')}
+            </Button>
+          ) : undefined
+        }
+        overflowActions={
+          canManagePlans
+            ? [
+                {
+                  id: 'bulk-rates',
+                  label: t('actions.bulkRates'),
+                  icon: <EditCalendarIcon fontSize="small" />,
+                  onClick: () => setBulkOpen(true),
+                },
+              ]
+            : undefined
+        }
       />
 
-      <Tabs
-        value={tab}
-        onChange={(_, value: RatesTab) => setTab(value)}
-        sx={{ mb: 2 }}
-      >
-        <Tab value="calendar" label={t('tabs.calendar')} />
-        {canReadPlans && <Tab value="plans" label={t('tabs.plans')} />}
-      </Tabs>
+      <Box sx={{ mb: 2 }}>
+        <ResponsiveTabs
+          tabs={pageTabs}
+          value={tab}
+          onChange={(value) => setTab(value as RatesTab)}
+          ariaLabel={t('title')}
+        />
+      </Box>
 
       {tab === 'calendar' && (
         <>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 2 }}>
             <Button
               size="small"
               startIcon={<ChevronLeftIcon />}
@@ -227,6 +260,7 @@ const RatesPage = () => {
         }
         currency={currency}
         onClose={() => setInspected(null)}
+        onBulkUpdate={canManagePlans ? () => setBulkOpen(true) : undefined}
       />
 
       <RatePlanDialog

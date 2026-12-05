@@ -21,6 +21,7 @@ export TARGET_DATABASE_URL
         db-repack db-repack-full \
         prepare-desktop docs docs-check db-mirror-check \
         sync-proto proto-mirror-check \
+        version version-check version-bump \
         format fmt fmt-all fmt-check fmt-check-be fmt-check-desktop \
         clean clean-all
 
@@ -237,6 +238,18 @@ sync-proto: ## Refresh the backend's proto mirror from proto/hotel/
 
 proto-mirror-check: ## Check the backend proto mirror matches proto/hotel/
 	scripts/check-proto-mirror.sh
+
+# ─── Versioning ───────────────────────────────────────────────────────────────
+
+version: ## Print the canonical project version
+	node scripts/version.mjs show
+
+version-check: ## Verify VERSION matches backend, frontend, desktop, and Android manifests
+	node scripts/version.mjs check
+
+version-bump: ## Bump project version across all manifests (usage: make version-bump TO=patch|minor|major|X.Y.Z)
+	@test -n "$(TO)" || { echo "Usage: make version-bump TO=patch|minor|major|X.Y.Z" >&2; exit 1; }
+	node scripts/version.mjs bump "$(TO)"
 
 # ─── Clean ────────────────────────────────────────────────────────────────────
 

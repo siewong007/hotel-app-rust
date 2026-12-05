@@ -31,6 +31,7 @@ import { isPositiveMoney, toMoneyNumber } from '../../../../../utils/money';
 import { getBookingChannelInfo } from '../../../../bookings/utils/bookingChannel';
 import RoomPaymentMethodSelect from '../../../../bookings/components/payment/RoomPaymentMethodSelect';
 import { useTranslation } from '../../../../../i18n/useTranslation';
+import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { intlTag } from '../../../../../i18n/format';
 import { parseLocalDate } from '../../../../../utils/date';
 
@@ -104,6 +105,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
   onCheckIn,
 }) => {
   const { t } = useTranslation('rooms');
+  const isPhone = useIsPhone();
   const icMissing = !icNumber.trim();
   // Online reservations are settled on the booking platform (Traveloka,
   // Booking.com, …). The backend auto-records a payment for the outstanding
@@ -160,7 +162,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
                   </Typography>
                 </Grid>
 
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <Typography variant="caption" sx={{
                     color: "text.secondary"
                   }}>{t('bookings:checkIn.summary.checkIn')}</Typography>
@@ -170,7 +172,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
                     {formatStayDay(booking.check_in_date)}
                   </Typography>
                 </Grid>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <Typography variant="caption" sx={{
                     color: "text.secondary"
                   }}>{t('bookings:checkIn.summary.checkOut')}</Typography>
@@ -181,7 +183,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
                   </Typography>
                 </Grid>
 
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <Typography variant="caption" sx={{
                     color: "text.secondary"
                   }}>{t('bookings:checkIn.summary.roomType')}</Typography>
@@ -191,7 +193,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
                     {booking.room_type}
                   </Typography>
                 </Grid>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <Typography variant="caption" sx={{
                     color: "text.secondary"
                   }}>{t('bookings:checkIn.summary.totalAmount')}</Typography>
@@ -208,7 +210,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
                 booking creation); phone is optional. */}
             <Typography variant="subtitle2" color="primary" sx={{ mb: 1 }}>{t('bookings:checkIn.guestInformation')}</Typography>
             <Grid container spacing={1.5} sx={{ mb: 2 }}>
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
                   size="small"
@@ -220,7 +222,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
                   helperText={icMissing ? t('bookings:checkIn.icRequired') : ' '}
                 />
               </Grid>
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
                   size="small"
@@ -255,6 +257,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
                   onChange={(_, val) => { if (val) onPaymentChoiceChange(val); }}
                   fullWidth
                   size="small"
+                  orientation={isPhone ? 'vertical' : 'horizontal'}
                   sx={{ mb: 1.5 }}
                 >
                   <ToggleButton value="pay_now" color="success" sx={{ py: 1, fontWeight: 600 }}>
@@ -269,7 +272,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
 
                 {paymentChoice === 'pay_now' && (
                   <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
-                    <Grid size={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <RoomPaymentMethodSelect
                         booking={booking}
                         paymentMethods={paymentMethods}
@@ -279,7 +282,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
                         size="small"
                       />
                     </Grid>
-                    <Grid size={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <TextField
                         fullWidth
                         size="small"
@@ -314,6 +317,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
               onChange={(_, val) => { if (val) onDepositChoiceChange(val); }}
               fullWidth
               size="small"
+              orientation={isPhone ? 'vertical' : 'horizontal'}
               sx={{ mb: 1.5 }}
             >
               <ToggleButton value="receive" color="success" sx={{ py: 1, fontWeight: 600 }}>
@@ -328,7 +332,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
 
             {depositChoice === 'receive' && (
               <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <FormControl fullWidth size="small">
                     <InputLabel>{t('bookings:checkIn.depositMethod')}</InputLabel>
                     <Select
@@ -342,7 +346,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
                     </Select>
                   </FormControl>
                 </Grid>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <TextField
                     fullWidth
                     size="small"
@@ -397,7 +401,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
           </Box>
         )}
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pt: 2, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 }, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
         <Button
           onClick={onCancel}
           disabled={processing}

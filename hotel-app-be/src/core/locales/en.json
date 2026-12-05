@@ -84,6 +84,14 @@
       "unsubscribe": "Unsubscribe",
       "spamNote": "If this message is not in your Primary inbox, check Spam and Promotions and mark it as not spam so the next one arrives."
     },
+    "seasonal": {
+      "christmas": "Season's Greetings · Merry Christmas from our team",
+      "hari_raya": "Selamat Hari Raya Aidilfitri · Warmest festive wishes",
+      "chinese_new_year": "Gong Xi Fa Cai · Wishing you prosperity and joy",
+      "deepavali": "Happy Deepavali · Wishing you a bright Festival of Lights",
+      "new_year": "Happy New Year · Wishing you wonderful stays ahead",
+      "merdeka": "Selamat Hari Kebangsaan & Hari Malaysia · Proudly welcoming you"
+    },
     "preArrival": {
       "subject": "Your stay at {{hotel}} begins soon · {{booking}}",
       "preheader": "Your {{hotel}} stay {{booking}} starts on {{checkIn}}.",

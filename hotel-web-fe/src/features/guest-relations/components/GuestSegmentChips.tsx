@@ -40,13 +40,17 @@ const GuestSegmentChips: React.FC<GuestSegmentChipsProps> = ({ segment, counts, 
   const { t } = useTranslation('guests');
   return (
   <Box
-    sx={{
-      display: 'flex',
-      flexWrap: 'wrap',
-      gap: 0.75,
-      p: '12px 16px',
-      borderBottom: `1px solid ${GUEST_DESIGN.rule}`,
-    }}
+      sx={{
+        display: 'flex',
+        flexWrap: { xs: 'nowrap', sm: 'wrap' },
+        overflowX: { xs: 'auto', sm: 'visible' },
+        scrollbarWidth: 'none',
+        '&::-webkit-scrollbar': { display: 'none' },
+        gap: 0.75,
+        p: '12px 16px',
+        borderBottom: `1px solid ${GUEST_DESIGN.rule}`,
+        '& > button': { flexShrink: 0, whiteSpace: 'nowrap' },
+      }}
   >
     {GUEST_RELATIONS_SEGMENTS.map(({ key, labelKey }) => {
       const active = segment === key;

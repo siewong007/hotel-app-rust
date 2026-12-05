@@ -15,6 +15,7 @@ import { BookingsService } from '../../../../api';
 import type { BookingWithDetails } from '../../../../types';
 import { errorMessage } from '../../../../utils';
 import { useCurrency } from '../../../../hooks/useCurrency';
+import { useIsPhone } from '../../../../hooks/useIsPhone';
 import { emitApiNotification } from '../../../../utils/apiNotifications';
 import { useTranslation } from '../../../../i18n';
 import { useResetOnChange } from '../../../../hooks/useResetOnChange';
@@ -33,6 +34,7 @@ export const EditComplimentaryDialog: React.FC<BookingDialogProps> = ({
   onCompleted,
 }) => {
   const { t } = useTranslation('bookings');
+  const isPhone = useIsPhone();
   const [formData, setFormData] = useState({
     complimentary_start_date: '',
     complimentary_end_date: '',
@@ -66,7 +68,7 @@ export const EditComplimentaryDialog: React.FC<BookingDialogProps> = ({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth fullScreen={isPhone}>
       <DialogTitle>{t('comp.editTitle')}</DialogTitle>
       <DialogContent>
         {booking && (
@@ -75,7 +77,7 @@ export const EditComplimentaryDialog: React.FC<BookingDialogProps> = ({
               {t('comp.bookingLine', { number: booking.booking_number, guest: booking.guest_name })}
             </Alert>
             <Grid container spacing={2}>
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
                   label={t('comp.startDate')}
@@ -93,7 +95,7 @@ export const EditComplimentaryDialog: React.FC<BookingDialogProps> = ({
                     inputLabel: { shrink: true }
                   }} />
               </Grid>
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
                   label={t('comp.endDate')}
@@ -127,7 +129,7 @@ export const EditComplimentaryDialog: React.FC<BookingDialogProps> = ({
           </Box>
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
         <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
         <Button onClick={handleUpdate} variant="contained" disabled={processing}>
           {processing ? t('comp.updating') : t('comp.update')}

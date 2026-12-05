@@ -5319,6 +5319,42 @@ CREATE TABLE public.route_access_policies (
 
 
 --
+-- Name: seasonal_theme_schedules; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.seasonal_theme_schedules (
+    id bigint NOT NULL,
+    season character varying(50) NOT NULL,
+    label character varying(120) DEFAULT ''::character varying NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    ends_at timestamp with time zone NOT NULL,
+    priority integer DEFAULT 0 NOT NULL,
+    auto_revert_to character varying(50) DEFAULT 'normal'::character varying NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    created_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT seasonal_theme_schedules_auto_revert_to_check CHECK (((auto_revert_to)::text = ANY ((ARRAY['normal'::character varying, 'christmas'::character varying, 'hari_raya'::character varying, 'chinese_new_year'::character varying, 'deepavali'::character varying, 'new_year'::character varying, 'merdeka'::character varying])::text[]))),
+    CONSTRAINT seasonal_theme_schedules_season_check CHECK (((season)::text = ANY ((ARRAY['normal'::character varying, 'christmas'::character varying, 'hari_raya'::character varying, 'chinese_new_year'::character varying, 'deepavali'::character varying, 'new_year'::character varying, 'merdeka'::character varying])::text[]))),
+    CONSTRAINT seasonal_theme_schedules_window_check CHECK ((ends_at > starts_at))
+);
+
+
+--
+-- Name: seasonal_theme_schedules_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.seasonal_theme_schedules ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.seasonal_theme_schedules_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: self_checkin_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6970,6 +7006,14 @@ ALTER TABLE ONLY public.route_access_policies
 
 
 --
+-- Name: seasonal_theme_schedules seasonal_theme_schedules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.seasonal_theme_schedules
+    ADD CONSTRAINT seasonal_theme_schedules_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: self_checkin_events self_checkin_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8580,6 +8624,13 @@ CREATE INDEX idx_rooms_type ON public.rooms USING btree (room_type_id);
 
 
 --
+-- Name: idx_seasonal_theme_schedules_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_seasonal_theme_schedules_active ON public.seasonal_theme_schedules USING btree (enabled, starts_at, ends_at);
+
+
+--
 -- Name: idx_self_checkin_events_guest; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9535,6 +9586,13 @@ CREATE TRIGGER update_rooms_updated_at BEFORE UPDATE ON public.rooms FOR EACH RO
 --
 
 CREATE TRIGGER update_route_access_policies_updated_at BEFORE UPDATE ON public.route_access_policies FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: seasonal_theme_schedules update_seasonal_theme_schedules_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_seasonal_theme_schedules_updated_at BEFORE UPDATE ON public.seasonal_theme_schedules FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 
 
 --
@@ -10987,6 +11045,14 @@ ALTER TABLE ONLY public.self_checkin_events
 
 
 --
+-- Name: seasonal_theme_schedules seasonal_theme_schedules_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.seasonal_theme_schedules
+    ADD CONSTRAINT seasonal_theme_schedules_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: self_checkin_events self_checkin_events_guest_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11598,6 +11664,7 @@ BEGIN
         'public.room_types',
         'public.rooms',
         'public.route_access_policies',
+        'public.seasonal_theme_schedules',
         'public.self_checkin_events',
         'public.services',
         'public.staff_notification_reads',

@@ -2,7 +2,10 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SEASONAL_EFFECTS_STORAGE_KEY } from '../theme';
+import {
+  SEASONAL_EFFECTS_STORAGE_KEY,
+  SEASONAL_INTENSITY_STORAGE_KEY,
+} from '../theme';
 import { storage } from '../utils/storage';
 
 const mocks = vi.hoisted(() => ({
@@ -34,9 +37,11 @@ function createWrapper() {
 describe('useSeasonalThemeState', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     storage.clear();
     delete document.documentElement.dataset.season;
     delete document.documentElement.dataset.seasonEffects;
+    delete document.documentElement.dataset.seasonIntensity;
     mocks.updateSystemSetting.mockReset();
     mocks.applyPublicHotelSettings.mockReset();
     mocks.applyPublicHotelSettings.mockResolvedValue(null);
@@ -123,5 +128,44 @@ describe('useSeasonalThemeState', () => {
     });
     expect(result.current.effectsEnabled).toBe(false);
     expect(document.documentElement.dataset.seasonEffects).toBe('off');
+  });
+
+  it('supports session preview without publishing until confirmed and respects surface scoping', async () => {
+    window.localStorage.setItem(
+      'hotelSettings',
+      JSON.stringify({
+        seasonal_theme: 'deepavali',
+        seasonal_theme_surfaces: { staff_pms: false, guest_portal: true },
+      }),
+    );
+    mocks.updateSystemSetting.mockResolvedValue({ key: 'seasonal_theme', value: 'merdeka' });
+
+    const { result } = renderHook(
+      () => useSeasonalThemeState({ enableAdminMutation: true, surface: 'staff_pms' }),
+      { wrapper: createWrapper() },
+    );
+
+    // Scoped off on staff_pms while still tracking liveSeasonalTheme
+    expect(result.current.seasonalTheme).toBe('normal');
+    expect(result.current.liveSeasonalTheme).toBe('deepavali');
+
+    act(() => {
+      result.current.startPreview?.('merdeka');
+    });
+    expect(result.current.previewSeason).toBe('merdeka');
+    expect(result.current.seasonalTheme).toBe('merdeka');
+    expect(mocks.updateSystemSetting).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.onEffectsIntensityChange?.('subtle');
+    });
+    expect(result.current.effectsIntensity).toBe('subtle');
+    expect(window.localStorage.getItem(SEASONAL_INTENSITY_STORAGE_KEY)).toBeTruthy();
+
+    await act(async () => {
+      await result.current.publishPreview?.();
+    });
+    expect(mocks.updateSystemSetting).toHaveBeenCalledWith('seasonal_theme', 'merdeka');
+    expect(result.current.previewSeason).toBeNull();
   });
 });

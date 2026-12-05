@@ -35,7 +35,13 @@ export function replaceDocumentLocation(href: string): void {
   window.location.replace(sanitizeDocumentHref(href));
 }
 
-/** True once replaceDocumentLocation has sent this page elsewhere. */
+/** Reload the current document after marking navigation as intentional. */
+export function reloadDocument(): void {
+  leavingDocument = true;
+  window.location.reload();
+}
+
+/** True once replaceDocumentLocation or reloadDocument has started leaving. */
 export function isLeavingDocument(): boolean {
   return leavingDocument;
 }

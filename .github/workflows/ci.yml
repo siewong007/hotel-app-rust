@@ -100,6 +100,11 @@ jobs:
       - name: Check backend proto mirror matches the contract
         run: scripts/check-proto-mirror.sh
 
+      - name: Check project version parity
+        run: |
+          node scripts/version.mjs check
+          node --test scripts/version.test.mjs
+
   frontend:
     name: Frontend — Typecheck, Lint & Build
     runs-on: ubuntu-latest

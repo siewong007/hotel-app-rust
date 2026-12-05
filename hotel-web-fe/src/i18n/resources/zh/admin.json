@@ -165,7 +165,70 @@
         "label": "屠妖节",
         "short": "皇家紫与油灯星辉",
         "description": "华贵紫金配色搭配温暖屠妖节油灯微光"
+      },
+      "new_year": {
+        "label": "跨年除夕",
+        "short": "午夜黑曜与香槟金",
+        "description": "庆典黑金配色搭配璀璨烟花与星尘光点"
+      },
+      "merdeka": {
+        "label": "国庆与马来西亚日",
+        "short": "宝蓝、曜金与绯红",
+        "description": "传统三色庆典搭配十四角星光飘带"
       }
+    },
+    "seasonalIntensity": {
+      "label": "动效强度",
+      "options": {
+        "subtle": "轻柔",
+        "standard": "标准",
+        "festive": "欢庆"
+      }
+    },
+    "seasonalPreview": {
+      "previewButton": "预览",
+      "badge": "预览模式",
+      "bannerAria": "节日主题预览控制栏",
+      "activeText": "正在预览 {{season}} — 仅对当前会话可见",
+      "open3d": "打开 3D 预览",
+      "publish": "立即发布",
+      "exit": "退出预览"
+    },
+    "seasonalSurfaces": {
+      "title": "适用端范围",
+      "hint": "选择哪些宾客端与员工端界面应用当前节日主题。",
+      "items": {
+        "guest_landing": "3D 首页（salim-inn）",
+        "guest_portal": "宾客门户与优惠页",
+        "staff_pms": "员工网页版与桌面端 PMS",
+        "android_staff": "Android 员工端应用",
+        "guest_emails": "宾客礼遇通知邮件"
+      }
+    },
+    "seasonalBanner": {
+      "title": "宾客门户节日横幅",
+      "hint": "在宾客门户展示的可选节日问候与优惠码横幅（绝不影响发票或打印件）。",
+      "messageLabel": "自定义问候语（可选）",
+      "promoCodeLabel": "优惠码",
+      "ctaLabel": "按钮文字",
+      "saveButton": "保存横幅"
+    },
+    "seasonalSchedules": {
+      "title": "节日主题排期",
+      "hint": "在设定时间窗口内自动切换节日主题，结束后自动恢复。",
+      "applyPresets": "一键导入 {{year}} 马来西亚节庆",
+      "seasonField": "节日主题",
+      "labelField": "活动名称",
+      "startsAtField": "开始时间",
+      "endsAtField": "结束时间",
+      "priorityField": "优先级",
+      "addButton": "添加排期",
+      "empty": "暂无节日排期，可手动添加或一键导入马来西亚节庆窗口。",
+      "activeNow": "当前生效",
+      "deleteAction": "删除排期",
+      "saved": "节日排期已保存。",
+      "presetsApplied": "已创建 {{created}} 个节庆排期（跳过 {{skipped}} 个已存在项）。",
+      "error": "更新节日排期失败。"
     },
     "reportsTitle": "报表设置",
     "fontPreset": "报表字体预设",
@@ -659,7 +722,9 @@
     "backgroundJobs": "后台任务",
     "jobsNotInstalledStart": "此数据库尚未安装任务监控——",
     "jobsNotInstalledEnd": " 表将随其迁移补丁一同到来。任务循环仍在运行，只是未被记录。",
-    "noJobRuns": "暂无任务运行记录。"
+    "noJobRuns": "暂无任务运行记录。",
+    "webVersion": "前端版本",
+    "backendVersion": "后端版本"
   },
   "complimentary": {
     "title": "免费房管理",

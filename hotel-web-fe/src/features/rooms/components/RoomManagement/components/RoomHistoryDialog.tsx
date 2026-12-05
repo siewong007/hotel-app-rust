@@ -93,7 +93,7 @@ const RoomHistoryDialog: React.FC<RoomHistoryDialogProps> = ({
                   {t('history.currentStatus')}
                 </Typography>
                 <Grid container spacing={2}>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="caption" sx={{
                       color: "text.secondary"
                     }}>{t('fields.status')}</Typography>
@@ -103,7 +103,7 @@ const RoomHistoryDialog: React.FC<RoomHistoryDialogProps> = ({
                       {room.status ? getLocalizedStatusLabel(t, room.status).toUpperCase() : t('history.unknown').toUpperCase()}
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="caption" sx={{
                       color: "text.secondary"
                     }}>{t('history.availableFlag')}</Typography>
@@ -126,7 +126,7 @@ const RoomHistoryDialog: React.FC<RoomHistoryDialogProps> = ({
                       <Grid size={12}>
                         <Divider sx={{ my: 1 }} />
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <Typography variant="caption" sx={{
                           color: "text.secondary"
                         }}>{t('fields.guest')}</Typography>
@@ -136,7 +136,7 @@ const RoomHistoryDialog: React.FC<RoomHistoryDialogProps> = ({
                           {currentBooking.guest_name}
                         </Typography>
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <Typography variant="caption" sx={{
                           color: "text.secondary"
                         }}>{t('history.bookingPeriod')}</Typography>
@@ -274,7 +274,7 @@ const RoomHistoryDialog: React.FC<RoomHistoryDialogProps> = ({
           </Box>
         )}
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pt: 2, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 }, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
         <Button onClick={onClose} variant="outlined">{t('common:actions.close')}</Button>
       </DialogActions>
     </Dialog>

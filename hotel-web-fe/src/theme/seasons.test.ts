@@ -1,10 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import React from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
+import { ThemeProvider, useTheme } from '@mui/material/styles';
+import { afterEach, describe, expect, it } from 'vitest';
+import PaperIsland from '../components/common/PaperIsland';
 import {
   createAppTheme,
   darkTokens,
+  DEFAULT_SEASONAL_INTENSITY,
+  DEFAULT_SEASONAL_PROMO_BANNER,
+  DEFAULT_SEASONAL_SURFACES,
   DEFAULT_SEASONAL_THEME,
   lightTokens,
   normalizeSeasonalEffectsEnabled,
+  normalizeSeasonalIntensity,
+  normalizeSeasonalPromoBanner,
+  normalizeSeasonalSurfaces,
   normalizeSeasonalTheme,
   resolveGuestBrandAccent,
   resolveGuestTokens,
@@ -109,6 +119,63 @@ describe('seasonal theme registry', () => {
       const brand = resolveGuestBrandAccent(season);
       expect(contrastRatio(brand.text, brand.bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(brand.accentText, brand.accent)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('normalizes surface scopes, effect intensity, and promo banner config', () => {
+    expect(SEASONAL_THEMES).toContain('new_year');
+    expect(SEASONAL_THEMES).toContain('merdeka');
+    expect(normalizeSeasonalSurfaces(null)).toEqual(DEFAULT_SEASONAL_SURFACES);
+    expect(normalizeSeasonalSurfaces(JSON.stringify({ staff_pms: false }))).toEqual({
+      ...DEFAULT_SEASONAL_SURFACES,
+      staff_pms: false,
+    });
+    expect(normalizeSeasonalIntensity(' festive ')).toBe('festive');
+    expect(normalizeSeasonalIntensity('ultra')).toBe(DEFAULT_SEASONAL_INTENSITY);
+    expect(normalizeSeasonalPromoBanner(null)).toEqual(DEFAULT_SEASONAL_PROMO_BANNER);
+    expect(
+      normalizeSeasonalPromoBanner(
+        JSON.stringify({ enabled: true, promo_code: '  raya26  ', custom_message: '  Selamat ' }),
+      ),
+    ).toEqual({
+      enabled: true,
+      promo_code: 'RAYA26',
+      custom_message: 'Selamat',
+      cta_label: '',
+    });
+  });
+
+  it('keeps PaperIsland pinned to normal light palette under every seasonal theme', () => {
+    function PaperProbe() {
+      const theme = useTheme();
+      return React.createElement('span', {
+        'data-testid': 'paper-probe',
+        'data-mode': theme.palette.mode,
+        'data-primary': theme.palette.primary.main,
+      });
+    }
+
+    const normalPrimary = createAppTheme('light', 'normal').palette.primary.main;
+    try {
+      for (const season of SEASONAL_THEMES) {
+        render(
+          React.createElement(
+            ThemeProvider,
+            { theme: createAppTheme('dark', season) },
+            React.createElement(
+              PaperIsland,
+              null,
+              React.createElement(PaperProbe),
+            ),
+          ),
+        );
+        const probe = screen.getByTestId('paper-probe');
+        expect(probe.getAttribute('data-mode')).toBe('light');
+        expect(probe.getAttribute('data-primary')).toBe(normalPrimary);
+        cleanup();
+      }
+    } finally {
+      cleanup();
     }
   });
 });

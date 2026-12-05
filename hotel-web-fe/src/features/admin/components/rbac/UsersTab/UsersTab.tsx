@@ -44,6 +44,7 @@ import {
   useUpdateUser,
 } from '../hooks/useRBACQueries';
 import { errorMessage } from '../../../../../utils/errorMessage';
+import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../../i18n';
 import { formatHotelDate } from '../../../../../utils/date';
 
@@ -93,6 +94,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({
   onRolesAssigned,
 }) => {
   const { t } = useTranslation('admin');
+  const isPhone = useIsPhone();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -347,7 +349,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({
   return (
     <Box>
       {/* Header */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, gap: 2 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', mb: 3, gap: 2 }}>
         <Box>
           <Typography variant="h6" sx={{
             fontWeight: 600
@@ -360,13 +362,13 @@ export const UsersTab: React.FC<UsersTabProps> = ({
             {t('rbac.users.subtitle')}
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' } }}>
           <TextField
             size="small"
             placeholder={t('rbac.users.searchPlaceholder')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            sx={{ width: 240 }}
+            sx={{ width: { xs: '100%', sm: 240 } }}
             slotProps={{
               input: {
                 startAdornment: (
@@ -448,7 +450,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({
         )}
       />
       {/* Create/Edit Dialog */}
-      <Dialog open={dialogOpen} onClose={handleClose} maxWidth="sm" fullWidth>
+      <Dialog open={dialogOpen} onClose={handleClose} maxWidth="sm" fullWidth fullScreen={isPhone}>
         <DialogTitle sx={{ pb: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             {editingUser ? <EditIcon color="primary" /> : <PersonAddIcon color="primary" />}
@@ -565,7 +567,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({
             )}
           </Box>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 'calc(16px + var(--sab, 0px))' }}>
           <Button onClick={handleClose} disabled={submitting}>
             {t('common:actions.cancel')}
           </Button>

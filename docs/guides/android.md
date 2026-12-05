@@ -8,11 +8,11 @@ Canonical guide for the native Android staff application (`com.hotelapp.staff`),
 |---|---|
 | Language & Build | Kotlin `2.4.21`, AGP `9.5.3`, Gradle `9.6.0`, Java 17 toolchain |
 | Android SDK | `minSdk 26`, `targetSdk 36`, `compileSdk 37.1`, version `0.3.0` |
-| UI | Jetpack Compose (`composeBom 2025.10.00`), Material 3 + `material3-window-size-class` (adaptive `NavigationBar` / `NavigationRail`), Core SplashScreen, edge-to-edge display |
-| Networking & Serialization | OkHttp `4.12.0`, Retrofit `2.11.0`, `kotlinx-serialization-json` `1.9.0`, OkHttp WebSocket client |
+| UI | Jetpack Compose (`composeBom 2026.11.01`), Material 3 + `material3-window-size-class` (adaptive `NavigationBar` / `NavigationRail`), Core SplashScreen, edge-to-edge display |
+| Networking & Serialization | OkHttp `5.5.1`, Retrofit `3.0.0`, `kotlinx-serialization-json` `1.13.0`, OkHttp WebSocket client |
 | Security & Auth | Android Keystore (`EncryptedCookieJar` / `AndroidKeystoreCipher`), AndroidX Biometric (`1.1.0`), Credential Manager + Play Services Auth (`1.5.0`) |
-| Persistence & Background Work | DataStore Preferences (`1.1.7`), native Android SQLite (`HotelLocalDatabase`), WorkManager (`2.10.1`) |
-| Native Surfaces | Jetpack Glance AppWidget (`1.1.1`), `PrintManager` folio printing, ProfileInstaller (`1.4.1`) |
+| Persistence & Background Work | DataStore Preferences (`1.3.0`), AES-GCM encrypted native SQLite (`HotelLocalDatabase`), WorkManager (`2.12.0`) |
+| Native Surfaces | Jetpack Glance AppWidget (`1.1.1`), `PrintManager` + `FileProvider` invoice printing/sharing, ProfileInstaller (`1.4.1`) |
 | Tests | JUnit 4, `kotlinx-coroutines-test`, OkHttp `MockWebServer`, plus `LiveBackendE2eTest` |
 
 ---
@@ -24,16 +24,16 @@ hotel-android/app/src/main/java/com/hotelapp/staff/
   HotelStaffApp.kt      Application entrypoint + manual AppContainer dependency graph
   MainActivity.kt       Single-activity Compose host, splash screen, biometric cold-lock gate, deep links
   core/
-    auth/               SessionManager, StaffSession RBAC helpers, StaffCredentialHelper (Credential Manager)
+    auth/               SessionManager, StaffSession RBAC helpers, BiometricLockManager, StaffCredentialHelper (Credential Manager)
     config/             ServerConfigStore (DataStore), ServerUrlNormalizer
-    design/             HotelStaffTheme (dark/light/dynamic colors), typography, spacing tokens, common M3 UI
+    design/             HotelTheme (dark/light/dynamic colors), Components, LogoLoader, PlatformHaptics, Skeletons, Tokens
     format/             DateFormatter, MoneyFormatter, StatusFormatter (aligned with backend status enums)
-    network/            NetworkFactory, TokenAuthenticator, EncryptedCookieJar, BaseUrlInterceptor, RealtimeSocketClient, NetworkMonitor, FlexibleDecimalSerializer
+    network/            NetworkFactory, AuthInterceptor, CookieEpochInterceptor, SingleFlightTokenRefresher, TokenAuthenticator, EncryptedCookieJar, SecretCipher (AndroidKeystoreCipher), BaseUrlInterceptor, RealtimeSocketClient, NetworkMonitor, ApiErrorParser, FlexibleDecimalSerializer
     notifications/      StaffNotificationManager (permission-filtered OS notification channels & alerts)
-    print/              FolioPrinter (Android PrintManager PDF/print adapter)
-    storage/            HotelLocalDatabase (SQLite cache for offline reads + pending mutation queue)
+    print/              InvoicePdfPrinter (Android PrintManager + FileProvider PDF sharing + cache cleanup)
+    storage/            HotelLocalStore / HotelLocalDatabase (AES-GCM encrypted SQLite cache, scoped by server_origin + user_id, PRAGMA secure_delete = ON)
     sync/               OfflineOpsCoordinator, SyncPendingMutationsWorker (WorkManager)
-    ui/                 Shared Compose UI scaffolding & offline/error banners
+    ui/                 ImageDecode (bounded decoding), UiEffect, ViewModelFactory
   data/
     api/                13 Retrofit interfaces (Auth, Passkey, Settings, Bookings, Rooms, Housekeeping, Maintenance, Guests, Notifications, Search, Payments, Ekyc, Operations)
     dto/                kotlinx.serialization DTOs matching backend JSON contracts
@@ -48,11 +48,12 @@ hotel-android/app/src/main/java/com/hotelapp/staff/
 ## 3. Security, Authentication & RBAC Enforcement
 
 - **Staff-only login guard**: `AuthRepository` inspects `user_type` and role permissions on password login, passkey login, and cold session restore (`isGuestOnlyAccount`). Guest-only accounts are immediately signed out, cookies wiped, and rejected with an explicit staff-only error.
-- **Token & cookie storage**: JWT access tokens remain in memory (`SessionManager`); refresh cookies are AES-GCM encrypted via Android Keystore (`AndroidKeystoreCipher`) inside `FileCookieStorage` (`EncryptedCookieJar`). `TokenAuthenticator` coordinates single-flight `/api/auth/refresh` retries on `401`.
-- **Biometrics, 2FA & Passkeys**:
-  - Cold-launch `BiometricPrompt` lock only engages during `Checking -> Authenticated` session restoration (never re-locking immediately after fresh sign-in or toggling the setting) and defers deep links until unlocked.
+- **Token, cookie & offline storage**: JWT access tokens remain in memory (`SessionManager`); refresh cookies are AES-GCM encrypted via Android Keystore (`AndroidKeystoreCipher` in `SecretCipher.kt`) inside `FileCookieStorage` (`EncryptedCookieJar`). `SecretCipher` resets keys only on permanent Keystore invalidation (preserving cookies across transient KeyMint/TEE `ProviderException`), and `CookieEpochInterceptor` blocks stale pre-logout responses from re-saving cookies. `SingleFlightTokenRefresher` / `TokenAuthenticator` coordinate `/api/auth/refresh` retries on `401`. Offline cached payloads and pending mutations in `HotelLocalDatabase` are AES-GCM encrypted (`hotel_local_db_key`), scoped to `(server_origin, user_id)`, use `PRAGMA secure_delete = ON` + WAL truncation on `clearAll()`, and purge alongside cached invoice PDFs/receipts (`FileProvider` grants revoked), OS notifications, widget state, and search history on logout or server/principal switch.
+- **Biometrics, `FLAG_SECURE`, 2FA & Passkeys**:
+  - Cold-launch `BiometricPrompt` lock engages **before** `restoreSession()` whenever `biometricLockEnabled && !hasUnlockedInProcess && hasStoredSession()`, deferring session restore, WebSockets, `SyncPendingMutationsWorker`, and deep links until unlocked (while `WidgetRefreshWorker` clears the widget when locked). Returning from background after ≥30 seconds (`LOCK_IDLE_THRESHOLD_MS = 30_000L`) re-locks the app.
+  - `MainActivity` enables `FLAG_SECURE` unconditionally in release builds (and in debug builds whenever loading, locked, or authenticated).
   - Supports TOTP 2FA verification, backup-code submission, and Android Credential Manager password save/autofill + WebAuthn passkeys (`PasskeyApi`).
-- **Transport security**: `debug` enables cleartext (`http://10.0.2.2:3030` emulator default + configurable server URL); `release` sets `ALLOW_CLEARTEXT=false`, points to `https://saliminn.my`, and enables R8 minification & resource shrinking.
+- **Transport security**: `debug` enables cleartext (`http://10.0.2.2:3030` emulator default + configurable server URL); `release` sets `ALLOW_CLEARTEXT=false`, points to `https://saliminn.my`, rejects `localhost`/`*.localhost`/`*.local`/raw IP literals in `ServerUrlNormalizer` (public `https://` domains only), and enables R8 minification & resource shrinking. eKYC document and payment receipt downloads enforce a 20 MB streaming cap.
 - **RBAC parity across all surfaces**:
   - `StaffSession` mirrors backend `<resource>:<action>` (`:manage` implies all actions).
   - Top-level tabs, `More` destinations, TopAppBar Search button, OS notifications, deep links (`DeepLinkRouter.canAccess`), search scopes (`SearchViewModel`), cross-screen links (Rooms → Bookings, Guests → Bookings, Payments → Bookings), eKYC `reasonCodes()` (`ekyc:review`), and check-in payment collection (`payments:create`) are strictly gated.
@@ -62,10 +63,10 @@ hotel-android/app/src/main/java/com/hotelapp/staff/
 ## 4. Operational Features & Native Capabilities
 
 - **Dashboard**: Arrival/departure/in-house operational overview, permission-gated urgent pending payment banner, and Night Audit preview (`GET /api/night-audit/preview?date=YYYY-MM-DD`).
-- **Bookings**: Paged booking list/filters, walk-in/staff booking creation, folio/extra-bed/payment recording (`duitnow`, `online_banking`, card, cash), check-in/out/void flows, and native folio printing via Android `PrintManager`.
+- **Bookings**: Paged booking list/filters, walk-in/staff booking creation, folio/extra-bed/payment recording (`duitnow`, `online_banking`, card, cash), check-in/out/void flows, and native folio printing/PDF sharing via `InvoicePdfPrinter` (`PrintManager` + `FileProvider`).
 - **Rooms, Housekeeping & Maintenance**: Live occupancy board, room status transitions with offline cache banners when disconnected, task creation with inline error surfacing, and maintenance ticket management.
-- **eKYC & Payment Approvals**: Filterable eKYC review queue (`pending_manual_review`, `submitted`, `in_review`, `additional_information_required`, `escalated`, `approved`, `rejected`) with claim/approve/reject/resubmit/escalate reason validation, plus bank-transfer claim approval/rejection (`pending`, `pending_payment`, `pending_confirmation`).
-- **Guests & Global Search**: Guest directory & profile lookup, plus multi-scope global search with local history (`SearchRepository`).
+- **eKYC & Payment Approvals**: Filterable eKYC review queue (`pending_manual_review`, `submitted`, `in_review`, `additional_information_required`, `escalated`, `approved`, `rejected`) with claim/approve/reject/resubmit/escalate reason validation (20 MB bounded document downloads), plus bank-transfer claim approval/rejection (`pending`, `pending_payment`, `pending_confirmation`, 20 MB bounded receipt downloads).
+- **Guests & Global Search**: Guest directory & profile lookup, plus multi-scope global search with ephemeral in-memory history (`SearchRepository`; never persisted to DataStore).
 - **Realtime & Offline Resilience**:
   - `RealtimeSocketClient` subscribes to `/api/updates/socket` using `Sec-WebSocket-Protocol` (`hotel-updates`), reconnecting automatically when `NetworkMonitor` regains connectivity.
   - Read caches and offline mutations persist in SQLite (`HotelLocalDatabase`) and drain in the background via `SyncPendingMutationsWorker`.
@@ -78,7 +79,7 @@ hotel-android/app/src/main/java/com/hotelapp/staff/
 ```bash
 cd hotel-android
 
-# Unit tests (MockWebServer & ViewModel/Auth/Formatter/Router unit suite; 65 offline tests, 2 live-backend E2E skip without env)
+# Unit tests (MockWebServer & ViewModel/Auth/Formatter/Router unit suite; 111 offline tests across 32 files; 2 live-backend E2E skip without env)
 ./gradlew testDebugUnitTest --console=plain
 
 # Android Lint + Debug & R8-minified Release APK builds
@@ -96,4 +97,4 @@ HOTEL_E2E_BASE_URL=http://127.0.0.1:13039 \
 
 ### GitHub Actions CI
 
-[`.github/workflows/android-ci.yml`](../../.github/workflows/android-ci.yml) triggers on `master` pushes/PRs touching `hotel-android/**` or the workflow itself and runs JDK 17 + Gradle `./gradlew testDebugUnitTest lintDebug assembleDebug`.
+[`.github/workflows/android-ci.yml`](../../.github/workflows/android-ci.yml) triggers on `main`/`master` pushes and PRs touching `hotel-android/**` or the workflow itself and runs JDK 17 (`actions/setup-java@v6.3.0`) + Gradle (`gradle/actions/setup-gradle@v6.4.1`) `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --no-daemon --console=plain`.

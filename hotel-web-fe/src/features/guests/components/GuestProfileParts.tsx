@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Box,
   Chip,
+  Stack,
   Table,
   TableBody,
   TableCell,
@@ -10,6 +11,8 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
+import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useCurrency } from '../../../hooks/useCurrency';
 import { t as i18nT } from '../../../i18n/translate';
 import { statusLabel } from '../../../i18n/statusLabel';
@@ -91,7 +94,50 @@ export const GuestReservationsTable: React.FC<GuestReservationsTableProps> = ({
 }) => {
   const { format: formatCurrency } = useCurrency();
   const { t } = useTranslation('guests');
+  const isPhone = useIsPhone();
   const columnCount = renderBookingActions ? 6 : 5;
+
+  if (isPhone) {
+    return (
+      <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }}>
+        {reservations.length === 0 ? (
+          <Box sx={{ py: 4, px: 2, textAlign: 'center' }}>
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              {t('stays.empty')}
+            </Typography>
+          </Box>
+        ) : (
+          reservations.map((booking, index) => (
+            <Box
+              key={booking.id}
+              sx={{ borderTop: index === 0 ? 'none' : '1px solid', borderColor: 'divider' }}
+            >
+              <MobileCardRow
+                title={booking.booking_number || `#${booking.id}`}
+                subtitle={`${formatGuestProfileDate(booking.check_in_date)} - ${formatGuestProfileDate(booking.check_out_date)} · ${t('stays.nights', { count: booking.nights })}`}
+                wrapSubtitle
+                meta={`${t('stays.roomNumber', { number: booking.room_number })} · ${booking.room_type || t('common.na')} · ${booking.source ? statusLabel(t, 'booking_source', booking.source) : t('stays.direct')}`}
+                wrapMeta
+                status={
+                  <Stack spacing={0.5} sx={{ alignItems: 'flex-end' }}>
+                    <Chip label={statusLabel(t, 'booking', booking.status)} size="small" variant="outlined" />
+                    <Typography
+                      variant="body2"
+                      sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+                      color={Number(booking.balance_due || 0) > 0 ? 'error.main' : 'success.main'}
+                    >
+                      {formatCurrency(Number(booking.balance_due || 0))}
+                    </Typography>
+                  </Stack>
+                }
+                footer={renderBookingActions ? renderBookingActions(booking) : undefined}
+              />
+            </Box>
+          ))
+        )}
+      </Box>
+    );
+  }
 
   return (
     <TableContainer sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>

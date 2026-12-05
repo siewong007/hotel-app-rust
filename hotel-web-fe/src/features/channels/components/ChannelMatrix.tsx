@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import {
   Box,
+  Paper,
+  Stack,
   Table,
   TableBody,
   TableCell,
@@ -11,6 +13,7 @@ import {
 } from '@mui/material';
 
 import { TableScroll } from '../../../components/data-table/TableScroll';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useTranslation } from '../../../i18n/useTranslation';
 import { formatCurrency, toNumber } from '../../../utils/currency';
 import { useRateRoomTypes } from '../../rates/hooks/useRatePlans';
@@ -30,6 +33,7 @@ interface Props {
  */
 export const ChannelMatrix = ({ matrix }: Props) => {
   const { t } = useTranslation('channels');
+  const isPhone = useIsPhone();
   const roomTypes = useRateRoomTypes();
 
   const channels = useMemo(() => {
@@ -62,6 +66,69 @@ export const ChannelMatrix = ({ matrix }: Props) => {
       <Typography variant="body2" color="text.secondary">
         {t('matrix.empty')}
       </Typography>
+    );
+  }
+
+  if (isPhone) {
+    return (
+      <Stack spacing={1.5}>
+        {roomTypeIds.map((roomType) => (
+          <Paper key={roomType.id} variant="outlined" sx={{ overflow: 'hidden' }}>
+            <Box sx={{ px: 1.5, py: 1, bgcolor: 'background.default', borderBottom: 1, borderColor: 'divider' }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                {roomType.name}
+              </Typography>
+            </Box>
+            {channels.map((channel) => {
+              const cell = cellsByKey.get(`${roomType.id}:${channel.channel_id}`);
+              const selling = cell ? optNum(cell.selling_price) : null;
+              const net = cell ? optNum(cell.net_revenue) : null;
+              const display = !cell
+                ? '—'
+                : selling !== null
+                  ? formatCurrency(selling, currency)
+                  : cell.net_rate !== null
+                    ? `${formatCurrency(toNumber(cell.net_rate), currency)} ${t('matrix.netTag')}`
+                    : '—';
+              const detailText = !cell
+                ? ''
+                : net !== null
+                  ? t('matrix.cellTooltip', { rule: cell.rule_label, net: formatCurrency(net, currency) })
+                  : cell.rule_label;
+              return (
+                <Box
+                  key={channel.channel_id}
+                  sx={{
+                    px: 1.5,
+                    py: 1,
+                    borderBottom: 1,
+                    borderColor: 'divider',
+                    '&:last-child': { borderBottom: 0 },
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    gap: 1.5,
+                  }}
+                >
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      {channel.channel_name}
+                    </Typography>
+                    {detailText && (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                        {detailText}
+                      </Typography>
+                    )}
+                  </Box>
+                  <Typography variant="body2" sx={{ fontWeight: 700, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                    {display}
+                  </Typography>
+                </Box>
+              );
+            })}
+          </Paper>
+        ))}
+      </Stack>
     );
   }
 

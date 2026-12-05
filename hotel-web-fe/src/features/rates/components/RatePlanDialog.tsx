@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   Box,
   Button,
@@ -13,6 +13,9 @@ import {
   MenuItem,
   TextField,
 } from '@mui/material';
+
+import { ResponsiveTabs } from '../../../components';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 
 import { useTranslation } from '../../../i18n/useTranslation';
 import { ADJUSTMENT_TYPES, DOW_FLAGS, PLAN_TYPES } from '../constants';
@@ -102,9 +105,14 @@ export const RatePlanDialog = ({
   onSubmit,
 }: RatePlanDialogProps) => {
   const { t } = useTranslation('rates');
+  const isPhone = useIsPhone();
   const [form, setForm] = useState<FormState>(emptyForm);
+  const [phoneSection, setPhoneSection] = useState<'settings' | 'bands'>('settings');
   useResetOnChange([open, plan], () => {
-    if (open) setForm(plan ? fromPlan(plan) : emptyForm());
+    if (open) {
+      setForm(plan ? fromPlan(plan) : emptyForm());
+      setPhoneSection('settings');
+    }
   });
 
   const set = (patch: Partial<FormState>) =>
@@ -148,11 +156,11 @@ export const RatePlanDialog = ({
     onSubmit(input);
   };
 
-  return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>{plan ? t('planDialog.editTitle', { name: plan.name }) : t('planDialog.newTitle')}</DialogTitle>
-      <DialogContent dividers>
-        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: '1fr 1fr' }}>
+  const showPhoneTabs = isPhone && Boolean(plan && children);
+
+  const fieldsBlock = (
+    <>
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
           <TextField
             label={t('planDialog.name')}
             value={form.name}
@@ -301,13 +309,35 @@ export const RatePlanDialog = ({
             />
           ))}
         </FormGroup>
-        {plan && children && (
-          <Box sx={{ mt: 3, pt: 2, borderTop: 1, borderColor: 'divider' }}>
+    </>
+  );
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+      <DialogTitle>{plan ? t('planDialog.editTitle', { name: plan.name }) : t('planDialog.newTitle')}</DialogTitle>
+      <DialogContent dividers>
+        {showPhoneTabs && (
+          <Box sx={{ mb: 2 }}>
+            <ResponsiveTabs
+              tabs={[
+                { value: 'settings', label: t('plans.colPlan') },
+                { value: 'bands', label: t('bands.title') },
+              ]}
+              value={phoneSection}
+              onChange={(v) => setPhoneSection(v as 'settings' | 'bands')}
+              ariaLabel={t('plans.colPlan')}
+              phoneMode="scroll"
+            />
+          </Box>
+        )}
+        {(!showPhoneTabs || phoneSection === 'settings') && fieldsBlock}
+        {plan && children && (!showPhoneTabs || phoneSection === 'bands') && (
+          <Box sx={{ mt: showPhoneTabs ? 0 : 3, pt: showPhoneTabs ? 0 : 2, borderTop: showPhoneTabs ? 0 : 1, borderColor: 'divider' }}>
             {children}
           </Box>
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
         <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
         <Button
           variant="contained"

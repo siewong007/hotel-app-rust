@@ -84,6 +84,14 @@
       "unsubscribe": "退订",
       "spamNote": "如果此邮件不在您的主要收件箱中，请检查垃圾邮件和促销文件夹并将其标记为非垃圾邮件，以便下一封正常送达。"
     },
+    "seasonal": {
+      "christmas": "佳节愉快 · 祝您圣诞快乐，旅途温馨",
+      "hari_raya": "祝贺开斋节快乐 · 愿祥和与喜悦常伴",
+      "chinese_new_year": "恭喜发财 · 祝您新春大吉，万事如意",
+      "deepavali": "祝贺屠妖节快乐 · 愿光明与幸福常驻",
+      "new_year": "新年快乐 · 祝您新年顺遂，旅途愉快",
+      "merdeka": "国庆日与马来西亚日快乐 · 诚挚欢迎您的光临"
+    },
     "preArrival": {
       "subject": "您在 {{hotel}} 的住宿即将开始 · {{booking}}",
       "preheader": "您在 {{hotel}} 的住宿 {{booking}} 将于 {{checkIn}} 开始。",

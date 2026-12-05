@@ -7,6 +7,7 @@ import {
   Chip,
   CircularProgress,
   Dialog,
+  DialogActions,
   DialogContent,
   Grid,
   IconButton,
@@ -148,16 +149,17 @@ const GuestFormDialog: React.FC<GuestFormDialogProps> = ({
 
         paper: {
           sx: {
-            width: 'min(1112px, calc(100vw - 48px))',
-            maxHeight: 'calc(100vh - 48px)',
-            borderRadius: 3,
+            width: { xs: 'calc(100vw - 16px)', sm: 'min(1112px, calc(100vw - 48px))' },
+            maxHeight: { xs: 'calc(100dvh - 16px)', sm: 'calc(100vh - 48px)' },
+            m: { xs: 1, sm: 4 },
+            borderRadius: { xs: 2, sm: 3 },
             overflow: 'hidden',
             bgcolor: 'background.paper',
             boxShadow: 'var(--hotel-shadow-lg)',
           },
         }
       }}>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2.25, px: { xs: 3, md: 3.25 }, pt: { xs: 2.75, md: 3 }, pb: 1.75 }}>
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2.25, px: { xs: 2, sm: 3, md: 3.25 }, pt: { xs: 2, sm: 2.75, md: 3 }, pb: 1.75 }}>
         <Box sx={{
           width: 72,
           height: 72,
@@ -195,7 +197,7 @@ const GuestFormDialog: React.FC<GuestFormDialogProps> = ({
           <CloseIcon sx={{ fontSize: 28 }} />
         </IconButton>
       </Box>
-      <DialogContent sx={{ px: { xs: 3, md: 3.25 }, pt: 0.5, pb: 2.25, overflowY: 'auto' }}>
+      <DialogContent sx={{ px: { xs: 2, sm: 3, md: 3.25 }, pt: 0.5, pb: 2.25, overflowY: 'auto' }}>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={onErrorClose}>
             {error}
@@ -388,13 +390,14 @@ const GuestFormDialog: React.FC<GuestFormDialogProps> = ({
           </Grid>
         </Grid>
       </DialogContent>
-      <Box sx={{
+      <DialogActions sx={{
         display: 'flex',
         flexDirection: { xs: 'column-reverse', sm: 'row' },
         justifyContent: 'flex-end',
         gap: { xs: 1, sm: 2.5 },
-        px: { xs: 3, md: 3.25 },
-        py: 2,
+        px: { xs: 2, sm: 3, md: 3.25 },
+        pt: 2,
+        pb: 'calc(16px + var(--sab, 0px))',
         borderTop: '1px solid',
         borderColor: 'divider',
         bgcolor: 'background.paper',
@@ -436,7 +439,7 @@ const GuestFormDialog: React.FC<GuestFormDialogProps> = ({
         >
           {loading ? <CircularProgress size={22} sx={{ color: 'var(--hotel-on-primary)' }} /> : primaryLabel}
         </Button>
-      </Box>
+      </DialogActions>
     </Dialog>
   );
 };

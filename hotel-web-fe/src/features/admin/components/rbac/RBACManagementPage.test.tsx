@@ -474,4 +474,16 @@ describe('RBACManagementPage custom permissions', () => {
     fireEvent.click(switchForPerm('bookings:view'));
     expect((screen.getByRole('button', { name: 'New permission' }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('renders a compact role dropdown and New role action instead of the desktop sidebar on phone', () => {
+    phone.isPhone = true;
+    try {
+      render(<RBACManagementPage />);
+      expect(screen.queryByPlaceholderText(/search roles/i)).toBeNull();
+      expect(screen.getByRole('combobox')).toBeTruthy();
+      expect(screen.getByRole('button', { name: /new role/i })).toBeTruthy();
+    } finally {
+      phone.isPhone = false;
+    }
+  });
 });

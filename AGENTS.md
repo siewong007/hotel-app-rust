@@ -55,7 +55,7 @@ sections, and pure helpers before changing behavior.
 - Compose screens render state from `StateFlow` and emit user events; avoid network or SQLite logic in composables.
 - ViewModels coordinate repository calls, offline fallback banners, inline mutation errors, and RBAC checks (`StaffSession`).
 - Repositories wrap Retrofit APIs, `HotelLocalDatabase` SQLite caches, and `OfflineOpsCoordinator` pending mutation queues.
-- Core packages own auth (`SessionManager`, `StaffCredentialHelper`), config (`ServerConfigStore`), Material 3 theme (`core/design/`), formatters (`DateFormatter`, `MoneyFormatter`, `StatusFormatter`), network/WebSocket (`NetworkFactory`, `EncryptedCookieJar`, `RealtimeSocketClient`), `StaffNotificationManager`, and `FolioPrinter`.
+- Core packages own auth (`SessionManager`, `StaffCredentialHelper`), config (`ServerConfigStore`), Material 3 theme (`core/design/`), formatters (`DateFormatter`, `MoneyFormatter`, `StatusFormatter`), network/WebSocket (`NetworkFactory`, `EncryptedCookieJar`, `RealtimeSocketClient`), `StaffNotificationManager`, and `InvoicePdfPrinter`.
 
 ## Folder structure targets
 
@@ -71,7 +71,7 @@ the router; `consent` and `booking_groups` are internal modules with no routes. 
 allowed when a domain needs them (e.g. `bookings/{lifecycle,credits,complimentary,
 checkin_advisory,queries,list,helpers,emails,auto_checkin,unpaid_hold_scheduler,
 group_create,group_actions,new_reservations,summary}.rs`,
-`payments/{paypal_client,receipt_scheduler,settlement_lock}.rs`, `guest_portal/session_repository.rs`,
+`payments/{group_receipt,paypal_client,receipt_pdf,receipt_scheduler,settlement_lock}.rs`, `guest_portal/session_repository.rs`,
 `data_transfer/{jobs,step_up,crypto}.rs`, `promotions/pricing.rs`).
 
 The flat-by-layer directories no longer hold domain code. What remains there is
@@ -146,7 +146,7 @@ The frontend runs Vitest with Testing Library (`bun run test`). `typecheck`, `li
 `test` are three independent gates — vitest transpiles without type information, so code
 using APIs newer than `lib: ES2024` passes tests and fails typecheck.
 
-Android runs `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --console=plain` (`LiveBackendE2eTest` skips without `HOTEL_E2E_BASE_URL` and counts 65 offline tests + 2 E2E when configured).
+Android runs `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --console=plain` (`LiveBackendE2eTest` skips without `HOTEL_E2E_BASE_URL` and counts 111 offline tests + 2 E2E when configured).
 
 ## Dependency rules
 
@@ -172,7 +172,7 @@ Android runs `./gradlew testDebugUnitTest lintDebug assembleDebug assembleReleas
 
 - Treat existing behavior as the specification unless there is a clear bug, security issue, or data-loss risk.
 - Do not change route paths, HTTP methods, status codes, response fields, permission names, storage keys, or database column meanings during a refactor.
-- Schema changes go into the V1 baseline plus an idempotent patch for live databases. Nothing in this repo applies a second migration file, so a new `000N_*.sql` is inert.
+- Schema changes go into the V1 baseline plus an idempotent patch for live databases. Nothing in this repo applies a second file in `database/postgres/migrations/` — live-DB patches live in `database/postgres/patches/` and must be registered in `manifest.tsv` (see `CLAUDE.md`).
 - Do not delete legacy code until a qualified grep confirms there are no callers. In this crate `main.rs` links the `hotel_app_be` lib (since 2026-09-19), so `dead_code` no longer reports on a duplicated bin copy at all — absence of a warning is NOT evidence an item is used. Grep `Struct::method` and `use hotel_app_be::` across `tests/` before deleting anything.
 - Do not change authentication, authorization, passkey, 2FA, payment, ledger, eKYC, or night audit behavior without targeted tests or explicit approval.
 - Keep SQL parameterized; never interpolate user input. Sanitize free text with the existing utilities. Use transactions for multi-step mutations — and note that in PostgreSQL a failed statement aborts the whole transaction, so `let _ = sqlx::query(...)` is not a safe "best effort"; use a SAVEPOINT or propagate the error.

@@ -6,8 +6,6 @@ import {
   DialogActions,
   Box,
   Typography,
-  Tabs,
-  Tab,
   Grid,
   Divider,
   Chip,
@@ -31,6 +29,7 @@ import {
   Block as BlockIcon,
 } from '@mui/icons-material';
 import { LogoLoader } from '../../../../../components';
+import { ResponsiveTabs } from '../../../../../components/common/ResponsiveTabs';
 import { Guest, Room } from '../../../../../types';
 import { useTranslation } from '../../../../../i18n/useTranslation';
 import { intlTag } from '../../../../../i18n/format';
@@ -144,51 +143,32 @@ const GuestDetailsDialog: React.FC<GuestDetailsDialogProps> = ({
           </Typography>
         </Box>
       </DialogTitle>
-      <Tabs
-        value={tab}
-        onChange={(_, v) => onTabChange(v)}
-        sx={{
-          borderBottom: 1,
-          borderColor: 'divider',
-          px: 3,
-          '& .MuiTab-root': {
-            textTransform: 'none',
-            fontSize: '0.95rem',
-            fontWeight: 500,
-            minHeight: 56,
-            px: 3,
-          }
-        }}
-      >
-        <Tab label={t('guestDetails.tabInfo')} icon={<PersonIcon />} iconPosition="start" />
-        <Tab
-          label={
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <span>{t('guestDetails.tabCredits')}</span>
-              {guestCredits && guestCredits.total_nights > 0 && (
-                <Chip
-                  label={guestCredits.total_nights}
-                  size="small"
-                  color="secondary"
-                />
-              )}
-            </Box>
-          }
-          icon={<GiftIcon />}
-          iconPosition="start"
+      <Box sx={{ borderBottom: 1, borderColor: 'divider', px: { xs: 1.5, sm: 3 } }}>
+        <ResponsiveTabs
+          value={String(tab)}
+          onChange={(val) => onTabChange(Number(val))}
+          tabs={[
+            { value: '0', label: t('guestDetails.tabInfo'), icon: <PersonIcon /> },
+            {
+              value: '1',
+              label: t('guestDetails.tabCredits'),
+              icon: <GiftIcon />,
+              badge: guestCredits && guestCredits.total_nights > 0 ? guestCredits.total_nights : undefined,
+            },
+          ]}
         />
-      </Tabs>
+      </Box>
       <DialogContent sx={{ pt: 3, pb: 3, minHeight: 400 }}>
         {/* Tab 0: Guest Info */}
         {tab === 0 && guest && (
           <Grid container spacing={2}>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Typography variant="caption" sx={{
                 color: "text.secondary"
               }}>{t('common:field.email')}</Typography>
               <Typography variant="body2">{guest.email}</Typography>
             </Grid>
-            <Grid size={6}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <Typography variant="caption" sx={{
                 color: "text.secondary"
               }}>{t('common:field.phone')}</Typography>
@@ -208,7 +188,7 @@ const GuestDetailsDialog: React.FC<GuestDetailsDialogProps> = ({
               </Grid>
             )}
             {guest.country && (
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('bookings:checkInForm.personal.country')}</Typography>
@@ -216,7 +196,7 @@ const GuestDetailsDialog: React.FC<GuestDetailsDialogProps> = ({
               </Grid>
             )}
             {guest.nationality && (
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('bookings:checkInForm.personal.nationality')}</Typography>
@@ -224,7 +204,7 @@ const GuestDetailsDialog: React.FC<GuestDetailsDialogProps> = ({
               </Grid>
             )}
             {guest.ic_number && (
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('guestDetails.icNumber')}</Typography>
@@ -232,7 +212,7 @@ const GuestDetailsDialog: React.FC<GuestDetailsDialogProps> = ({
               </Grid>
             )}
             {guest.company_name && (
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('guestDetails.company')}</Typography>
@@ -338,7 +318,7 @@ const GuestDetailsDialog: React.FC<GuestDetailsDialogProps> = ({
                       </Typography>
                     </Grid>
 
-                    <Grid size={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <TextField
                         label={t('complimentary.checkInDate')}
                         type="date"
@@ -350,7 +330,7 @@ const GuestDetailsDialog: React.FC<GuestDetailsDialogProps> = ({
                         }}
                       />
                     </Grid>
-                    <Grid size={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <TextField
                         label={t('complimentary.checkOutDate')}
                         type="date"
@@ -483,7 +463,7 @@ const GuestDetailsDialog: React.FC<GuestDetailsDialogProps> = ({
                       </Grid>
                     )}
 
-                    <Grid size={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <TextField
                         label={t('bookings:checkInForm.stay.adults')}
                         type="number"
@@ -495,7 +475,7 @@ const GuestDetailsDialog: React.FC<GuestDetailsDialogProps> = ({
                         }}
                       />
                     </Grid>
-                    <Grid size={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <TextField
                         label={t('guestDetails.children')}
                         type="number"
@@ -533,7 +513,7 @@ const GuestDetailsDialog: React.FC<GuestDetailsDialogProps> = ({
           </Box>
         )}
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pt: 2, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 }, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
         <Button onClick={onClose} variant="outlined">{t('common:actions.close')}</Button>
       </DialogActions>
     </Dialog>

@@ -2,12 +2,14 @@ import { useMemo, useState } from 'react';
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardActionArea,
   CardContent,
   Grid,
   Typography,
 } from '@mui/material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { LogoLoader } from '../../../components';
 import { ReportFilterBar } from '../components/ReportFilterBar';
 import { ReportShell } from '../components/ReportShell';
@@ -89,10 +91,14 @@ export default function ReportLibraryPage() {
           error={getQueryErrorMessage(report.error, t('errors:api.server_error')) || null}
           toolbar={
             <Box>
-              <Typography variant="body2" sx={{ cursor: 'pointer', mb: 1.5 }}
-                onClick={() => { setSelected(null); setRunParams(null); }}>
+              <Button
+                size="small"
+                startIcon={<ArrowBackIcon fontSize="small" />}
+                sx={{ minHeight: 44, mb: 1, ml: -0.5 }}
+                onClick={() => { setSelected(null); setRunParams(null); }}
+              >
                 {t('library.allReports')}
-              </Typography>
+              </Button>
               <ReportFilterBar
                 report={selected}
                 value={filters}

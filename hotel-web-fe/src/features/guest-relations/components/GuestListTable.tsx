@@ -26,7 +26,7 @@ import {
 import type { Guest } from '../../../types';
 import { useTranslation } from '../../../i18n/useTranslation';
 import { formatHotelDate } from '../../../utils/date';
-import { DataTable, type ColumnDef } from '../../../components';
+import { ActionsMenu, DataTable, type ActionMenuItem, type ColumnDef } from '../../../components';
 import { GUEST_DESIGN } from '../../guests/constants';
 import { guestLegalName } from '../utils';
 import {
@@ -341,6 +341,17 @@ const GuestListTable: React.FC<GuestListTableProps> = ({
 
   const renderMobileCard = (guest: Guest) => {
     const legalName = guestLegalName(guest);
+    const isConverting = tourismConversionGuestId === guest.id;
+    const mobileActions: ActionMenuItem[] = [
+      { id: 'edit', label: t('list.editTooltip'), icon: <EditIcon fontSize="small" />, onClick: () => onEdit(guest) },
+      { id: 'new-booking', label: t('list.newBookingTooltip'), icon: <NewBookingIcon fontSize="small" />, onClick: () => onNewBooking(guest) },
+      { id: 'stay-history', label: t('list.stayHistory'), icon: <StayHistoryIcon fontSize="small" />, onClick: () => onStayHistory(guest) },
+      { id: 'credits', label: t('list.credits'), icon: <CreditsIcon fontSize="small" />, onClick: () => onViewCredits(guest) },
+      { id: 'convert-tourism', label: t('list.convertTourism'), icon: <ConvertIcon fontSize="small" />, disabled: isConverting, onClick: () => onConvertTourism(guest) },
+      { id: 'transfer-portal', label: t('list.transferPortal'), icon: <PortalAccountIcon fontSize="small" />, hidden: !canTransferPortalAccount, onClick: () => onTransferPortalAccount(guest) },
+      { id: 'create-ekyc', label: t('list.createEkyc'), icon: <EkycIcon fontSize="small" />, hidden: !canCreateEkyc, onClick: () => onCreateEkyc(guest) },
+      { id: 'delete', label: t('list.deleteGuest'), icon: <DeleteIcon fontSize="small" />, destructive: true, onClick: () => onDelete(guest) },
+    ];
     return (
       <Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
@@ -354,20 +365,14 @@ const GuestListTable: React.FC<GuestListTableProps> = ({
             </Typography>
           </Box>
           {/* Keep action taps from triggering the card's row-click navigation. */}
-          <Box onClick={(event) => event.stopPropagation()}>
-            <GuestRowActions
-              guest={guest}
-              tourismConversionGuestId={tourismConversionGuestId}
-              canCreateEkyc={canCreateEkyc}
-              canTransferPortalAccount={canTransferPortalAccount}
-              onEdit={onEdit}
-              onNewBooking={onNewBooking}
-              onStayHistory={onStayHistory}
-              onViewCredits={onViewCredits}
-              onConvertTourism={onConvertTourism}
-              onTransferPortalAccount={onTransferPortalAccount}
-              onCreateEkyc={onCreateEkyc}
-              onDelete={onDelete}
+          <Box
+            onClick={(event) => event.stopPropagation()}
+            sx={{ '& .MuiIconButton-root': { minWidth: 44, minHeight: 44 } }}
+          >
+            <ActionsMenu
+              actions={mobileActions}
+              title={guest.nick_name}
+              triggerLabel={t('list.moreAria', { name: guest.nick_name })}
             />
           </Box>
         </Box>

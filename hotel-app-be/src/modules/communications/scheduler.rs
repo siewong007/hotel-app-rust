@@ -157,6 +157,7 @@ pub async fn tick_pre_arrival_reminders(pool: &DbPool) -> Result<usize, ApiError
     let today = Repo::hotel_local_date(pool).await?;
 
     let due = Repo::due_pre_arrival_bookings(pool, today, window_days).await?;
+    let season = email_layout::resolve_active_email_season(pool).await;
     let mut queued = 0;
     for booking in due {
         let locale = i18n::mail_locale(pool, booking.language_preference.as_deref()).await;
@@ -223,24 +224,27 @@ pub async fn tick_pre_arrival_reminders(pool: &DbPool) -> Result<usize, ApiError
                 ("checkOut", &stay_out),
             ],
         );
-        let rendered = email_layout::render(GuestEmail {
-            locale,
-            preheader: &locale.format(
-                "email.preArrival.preheader",
-                &[
-                    ("hotel", &hotel),
-                    ("booking", &booking.booking_number),
-                    ("checkIn", &stay_in),
-                ],
-            ),
-            heading: locale.message("email.preArrival.heading"),
-            inner_html: &inner_html,
-            inner_text: &inner_text,
-            cta: Some(Cta {
-                label: locale.message("email.preArrival.cta"),
-                url: &checkin,
-            }),
-        });
+        let rendered = email_layout::render_with_season(
+            GuestEmail {
+                locale,
+                preheader: &locale.format(
+                    "email.preArrival.preheader",
+                    &[
+                        ("hotel", &hotel),
+                        ("booking", &booking.booking_number),
+                        ("checkIn", &stay_in),
+                    ],
+                ),
+                heading: locale.message("email.preArrival.heading"),
+                inner_html: &inner_html,
+                inner_text: &inner_text,
+                cta: Some(Cta {
+                    label: locale.message("email.preArrival.cta"),
+                    url: &checkin,
+                }),
+            },
+            season.as_deref(),
+        );
         let footer = unsubscribe_footer_html(booking.guest_id, locale);
         let body_html = format!("{}{footer}", rendered.html);
         let body_text = rendered.text;
@@ -492,6 +496,7 @@ async fn issue_birthday_voucher(
     let code = generate_birthday_voucher_code();
     let expires_at = Utc::now() + chrono::Duration::days(expiry_days);
     let locale = i18n::mail_locale(pool, guest.language_preference.as_deref()).await;
+    let season = email_layout::resolve_active_email_season(pool).await;
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     let Some(voucher_id) = Repo::insert_birthday_voucher_tx(
         &mut tx,
@@ -552,17 +557,20 @@ async fn issue_birthday_voucher(
             ("hotel", hotel_name),
         ],
     );
-    let rendered = email_layout::render(GuestEmail {
-        locale,
-        preheader: &locale.format("email.birthday.preheader", &[("hotel", hotel_name)]),
-        heading: locale.message("email.birthday.heading"),
-        inner_html: &inner_html,
-        inner_text: &inner_text,
-        cta: Some(Cta {
-            label: locale.message("email.birthday.cta"),
-            url: &portal,
-        }),
-    });
+    let rendered = email_layout::render_with_season(
+        GuestEmail {
+            locale,
+            preheader: &locale.format("email.birthday.preheader", &[("hotel", hotel_name)]),
+            heading: locale.message("email.birthday.heading"),
+            inner_html: &inner_html,
+            inner_text: &inner_text,
+            cta: Some(Cta {
+                label: locale.message("email.birthday.cta"),
+                url: &portal,
+            }),
+        },
+        season.as_deref(),
+    );
     let body_html = format!(
         "{}{}",
         rendered.html,

@@ -5,8 +5,6 @@ import {
   DialogContent,
   DialogActions,
   Button,
-  Tabs,
-  Tab,
   Box,
   TextField,
   Grid,
@@ -58,6 +56,7 @@ import {
 } from '../../../types';
 import { errorMessage } from '../../../utils';
 import { useCurrency } from '../../../hooks/useCurrency';
+import { ResponsiveTabs } from '../../../components/common/ResponsiveTabs';
 import { getHotelSettings } from '../../../utils/hotelSettings';
 import { useCheckInFormData } from '../hooks/useCheckInFormData';
 import { emitApiNotification } from '../../../utils/apiNotifications';
@@ -129,7 +128,7 @@ function TabPanel(props: TabPanelProps) {
       aria-labelledby={`checkin-tab-${index}`}
       {...other}
     >
-      {value === index && <Box sx={{ p: 3 }}>{children}</Box>}
+      {value === index && <Box sx={{ px: { xs: 0.5, sm: 3 }, py: { xs: 2, sm: 3 } }}>{children}</Box>}
     </div>
   );
 }
@@ -771,7 +770,7 @@ export default function EnhancedCheckInModal({
           </Box>
         </DialogTitle>
 
-        <DialogContent>
+        <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>
           {error && (
             <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
               {error}
@@ -824,7 +823,7 @@ export default function EnhancedCheckInModal({
               />
             </Box>
             <Grid container spacing={1}>
-              <Grid size={4}>
+              <Grid size={{ xs: 6, sm: 4 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('enhancedCheckIn.summaryRoom')}</Typography>
@@ -834,7 +833,7 @@ export default function EnhancedCheckInModal({
                   {('room_number' in booking && booking.room_number) || booking.room_id} ({booking.room_type || t('enhancedCheckIn.na')})
                 </Typography>
               </Grid>
-              <Grid size={4}>
+              <Grid size={{ xs: 6, sm: 4 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('enhancedCheckIn.summaryGuest')}</Typography>
@@ -847,7 +846,7 @@ export default function EnhancedCheckInModal({
                   </Typography>
                 )}
               </Grid>
-              <Grid size={4}>
+              <Grid size={{ xs: 6, sm: 4 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('enhancedCheckIn.folio')}</Typography>
@@ -858,19 +857,19 @@ export default function EnhancedCheckInModal({
               <Grid size={12}>
                 <Divider sx={{ my: 0.5 }} />
               </Grid>
-              <Grid size={4}>
+              <Grid size={{ xs: 6, sm: 4 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('enhancedCheckIn.checkIn')}</Typography>
                 <Typography variant="body2">{booking.check_in_date}</Typography>
               </Grid>
-              <Grid size={4}>
+              <Grid size={{ xs: 6, sm: 4 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('enhancedCheckIn.checkOut')}</Typography>
                 <Typography variant="body2">{booking.check_out_date}</Typography>
               </Grid>
-              <Grid size={4}>
+              <Grid size={{ xs: 6, sm: 4 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('enhancedCheckIn.nights')}</Typography>
@@ -879,7 +878,7 @@ export default function EnhancedCheckInModal({
               <Grid size={12}>
                 <Divider sx={{ my: 0.5 }} />
               </Grid>
-              <Grid size={4}>
+              <Grid size={{ xs: 6, sm: 4 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('enhancedCheckIn.roomRate')}</Typography>
@@ -891,7 +890,7 @@ export default function EnhancedCheckInModal({
                 </Typography>
               </Grid>
               {booking.is_tourist && isPositiveMoney(booking.tourism_tax_amount) && (
-                <Grid size={4}>
+                <Grid size={{ xs: 6, sm: 4 }}>
                   <Typography variant="caption" sx={{
                     color: "text.secondary"
                   }}>{t('enhancedCheckIn.tourismTax')}</Typography>
@@ -899,14 +898,14 @@ export default function EnhancedCheckInModal({
                 </Grid>
               )}
               {extraBedCount > 0 && (
-                <Grid size={4}>
+                <Grid size={{ xs: 6, sm: 4 }}>
                   <Typography variant="caption" sx={{
                     color: "text.secondary"
                   }}>{t('enhancedCheckIn.extraBed', { count: extraBedCount })}</Typography>
                   <Typography variant="body2">{formatCurrency(extraBedCharge)}</Typography>
                 </Grid>
               )}
-              <Grid size={4}>
+              <Grid size={{ xs: 6, sm: 4 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('enhancedCheckIn.totalAmount')}</Typography>
@@ -920,7 +919,7 @@ export default function EnhancedCheckInModal({
                 </Typography>
               </Grid>
               {isPositiveMoney(booking.deposit_amount) && (
-                <Grid size={4}>
+                <Grid size={{ xs: 6, sm: 4 }}>
                   <Typography variant="caption" sx={{
                     color: "text.secondary"
                   }}>{t('enhancedCheckIn.depositPaid')}</Typography>
@@ -932,25 +931,23 @@ export default function EnhancedCheckInModal({
             </Grid>
           </Paper>
 
-          <Tabs
-            value={activeTab}
-            onChange={(_, newValue) => {
-              // Guard against tab changes during loading
+          <ResponsiveTabs
+            value={String(activeTab)}
+            onChange={(val) => {
               if (loading) return;
-              // Ensure tab index is valid (0-4 for 5 tabs)
+              const newValue = Number(val);
               if (newValue >= 0 && newValue <= 4) {
                 setActiveTab(newValue);
               }
             }}
-            variant="scrollable"
-            scrollButtons="auto"
-          >
-            <Tab label={t('enhancedCheckIn.tabs.general')} />
-            <Tab label={t('enhancedCheckIn.tabs.stay')} />
-            <Tab label={t('enhancedCheckIn.tabs.payment')} />
-            <Tab label={t('enhancedCheckIn.tabs.custom')} />
-            <Tab label={t('enhancedCheckIn.tabs.notes')} />
-          </Tabs>
+            tabs={[
+              { value: '0', label: t('enhancedCheckIn.tabs.general') },
+              { value: '1', label: t('enhancedCheckIn.tabs.stay') },
+              { value: '2', label: t('enhancedCheckIn.tabs.payment') },
+              { value: '3', label: t('enhancedCheckIn.tabs.custom') },
+              { value: '4', label: t('enhancedCheckIn.tabs.notes') },
+            ]}
+          />
 
           {/* Tab 1: Personal Information (View Only) */}
           <TabPanel value={activeTab} index={0}>
@@ -1091,7 +1088,7 @@ export default function EnhancedCheckInModal({
           </TabPanel>
         </DialogContent>
 
-        <DialogActions sx={{ px: 3, py: 2, bgcolor: 'var(--hotel-surface-sunken)', justifyContent: 'space-between' }}>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pt: 2, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 }, bgcolor: 'var(--hotel-surface-sunken)', justifyContent: 'space-between' }}>
           <Box>
             <Button onClick={onClose} disabled={loading} sx={{ mr: 1 }}>
               {t('common:actions.cancel')}
@@ -1125,7 +1122,7 @@ export default function EnhancedCheckInModal({
             {t('enhancedCheckIn.company.registerTitle')}
           </Box>
         </DialogTitle>
-        <DialogContent>
+        <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>
           <Alert severity="info" sx={{ mb: 2 }}>
             {t('enhancedCheckIn.company.registerHint')}
           </Alert>

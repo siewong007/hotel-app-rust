@@ -17,6 +17,7 @@ import { useTranslation } from '../../../i18n/useTranslation';
 import type { CellKey, GridCellView, StagedEdit } from '../types';
 import { projectBulkAction, weekdayOf, type BulkAction } from '../utils';
 import { useCurrency } from '../../../hooks/useCurrency';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 
 const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 const WEEKDAY_COUNT = 7;
@@ -84,8 +85,10 @@ export const BulkEditPanel = ({ targets, onApply, onClear }: BulkEditPanelProps)
  */
 export const BulkEditFields = ({ targets, onApply }: BulkEditFieldsProps) => {
   const { t } = useTranslation('onlineInventory');
+  const isPhone = useIsPhone();
   const { symbol } = useCurrency();
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
+  const [mobileMode, setMobileMode] = useState<'availability' | 'hold' | 'price' | 'adjust' | 'reset'>('availability');
   const [hold, setHold] = useState('');
   const [price, setPrice] = useState('');
   const [percent, setPercent] = useState('');
@@ -134,13 +137,23 @@ export const BulkEditFields = ({ targets, onApply }: BulkEditFieldsProps) => {
           value={days}
           onChange={(_, next: number[]) => setDays(next)}
           aria-label={t('bulk.daysAria')}
+          sx={{
+            display: { xs: 'grid', sm: 'inline-flex' },
+            gridTemplateColumns: { xs: 'repeat(7, minmax(0, 1fr))' },
+            width: { xs: '100%', sm: 'auto' },
+            '& .MuiToggleButton-root': {
+              px: { xs: 0.25, sm: 1.25 },
+              minWidth: 0,
+              minHeight: 44,
+              fontSize: { xs: '0.72rem', sm: '0.8125rem' },
+            },
+          }}
         >
           {WEEKDAY_KEYS.map((key, index) => (
             <ToggleButton
               key={key}
               value={index}
               aria-label={t(`bulk.days.${key}`)}
-              sx={{ px: 1.25, minHeight: 44 }}
             >
               {t(`bulk.days.${key}`)}
             </ToggleButton>
@@ -153,124 +166,157 @@ export const BulkEditFields = ({ targets, onApply }: BulkEditFieldsProps) => {
         )}
       </Stack>
 
+      {isPhone && (
+        <Box sx={{ display: 'flex', overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={mobileMode}
+            onChange={(_, next) => {
+              if (next) setMobileMode(next);
+            }}
+            aria-label={t('bulk.aria')}
+            sx={{ whiteSpace: 'nowrap', '& .MuiToggleButton-root': { minHeight: 38 } }}
+          >
+            <ToggleButton value="availability">{t('bulk.openOnline')}</ToggleButton>
+            <ToggleButton value="hold">{t('bulk.hold')}</ToggleButton>
+            <ToggleButton value="price">{t('bulk.price')}</ToggleButton>
+            <ToggleButton value="adjust">{t('bulk.percentLabel')}</ToggleButton>
+            <ToggleButton value="reset">{t('bulk.clearOverrides')}</ToggleButton>
+          </ToggleButtonGroup>
+        </Box>
+      )}
+
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
         spacing={1}
         sx={{ alignItems: { xs: 'stretch', sm: 'center' }, flexWrap: 'wrap' }}
         useFlexGap
       >
-        <Box sx={{ ...PAIR_SX, '& > *': { flex: { xs: 1, sm: 'none' } } }}>
-          <Button variant="outlined" size="small" sx={TOUCH_BUTTON_SX} onClick={() => run({ kind: 'set_enabled', enabled: true })}>
-            {t('bulk.openOnline')}
-          </Button>
-          <Button variant="outlined" size="small" sx={TOUCH_BUTTON_SX} onClick={() => run({ kind: 'set_enabled', enabled: false })}>
-            {t('bulk.closeOnline')}
-          </Button>
-        </Box>
+        {(!isPhone || mobileMode === 'availability') && (
+          <Box sx={{ ...PAIR_SX, '& > *': { flex: { xs: 1, sm: 'none' } } }}>
+            <Button variant="outlined" size="small" sx={TOUCH_BUTTON_SX} onClick={() => run({ kind: 'set_enabled', enabled: true })}>
+              {t('bulk.openOnline')}
+            </Button>
+            <Button variant="outlined" size="small" sx={TOUCH_BUTTON_SX} onClick={() => run({ kind: 'set_enabled', enabled: false })}>
+              {t('bulk.closeOnline')}
+            </Button>
+          </Box>
+        )}
 
         <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
 
-        <Box sx={PAIR_SX}>
-          <TextField
-            type="number"
-            size="small"
-            label={t('bulk.hold')}
-            value={hold}
-            onChange={(event) => setHold(event.target.value)}
-            sx={touchFieldSx(88)}
-            slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': t('bulk.setHold') } }}
-          />
-          <Button
-            variant="outlined"
-            size="small"
-            sx={TOUCH_BUTTON_SX}
-            disabled={numeric(hold) === null}
-            onClick={() => run({ kind: 'set_hold', rooms: Number(hold) })}
-          >
-            {t('bulk.setHold')}
-          </Button>
-        </Box>
+        {(!isPhone || mobileMode === 'hold') && (
+          <Box sx={PAIR_SX}>
+            <TextField
+              type="number"
+              size="small"
+              label={t('bulk.hold')}
+              value={hold}
+              onChange={(event) => setHold(event.target.value)}
+              sx={touchFieldSx(88)}
+              slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': t('bulk.setHold') } }}
+            />
+            <Button
+              variant="outlined"
+              size="small"
+              sx={TOUCH_BUTTON_SX}
+              disabled={numeric(hold) === null}
+              onClick={() => run({ kind: 'set_hold', rooms: Number(hold) })}
+            >
+              {t('bulk.setHold')}
+            </Button>
+          </Box>
+        )}
 
         <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
 
-        <Box sx={PAIR_SX}>
-          <TextField
-            type="number"
-            size="small"
-            label={t('bulk.price')}
-            value={price}
-            onChange={(event) => setPrice(event.target.value)}
-            sx={touchFieldSx(120)}
-            slotProps={{
-              input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> },
-              htmlInput: { min: 0.01, step: 0.01, 'aria-label': t('bulk.setPrice') },
-            }}
-          />
-          <Button
-            variant="outlined"
-            size="small"
-            sx={TOUCH_BUTTON_SX}
-            disabled={numeric(price) === null || Number(price) <= 0}
-            onClick={() => run({ kind: 'set_price', price: Number(price).toFixed(2) })}
-          >
-            {t('bulk.setPrice')}
-          </Button>
-        </Box>
+        {(!isPhone || mobileMode === 'price') && (
+          <Box sx={PAIR_SX}>
+            <TextField
+              type="number"
+              size="small"
+              label={t('bulk.price')}
+              value={price}
+              onChange={(event) => setPrice(event.target.value)}
+              sx={touchFieldSx(120)}
+              slotProps={{
+                input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> },
+                htmlInput: { min: 0.01, step: 0.01, 'aria-label': t('bulk.setPrice') },
+              }}
+            />
+            <Button
+              variant="outlined"
+              size="small"
+              sx={TOUCH_BUTTON_SX}
+              disabled={numeric(price) === null || Number(price) <= 0}
+              onClick={() => run({ kind: 'set_price', price: Number(price).toFixed(2) })}
+            >
+              {t('bulk.setPrice')}
+            </Button>
+          </Box>
+        )}
 
         <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
 
-        <Box sx={PAIR_SX}>
-          <TextField
-            type="number"
-            size="small"
-            label={t('bulk.percentLabel')}
-            value={percent}
-            onChange={(event) => setPercent(event.target.value)}
-            sx={touchFieldSx(88)}
-            slotProps={{
-              input: { endAdornment: <InputAdornment position="end">%</InputAdornment> },
-              htmlInput: { step: 1, 'aria-label': t('bulk.adjustPercentAria') },
-            }}
-          />
-          <Button
-            variant="outlined"
-            size="small"
-            sx={TOUCH_BUTTON_SX}
-            disabled={numeric(percent) === null}
-            onClick={() => run({ kind: 'adjust_price_percent', percent: Number(percent) })}
-          >
-            {t('bulk.applyPercent')}
-          </Button>
-        </Box>
-        <Box sx={PAIR_SX}>
-          <TextField
-            type="number"
-            size="small"
-            label={t('bulk.amountLabel')}
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            sx={touchFieldSx(112)}
-            slotProps={{
-              input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> },
-              htmlInput: { step: 1, 'aria-label': t('bulk.adjustAmountAria') },
-            }}
-          />
-          <Button
-            variant="outlined"
-            size="small"
-            sx={TOUCH_BUTTON_SX}
-            disabled={numeric(amount) === null}
-            onClick={() => run({ kind: 'adjust_price_amount', amount: Number(amount).toFixed(2) })}
-          >
-            {t('bulk.applyAmount')}
-          </Button>
-        </Box>
+        {(!isPhone || mobileMode === 'adjust') && (
+          <>
+            <Box sx={PAIR_SX}>
+              <TextField
+                type="number"
+                size="small"
+                label={t('bulk.percentLabel')}
+                value={percent}
+                onChange={(event) => setPercent(event.target.value)}
+                sx={touchFieldSx(88)}
+                slotProps={{
+                  input: { endAdornment: <InputAdornment position="end">%</InputAdornment> },
+                  htmlInput: { step: 1, 'aria-label': t('bulk.adjustPercentAria') },
+                }}
+              />
+              <Button
+                variant="outlined"
+                size="small"
+                sx={TOUCH_BUTTON_SX}
+                disabled={numeric(percent) === null}
+                onClick={() => run({ kind: 'adjust_price_percent', percent: Number(percent) })}
+              >
+                {t('bulk.applyPercent')}
+              </Button>
+            </Box>
+            <Box sx={PAIR_SX}>
+              <TextField
+                type="number"
+                size="small"
+                label={t('bulk.amountLabel')}
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                sx={touchFieldSx(112)}
+                slotProps={{
+                  input: { startAdornment: <InputAdornment position="start">{symbol}</InputAdornment> },
+                  htmlInput: { step: 1, 'aria-label': t('bulk.adjustAmountAria') },
+                }}
+              />
+              <Button
+                variant="outlined"
+                size="small"
+                sx={TOUCH_BUTTON_SX}
+                disabled={numeric(amount) === null}
+                onClick={() => run({ kind: 'adjust_price_amount', amount: Number(amount).toFixed(2) })}
+              >
+                {t('bulk.applyAmount')}
+              </Button>
+            </Box>
+          </>
+        )}
 
         <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
 
-        <Button variant="outlined" size="small" color="warning" sx={TOUCH_BUTTON_SX} onClick={() => run({ kind: 'reset' })}>
-          {t('bulk.clearOverrides')}
-        </Button>
+        {(!isPhone || mobileMode === 'reset') && (
+          <Button variant="outlined" size="small" color="warning" sx={TOUCH_BUTTON_SX} onClick={() => run({ kind: 'reset' })}>
+            {t('bulk.clearOverrides')}
+          </Button>
+        )}
       </Stack>
 
       {overHeldCount > 0 && (

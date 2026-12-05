@@ -58,7 +58,10 @@ export const RatePlanTable = ({
               <MobileCardRow
                 title={plan.name}
                 subtitle={`${plan.code} · ${t(`planTypes.${plan.plan_type}`)} · ${plan.adjustment_value ? `${t(`adjustmentTypes.${plan.adjustment_type}`)} ${plan.adjustment_value}` : t(`adjustmentTypes.${plan.adjustment_type}`)}`}
+                wrapSubtitle
                 meta={`${plan.valid_from ? formatHotelDate(plan.valid_from) : '—'} → ${plan.valid_to ? formatHotelDate(plan.valid_to) : '—'} · ${days.length === 7 ? t('plans.allDays') : days.join(' ')} · ${plan.max_nights ? t('plans.nightsMinMax', { min: plan.min_nights, max: plan.max_nights }) : t('plans.nightsMin', { min: plan.min_nights })}`}
+                wrapMeta
+                onClick={canManage ? () => onEdit(plan) : undefined}
                 status={
                   <Chip
                     size="small"
@@ -83,6 +86,7 @@ export const RatePlanTable = ({
                             size="small"
                             aria-label={t('plans.editAria', { name: plan.name })}
                             onClick={() => onEdit(plan)}
+                            sx={{ minWidth: { xs: 44 }, minHeight: { xs: 44 } }}
                           >
                             <EditOutlinedIcon fontSize="small" />
                           </IconButton>
@@ -92,6 +96,7 @@ export const RatePlanTable = ({
                             size="small"
                             aria-label={t('plans.deleteAria', { name: plan.name })}
                             onClick={() => onDelete(plan)}
+                            sx={{ minWidth: { xs: 44 }, minHeight: { xs: 44 } }}
                           >
                             <DeleteOutlineIcon fontSize="small" />
                           </IconButton>

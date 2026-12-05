@@ -240,5 +240,17 @@
   "form": {
     "required": "Wajib",
     "optional": "Pilihan"
+  },
+  "webUpdates": {
+    "title": "Keluaran laman web",
+    "versionAvailable": "Versi {{version}} laman web telah tersedia.",
+    "updateAvailable": "Versi baharu laman web tersedia.",
+    "reloadHint": "Muat semula untuk bertukar ke versi terkini.",
+    "updateNow": "Kemas kini sekarang",
+    "later": "Kemudian",
+    "check": "Semak kemas kini",
+    "checking": "Menyemak…",
+    "upToDate": "Anda menggunakan versi laman web terkini ({{version}}).",
+    "checkFailed": "Tidak dapat menyemak kemas kini laman web."
   }
 }

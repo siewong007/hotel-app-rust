@@ -116,7 +116,7 @@ export const BulkRateDialog = ({
               ))}
             </FormGroup>
           </Box>
-          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
             <ModernDatePicker
               label={t('bulk.effectiveFrom')}
               value={from}
@@ -146,7 +146,7 @@ export const BulkRateDialog = ({
           </Typography>
         </Box>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
         <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
         <Button variant="contained" onClick={submit} disabled={!valid || saving}>
           {t('bulk.submit')}

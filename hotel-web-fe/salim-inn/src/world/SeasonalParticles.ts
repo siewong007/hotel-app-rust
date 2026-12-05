@@ -57,7 +57,7 @@ const FRAG = /* glsl */ `
   uniform vec3 uColorB;
   uniform float uOpacity;
   uniform float uTwinkle;
-  uniform float uShape; // 0 snow crystal, 1 raya star/pelita, 2 cny blossom/coin, 3 deepavali diya flame
+  uniform float uShape; // 0 snow, 1 raya star, 2 cny blossom/coin, 3 deepavali flame, 4 new_year starburst, 5 merdeka 14-pt star/ribbon
   varying float vFade;
   varying float vMix;
   varying float vPhase;
@@ -110,7 +110,7 @@ const FRAG = /* glsl */ `
         float blossom = smoothstep(petalR, petalR - 0.24, r);
         mask = blossom * 0.92;
       }
-    } else {
+    } else if (uShape < 3.5) {
       // Deepavali: flickering teardrop diya flame on subset, warm sparkler star on rest
       if (vMix > 0.45) {
         vec2 fp = vec2(uv.x * (1.2 + 0.35 * uv.y), -uv.y * 0.92 + 0.12);
@@ -120,6 +120,27 @@ const FRAG = /* glsl */ `
         float ang = atan(p.y, p.x);
         float spark = pow(max(0.0, cos(ang * 4.0)), 8.0) * smoothstep(1.0, 0.08, r);
         mask = max(smoothstep(0.3, 0.0, r), spark);
+      }
+    } else if (uShape < 4.5) {
+      // New Year's Eve: 8-point champagne starburst & rotating foil confetti
+      if (vMix > 0.7) {
+        vec2 cp = vec2(p.x / max(0.24, vRoll), p.y);
+        float diamond = abs(cp.x) + abs(cp.y);
+        mask = smoothstep(0.72, 0.42, diamond);
+      } else {
+        float ang = atan(p.y, p.x);
+        float burst = pow(max(0.0, cos(ang * 4.0)), 10.0) * smoothstep(1.0, 0.08, r);
+        mask = max(smoothstep(0.28, 0.0, r), burst);
+      }
+    } else {
+      // Merdeka: 14-point Federation star & celebratory ribbon flecks
+      if (vMix > 0.55) {
+        float ang = atan(p.y, p.x);
+        float starR = 0.48 + 0.42 * cos(ang * 14.0);
+        mask = smoothstep(starR, starR - 0.22, r);
+      } else {
+        vec2 cp = vec2(p.x / max(0.28, vRoll), p.y * 1.65);
+        mask = smoothstep(0.72, 0.48, max(abs(cp.x), abs(cp.y)));
       }
     }
 
@@ -186,6 +207,28 @@ const PRESETS: Record<Exclude<Season, 'normal'>, SeasonParticlePreset> = {
     amount: 0.78,
     colorA: 0xffc057,
     colorB: 0xd49cf5,
+  },
+  new_year: {
+    shape: 4,
+    speed: 0.92,
+    sway: 0.72,
+    size: 55.0,
+    opacity: 0.80,
+    twinkle: 0.95,
+    amount: 0.88,
+    colorA: 0xffe8a3,
+    colorB: 0x9bb2e0,
+  },
+  merdeka: {
+    shape: 5,
+    speed: -0.72,
+    sway: 0.95,
+    size: 53.0,
+    opacity: 0.74,
+    twinkle: 0.76,
+    amount: 0.80,
+    colorA: 0xf0c24b,
+    colorB: 0x80aeff,
   },
 };
 

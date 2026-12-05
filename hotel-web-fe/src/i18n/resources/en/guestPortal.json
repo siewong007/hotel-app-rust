@@ -1054,6 +1054,7 @@
     "savedEnabled": "{{topic}} emails enabled.",
     "seasonalEffects": "Festive animations",
     "seasonalEffectsHint": "Show subtle seasonal effects (such as snowfall or lantern glow) on this device.",
+    "seasonalIntensity": "Effect intensity",
     "subtitle": "You only receive the email topics you choose. All optional communications require your opt-in.",
     "themeDark": "Dark",
     "themeLight": "Light",
@@ -1251,5 +1252,18 @@
     "subtitle": "Copy a code now, or choose the voucher when you book.",
     "totalCount": "{{count}} total",
     "validUntil": "Valid until {{date}}"
+  },
+  "seasonalBanner": {
+    "defaultCta": "Explore stays",
+    "codeChip": "Code: {{code}}",
+    "dismissAria": "Dismiss seasonal banner",
+    "greetings": {
+      "christmas": "Season's Greetings · Celebrate Christmas with a warm stay at Salim Inn",
+      "hari_raya": "Selamat Hari Raya Aidilfitri · Festive stays & warm hospitality await",
+      "chinese_new_year": "Gong Xi Fa Cai · Welcome the Lunar New Year in prosperity",
+      "deepavali": "Happy Deepavali · Celebrate the Festival of Lights with us",
+      "new_year": "Happy New Year · Ring in new beginnings at Salim Inn",
+      "merdeka": "Selamat Hari Kebangsaan & Hari Malaysia · Proudly welcoming you"
+    }
   }
 }

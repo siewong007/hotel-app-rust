@@ -21,7 +21,12 @@ import { Rain } from './Rain';
 import { SeasonalParticles } from './SeasonalParticles';
 import { SeasonalWorldDecor } from './SeasonalWorldDecor';
 import { NO_WEATHER, type Look } from '../atmosphere';
-import { SEASONS, type Season } from '../atmosphere/season';
+import {
+  intensityScaleFor,
+  SEASONS,
+  type Season,
+  type SeasonIntensity,
+} from '../atmosphere/season';
 import type { Trading } from '../atmosphere/hours';
 import { Lobby } from '../interiors/Lobby';
 import { ReservationCounter } from '../interiors/ReservationCounter';
@@ -109,6 +114,18 @@ const SEASONAL_MOOD: Record<Exclude<Season, 'normal'>, { fog: THREE.Color; sky: 
     fog: new THREE.Color(0x211232),
     sky: new THREE.Color(0xa674cc),
     ground: new THREE.Color(0x4a3220),
+    blend: 0.16,
+  },
+  new_year: {
+    fog: new THREE.Color(0x111521),
+    sky: new THREE.Color(0x8fa3cf),
+    ground: new THREE.Color(0x3a3220),
+    blend: 0.16,
+  },
+  merdeka: {
+    fog: new THREE.Color(0x101c3a),
+    sky: new THREE.Color(0x6b96e8),
+    ground: new THREE.Color(0x2c3248),
     blend: 0.16,
   },
 };
@@ -223,6 +240,8 @@ export class World {
   seasonalDecor!: SeasonalWorldDecor;
   private activeSeason: Season = 'normal';
   private seasonEffects = true;
+  private seasonIntensity: SeasonIntensity = 'standard';
+  private tierDensityScale = 1;
   /** World-y threshold below which the hero's windows are lit. */
   readonly salimLevels = { value: 99 };
 
@@ -543,6 +562,7 @@ export class World {
     this.rain.enabled = t.name !== 'low';
     this.seasonalParticles.enabled = t.name !== 'low';
     this.seasonalDecor.enabled = t.name !== 'low';
+    this.tierDensityScale = t.name === 'high' ? 1 : t.name === 'medium' ? 0.65 : 0;
     this.trees.setFarVisible(t.farTrees && !this.inside);
     this.trees.setLodScale(t.lodScale);
     this.parking.setLodScale(t.lodScale);
@@ -567,7 +587,7 @@ export class World {
   settleKey(key: FrameKey, shadowsLive: boolean): void {
     for (const k of LOOK_KEYS) key.add(this.look[k]);
     for (const k of TRADE_KEYS) key.add(this.trading[k]);
-    key.add(SEASONS.indexOf(this.activeSeason)).add(this.seasonEffects ? 1 : 0);
+    key.add(SEASONS.indexOf(this.activeSeason)).add(this.seasonEffects ? 1 : 0).add(intensityScaleFor(this.seasonIntensity));
     key.add(this.downOn).add(shadowsLive ? 1 : 0);
     key.add(GLOBAL.uDusk.value).add(GLOBAL.uLights.value).add(GLOBAL.uCity.value).add(GLOBAL.uWet.value);
     const { sun, hemi, fog } = this.atmosphere;
@@ -592,13 +612,22 @@ export class World {
     return this.room && p > DOOR_OPEN[1] && p < 0.9 ? this.room.bedCentre(this.subjectAt) : null;
   }
 
-  /** Active hotel-wide seasonal theme and local device effects preference. */
-  setSeason(season: Season, effectsEnabled: boolean): void {
+  /** Active hotel-wide seasonal theme, local device effects preference, and intensity tier. */
+  setSeason(season: Season, effectsEnabled: boolean, intensity: SeasonIntensity = 'standard'): void {
     this.activeSeason = season;
     this.seasonEffects = effectsEnabled;
+    this.seasonIntensity = intensity;
     this.seasonalParticles.setSeason(season, effectsEnabled);
     this.seasonalDecor.setSeason(season, effectsEnabled);
     sceneEdits.bump();
+  }
+
+  /** Launches a celebratory 3D firework burst when the visitor clicks the outdoor sky. */
+  triggerSeasonalBurst(ndcX: number, ndcY: number, camera: THREE.Camera): boolean {
+    if (this.inside || !this.seasonEffects || this.activeSeason === 'normal') return false;
+    const triggered = this.seasonalDecor.triggerBurstAt(ndcX, ndcY, camera);
+    if (triggered) sceneEdits.bump();
+    return triggered;
   }
 
   /** The atmosphere to draw (atmosphere/index.ts). It is eased in over a few
@@ -711,8 +740,9 @@ export class World {
     // (the opening looks down on the deck), thinning out as it climbs to it
     const belowCloud = 1 - ramp(camera.position.y, CLOUD_ALT - 300, CLOUD_ALT - 50);
     this.rain.update(dt, camera, this.look.rain * (1 - indoors) * belowCloud);
-    this.seasonalParticles.update(dt, camera, (1 - indoors) * belowCloud);
-    this.seasonalDecor.update(dt, (1 - indoors) * belowCloud, GLOBAL.uDusk.value);
+    const seasonScale = intensityScaleFor(this.seasonIntensity) * this.tierDensityScale;
+    this.seasonalParticles.update(dt, camera, (1 - indoors) * belowCloud * seasonScale);
+    this.seasonalDecor.update(dt, (1 - indoors) * belowCloud, GLOBAL.uDusk.value, seasonScale);
     this.atmosphere.sun.intensity *= 1 - (0.85 + 0.15 * ramp(p, 0.72, 0.75)) * indoors;
     // doorway (ch. 4 → 5) and window (ch. 7): the environment dips to nothing,
     // swaps between the dusk sky and the room, and comes back up

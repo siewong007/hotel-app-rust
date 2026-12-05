@@ -165,7 +165,70 @@
         "label": "Deepavali",
         "short": "Ungu diraja & cahaya diya",
         "description": "Palet ungu dan safron dengan kilauan pelita diya"
+      },
+      "new_year": {
+        "label": "Malam Tahun Baharu",
+        "short": "Obsidian & emas sambutan",
+        "description": "Palet hitam-emas dengan percikan bunga api dan kilauan bintang"
+      },
+      "merdeka": {
+        "label": "Merdeka & Hari Malaysia",
+        "short": "Biru diraja, emas & merah",
+        "description": "Palet tiga warna warisan dengan reben bintang 14 bucu"
       }
+    },
+    "seasonalIntensity": {
+      "label": "Keamatan kesan",
+      "options": {
+        "subtle": "Halus",
+        "standard": "Standard",
+        "festive": "Meriah"
+      }
+    },
+    "seasonalPreview": {
+      "previewButton": "Pratonton",
+      "badge": "Mod Pratonton",
+      "bannerAria": "Kawalan pratonton tema bermusim",
+      "activeText": "Sedang mempratonton {{season}} — hanya kelihatan pada sesi anda",
+      "open3d": "Buka Pratonton 3D",
+      "publish": "Terbitkan Sekarang",
+      "exit": "Keluar Pratonton"
+    },
+    "seasonalSurfaces": {
+      "title": "Platform Aktif",
+      "hint": "Pilih aplikasi tetamu dan kakitangan yang menerima tema bermusim aktif.",
+      "items": {
+        "guest_landing": "Halaman Utama 3D (salim-inn)",
+        "guest_portal": "Portal Tetamu & Tawaran",
+        "staff_pms": "Web Kakitangan & Desktop PMS",
+        "android_staff": "Aplikasi Kakitangan Android",
+        "guest_emails": "E-mel Hospitaliti Tetamu"
+      }
+    },
+    "seasonalBanner": {
+      "title": "Sepanduk Perayaan Portal Tetamu",
+      "hint": "Jalur ucapan & kod promosi pilihan pada portal tetamu (tidak dipaparkan pada invois atau cetakan).",
+      "messageLabel": "Mesej ucapan tersuai (pilihan)",
+      "promoCodeLabel": "Kod promosi",
+      "ctaLabel": "Label butang",
+      "saveButton": "Simpan Sepanduk"
+    },
+    "seasonalSchedules": {
+      "title": "Jadual Musim Perayaan",
+      "hint": "Tukar tema secara automatik mengikut julat tarikh yang dijadualkan dan kembali kepada tema asal selepas tamat.",
+      "applyPresets": "Pasang Pratetap MY {{year}}",
+      "seasonField": "Musim",
+      "labelField": "Label kempen",
+      "startsAtField": "Mula pada",
+      "endsAtField": "Tamat pada",
+      "priorityField": "Keutamaan",
+      "addButton": "Jadualkan",
+      "empty": "Tiada jadual perayaan lagi. Tambah jadual atau pasang pratetap Malaysia.",
+      "activeNow": "Aktif sekarang",
+      "deleteAction": "Padam jadual",
+      "saved": "Jadual bermusim disimpan.",
+      "presetsApplied": "{{created}} pratetap perayaan dipasang ({{skipped}} sudah wujud).",
+      "error": "Tidak dapat mengemas kini jadual bermusim."
     },
     "reportsTitle": "Tetapan Laporan",
     "fontPreset": "Praset Fon Laporan",
@@ -659,7 +722,9 @@
     "backgroundJobs": "Tugasan latar belakang",
     "jobsNotInstalledStart": "Pemantauan tugasan belum dipasang pada pangkalan data ini — jadual ",
     "jobsNotInstalledEnd": " tiba dengan tampalan migrasinya. Gelung masih berjalan; ia hanya tidak direkodkan.",
-    "noJobRuns": "Tiada larian tugasan direkodkan lagi."
+    "noJobRuns": "Tiada larian tugasan direkodkan lagi.",
+    "webVersion": "Versi web",
+    "backendVersion": "Versi backend"
   },
   "complimentary": {
     "title": "Pengurusan Percuma",

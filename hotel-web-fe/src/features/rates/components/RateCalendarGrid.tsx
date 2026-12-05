@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
-import { Box, Paper, Typography, alpha, useTheme } from '@mui/material';
+import { Box, Paper, Stack, Typography, alpha, useTheme } from '@mui/material';
 import type { Theme } from '@mui/material/styles';
 
 import { dateFormatter } from '../../../i18n/format';
 import { useTranslation } from '../../../i18n/useTranslation';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import type { RateCalendarCell, RateCalendarRoomType } from '../types';
 import { formatCurrency } from '../../../utils/currency';
 
@@ -42,6 +43,7 @@ export const RateCalendarGrid = ({
   onInspectCell,
 }: RateCalendarGridProps) => {
   const { t } = useTranslation('rates');
+  const isPhone = useIsPhone();
   const theme = useTheme();
   const weekdayShort = dateFormatter({ weekday: 'short' });
   const dayNum = dateFormatter({ day: 'numeric' });
@@ -53,6 +55,128 @@ export const RateCalendarGrid = ({
       })),
     [roomTypes, dates, cells],
   );
+
+  if (isPhone) {
+    return (
+      <Stack spacing={1.5}>
+        {grid.map(({ room, row }) => (
+          <Paper key={room.room_type_id} variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
+            <Box
+              sx={{
+                px: 1.5,
+                py: 1,
+                borderBottom: 1,
+                borderColor: 'divider',
+                bgcolor: 'background.default',
+                display: 'flex',
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                gap: 1,
+              }}
+            >
+              <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                {room.name}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {room.code}
+              </Typography>
+            </Box>
+            <Box
+              sx={{
+                display: 'flex',
+                overflowX: 'auto',
+                scrollSnapType: 'x proximity',
+                WebkitOverflowScrolling: 'touch',
+              }}
+            >
+              {row.map((cell, index) => {
+                const date = dates[index];
+                const isToday = date === today;
+                if (!cell) {
+                  return (
+                    <Box
+                      key={date}
+                      sx={{
+                        flex: '0 0 82px',
+                        minHeight: 74,
+                        borderRight: 1,
+                        borderColor: 'divider',
+                        p: 1,
+                        '&:last-of-type': { borderRight: 0 },
+                      }}
+                    >
+                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, display: 'block', textAlign: 'center' }}>
+                        {isToday ? t('calendar.today') : weekdayShort.format(asDate(date))} {dayNum.format(asDate(date))}
+                      </Typography>
+                    </Box>
+                  );
+                }
+                const occupancy = Number.parseFloat(cell.occupancy_pct);
+                return (
+                  <Box
+                    key={cell.stay_date}
+                    component="button"
+                    type="button"
+                    aria-label={t('calendar.cellAria', {
+                      name: room.name,
+                      date: cell.stay_date,
+                      rate: cell.effective_rate,
+                    })}
+                    onClick={(event) => onInspectCell(cell, event.currentTarget as HTMLElement)}
+                    sx={{
+                      flex: '0 0 84px',
+                      scrollSnapAlign: 'start',
+                      p: 1,
+                      border: 0,
+                      borderRight: 1,
+                      borderColor: 'divider',
+                      bgcolor: isToday ? alpha(theme.palette.primary.main, 0.06) : 'background.paper',
+                      color: 'text.primary',
+                      font: 'inherit',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      '&:last-of-type': { borderRight: 0 },
+                      '&:hover': { bgcolor: 'action.hover' },
+                    }}
+                  >
+                    <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, display: 'block' }} noWrap>
+                      {isToday ? t('calendar.today') : weekdayShort.format(asDate(date))} {dayNum.format(asDate(date))}
+                    </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.25 }}>
+                      <Typography
+                        variant="body2"
+                        sx={{
+                          fontWeight: 800,
+                          fontVariantNumeric: 'tabular-nums',
+                          color: cell.is_base_rate ? 'text.secondary' : 'text.primary',
+                        }}
+                        noWrap
+                      >
+                        {formatCurrency(cell.effective_rate, currency)}
+                      </Typography>
+                      {cell.custom_price !== null && (
+                        <Box
+                          component="span"
+                          aria-label={t('calendar.onlineOverrideAria')}
+                          sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'secondary.main', flexShrink: 0 }}
+                        />
+                      )}
+                    </Box>
+                    <Box sx={{ mt: 0.5, height: 3, borderRadius: 2, bgcolor: 'action.disabledBackground', overflow: 'hidden' }}>
+                      <Box sx={{ width: `${Math.min(occupancy, 100)}%`, height: '100%', bgcolor: occupancyColor(occupancy, theme) }} />
+                    </Box>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }} noWrap>
+                      {t('calendar.soldLine', { sold: cell.sold_rooms, physical: cell.physical_rooms })}
+                    </Typography>
+                  </Box>
+                );
+              })}
+            </Box>
+          </Paper>
+        ))}
+      </Stack>
+    );
+  }
 
   return (
     <Paper

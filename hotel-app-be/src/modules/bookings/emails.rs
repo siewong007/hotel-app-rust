@@ -385,17 +385,21 @@ async fn queue_confirmation_for(
         "email.bookingConfirmed.preheader",
         &[("hotel", &hotel), ("booking", booking)],
     );
-    let rendered = email_layout::render(GuestEmail {
-        locale,
-        preheader: &preheader,
-        heading: locale.message("email.bookingConfirmed.heading"),
-        inner_html: &inner_html,
-        inner_text: &inner_text,
-        cta: Some(Cta {
-            label: locale.message("email.cta.viewBooking"),
-            url: &portal,
-        }),
-    });
+    let season = email_layout::resolve_active_email_season(pool).await;
+    let rendered = email_layout::render_with_season(
+        GuestEmail {
+            locale,
+            preheader: &preheader,
+            heading: locale.message("email.bookingConfirmed.heading"),
+            inner_html: &inner_html,
+            inner_text: &inner_text,
+            cta: Some(Cta {
+                label: locale.message("email.cta.viewBooking"),
+                url: &portal,
+            }),
+        },
+        season.as_deref(),
+    );
 
     queue(
         pool,
@@ -589,17 +593,21 @@ async fn queue_payment_confirmed(
         "email.paymentConfirmed.preheader",
         &[("hotel", &hotel), ("booking", booking)],
     );
-    let rendered = email_layout::render(GuestEmail {
-        locale,
-        preheader: &preheader,
-        heading: locale.message("email.paymentConfirmed.heading"),
-        inner_html: &inner_html,
-        inner_text: &inner_text,
-        cta: Some(Cta {
-            label: cta_label,
-            url: &cta_url,
-        }),
-    });
+    let season = email_layout::resolve_active_email_season(pool).await;
+    let rendered = email_layout::render_with_season(
+        GuestEmail {
+            locale,
+            preheader: &preheader,
+            heading: locale.message("email.paymentConfirmed.heading"),
+            inner_html: &inner_html,
+            inner_text: &inner_text,
+            cta: Some(Cta {
+                label: cta_label,
+                url: &cta_url,
+            }),
+        },
+        season.as_deref(),
+    );
 
     queue(
         pool,

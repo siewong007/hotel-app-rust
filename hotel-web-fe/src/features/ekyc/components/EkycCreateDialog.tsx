@@ -85,9 +85,16 @@ const FileField: React.FC<{
     color={file ? 'success' : 'primary'}
     startIcon={file ? <CheckIcon /> : <UploadIcon />}
     fullWidth
-    sx={{ justifyContent: 'flex-start', textTransform: 'none' }}
+    sx={{
+      justifyContent: 'flex-start',
+      textTransform: 'none',
+      overflow: 'hidden',
+      '& .MuiButton-startIcon': { flexShrink: 0 },
+    }}
   >
-    {file ? `${label}: ${file.name}` : `${label}${required ? ' *' : ''}`}
+    <Box component="span" sx={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flex: 1, textAlign: 'left' }}>
+      {file ? `${label}: ${file.name}` : `${label}${required ? ' *' : ''}`}
+    </Box>
     <input
       type="file"
       accept="image/jpeg,image/png,image/webp"
@@ -418,22 +425,16 @@ const EkycCreateDialog: React.FC<EkycCreateDialogProps> = ({
           </Grid>
         </Grid>
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2 }}>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pt: 1.5, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 }, flexWrap: 'wrap', gap: 1 }}>
+        {validationError && (
+          <Alert severity="warning" sx={{ width: '100%', py: 0.25 }}>
+            {t(`create.validation.${validationError}`)}
+          </Alert>
+        )}
         <Button onClick={close} color="inherit" disabled={createMutation.isPending}>
           {t('common:actions.cancel')}
         </Button>
         <Box sx={{ flex: 1 }} />
-        {validationError && (
-          <Typography
-            variant="caption"
-            sx={{
-              color: "text.secondary",
-              mr: 1,
-              textAlign: 'right'
-            }}>
-            {t(`create.validation.${validationError}`)}
-          </Typography>
-        )}
         <Button
           variant="contained"
           onClick={handleSubmit}

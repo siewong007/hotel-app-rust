@@ -15,7 +15,9 @@ import {
   TableRow,
   Typography,
 } from "@mui/material";
+import { MobileCardRow } from "../../../components/data-table/MobileCardRow";
 import { TableScroll } from "../../../components/data-table/TableScroll";
+import { useIsPhone } from "../../../hooks/useIsPhone";
 import { useTranslation } from "../../../i18n";
 import { getQueryErrorMessage } from "../../../api/queryConfig";
 import { useCampaignPerformance } from "../hooks/usePromotionAdmin";
@@ -63,6 +65,7 @@ export function CampaignPerformanceDrawer({
   onClose,
 }: CampaignPerformanceDrawerProps) {
   const { t } = useTranslation('promotions');
+  const isPhone = useIsPhone();
   const query = useCampaignPerformance(promotion?.id ?? null, open);
   const performance = query.data;
   const currency = performance?.currency ?? promotion?.currency ?? "USD";
@@ -97,7 +100,7 @@ export function CampaignPerformanceDrawer({
         </IconButton>
       </Stack>
       <Divider />
-      <Box sx={{ px: 2, py: 2, overflowY: "auto" }}>
+      <Box sx={{ px: 2, pt: 2, pb: 'calc(16px + var(--sab, 0px))', overflowY: "auto" }}>
         {query.isLoading ? (
           <Stack spacing={1.5}>
             <Skeleton variant="rounded" height={88} />
@@ -249,6 +252,27 @@ export function CampaignPerformanceDrawer({
                 >
                   {t('perf.noRedemptions')}
                 </Typography>
+              ) : isPhone ? (
+                <Box>
+                  {performance.channel_mix.map((row, index) => (
+                    <Box
+                      key={row.channel_id ?? index}
+                      sx={{ borderBottom: '1px solid', borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}
+                    >
+                      <MobileCardRow
+                        title={row.name}
+                        subtitle={row.channel_type ?? undefined}
+                        wrapSubtitle
+                        meta={t('perf.redemptions') + `: ${row.redemptions}`}
+                        status={
+                          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                            {money(row.net_total)}
+                          </Typography>
+                        }
+                      />
+                    </Box>
+                  ))}
+                </Box>
               ) : (
                 <TableScroll>
                   <Table size="small">

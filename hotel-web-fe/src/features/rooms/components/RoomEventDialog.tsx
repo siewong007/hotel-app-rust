@@ -20,8 +20,6 @@ import {
   Divider,
   Card,
   CardContent,
-  Tabs,
-  Tab,
 } from '@mui/material';
 import {
   Settings as SettingsIcon,
@@ -30,6 +28,7 @@ import {
   SwapHoriz as RoomChangeIcon,
 } from '@mui/icons-material';
 import { LogoLoader } from '../../../components';
+import { ResponsiveTabs } from '../../../components/common/ResponsiveTabs';
 import { BookingsService, RoomsService } from '../../../api';
 import { queryStaleTime } from '../../../api/queryConfig';
 import { invalidateBookingDependencies, invalidateRoomDependencies } from '../../../api/queryInvalidation';
@@ -387,10 +386,14 @@ const RoomEventDialog: React.FC<RoomEventDialogProps> = ({
       <DialogContent dividers>
         {/* Tabs */}
         <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
-          <Tabs value={currentTab} onChange={(_, newValue) => setCurrentTab(newValue)}>
-            <Tab icon={<SettingsIcon />} label={t('roomEvent.tabStatus')} iconPosition="start" />
-            <Tab icon={<HistoryIcon />} label={t('roomEvent.tabHistory')} iconPosition="start" />
-          </Tabs>
+          <ResponsiveTabs
+            value={String(currentTab)}
+            onChange={(val) => setCurrentTab(Number(val))}
+            tabs={[
+              { value: '0', label: t('roomEvent.tabStatus'), icon: <SettingsIcon /> },
+              { value: '1', label: t('roomEvent.tabHistory'), icon: <HistoryIcon /> },
+            ]}
+          />
         </Box>
 
         {/* Tab Content */}
@@ -582,44 +585,44 @@ const RoomEventDialog: React.FC<RoomEventDialogProps> = ({
                   {t('roomEvent.roomDetails')}
                 </Typography>
                 <Grid container spacing={1}>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>{t('fields.roomType')}:</Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{ fontWeight: 600 }}>
                       {detailedStatus.room_type}
                     </Typography>
                   </Grid>
                   {detailedStatus.current_booking && (
                     <>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <Typography variant="body2" sx={{
                           color: "text.secondary"
                         }}>{t('roomEvent.currentGuest')}:</Typography>
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <Typography variant="body2" sx={{ fontWeight: 600 }}>
                           {detailedStatus.current_booking.guest_name}
                         </Typography>
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <Typography variant="body2" sx={{
                           color: "text.secondary"
                         }}>{t('complimentary.checkInDate')}:</Typography>
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <Typography variant="body2" sx={{ fontWeight: 600 }}>
                           {formatHotelDate(detailedStatus.current_booking.check_in_date)}
                         </Typography>
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <Typography variant="body2" sx={{
                           color: "text.secondary"
                         }}>{t('complimentary.checkOutDate')}:</Typography>
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <Typography variant="body2" sx={{ fontWeight: 600 }}>
                           {formatHotelDate(detailedStatus.current_booking.check_out_date)}
                         </Typography>
@@ -628,12 +631,12 @@ const RoomEventDialog: React.FC<RoomEventDialogProps> = ({
                   )}
                   {detailedStatus.next_booking && (
                     <>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <Typography variant="body2" sx={{
                           color: "text.secondary"
                         }}>{t('roomEvent.nextBooking')}:</Typography>
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <Typography variant="body2" sx={{ fontWeight: 600 }}>
                           {t('roomEvent.nextBookingValue', { guest: detailedStatus.next_booking.guest_name, date: formatHotelDate(detailedStatus.next_booking.check_in_date) })}
                         </Typography>
@@ -689,7 +692,7 @@ const RoomEventDialog: React.FC<RoomEventDialogProps> = ({
                             : t('roomEvent.reservedDatesHint')}
                         </Typography>
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <TextField
                           fullWidth
                           type="datetime-local"
@@ -702,7 +705,7 @@ const RoomEventDialog: React.FC<RoomEventDialogProps> = ({
                           }}
                         />
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <TextField
                           fullWidth
                           type="datetime-local"
@@ -726,7 +729,7 @@ const RoomEventDialog: React.FC<RoomEventDialogProps> = ({
                           {t('roomEvent.maintenanceDatesHint')}
                         </Typography>
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <TextField
                           fullWidth
                           type="datetime-local"
@@ -745,7 +748,7 @@ const RoomEventDialog: React.FC<RoomEventDialogProps> = ({
                           }}
                         />
                       </Grid>
-                      <Grid size={6}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <TextField
                           fullWidth
                           type="datetime-local"
@@ -790,7 +793,7 @@ const RoomEventDialog: React.FC<RoomEventDialogProps> = ({
           <RoomHistoryTimeline roomId={roomId} />
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pt: 2, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 } }}>
         <Button onClick={onClose} disabled={loading}>
           {t('common:actions.cancel')}
         </Button>

@@ -12,22 +12,28 @@ import {
   MenuItem,
   Stack,
   Switch,
-  Tab,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableRow,
-  Tabs,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
+import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
+import EditIcon from '@mui/icons-material/Edit';
+import ListAltOutlinedIcon from '@mui/icons-material/ListAltOutlined';
+import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { statusLabel, useTranslation } from '../../../i18n';
 import { formatStatusLabel } from '../../../utils/formatters';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { LogoLoader } from '../../../components';
+import { ActionsMenu } from '../../../components/common/ActionsMenu';
+import PageHeader from '../../../components/common/PageHeader';
+import { ResponsiveTabs } from '../../../components/common/ResponsiveTabs';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import { TableScroll } from '../../../components/data-table/TableScroll';
 import { PromotionsApi } from '../../promotions/api/promotionsApi';
@@ -80,6 +86,7 @@ function CampaignDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation('communications');
+  const isPhone = useIsPhone();
   const queryClient = useQueryClient();
   const { error, setError, capture } = useErrorText();
   const [form, setForm] = useState<CampaignInput>(initial);
@@ -117,7 +124,7 @@ function CampaignDialog({
   const set = (patch: Partial<CampaignInput>) => setForm((f) => ({ ...f, ...patch }));
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={isPhone}>
       <DialogTitle>{campaignId === null ? t('campaigns.new') : t('campaigns.edit')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
@@ -223,7 +230,7 @@ function CampaignDialog({
           />
         </Stack>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
         <Button onClick={onClose}>{t('common:actions.close')}</Button>
         <Button
           variant="contained"
@@ -305,6 +312,9 @@ function CampaignsTab() {
         direction="row"
         sx={{
           justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 1,
           mb: 2
         }}>
         <Typography variant="h6">{t('campaigns.title')}</Typography>
@@ -327,80 +337,86 @@ function CampaignsTab() {
       )}
       {isPhone ? (
         <Box>
-          {(campaigns.data?.items ?? []).map((c) => (
-            <Box
-              key={c.id}
-              sx={{ borderBottom: '1px solid', borderColor: 'divider' }}
-            >
-              <MobileCardRow
-                title={c.name}
-                subtitle={t('campaigns.rowSubtitle', {
-                  type: tOr(`campaigns.types.${c.campaign_type}`, formatStatusLabel(c.campaign_type)),
-                  count: c.total_recipients,
-                })}
-                meta={t('campaigns.rowMeta', {
-                  sent: c.sent_count,
-                  failed: c.failed_count,
-                })}
-                status={
-                  <Chip size="small" label={statusLabel(t, 'campaign', c.status)} color={STATUS_COLORS[c.status] ?? 'default'} />
-                }
-                footer={
-                  <>
-                    {c.status === 'draft' && (
-                      <>
-                        <Button
-                          size="small"
-                          onClick={() =>
-                            setEditor({
-                              id: c.id,
-                              input: {
-                                name: c.name,
-                                campaign_type: c.campaign_type,
-                                subject: c.subject,
-                                body_html: c.body_html,
-                                body_text: c.body_text,
-                                template_id: c.template_id,
-                                promotion_id: c.promotion_id,
-                                segment_id: c.segment_id,
-                              },
-                            })
-                          }
-                        >
-                          {t('common:actions.edit')}
-                        </Button>
-                        <Button size="small" onClick={() => setTestSendFor(c)}>
-                          {t('campaigns.testSend')}
-                        </Button>
+          {(campaigns.data?.items ?? []).map((c) => {
+            const openEdit = () =>
+              setEditor({
+                id: c.id,
+                input: {
+                  name: c.name,
+                  campaign_type: c.campaign_type,
+                  subject: c.subject,
+                  body_html: c.body_html,
+                  body_text: c.body_text,
+                  template_id: c.template_id,
+                  promotion_id: c.promotion_id,
+                  segment_id: c.segment_id,
+                },
+              });
+            const menuActions = [
+              ...(c.status === 'draft'
+                ? [
+                    { id: 'edit', label: t('common:actions.edit'), icon: <EditIcon fontSize="small" />, onClick: openEdit },
+                    { id: 'test', label: t('campaigns.testSend'), icon: <SendOutlinedIcon fontSize="small" />, onClick: () => setTestSendFor(c) },
+                    { id: 'send', label: t('campaigns.send'), icon: <SendOutlinedIcon fontSize="small" />, onClick: () => act.mutate({ action: 'schedule', campaign: c }) },
+                  ]
+                : []),
+              ...(c.status === 'scheduled' || c.status === 'running'
+                ? [{ id: 'cancel', label: t('common:actions.cancel'), icon: <CancelOutlinedIcon fontSize="small" />, destructive: true, onClick: () => act.mutate({ action: 'cancel', campaign: c }) }]
+                : []),
+              { id: 'preview', label: t('campaigns.preview'), icon: <VisibilityOutlinedIcon fontSize="small" />, onClick: () => act.mutate({ action: 'preview', campaign: c }) },
+              { id: 'deliveries', label: t('campaigns.deliveries'), icon: <ListAltOutlinedIcon fontSize="small" />, onClick: () => setDeliveriesFor(c) },
+            ];
+            return (
+              <Box
+                key={c.id}
+                sx={{ borderBottom: '1px solid', borderColor: 'divider' }}
+              >
+                <MobileCardRow
+                  title={c.name}
+                  subtitle={t('campaigns.rowSubtitle', {
+                    type: tOr(`campaigns.types.${c.campaign_type}`, formatStatusLabel(c.campaign_type)),
+                    count: c.total_recipients,
+                  })}
+                  wrapSubtitle
+                  meta={t('campaigns.rowMeta', {
+                    sent: c.sent_count,
+                    failed: c.failed_count,
+                  })}
+                  wrapMeta
+                  status={
+                    <Chip size="small" label={statusLabel(t, 'campaign', c.status)} color={STATUS_COLORS[c.status] ?? 'default'} />
+                  }
+                  onClick={() => act.mutate({ action: 'preview', campaign: c })}
+                  footer={
+                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                      {c.status === 'draft' ? (
                         <Button
                           size="small"
                           variant="outlined"
-                          onClick={() => act.mutate({ action: 'schedule', campaign: c })}
+                          onClick={openEdit}
                         >
-                          {t('campaigns.send')}
+                          {t('common:actions.edit')}
                         </Button>
-                      </>
-                    )}
-                    {(c.status === 'scheduled' || c.status === 'running') && (
-                      <Button
-                        size="small"
-                        color="error"
-                        onClick={() => act.mutate({ action: 'cancel', campaign: c })}
-                      >
-                        {t('common:actions.cancel')}
-                      </Button>
-                    )}
-                    <Button size="small" onClick={() => act.mutate({ action: 'preview', campaign: c })}>
-                      {t('campaigns.preview')}
-                    </Button>
-                    <Button size="small" onClick={() => setDeliveriesFor(c)}>
-                      {t('campaigns.deliveries')}
-                    </Button>
-                  </>
-                }
-              />
-            </Box>
-          ))}
+                      ) : c.status === 'scheduled' || c.status === 'running' ? (
+                        <Button
+                          size="small"
+                          color="error"
+                          onClick={() => act.mutate({ action: 'cancel', campaign: c })}
+                        >
+                          {t('common:actions.cancel')}
+                        </Button>
+                      ) : (
+                        <Button size="small" onClick={() => setDeliveriesFor(c)}>
+                          {t('campaigns.deliveries')}
+                        </Button>
+                      )}
+                      <ActionsMenu actions={menuActions} />
+                    </Stack>
+                  }
+                />
+              </Box>
+            );
+          })}
         </Box>
       ) : (
       <TableScroll>
@@ -506,7 +522,7 @@ function CampaignsTab() {
           }}
         />
       )}
-      <Dialog open={preview !== null} onClose={() => setPreview(null)} fullWidth maxWidth="md">
+      <Dialog open={preview !== null} onClose={() => setPreview(null)} fullWidth maxWidth="md" fullScreen={isPhone}>
         <DialogTitle>{t('campaigns.previewTitle', { subject: preview?.subject ?? '' })}</DialogTitle>
         <DialogContent>
           {preview && (
@@ -542,11 +558,11 @@ function CampaignsTab() {
             </Stack>
           )}
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
           <Button onClick={() => setPreview(null)}>{t('common:actions.close')}</Button>
         </DialogActions>
       </Dialog>
-      <Dialog open={testSendFor !== null} onClose={() => setTestSendFor(null)}>
+      <Dialog open={testSendFor !== null} onClose={() => setTestSendFor(null)} fullWidth maxWidth="xs">
         <DialogTitle>{t('campaigns.testSendTitle')}</DialogTitle>
         <DialogContent>
           <TextField
@@ -559,7 +575,7 @@ function CampaignsTab() {
             sx={{ mt: 1 }}
           />
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
           <Button onClick={() => setTestSendFor(null)}>{t('common:actions.close')}</Button>
           <Button
             variant="contained"
@@ -575,6 +591,7 @@ function CampaignsTab() {
         onClose={() => setDeliveriesFor(null)}
         fullWidth
         maxWidth="md"
+        fullScreen={isPhone}
       >
         <DialogTitle>{t('campaigns.deliveriesTitle', { name: deliveriesFor?.name ?? '' })}</DialogTitle>
         <DialogContent>
@@ -591,6 +608,7 @@ function CampaignsTab() {
                       count: d.attempts,
                       error: d.last_error ? ` · ${d.last_error}` : '',
                     })}
+                    wrapSubtitle
                     status={<Chip size="small" variant="outlined" label={statusLabel(t, 'email_delivery', d.status)} />}
                   />
                 </Box>
@@ -621,7 +639,7 @@ function CampaignsTab() {
           </TableScroll>
           )}
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
           <Button onClick={() => setDeliveriesFor(null)}>{t('common:actions.close')}</Button>
         </DialogActions>
       </Dialog>
@@ -672,6 +690,9 @@ function TemplatesTab() {
         direction="row"
         sx={{
           justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 1,
           mb: 2
         }}>
         <Typography variant="h6">{t('templates.title')}</Typography>
@@ -694,10 +715,26 @@ function TemplatesTab() {
               <MobileCardRow
                 title={tpl.name}
                 subtitle={tpl.code}
+                wrapSubtitle
                 meta={
                   tpl.variables.length
                     ? t('templates.variablesLine', { vars: tpl.variables.join(', ') })
                     : t('templates.noVariables')
+                }
+                wrapMeta
+                onClick={() =>
+                  setEditor({
+                    id: tpl.id,
+                    input: {
+                      code: tpl.code,
+                      name: tpl.name,
+                      subject: tpl.subject,
+                      body_html: tpl.body_html,
+                      body_text: tpl.body_text,
+                      variables: tpl.variables,
+                      is_active: tpl.is_active,
+                    },
+                  })
                 }
                 status={
                   <Chip
@@ -791,7 +828,7 @@ function TemplatesTab() {
       </TableScroll>
       )}
       {editor && (
-        <Dialog open onClose={() => setEditor(null)} fullWidth maxWidth="md">
+        <Dialog open onClose={() => setEditor(null)} fullWidth maxWidth="md" fullScreen={isPhone}>
           <DialogTitle>{editor.id === null ? t('templates.new') : t('templates.edit')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
@@ -845,7 +882,7 @@ function TemplatesTab() {
               />
             </Stack>
           </DialogContent>
-          <DialogActions>
+          <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
             <Button onClick={() => setEditor(null)}>{t('common:actions.close')}</Button>
             <Button
               variant="contained"
@@ -908,15 +945,16 @@ function SuppressionsTab() {
           {error}
         </Alert>
       )}
-      <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
         <TextField
           size="small"
           type="email"
+          fullWidth={isPhone}
           label={t('suppressions.emailLabel')}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
-        <Button variant="outlined" disabled={!email || add.isPending} onClick={() => add.mutate()}>
+        <Button variant="outlined" disabled={!email || add.isPending} onClick={() => add.mutate()} sx={{ minHeight: 40 }}>
           {t('suppressions.suppress')}
         </Button>
       </Stack>
@@ -935,6 +973,7 @@ function SuppressionsTab() {
                     ? ` · ${tOr(`suppressions.sources.${s.source}`, formatStatusLabel(s.source))}`
                     : '',
                 })}
+                wrapSubtitle
                 footer={
                   <Button size="small" color="error" onClick={() => remove.mutate(s.email)}>
                     {t('suppressions.remove')}
@@ -992,24 +1031,16 @@ export default function CommunicationsPage() {
     [t]
   );
   return (
-    <Box sx={{ p: 3 }}>
-      <Typography variant="h5" sx={{ mb: 2 }}>
-        {t('pageTitle')}
-      </Typography>
-      {/* Scrollable: five tabs need ~415px and the narrowest supported
-          viewport is 320px, where the last tab rendered outside the page. */}
-      <Tabs
-        value={tab}
-        onChange={(_, v) => setTab(v)}
-        variant="scrollable"
-        scrollButtons="auto"
-        allowScrollButtonsMobile
-        sx={{ mb: 3 }}
-      >
-        {tabs.map((t) => (
-          <Tab key={t.label} label={t.label} />
-        ))}
-      </Tabs>
+    <Box sx={{ px: { xs: 0, sm: 3 }, py: { xs: 1, sm: 3 } }}>
+      <PageHeader title={t('pageTitle')} sx={{ mb: 2 }} />
+      <Box sx={{ mb: 3 }}>
+        <ResponsiveTabs
+          value={String(tab)}
+          onChange={(v) => setTab(Number(v))}
+          phoneMode="scroll"
+          tabs={tabs.map((item, idx) => ({ value: String(idx), label: item.label }))}
+        />
+      </Box>
       {tabs[tab].node}
     </Box>
   );

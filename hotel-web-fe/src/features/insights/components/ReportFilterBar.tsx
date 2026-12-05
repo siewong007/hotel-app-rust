@@ -23,11 +23,22 @@ export function ReportFilterBar({ report, value, onChange, onRun, loading }: Rep
   const set = (patch: Partial<ReportQueryParams>) => onChange({ ...value, ...patch });
 
   return (
-    <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center', mb: 2 }}>
+    <Box
+      sx={{
+        display: { xs: 'grid', sm: 'flex' },
+        gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))' },
+        gap: 1.5,
+        flexWrap: { sm: 'wrap' },
+        alignItems: 'center',
+        mb: 2,
+      }}
+    >
       <TextField
         label={t('common:time.startDate')}
         type="date"
         size="small"
+        fullWidth
+        sx={{ width: { sm: 'auto' } }}
         value={value.startDate}
         onChange={(e) => set({ startDate: e.target.value })}
         slotProps={{ inputLabel: { shrink: true } }}
@@ -36,6 +47,8 @@ export function ReportFilterBar({ report, value, onChange, onRun, loading }: Rep
         label={t('common:time.endDate')}
         type="date"
         size="small"
+        fullWidth
+        sx={{ width: { sm: 'auto' } }}
         value={value.endDate}
         onChange={(e) => set({ endDate: e.target.value })}
         slotProps={{ inputLabel: { shrink: true } }}
@@ -45,7 +58,8 @@ export function ReportFilterBar({ report, value, onChange, onRun, loading }: Rep
           select
           label={t('filters.shift')}
           size="small"
-          sx={{ minWidth: 120 }}
+          fullWidth
+          sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, width: { sm: 'auto' }, minWidth: { sm: 120 } }}
           value={value.shift ?? ''}
           onChange={(e) => set({ shift: e.target.value || undefined })}
         >
@@ -60,7 +74,8 @@ export function ReportFilterBar({ report, value, onChange, onRun, loading }: Rep
         <TextField
           label={t('filters.drawer')}
           size="small"
-          sx={{ width: 120 }}
+          fullWidth
+          sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, width: { sm: 120 } }}
           value={value.drawer ?? ''}
           onChange={(e) => set({ drawer: e.target.value || undefined })}
         />
@@ -69,6 +84,8 @@ export function ReportFilterBar({ report, value, onChange, onRun, loading }: Rep
         <TextField
           label={t('filters.company')}
           size="small"
+          fullWidth
+          sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, width: { sm: 'auto' } }}
           value={value.companyName ?? ''}
           onChange={(e) => set({ companyName: e.target.value || undefined })}
         />
@@ -77,12 +94,18 @@ export function ReportFilterBar({ report, value, onChange, onRun, loading }: Rep
         <TextField
           label={t('filters.roomType')}
           size="small"
-          sx={{ width: 140 }}
+          fullWidth
+          sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, width: { sm: 140 } }}
           value={value.roomType ?? ''}
           onChange={(e) => set({ roomType: e.target.value || undefined })}
         />
       )}
-      <Button variant="contained" onClick={onRun} disabled={loading}>
+      <Button
+        variant="contained"
+        onClick={onRun}
+        disabled={loading}
+        sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, minHeight: 40 }}
+      >
         {t('filters.run')}
       </Button>
     </Box>

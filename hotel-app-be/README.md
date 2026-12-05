@@ -22,7 +22,8 @@ cargo run --bin hotel-app-be  # http://localhost:3030
 ```
 
 From the repository root, `make db-baseline` runs the same three steps. For demo data,
-run `cargo run --bin seed -- --all` (or `make db-seed`); `--list` shows the scenarios.
+run `make db-seed` (or `SEED_STAFF_PASSWORD='<min-12-chars>' cargo run --bin seed -- --all`,
+or add `--allow-dev-default-password` on a loopback database); `--list` shows the scenarios.
 
 The bootstrap seed does not install a usable shared password. Set the administrator
 password before the first login:
@@ -50,7 +51,7 @@ cargo fmt --check                             # CI gate; `cargo fmt` to fix
 integration test after a signature change — run `cargo test`, or at least
 `cargo check --tests`.
 
-79 of the 83 files under `tests/` read `DATABASE_URL` and return early without it (or,
+80 of the 84 files under `tests/` read `DATABASE_URL` and return early without it (or,
 for some, when the server is unreachable). The suite still exits 0, and each early
 return counts as a *pass*, so a no-database run reports the same counts as a real
 one. Do not judge by run count or exit code. Judge by wall-clock and per-suite
@@ -88,21 +89,25 @@ Database lifecycle rules are in [database/README.md](database/README.md).
 
 ## Environment
 
-`DATABASE_URL` and `JWT_SECRET` are required; everything else has a default. Optional
+`DATABASE_URL` and a non-placeholder ≥32-character `JWT_SECRET` are always required
+(`DATABASE_MAX_CONNECTIONS >= 4`); everything else has a default. Optional
 variables cover the listen address, CORS origins, proxy trust, passkey relying-party ID,
-Google sign-in, SMTP delivery, desktop mode, and pool/cache tuning. The full annotated
-list is [.env.example](.env.example). `APP_ENV` (which wins) or `ENVIRONMENT` selects
-`development`/`staging`/`production`, and in production startup refuses insecure
-combinations such as a wildcard or localhost CORS origin or skipped email verification.
+Google sign-in, Turnstile bot protection, SMTP delivery, desktop mode, and pool/cache tuning.
+The full annotated list is [.env.example](.env.example). `APP_ENV` (which wins) or `ENVIRONMENT` selects
+`development`/`staging`/`production`, and non-development startup (`staging`/`production`) refuses
+insecure combinations such as missing/placeholder `TOTP_ENCRYPTION_KEY`, default `localhost`
+`PASSKEY_RP_ID`, non-HTTPS or localhost `ALLOWED_ORIGINS`/`PUBLIC_BASE_URL`, skipped email verification,
+incomplete Turnstile config, or (in `production`) a sandbox PayPal base unless `PAYPAL_ALLOW_SANDBOX=true`.
 
 Never commit a real `.env` file or local credentials.
 
 ## Desktop mode
 
-With `HOTEL_DESKTOP_MODE` set, the backend binds `127.0.0.1` on a dynamically probed free
-port starting at `BACKEND_PORT`, and the Tauri shell passes an explicit `ALLOWED_ORIGINS`
-list rather than a wildcard. Build and packaging instructions are in
-[../docs/guides/desktop.md](../docs/guides/desktop.md).
+With `HOTEL_DESKTOP_MODE` set, the backend binds `127.0.0.1` strictly to `BACKEND_PORT`
+when `DESKTOP_INSTANCE_NONCE` is set (probing for a free port only when unset), enforces a
+localhost `Host` allowlist + constant-time `X-Desktop-Client-Token` check (`DESKTOP_CLIENT_TOKEN`),
+and receives an explicit `ALLOWED_ORIGINS` list from the Tauri shell rather than a wildcard.
+Build and packaging instructions are in [../docs/guides/desktop.md](../docs/guides/desktop.md).
 
 ## Stopping local processes
 

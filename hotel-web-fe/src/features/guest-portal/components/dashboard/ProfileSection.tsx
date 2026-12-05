@@ -309,7 +309,7 @@ export function ProfileSection({ token }: { token: string }) {
                       value={values[field.key]}
                       onChange={(event) => setField(field.key, event.target.value)}
                       error={Boolean(fieldErrors[field.key])}
-                      helperText={fieldErrors[field.key] ?? ' '}
+                      helperText={fieldErrors[field.key]}
                     />
                   </Grid>
                 ))}

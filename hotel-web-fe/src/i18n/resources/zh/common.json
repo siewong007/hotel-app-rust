@@ -240,5 +240,17 @@
   "form": {
     "required": "必填",
     "optional": "可选"
+  },
+  "webUpdates": {
+    "title": "网站版本",
+    "versionAvailable": "网站新版本 {{version}} 已发布。",
+    "updateAvailable": "网站有新版本可用。",
+    "reloadHint": "刷新页面即可切换到最新版本。",
+    "updateNow": "立即更新",
+    "later": "稍后",
+    "check": "检查更新",
+    "checking": "正在检查……",
+    "upToDate": "当前已是最新网站版本（{{version}}）。",
+    "checkFailed": "无法检查网站更新。"
   }
 }

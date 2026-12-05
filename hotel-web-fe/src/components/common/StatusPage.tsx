@@ -34,7 +34,7 @@ export function StatusPage({ statusCode }: StatusPageProps) {
 
   return (
     <Box
-      sx={{ minHeight: '60vh', display: 'grid', placeItems: 'center', py: 4 }}
+      sx={{ minHeight: '60vh', display: 'grid', placeItems: 'center', py: 4, px: { xs: 2, sm: 3 } }}
       role="main"
       aria-labelledby="status-page-title"
     >
@@ -50,13 +50,15 @@ export function StatusPage({ statusCode }: StatusPageProps) {
           <Typography sx={{
             color: "text.secondary"
           }}>{message}</Typography>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{
-            justifyContent: "center"
-          }}>
-            <Button component={Link} to="/" variant="contained" startIcon={<Home />}>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1.5}
+            sx={{ justifyContent: 'center', width: { xs: '100%', sm: 'auto' } }}
+          >
+            <Button component={Link} to="/" variant="contained" startIcon={<Home />} fullWidth>
               {t('common:actions.goHome')}
             </Button>
-            <Button variant="outlined" startIcon={<ArrowBack />} onClick={() => window.history.back()}>
+            <Button variant="outlined" startIcon={<ArrowBack />} onClick={() => window.history.back()} fullWidth>
               {t('common:actions.goBack')}
             </Button>
           </Stack>

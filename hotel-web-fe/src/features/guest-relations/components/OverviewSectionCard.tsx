@@ -111,7 +111,7 @@ const OverviewSectionCard: React.FC<OverviewSectionCardProps> = ({
               <ListItemButton
                 component={Link}
                 to={row.to}
-                sx={{ borderRadius: 1.5, py: 0.5 }}
+                sx={{ borderRadius: 1.5, py: 0.75, minHeight: { xs: 44, sm: 'auto' } }}
               >
                 <ListItemText
                   primary={row.primary}
@@ -142,6 +142,7 @@ const OverviewSectionCard: React.FC<OverviewSectionCardProps> = ({
             alignItems: 'center',
             alignSelf: 'flex-start',
             gap: 0.25,
+            minHeight: { xs: 40, sm: 'auto' },
             fontSize: '0.78rem',
             fontWeight: 700,
             color: 'primary.main',

@@ -148,9 +148,9 @@ html[data-season]:not([data-season='normal'])[data-season-effects='on'] .auth-pa
 @media (max-width: 600px) {
   .auth-page { padding-inline: 8px; }
   .auth-container { margin-block: 0 !important; }
-  .auth-card { border-radius: 22px !important; padding: 22px 20px !important; }
-  .auth-card::before { margin-bottom: 14px; }
-  .auth-heading h1 { font-size: 2.75rem !important; }
+  .auth-card { border-radius: 22px !important; padding: 20px 16px !important; }
+  .auth-card::before { margin-bottom: 12px; }
+  .auth-heading h1 { font-size: clamp(1.75rem, 7vw, 2.25rem) !important; }
 }
 
 /* Sign-in second factor (features/auth/components/twoFactor). Desktop: a
@@ -198,7 +198,7 @@ html[data-season]:not([data-season='normal'])[data-season-effects='on'] .auth-pa
     position: sticky;
     bottom: var(--keyboard-inset, 0px);
     z-index: 1;
-    margin: 16px -20px 0;
+    margin: 16px calc(-1 * max(20px, env(safe-area-inset-right))) 0 calc(-1 * max(20px, env(safe-area-inset-left)));
     padding: 12px 20px max(16px, var(--sab, env(safe-area-inset-bottom)));
     background: var(--hotel-surface-overlay, #1C222C);
     border-top: 1px solid var(--hotel-border-subtle, #202733);

@@ -195,6 +195,15 @@ export default function SupportConversationList({
         onRowsPerPageChange={(event) => onPageSizeChange(Number(event.target.value))}
         rowsPerPageOptions={[10, 20, 50]}
         labelRowsPerPage={t('list.perPage')}
+        sx={{
+          '& .MuiTablePagination-toolbar': {
+            flexWrap: { xs: 'wrap', sm: 'nowrap' },
+            justifyContent: { xs: 'space-between', sm: 'flex-end' },
+            px: { xs: 1, sm: 2 },
+            rowGap: 0.5,
+          },
+          '& .MuiTablePagination-spacer': { display: { xs: 'none', sm: 'block' } },
+        }}
       />
     </Stack>
   );

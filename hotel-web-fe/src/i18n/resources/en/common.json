@@ -244,5 +244,17 @@
   "form": {
     "required": "Required",
     "optional": "Optional"
+  },
+  "webUpdates": {
+    "title": "Website release",
+    "versionAvailable": "Version {{version}} of the website is live.",
+    "updateAvailable": "A new version of the website is available.",
+    "reloadHint": "Reload to switch to the latest version.",
+    "updateNow": "Update now",
+    "later": "Later",
+    "check": "Check for updates",
+    "checking": "Checking…",
+    "upToDate": "You're on the latest website version ({{version}}).",
+    "checkFailed": "Could not check for website updates."
   }
 }

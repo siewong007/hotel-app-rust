@@ -20,6 +20,7 @@ import Alert from '@mui/material/Alert';
 import type { ReactNode } from 'react';
 import { LogoLoader } from '../../../components';
 import StatusChip from '../../../components/common/StatusChip';
+import { COARSE_HIT_AREA_SX } from '../../../components/common/touchTarget';
 import { formatHotelDate, formatHotelDateTime } from '../../../utils/date';
 import { statusLabel } from '../../../i18n/statusLabel';
 import { useTranslation } from '../../../i18n/useTranslation';
@@ -86,7 +87,7 @@ export default function RoomDetailDrawer({
       slotProps={{ paper: { sx: { width: { xs: '100%', sm: 420 } } } }}
       aria-label={t('drawer.aria', { number: room.room_number })}
     >
-      <Stack spacing={2.5} sx={{ p: 2.5 }}>
+      <Stack spacing={2.5} sx={{ px: 2.5, pt: 2.5, pb: { xs: 'calc(24px + var(--sab, 0px))', sm: 2.5 } }}>
         <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <Box>
             <Typography variant="h6" component="h2">
@@ -97,7 +98,7 @@ export default function RoomDetailDrawer({
               {room.floor != null ? ` · ${t('rooms:header.floorN', { floor: room.floor })}` : ''}
             </Typography>
           </Box>
-          <IconButton onClick={onClose} aria-label={t('drawer.closeAria')} size="small">
+          <IconButton onClick={onClose} aria-label={t('drawer.closeAria')} size="small" sx={COARSE_HIT_AREA_SX}>
             <CloseIcon />
           </IconButton>
         </Stack>

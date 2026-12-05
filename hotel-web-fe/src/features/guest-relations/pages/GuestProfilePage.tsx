@@ -5,15 +5,13 @@ import {
   Button,
   Link as MuiLink,
   Paper,
-  Tab,
-  Tabs,
 } from '@mui/material';
 import { ArrowBackOutlined as BackIcon } from '@mui/icons-material';
 import type { Guest } from '../../../types';
 import { useTranslation } from '../../../i18n/useTranslation';
 import { errorMessage } from '../../../utils';
 import { getQueryErrorMessage } from '../../../api/queryConfig';
-import { LogoLoader, TabPanel, getTabA11yProps } from '../../../components';
+import { LogoLoader, ResponsiveTabs, TabPanel } from '../../../components';
 import { useAuth } from '../../../auth/AuthContext';
 import { Link } from '../../../router';
 import { validateEmail } from '../../../utils/validation';
@@ -113,6 +111,10 @@ const GuestProfilePage: React.FC<GuestProfilePageProps> = ({ guestId }) => {
 
   const [activeTab, setActiveTab] = useState(0);
   const clampedTab = Math.min(activeTab, tabDefs.length - 1);
+  const responsiveTabItems = React.useMemo(
+    () => tabDefs.map((tab, index) => ({ value: String(index), label: tab.label })),
+    [tabDefs],
+  );
 
   // "Add Note" quick action — switches to the Interactions tab and asks it to
   // focus the add form. The tab consumes the request so later manual visits
@@ -216,7 +218,7 @@ const GuestProfilePage: React.FC<GuestProfilePageProps> = ({ guestId }) => {
   }
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 } }}>
+    <Box sx={{ px: { xs: 0, md: 3 }, py: { xs: 1, md: 3 } }}>
       <MuiLink
         component={Link}
         to="/guest-relations"
@@ -225,6 +227,7 @@ const GuestProfilePage: React.FC<GuestProfilePageProps> = ({ guestId }) => {
           display: 'inline-flex',
           alignItems: 'center',
           gap: 0.5,
+          minHeight: { xs: 40 },
           fontSize: 13,
           fontWeight: 600,
           mb: 1.5,
@@ -273,22 +276,15 @@ const GuestProfilePage: React.FC<GuestProfilePageProps> = ({ guestId }) => {
           />
 
           <Paper variant="outlined" sx={{ mt: 2 }}>
-            <Tabs
-              value={clampedTab}
-              onChange={(_, value) => setActiveTab(value)}
-              variant="scrollable"
-              scrollButtons="auto"
-              sx={{ px: 1, borderBottom: 1, borderColor: 'divider', minHeight: 44 }}
-            >
-              {tabDefs.map((tab, index) => (
-                <Tab
-                  key={tab.key}
-                  label={tab.label}
-                  sx={{ minHeight: 44, textTransform: 'none' }}
-                  {...getTabA11yProps(index, 'guest-profile')}
-                />
-              ))}
-            </Tabs>
+            <Box sx={{ px: { xs: 1.5, sm: 1 }, py: { xs: 1, sm: 0 }, borderBottom: 1, borderColor: 'divider' }}>
+              <ResponsiveTabs
+                tabs={responsiveTabItems}
+                value={String(clampedTab)}
+                onChange={(value) => setActiveTab(Number(value))}
+                ariaLabel={t('profile.tabs.overview')}
+                idPrefix="guest-profile"
+              />
+            </Box>
             <Box sx={{ p: { xs: 1.5, md: 2 } }}>
               <TabPanel value={clampedTab} index={0} idPrefix="guest-profile">
                 <OverviewTab

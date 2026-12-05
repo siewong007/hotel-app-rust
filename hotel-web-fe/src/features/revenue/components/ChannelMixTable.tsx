@@ -50,10 +50,12 @@ const ChannelMixTable: React.FC<ChannelMixTableProps> = ({ channels }) => {
                 <MobileCardRow
                   title={channel.channel_name}
                   subtitle={tOr(`channelTypes.${channel.channel_type}`, formatStatusLabel(channel.channel_type))}
+                  wrapSubtitle
                   meta={t('channels.mobileMeta', {
                     count: channel.bookings,
                     revenue: formatCurrency(Number.parseFloat(channel.net_revenue) || 0),
                   })}
+                  wrapMeta
                   status={
                     <Typography variant="body2" sx={{ fontWeight: 700 }}>
                       {(Number.parseFloat(channel.share_pct) || 0).toFixed(1)}%

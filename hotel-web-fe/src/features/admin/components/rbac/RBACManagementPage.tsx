@@ -14,6 +14,8 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  MenuItem,
+  Select,
 } from '@mui/material';
 import {
   Security as SecurityIcon,
@@ -512,7 +514,7 @@ const RBACManagementPage: React.FC = () => {
 
 
   return (
-    <Box sx={{ p: 3, maxWidth: 1480, mx: 'auto', bgcolor: 'var(--hotel-bg)', minHeight: '100%' }}>
+    <Box sx={{ p: { xs: 0, sm: 3 }, maxWidth: 1480, mx: 'auto', bgcolor: 'var(--hotel-bg)', minHeight: '100%' }}>
       {/* Page header */}
       <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 3, flexWrap: 'wrap', mb: 2.25 }}>
         <Box>
@@ -565,7 +567,33 @@ const RBACManagementPage: React.FC = () => {
       )}
       {!loading && tab === 'roles' && (
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '300px 1fr' }, gap: 2, alignItems: 'start' }}>
-          {/* Sidebar */}
+          {/* Sidebar — compact role switcher + New Role button on phone */}
+          {isPhone ? (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Select
+                size="small"
+                fullWidth
+                value={selectedId ?? ''}
+                onChange={(e) => setSelectedId(Number(e.target.value))}
+                aria-label={t('rbac.rolesHeading')}
+                sx={{ bgcolor: T.surface, minWidth: 0 }}
+              >
+                {roles.map((r) => (
+                  <MenuItem key={r.id} value={r.id}>
+                    {r.name}
+                  </MenuItem>
+                ))}
+              </Select>
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={openCreate}
+                sx={{ textTransform: 'none', flexShrink: 0, whiteSpace: 'nowrap', bgcolor: T.emerald, '&:hover': { bgcolor: T.emeraldDeep } }}
+              >
+                {t('rbac.newRole')}
+              </Button>
+            </Box>
+          ) : (
           <Box sx={{ bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '14px', overflow: 'hidden', position: { md: 'sticky' }, top: 16 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', p: '12px 14px', borderBottom: `1px solid ${T.border}`, background: `linear-gradient(180deg,${T.surface},${T.surface2})` }}>
               <Box sx={{ fontSize: 11, fontWeight: 700, color: T.ink3, letterSpacing: '0.6px', textTransform: 'uppercase' }}>{t('rbac.rolesHeading')}</Box>
@@ -614,10 +642,11 @@ const RBACManagementPage: React.FC = () => {
               </Button>
             </Box>
           </Box>
+          )}
 
           {/* Detail */}
           {selectedRole ? (
-            <Box sx={{ bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '14px', overflow: 'hidden' }}>
+            <Box sx={{ bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '14px', overflow: 'clip' }}>
               {(() => {
                 const acc = roleAccent(selectedRole);
                 const heroUsers = usersByRole[selectedRole.id] || [];
@@ -693,16 +722,16 @@ const RBACManagementPage: React.FC = () => {
               })()}
 
               {/* Toolbar */}
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, p: '12px 22px', borderBottom: `1px solid ${T.border}`, flexWrap: 'wrap' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, p: { xs: '12px', sm: '12px 22px' }, borderBottom: `1px solid ${T.border}`, flexWrap: 'wrap' }}>
                 <TextField
                   size="small" value={permSearch} onChange={(e) => setPermSearch(e.target.value)}
                   placeholder={t('rbac.searchPermissionsDetail')}
-                  sx={{ flex: 1, minWidth: 240, bgcolor: T.surface, '& .MuiOutlinedInput-root': { borderRadius: '9px' } }}
+                  sx={{ flex: { xs: '1 1 100%', sm: 1 }, minWidth: { xs: 0, sm: 240 }, width: { xs: '100%', sm: 'auto' }, bgcolor: T.surface, '& .MuiOutlinedInput-root': { borderRadius: '9px' } }}
                   slotProps={{
                     input: { startAdornment: (<InputAdornment position="start"><SearchIcon sx={{ fontSize: 18, color: T.ink3 }} /></InputAdornment>) }
                   }}
                 />
-                <Box sx={{ display: 'inline-flex', bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '9px', p: '3px' }}>
+                <Box sx={{ display: 'inline-flex', flexWrap: 'wrap', bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '9px', p: '3px', maxWidth: '100%' }}>
                   {([
                     ['all', t('rbac.filterAll', { count: totalPerms })],
                     ['on', t('rbac.filterEnabled', { count: enabledCount })],
@@ -769,7 +798,7 @@ const RBACManagementPage: React.FC = () => {
                     blocks.push(
                       <Box key={cat.name} sx={{ border: `1px solid ${open ? T.borderHi : T.border}`, borderRadius: '12px', mt: 1.25, bgcolor: T.surface, overflow: 'hidden' }}>
                         <Box onClick={() => setOpenCats((prev) => { const n = new Set(prev); n.has(cat.name) ? n.delete(cat.name) : n.add(cat.name); return n; })}
-                          sx={{ display: 'grid', gridTemplateColumns: '36px 1fr auto auto auto', alignItems: 'center', gap: 1.5, p: '11px 14px', cursor: 'pointer', background: T.surface, borderBottom: open ? `1px solid ${T.border}` : 'none' }}>
+                          sx={{ display: 'grid', gridTemplateColumns: { xs: '36px 1fr auto', sm: '36px 1fr auto auto' }, alignItems: 'center', gap: { xs: 1, sm: 1.5 }, p: '11px 14px', cursor: 'pointer', background: T.surface, borderBottom: open ? `1px solid ${T.border}` : 'none' }}>
                           <Box sx={{ width: 36, height: 36, borderRadius: '10px', display: 'grid', placeItems: 'center', bgcolor: `color-mix(in srgb, ${cat.color} 10%, transparent)`, color: cat.color, border: `1px solid color-mix(in srgb, ${cat.color} 16%, transparent)` }}>
                             <SecurityIcon sx={{ fontSize: 18 }} />
                           </Box>
@@ -777,16 +806,18 @@ const RBACManagementPage: React.FC = () => {
                             <Box sx={{ fontSize: 14, fontWeight: 700, letterSpacing: '-0.2px' }}>{cat.displayName}</Box>
                             <Box sx={{ fontSize: 11.5, color: T.ink3, fontWeight: 500, mt: '1px' }}>{t('rbac.catPermCount', { count: cat.permissions.length })}</Box>
                           </Box>
-                          <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, fontSize: 12, fontWeight: 700, fontFamily: 'JetBrains Mono, monospace', color: T.ink2, bgcolor: T.surface2, border: `1px solid ${T.border}`, borderRadius: '7px', px: 1, py: '3px' }}>
-                            <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: cat.color }} />
-                            {onInCat}/{cat.permissions.length}
+                          <ChevronRightIcon sx={{ color: T.ink3, gridColumn: { xs: 3, sm: 4 }, gridRow: { xs: 1, sm: 1 }, transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 180ms' }} />
+                          <Box sx={{ gridColumn: { xs: '2 / 4', sm: '3' }, gridRow: { xs: 2, sm: 1 }, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, fontSize: 12, fontWeight: 700, fontFamily: 'JetBrains Mono, monospace', color: T.ink2, bgcolor: T.surface2, border: `1px solid ${T.border}`, borderRadius: '7px', px: 1, py: '3px' }}>
+                              <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: cat.color }} />
+                              {onInCat}/{cat.permissions.length}
+                            </Box>
+                            <Button size="small" disabled={locked}
+                              onClick={(e) => { e.stopPropagation(); setCatPerms(cat.permissions, !allOn); }}
+                              sx={{ textTransform: 'none', color: T.ink3, minWidth: 0 }}>
+                              {allOn ? t('rbac.disableAll') : t('rbac.enableAll')}
+                            </Button>
                           </Box>
-                          <Button size="small" disabled={locked}
-                            onClick={(e) => { e.stopPropagation(); setCatPerms(cat.permissions, !allOn); }}
-                            sx={{ textTransform: 'none', color: T.ink3, minWidth: 0 }}>
-                            {allOn ? t('rbac.disableAll') : t('rbac.enableAll')}
-                          </Button>
-                          <ChevronRightIcon sx={{ color: T.ink3, transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 180ms' }} />
                         </Box>
                         <Collapse in={open} unmountOnExit>
                           <Box>
@@ -940,7 +971,7 @@ const RBACManagementPage: React.FC = () => {
         </Box>
       )}
       {!loading && tab === 'users' && (
-        <Box sx={{ bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '14px', p: 2 }}>
+        <Box sx={{ bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '14px', p: { xs: 1.5, sm: 2 } }}>
           <UsersTab
             users={users}
             roles={roles}

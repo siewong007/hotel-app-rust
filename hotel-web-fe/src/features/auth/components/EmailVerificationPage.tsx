@@ -84,31 +84,12 @@ const EmailVerificationPage: React.FC = () => {
   };
 
   return (
-    <Box
-      sx={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'var(--hotel-bg)',
-        position: 'relative',
-        '&::before': {
-          content: '""',
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          background:
-            'radial-gradient(circle at 78% 12%, rgba(201, 169, 106, 0.10), transparent 34%), radial-gradient(circle at 12% 88%, rgba(127, 168, 220, 0.05), transparent 40%)',
-        },
-      }}
-    >
-      <Container maxWidth="sm" sx={{ position: 'relative', zIndex: 1 }}>
+    <Box className="auth-page" sx={{ px: { xs: 1, sm: 2 } }}>
+      <Container maxWidth="sm" className="auth-container" sx={{ position: 'relative', zIndex: 1 }}>
         <Paper
           elevation={24}
           sx={{
-            p: 5,
+            p: { xs: 2.5, sm: 5 },
             width: '100%',
             borderRadius: 3,
             background: 'var(--hotel-surface-overlay)',

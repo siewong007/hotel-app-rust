@@ -7,13 +7,13 @@ It is deliberately a development design. It does not use OCI Database because OC
 ## What it creates
 
 - One VCN, internet gateway, public route table, public subnet, and application security list.
-- One `VM.Standard.A1.Flex` instance using a region-compatible ARM64 Ubuntu 24.04 image.
+- One `VM.Standard.A1.Flex` instance using a region-compatible ARM64 Ubuntu 24.04 image, with PV in-transit encryption (`is_pv_encryption_in_transit_enabled = true`) on boot/data volumes and legacy IMDSv1 disabled (`are_legacy_imds_endpoints_disabled = true`).
 - An ephemeral public IP by default, or an optional regional reserved public IP.
 - A boot volume and an optional paravirtualized block volume.
 - A dynamic group and compartment policy that let only this instance read the two named OCI Vault secret bundles.
-- Cloud-init bootstrap scripts and a systemd service for the Docker Compose stack.
+- Cloud-init bootstrap scripts (`sshd` + `ufw` hardening, Docker, local `:bootstrap` builds) and a systemd service for the Docker Compose stack.
 
-The development security list permits HTTP on port 80, reserves port 443 for a later TLS proxy, and exposes the backend on port 3030 because the frontend currently embeds its API URL at build time. SSH is closed unless `ssh_ingress_cidrs` is explicitly populated. PostgreSQL port 5432 is not allowed through the OCI security list.
+By default, all external ingress is closed (`ssh_ingress_cidrs = []`, `web_ingress_cidrs = []`, `expose_backend_port = false`): ports `80`/`443` stay closed until `web_ingress_cidrs` is populated, port `3030` stays closed unless `expose_backend_port = true`, and `ssh_ingress_cidrs` rejects `0.0.0.0/0` and `::/0` (requiring IPv4 `/24+` or IPv6 `/64+` CIDRs). `ufw` on the VM defaults to deny incoming and allows only `22/tcp`, `80/tcp`, and `443/tcp`. PostgreSQL port `5432` is not allowed through the OCI security list.
 
 The Compose deployment mounts host paths under `/opt/saliminn`, expects release env/secrets configuration, and keeps proxy-header trust disabled unless explicitly enabled.
 
@@ -45,7 +45,7 @@ There is no SLA, horizontal redundancy, managed database failover, or automatic 
 
 The Compose stack (`deploy/docker-compose.prod.yml`) currently uses `postgres:19beta3`. This infrastructure preserves that choice only for development. Do not promote the VM or its database volume to production, and do not assume an in-place upgrade path from a beta database cluster.
 
-PostgreSQL's entrypoint applies the V1 baseline and `seed.sql` once, when it initializes a new empty volume. Note that `deploy/docker-compose.prod.yml` has no `db-patches` service, so apply the checksum-verified patch catalog before starting the backend (the backend refuses to start on a database missing a revision).
+PostgreSQL's entrypoint applies the V1 baseline and `seed.sql` once, when it initializes a new empty volume. Note that `deploy/docker-compose.prod.yml` does not run a separate patch-runner container; during first boot `templates/bootstrap.sh.tftpl` automatically initializes `/opt/saliminn/initdb`, starts `postgres`, runs `apply-patches.sh`, and provisions the least-privilege `hotel_app` runtime role (`deploy/db-least-privilege.sql`) before starting the backend and frontend. After subsequent manual `git pull` updates, run `apply-patches.sh` before restarting the backend (the backend refuses to start on a database missing a revision).
 
 ## Prerequisites
 
@@ -73,7 +73,7 @@ export AWS_ACCESS_KEY_ID='customer-secret-key-access-key'
 export AWS_SECRET_ACCESS_KEY='customer-secret-key-secret'
 ```
 
-Do not commit or write those values into the backend file. OCI's S3 compatibility layer does not provide the DynamoDB locking used by AWS S3 backends, and Terraform 1.5.7 predates S3 lockfiles. Serialize all plan/apply operations in one protected CI environment and enable Object Storage versioning for recovery.
+Do not commit or write those values into the backend file. OCI's S3 compatibility layer does not provide the DynamoDB locking used by AWS S3 backends, and Terraform 1.5.7 predates S3 lockfiles (on Terraform `>= 1.10`, `use_lockfile = true` can be uncommented in `backend.dev.hcl`). Serialize all plan/apply operations in one protected CI environment and enable Object Storage versioning for recovery.
 
 ## Initialize and review development
 
@@ -97,12 +97,12 @@ Review the plan carefully for paid shapes, storage above free quotas, unexpected
 
 Cloud-init performs these steps:
 
-1. Installs Docker Engine, Compose, Git, and the OCI CLI.
+1. Hardens `sshd` (`PermitRootLogin no`, `PasswordAuthentication no`, `KbdInteractiveAuthentication no`), configures `ufw` (allowing `22/tcp`, `80/tcp`, `443/tcp`), and installs Docker Engine, Compose, Git, and `oci-cli==3.97.1`.
 2. When `create_data_volume = true`, waits for `/dev/oracleoci/oraclevdb`, formats it only when it has no filesystem, mounts it, and configures it as Docker's data root.
-3. Reads the PostgreSQL password and JWT secret through instance-principal authentication.
-4. Resolves the VM public IP from OCI instance metadata unless explicit origins were supplied.
-5. Writes a mode-0600 Compose environment file with a URL-encoded database password.
-6. Clones the configured repository ref and starts `deploy/docker-compose.prod.yml`.
+3. Reads the PostgreSQL password and JWT secret through instance-principal authentication, and generates `HOTEL_APP_PASSWORD` and `TOTP_ENCRYPTION_KEY`.
+4. Resolves the VM public IP via IMDSv2 metadata unless explicit `frontend_origin` / `api_url` overrides were supplied (defaulting `FRONTEND_ORIGIN` and `API_URL` to `https://$PUBLIC_IP`).
+5. Writes `/etc/hotel-app/runtime.env` (mode `0600`) with `IMAGE_TAG=bootstrap`, `SALIMINN_ROOT=/opt/saliminn`, `ENVIRONMENT=production`, `RUST_LOG=warn`, and a URL-encoded `hotel_app` database URL.
+6. Clones the configured repository ref, builds `saliminn-backend:bootstrap` and `saliminn-frontend:bootstrap` locally, initializes `/opt/saliminn/initdb`, starts `postgres`, runs `apply-patches.sh`, and provisions `hotel_app` (`deploy/db-least-privilege.sql`).
 7. Enables the `hotel-app-compose.service` systemd unit and starts the stack.
 
 Changing cloud-init inputs in Terraform does not guarantee that cloud-init reruns on an existing VM. Replace the development instance or perform the equivalent reviewed operation manually when changing repository refs, bootstrap hooks, origins, or Compose configuration.
@@ -116,7 +116,7 @@ sudo docker compose --env-file /etc/hotel-app/runtime.env \
   -f /opt/hotel-app/deploy/docker-compose.prod.yml ps
 ```
 
-With no origin overrides, the frontend is `http://PUBLIC_IP` and its API is `http://PUBLIC_IP:3030`. If a domain or TLS reverse proxy is added, set both `frontend_origin` and `api_url`, update exact `allowed_origins` and `passkey_rp_id`, and set `trust_proxy_headers = true` only when that proxy overwrites forwarded-client headers.
+With no origin overrides, `bootstrap.sh.tftpl` defaults `FRONTEND_ORIGIN` and `API_URL` to `https://PUBLIC_IP` (same-origin HTTPS, no `:3030`; set explicit `frontend_origin` and attach a TLS reverse proxy via `pre_compose_script`). When a domain or TLS reverse proxy is configured, set both `frontend_origin` and `api_url`, update exact `allowed_origins` and `passkey_rp_id`, and set `trust_proxy_headers = true` only when that proxy overwrites forwarded-client headers.
 
 ## Storage and teardown
 

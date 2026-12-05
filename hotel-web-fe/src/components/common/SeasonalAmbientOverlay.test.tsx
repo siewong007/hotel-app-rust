@@ -93,7 +93,14 @@ describe('SeasonalAmbientOverlay', () => {
     expect(screen.queryByTestId('seasonal-decor-layer')).toBeNull();
   });
 
-  it.each(['christmas', 'hari_raya', 'chinese_new_year', 'deepavali'] as const)(
+  it.each([
+    'christmas',
+    'hari_raya',
+    'chinese_new_year',
+    'deepavali',
+    'new_year',
+    'merdeka',
+  ] as const)(
     'mounts non-interactive ambient canvas and event decor layer for %s without initial toast',
     (season) => {
       renderOverlay(season, true);

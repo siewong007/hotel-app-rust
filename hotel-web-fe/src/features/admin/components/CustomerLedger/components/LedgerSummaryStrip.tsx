@@ -95,8 +95,8 @@ const LedgerSummaryStrip: React.FC<LedgerSummaryStripProps> = ({
         mb: 2.5,
         display: 'grid',
         gridTemplateColumns: {
-          xs: '1fr',
-          sm: 'repeat(2, 1fr)',
+          xs: 'repeat(2, minmax(0, 1fr))',
+          sm: 'repeat(2, minmax(0, 1fr))',
           md: `repeat(${stats.length}, minmax(0, 1fr))`,
         },
         overflow: 'hidden',
@@ -106,16 +106,16 @@ const LedgerSummaryStrip: React.FC<LedgerSummaryStripProps> = ({
         <Box
           key={s.key}
           sx={{
-            p: 2,
+            p: { xs: 1.5, sm: 2 },
             display: 'flex',
             alignItems: 'center',
-            gap: 1.5,
+            gap: { xs: 1, sm: 1.5 },
             borderLeft: {
-              xs: 'none',
+              xs: idx % 2 === 0 ? 'none' : '1px solid',
               md: idx === 0 ? 'none' : '1px solid',
             },
             borderTop: {
-              xs: idx === 0 ? 'none' : '1px solid',
+              xs: idx < 2 ? 'none' : '1px solid',
               sm: idx < 2 ? 'none' : '1px solid',
               md: 'none',
             },

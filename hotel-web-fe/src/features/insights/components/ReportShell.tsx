@@ -19,6 +19,7 @@ import type { KpiFormat, ReportEnvelope, ReportKpi } from '../types';
 import { formatCurrency } from '../../../utils/currency';
 import { printReportEnvelope } from '../utils/reportEnvelopePrint';
 import { LogoLoader } from '../../../components';
+import { CollapsibleSection } from '../../../components/common/CollapsibleSection';
 import { TableScroll } from '../../../components/data-table/TableScroll';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { formatNumber, useTranslation, type UseTranslationResult } from '../../../i18n';
@@ -56,7 +57,7 @@ const KpiCard = ({ kpi }: { kpi: ReportKpi }) => {
           <Typography variant="caption" color="text.secondary">
             {fieldLabel(tOr, kpi.key, kpi.label)}
           </Typography>
-          <Typography variant="h6" component="div">
+          <Typography variant="h6" component="div" sx={{ fontSize: { xs: '1rem', sm: '1.25rem' } }}>
             {formatValue(kpi.value, kpi.format)}
           </Typography>
         </CardContent>
@@ -123,11 +124,9 @@ export function ReportShell({ envelope, loading, error, toolbar }: ReportShellPr
             </Grid>
           )}
 
-          {envelope.sections.map((section) => (
-            <Box key={section.key} sx={{ mb: 3 }}>
-              <Typography variant="subtitle1" sx={{ mb: 1 }}>
-                {fieldLabel(tOr, section.key, section.title)}
-              </Typography>
+          {envelope.sections.map((section, sectionIdx) => {
+            const sectionTitle = fieldLabel(tOr, section.key, section.title);
+            const sectionCard = (
               <Card variant="outlined">
                 {isPhone ? (
                   <Box sx={{ px: 2 }}>
@@ -208,8 +207,31 @@ export function ReportShell({ envelope, loading, error, toolbar }: ReportShellPr
                 </TableScroll>
                 )}
               </Card>
-            </Box>
-          ))}
+            );
+
+            if (isPhone && envelope.sections.length > 1) {
+              return (
+                <Box key={section.key} sx={{ mb: 2 }}>
+                  <CollapsibleSection
+                    title={sectionTitle}
+                    collapseOnPhone={sectionIdx > 0}
+                    defaultExpanded
+                  >
+                    {sectionCard}
+                  </CollapsibleSection>
+                </Box>
+              );
+            }
+
+            return (
+              <Box key={section.key} sx={{ mb: 3 }}>
+                <Typography variant="subtitle1" sx={{ mb: 1 }}>
+                  {sectionTitle}
+                </Typography>
+                {sectionCard}
+              </Box>
+            );
+          })}
 
           {envelope.kpis.length === 0 && envelope.sections.length === 0 && (
             <Alert severity="info">{t('report.noData')}</Alert>

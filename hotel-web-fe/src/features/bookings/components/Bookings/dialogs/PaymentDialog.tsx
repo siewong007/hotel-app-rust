@@ -205,7 +205,7 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({ open, booking, context, o
       slotProps={{
         paper: {
           sx: {
-            borderRadius: 3,
+            borderRadius: { xs: 0, sm: 3 },
             overflow: 'hidden',
           },
         }

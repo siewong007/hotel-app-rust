@@ -69,9 +69,9 @@ import {
 import { storage } from '../../../utils/storage';
 import { useAuth } from '../../../auth/AuthContext';
 import { useIsPhone } from '../../../hooks/useIsPhone';
-import { LogoLoader } from '../../../components';
+import { ActionsMenu, LogoLoader, PageHeader, ResponsiveTabs, SearchAndFilters, StatStrip } from '../../../components';
+import type { ActionMenuItem, ResponsiveTabItem, StatStripItem } from '../../../components';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
-import { FilterSheet } from '../../../components/common/FilterSheet';
 import {
   useAllEkycVerifications,
   useEkycApplication,
@@ -312,34 +312,12 @@ const SecureDocumentImage: React.FC<{
   );
 };
 
-const MetricTile: React.FC<{ label: string; value: React.ReactNode; accent?: 'default' | 'warning' | 'error' | 'success' }> = ({
-  label,
-  value,
-  accent = 'default',
-}) => {
-  const colors = {
-    default: 'text.primary',
-    warning: 'warning.main',
-    error: 'error.main',
-    success: 'success.main',
-  } as const;
-  return (
-    <Paper variant="outlined" sx={{ p: 2, borderRadius: 1, minHeight: 88 }}>
-      <Typography variant="caption" sx={{
-        color: "text.secondary"
-      }}>{label}</Typography>
-      <Typography variant="h5" sx={{ color: colors[accent], mt: 0.5 }}>{value}</Typography>
-    </Paper>
-  );
-};
-
 const EkycManagementPage: React.FC = () => {
   const { t, tOr } = useTranslation('ekyc');
   const isPhone = useIsPhone();
   const pageSearchParams = useBrowserSearchParams();
   const routedApplicationId = pageSearchParams.get('application_id')?.trim() || '';
   const routedStatus = pageSearchParams.get('status')?.trim() || '';
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<EkycListParams>(() => {
     const base = getSavedFilters();
     return routedStatus && STATUS_OPTIONS.includes(routedStatus)
@@ -491,37 +469,78 @@ const EkycManagementPage: React.FC = () => {
   };
 
   const metrics = listData?.metrics;
+  const metricItems: StatStripItem[] = [
+    { key: 'submitted', label: t('metrics.submitted'), value: metrics?.total_submitted ?? <Skeleton width={42} /> },
+    { key: 'pending', label: t('metrics.pending'), value: metrics?.pending_review ?? <Skeleton width={42} />, color: 'warning.main' },
+    { key: 'manual', label: t('metrics.manual'), value: metrics?.under_manual_review ?? <Skeleton width={42} /> },
+    { key: 'approved', label: t('metrics.approved'), value: metrics?.approved ?? <Skeleton width={42} />, color: 'success.main' },
+    { key: 'highRisk', label: t('metrics.highRisk'), value: metrics?.escalated_high_risk ?? <Skeleton width={42} />, color: 'error.main' },
+    {
+      key: 'avgMinutes',
+      label: t('metrics.avgMinutes'),
+      value: metrics?.average_processing_minutes != null ? Math.round(metrics.average_processing_minutes) : <Skeleton width={42} />,
+    },
+  ];
+  const activeFilterCount =
+    (filters.status && filters.status !== 'all' ? 1 : 0) +
+    (filters.sort_by && filters.sort_by !== 'submitted_at' ? 1 : 0) +
+    (filters.risk_level && filters.risk_level !== 'all' ? 1 : 0) +
+    (filters.country ? 1 : 0) +
+    (filters.document_type ? 1 : 0);
 
   return (
-    <Container maxWidth="xl" sx={{ py: 3 }}>
+    <Container maxWidth="xl" disableGutters={isPhone} sx={{ py: { xs: 1, sm: 3 } }}>
       <Stack spacing={2.5}>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{
-          justifyContent: "space-between"
-        }}>
-          <Box>
-            <Typography variant="h5">{t('page.title')}</Typography>
-            <Typography variant="body2" sx={{
-              color: "text.secondary"
-            }}>{t('page.subtitle')}</Typography>
-          </Box>
-          <Stack direction="row" spacing={1}>
-            <Tooltip title={t('common:actions.refresh')}>
-              <span>
-                <IconButton onClick={() => listQuery.refetch()} disabled={listQuery.isFetching} aria-label={t('page.refreshAria')}>
-                  <RefreshIcon />
-                </IconButton>
-              </span>
-            </Tooltip>
-            <Button variant="outlined" startIcon={<ExportIcon />} onClick={exportCsv}>
-              {t('page.exportCsv')}
-            </Button>
-            {canCreate && (
-              <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
+        <PageHeader
+          title={t('page.title')}
+          subtitle={t('page.subtitle')}
+          actions={
+            <Stack direction="row" spacing={1}>
+              <Tooltip title={t('common:actions.refresh')}>
+                <span>
+                  <IconButton onClick={() => listQuery.refetch()} disabled={listQuery.isFetching} aria-label={t('page.refreshAria')}>
+                    <RefreshIcon />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Button variant="outlined" startIcon={<ExportIcon />} onClick={exportCsv}>
+                {t('page.exportCsv')}
+              </Button>
+              {canCreate && (
+                <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
+                  {t('page.create')}
+                </Button>
+              )}
+            </Stack>
+          }
+          mobilePrimaryAction={
+            canCreate ? (
+              <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
                 {t('page.create')}
               </Button>
-            )}
-          </Stack>
-        </Stack>
+            ) : (
+              <Button size="small" variant="outlined" startIcon={<RefreshIcon />} onClick={() => listQuery.refetch()} disabled={listQuery.isFetching}>
+                {t('common:actions.refresh')}
+              </Button>
+            )
+          }
+          overflowActions={[
+            {
+              id: 'refresh',
+              label: t('common:actions.refresh'),
+              icon: <RefreshIcon fontSize="small" />,
+              disabled: listQuery.isFetching,
+              hidden: !canCreate,
+              onClick: () => void listQuery.refetch(),
+            },
+            {
+              id: 'export-csv',
+              label: t('page.exportCsv'),
+              icon: <ExportIcon fontSize="small" />,
+              onClick: () => void exportCsv(),
+            },
+          ]}
+        />
 
         {error && (
           <Alert severity="error" onClose={() => setError('')}>
@@ -529,36 +548,14 @@ const EkycManagementPage: React.FC = () => {
           </Alert>
         )}
 
-        <Grid container spacing={1.5}>
-          <Grid size={{ xs: 6, md: 2 }}>
-            <MetricTile label={t('metrics.submitted')} value={metrics?.total_submitted ?? <Skeleton width={42} />} />
-          </Grid>
-          <Grid size={{ xs: 6, md: 2 }}>
-            <MetricTile label={t('metrics.pending')} value={metrics?.pending_review ?? <Skeleton width={42} />} accent="warning" />
-          </Grid>
-          <Grid size={{ xs: 6, md: 2 }}>
-            <MetricTile label={t('metrics.manual')} value={metrics?.under_manual_review ?? <Skeleton width={42} />} />
-          </Grid>
-          <Grid size={{ xs: 6, md: 2 }}>
-            <MetricTile label={t('metrics.approved')} value={metrics?.approved ?? <Skeleton width={42} />} accent="success" />
-          </Grid>
-          <Grid size={{ xs: 6, md: 2 }}>
-            <MetricTile label={t('metrics.highRisk')} value={metrics?.escalated_high_risk ?? <Skeleton width={42} />} accent="error" />
-          </Grid>
-          <Grid size={{ xs: 6, md: 2 }}>
-            <MetricTile
-              label={t('metrics.avgMinutes')}
-              value={metrics?.average_processing_minutes != null ? Math.round(metrics.average_processing_minutes) : <Skeleton width={42} />}
-            />
-          </Grid>
-        </Grid>
+        <StatStrip items={metricItems} />
 
-        <Paper variant="outlined" sx={{ p: 2, borderRadius: 1 }}>
-          <Grid container spacing={1.5} sx={{
-            alignItems: "center"
-          }}>
-            <Grid size={{ xs: 12, md: 3 }}>
-              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 1 }}>
+          <SearchAndFilters
+            activeFilterCount={activeFilterCount}
+            onReset={resetFilters}
+            sheetTitle={t('filters.title')}
+            search={
               <TextField
                 fullWidth
                 size="small"
@@ -569,100 +566,11 @@ const EkycManagementPage: React.FC = () => {
                   input: { startAdornment: <SearchIcon fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} /> }
                 }}
               />
-              {isPhone && (
-                <Button
-                  variant="outlined"
-                  size="small"
-                  onClick={() => setFiltersOpen(true)}
-                  sx={{ whiteSpace: 'nowrap', minHeight: 40 }}
-                >
-                  {t('filters.title')}
-                </Button>
-              )}
-              </Stack>
-            </Grid>
-            {!isPhone && (
-            <>
-            <Grid size={{ xs: 6, md: 2 }}>
-              <FormControl fullWidth size="small">
-                <InputLabel id="ekyc-filter-status-label">{t('filters.status')}</InputLabel>
-                <Select labelId="ekyc-filter-status-label" label={t('filters.status')} value={filters.status ?? 'all'} onChange={(event) => setFilter('status', event.target.value)}>
-                  <MenuItem value="all">{t('common:filters.all')}</MenuItem>
-                  {STATUS_OPTIONS.map(status => (
-                    <MenuItem key={status} value={status}>{ekycStatus(t, status)}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
-              <FormControl fullWidth size="small">
-                <InputLabel id="ekyc-filter-order-by-label">{t('filters.orderBy')}</InputLabel>
-                <Select
-                  labelId="ekyc-filter-order-by-label"
-                  label={t('filters.orderBy')}
-                  value={filters.sort_by ?? 'submitted_at'}
-                  onChange={(event) => {
-                    const sortBy = event.target.value;
-                    // Arrival order is ascending — soonest first — where every
-                    // other key reads newest-first. Sorting arrivals descending
-                    // would bury the guest landing tomorrow behind next month's.
-                    setFilters(current => ({
-                      ...current,
-                      page: 1,
-                      sort_by: sortBy,
-                      sort_order: sortBy === 'next_arrival' ? 'asc' : 'desc',
-                    }));
-                  }}
-                >
-                  <MenuItem value="submitted_at">{t('filters.sortNewest')}</MenuItem>
-                  <MenuItem value="next_arrival">{t('filters.sortArrival')}</MenuItem>
-                  <MenuItem value="risk_score">{t('filters.sortRisk')}</MenuItem>
-                </Select>
-              </FormControl>
-            </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
-              <FormControl fullWidth size="small">
-                <InputLabel id="ekyc-filter-risk-label">{t('filters.risk')}</InputLabel>
-                <Select labelId="ekyc-filter-risk-label" label={t('filters.risk')} value={filters.risk_level ?? 'all'} onChange={(event) => setFilter('risk_level', event.target.value)}>
-                  <MenuItem value="all">{t('common:filters.all')}</MenuItem>
-                  {RISK_OPTIONS.map(risk => (
-                    <MenuItem key={risk} value={risk}>{riskLabel(t, tOr, risk)}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
-              <TextField
-                fullWidth
-                size="small"
-                label={t('filters.country')}
-                value={filters.country ?? ''}
-                onChange={(event) => setFilter('country', event.target.value)}
-              />
-            </Grid>
-            <Grid size={{ xs: 6, md: 2 }}>
-              <TextField
-                fullWidth
-                size="small"
-                label={t('filters.document')}
-                value={filters.document_type ?? ''}
-                onChange={(event) => setFilter('document_type', event.target.value)}
-              />
-            </Grid>
-            <Grid size={{ xs: 12, md: 1 }}>
-              <Button fullWidth onClick={resetFilters}>{t('common:actions.reset')}</Button>
-            </Grid>
-            </>
-            )}
-          </Grid>
-          <FilterSheet
-            open={filtersOpen}
-            onClose={() => setFiltersOpen(false)}
-            onReset={resetFilters}
+            }
           >
             <FormControl fullWidth size="small">
-              <InputLabel id="ekyc-sheet-status-label">{t('filters.status')}</InputLabel>
-              <Select labelId="ekyc-sheet-status-label" label={t('filters.status')} value={filters.status ?? 'all'} onChange={(event) => setFilter('status', event.target.value)}>
+              <InputLabel id="ekyc-filter-status-label">{t('filters.status')}</InputLabel>
+              <Select labelId="ekyc-filter-status-label" label={t('filters.status')} value={filters.status ?? 'all'} onChange={(event) => setFilter('status', event.target.value)}>
                 <MenuItem value="all">{t('common:filters.all')}</MenuItem>
                 {STATUS_OPTIONS.map(status => (
                   <MenuItem key={status} value={status}>{ekycStatus(t, status)}</MenuItem>
@@ -670,13 +578,16 @@ const EkycManagementPage: React.FC = () => {
               </Select>
             </FormControl>
             <FormControl fullWidth size="small">
-              <InputLabel id="ekyc-sheet-order-by-label">{t('filters.orderBy')}</InputLabel>
+              <InputLabel id="ekyc-filter-order-by-label">{t('filters.orderBy')}</InputLabel>
               <Select
-                labelId="ekyc-sheet-order-by-label"
+                labelId="ekyc-filter-order-by-label"
                 label={t('filters.orderBy')}
                 value={filters.sort_by ?? 'submitted_at'}
                 onChange={(event) => {
                   const sortBy = event.target.value;
+                  // Arrival order is ascending — soonest first — where every
+                  // other key reads newest-first. Sorting arrivals descending
+                  // would bury the guest landing tomorrow behind next month's.
                   setFilters(current => ({
                     ...current,
                     page: 1,
@@ -691,8 +602,8 @@ const EkycManagementPage: React.FC = () => {
               </Select>
             </FormControl>
             <FormControl fullWidth size="small">
-              <InputLabel id="ekyc-sheet-risk-label">{t('filters.risk')}</InputLabel>
-              <Select labelId="ekyc-sheet-risk-label" label={t('filters.risk')} value={filters.risk_level ?? 'all'} onChange={(event) => setFilter('risk_level', event.target.value)}>
+              <InputLabel id="ekyc-filter-risk-label">{t('filters.risk')}</InputLabel>
+              <Select labelId="ekyc-filter-risk-label" label={t('filters.risk')} value={filters.risk_level ?? 'all'} onChange={(event) => setFilter('risk_level', event.target.value)}>
                 <MenuItem value="all">{t('common:filters.all')}</MenuItem>
                 {RISK_OPTIONS.map(risk => (
                   <MenuItem key={risk} value={risk}>{riskLabel(t, tOr, risk)}</MenuItem>
@@ -713,7 +624,10 @@ const EkycManagementPage: React.FC = () => {
               value={filters.document_type ?? ''}
               onChange={(event) => setFilter('document_type', event.target.value)}
             />
-          </FilterSheet>
+            {!isPhone && (
+              <Button fullWidth onClick={resetFilters}>{t('common:actions.reset')}</Button>
+            )}
+          </SearchAndFilters>
         </Paper>
 
         <Paper variant="outlined" sx={{ borderRadius: 1, overflow: 'hidden' }}>
@@ -744,10 +658,14 @@ const EkycManagementPage: React.FC = () => {
                     selected={application.id === selectedId}
                     title={application.application_id}
                     subtitle={`${application.full_name ?? '-'} · ${idTypeLabel(t, tOr, application.id_type)}`}
+                    wrapSubtitle
                     meta={`${idTypeLabel(t, tOr, application.id_type)} ${application.id_number_masked ?? '-'} · ${t('list.submittedAt', { date: formatDate(application.submitted_at) })} · ${t('list.arrivesAt', { date: formatCalendarDate(application.next_arrival_date) })}${application.assigned_reviewer_name ? ` · ${application.assigned_reviewer_name}` : ''}`}
+                    wrapMeta
                     status={
-                      <Stack spacing={0.5} sx={{ alignItems: 'flex-end' }}>
-                        <Chip size="small" sx={statusChipSx(application.status)} label={ekycStatus(t, application.status)} />
+                      <Chip size="small" sx={statusChipSx(application.status)} label={ekycStatus(t, application.status)} />
+                    }
+                    footer={
+                      <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                         <Chip size="small" variant="outlined" color={riskColor(application.risk_level)} label={`${riskLabel(t, tOr, application.risk_level)} ${application.risk_score}`} />
                         {application.overdue_sla ? <Chip size="small" color="error" label={t('chips.overdue')} /> : null}
                         {!application.overdue_sla && application.nearing_sla ? <Chip size="small" color="warning" label={t('chips.nearSla')} /> : null}
@@ -862,10 +780,19 @@ const EkycManagementPage: React.FC = () => {
             rowsPerPageOptions={[10, 25, 50, 100]}
             onPageChange={(_event, page) => setFilter('page', page + 1)}
             onRowsPerPageChange={(event) => setFilters(current => ({ ...current, page: 1, page_size: Number(event.target.value) }))}
+            sx={{
+              '& .MuiTablePagination-toolbar': {
+                flexWrap: { xs: 'wrap', sm: 'nowrap' },
+                justifyContent: { xs: 'space-between', sm: 'flex-end' },
+                px: { xs: 1, sm: 2 },
+                rowGap: 0.5,
+              },
+              '& .MuiTablePagination-spacer': { display: { xs: 'none', sm: 'block' } },
+            }}
           />
         </Paper>
       </Stack>
-      <Dialog open={Boolean(selectedId)} onClose={() => setSelectedId(undefined)} maxWidth="lg" fullWidth>
+      <Dialog open={Boolean(selectedId)} onClose={() => setSelectedId(undefined)} maxWidth="lg" fullWidth fullScreen={isPhone}>
         <DialogTitle>
           <Stack
             direction="row"
@@ -875,12 +802,16 @@ const EkycManagementPage: React.FC = () => {
             }}>
             <Box>
               <Typography variant="h6">{selectedSummary?.application_id ?? t('detail.titleFallback')}</Typography>
-              <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
+              <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 0.5, flexWrap: 'wrap' }}>
                 {selectedSummary && <Chip size="small" sx={statusChipSx(selectedSummary.status)} label={ekycStatus(t, selectedSummary.status)} />}
                 {selectedSummary && <Chip size="small" color={riskColor(selectedSummary.risk_level)} label={`${riskLabel(t, tOr, selectedSummary.risk_level)} ${selectedSummary.risk_score}`} />}
               </Stack>
             </Box>
-            <IconButton onClick={() => setSelectedId(undefined)} aria-label={t('detail.closeAria')}>
+            <IconButton
+              onClick={() => setSelectedId(undefined)}
+              aria-label={t('detail.closeAria')}
+              sx={{ minWidth: { xs: 44 }, minHeight: { xs: 44 } }}
+            >
               <CloseIcon />
             </IconButton>
           </Stack>
@@ -890,17 +821,28 @@ const EkycManagementPage: React.FC = () => {
           {detail && (
             <Stack spacing={2.5}>
               <DetailHeader detail={detail} onReveal={() => setRevealOpen(true)} />
-              <ActionBar
-                detail={detail}
-                onAction={openAction}
-                disabled={processing || !canReview}
-              />
               <DocumentSection detail={detail} />
               <ReviewSignals detail={detail} />
               <TimelineSection detail={detail} />
             </Stack>
           )}
         </DialogContent>
+        {detail && (
+          <DialogActions
+            sx={{
+              px: { xs: 1.5, sm: 3 },
+              py: 1.5,
+              pb: { xs: 'calc(12px + var(--sab, 0px))', sm: 1.5 },
+              justifyContent: 'flex-start',
+            }}
+          >
+            <ActionBar
+              detail={detail}
+              onAction={openAction}
+              disabled={processing || !canReview}
+            />
+          </DialogActions>
+        )}
       </Dialog>
       <Dialog open={Boolean(actionMode)} onClose={closeAction} maxWidth="sm" fullWidth>
         <DialogTitle>{actionMode ? actionLabel(t, tOr, actionMode) : t('detail.actionFallback')}</DialogTitle>
@@ -952,7 +894,7 @@ const EkycManagementPage: React.FC = () => {
             />
           </Stack>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={closeAction}>{t('common:actions.cancel')}</Button>
           <Button variant="contained" onClick={submitAction} disabled={processing}>
             {processing ? <CircularProgress size={18} /> : t('common:actions.submit')}
@@ -993,7 +935,7 @@ const EkycManagementPage: React.FC = () => {
             )}
           </Stack>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={() => setRevealOpen(false)}>{t('common:actions.close')}</Button>
           <Button variant="contained" startIcon={<RevealIcon />} onClick={revealFieldValue} disabled={processing || revealReason.trim().length < 5}>
             {t('reveal.submit')}
@@ -1066,68 +1008,132 @@ const ActionBar: React.FC<{
   disabled: boolean;
 }> = ({ detail, onAction, disabled }) => {
   const { t } = useTranslation('ekyc');
+  const isPhone = useIsPhone();
   const final = ['approved', 'rejected', 'expired', 'void'].includes(detail.summary.status);
-  return (
-    <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1, position: 'sticky', top: 0, zIndex: 1, bgcolor: 'background.paper' }}>
-      <Stack direction="row" spacing={1} useFlexGap sx={{
-        flexWrap: "wrap"
-      }}>
-        <Button size="small" variant="outlined" startIcon={<ClaimIcon />} onClick={() => onAction('claim')} disabled={disabled || Boolean(detail.summary.assigned_reviewer_id) || final}>
-          {t('actions.claim')}
-        </Button>
-        <Button size="small" color="success" variant="contained" startIcon={<ApproveIcon />} onClick={() => onAction('approve')} disabled={disabled || final}>
-          {t('actions.approve')}
-        </Button>
-        <Button size="small" color="error" variant="outlined" startIcon={<RejectIcon />} onClick={() => onAction('reject')} disabled={disabled || final}>
+  const overflowItems: ActionMenuItem[] = [
+    {
+      id: 'claim',
+      label: t('actions.claim'),
+      icon: <ClaimIcon fontSize="small" />,
+      disabled: disabled || Boolean(detail.summary.assigned_reviewer_id) || final,
+      onClick: () => onAction('claim'),
+    },
+    {
+      id: 'escalate',
+      label: t('actions.escalate'),
+      icon: <EscalateIcon fontSize="small" />,
+      disabled: disabled || final,
+      onClick: () => onAction('escalate'),
+    },
+    {
+      id: 'request_resubmission',
+      label: t('actions.request_resubmission'),
+      disabled: disabled || final,
+      onClick: () => onAction('request_resubmission'),
+    },
+    detail.summary.status === 'on_hold'
+      ? {
+          id: 'release_hold',
+          label: t('actions.release_hold'),
+          icon: <ReleaseIcon fontSize="small" />,
+          disabled,
+          onClick: () => onAction('release_hold'),
+        }
+      : {
+          id: 'hold',
+          label: t('actions.hold'),
+          icon: <HoldIcon fontSize="small" />,
+          disabled: disabled || final,
+          onClick: () => onAction('hold'),
+        },
+  ];
+
+  if (isPhone) {
+    return (
+      <Stack direction="row" spacing={1} sx={{ width: '100%', alignItems: 'center' }}>
+        <Button size="small" color="error" variant="outlined" startIcon={<RejectIcon />} onClick={() => onAction('reject')} disabled={disabled || final} sx={{ flex: 1, minHeight: 40 }}>
           {t('actions.reject')}
         </Button>
-        <Button size="small" color="warning" variant="outlined" startIcon={<EscalateIcon />} onClick={() => onAction('escalate')} disabled={disabled || final}>
-          {t('actions.escalate')}
+        <Button size="small" color="success" variant="contained" startIcon={<ApproveIcon />} onClick={() => onAction('approve')} disabled={disabled || final} sx={{ flex: 1, minHeight: 40 }}>
+          {t('actions.approve')}
         </Button>
-        <Button size="small" variant="outlined" onClick={() => onAction('request_resubmission')} disabled={disabled || final}>
-          {t('actions.request_resubmission')}
-        </Button>
-        {detail.summary.status === 'on_hold' ? (
-          <Button size="small" variant="outlined" startIcon={<ReleaseIcon />} onClick={() => onAction('release_hold')} disabled={disabled}>
-            {t('actions.release_hold')}
-          </Button>
-        ) : (
-          <Button size="small" variant="outlined" startIcon={<HoldIcon />} onClick={() => onAction('hold')} disabled={disabled || final}>
-            {t('actions.hold')}
-          </Button>
-        )}
+        <Box sx={{ '& .MuiIconButton-root': { minWidth: 44, minHeight: 44 } }}>
+          <ActionsMenu actions={overflowItems} title={detail.summary.application_id} />
+        </Box>
       </Stack>
-    </Paper>
+    );
+  }
+
+  return (
+    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', width: '100%' }}>
+      <Button size="small" variant="outlined" startIcon={<ClaimIcon />} onClick={() => onAction('claim')} disabled={disabled || Boolean(detail.summary.assigned_reviewer_id) || final}>
+        {t('actions.claim')}
+      </Button>
+      <Button size="small" color="success" variant="contained" startIcon={<ApproveIcon />} onClick={() => onAction('approve')} disabled={disabled || final}>
+        {t('actions.approve')}
+      </Button>
+      <Button size="small" color="error" variant="outlined" startIcon={<RejectIcon />} onClick={() => onAction('reject')} disabled={disabled || final}>
+        {t('actions.reject')}
+      </Button>
+      <Button size="small" color="warning" variant="outlined" startIcon={<EscalateIcon />} onClick={() => onAction('escalate')} disabled={disabled || final}>
+        {t('actions.escalate')}
+      </Button>
+      <Button size="small" variant="outlined" onClick={() => onAction('request_resubmission')} disabled={disabled || final}>
+        {t('actions.request_resubmission')}
+      </Button>
+      {detail.summary.status === 'on_hold' ? (
+        <Button size="small" variant="outlined" startIcon={<ReleaseIcon />} onClick={() => onAction('release_hold')} disabled={disabled}>
+          {t('actions.release_hold')}
+        </Button>
+      ) : (
+        <Button size="small" variant="outlined" startIcon={<HoldIcon />} onClick={() => onAction('hold')} disabled={disabled || final}>
+          {t('actions.hold')}
+        </Button>
+      )}
+    </Stack>
   );
 };
 
 const DocumentSection: React.FC<{ detail: EkycApplicationDetail }> = ({ detail }) => {
   const { t } = useTranslation('ekyc');
+  const isPhone = useIsPhone();
+  const docs = useMemo(
+    () =>
+      [
+        detail.documents.id_front && { key: 'id-front' as const, label: t('doc.altIdFront') },
+        detail.documents.id_back && { key: 'id-back' as const, label: t('doc.altIdBack') },
+        detail.documents.selfie && { key: 'selfie' as const, label: t('doc.altSelfie') },
+        detail.documents.proof_of_address && { key: 'proof-of-address' as const, label: t('doc.altProof') },
+      ].filter((item): item is { key: 'id-front' | 'id-back' | 'selfie' | 'proof-of-address'; label: string } => Boolean(item)),
+    [detail.documents, t],
+  );
+  const [selectedDoc, setSelectedDoc] = useState(0);
+  const docTabs: ResponsiveTabItem[] = docs.map((doc, idx) => ({ value: String(idx), label: doc.label }));
+  const activeDoc = docs[Math.min(selectedDoc, Math.max(docs.length - 1, 0))];
+
   return (
-  <InfoPanel title={t('detail.documents')}>
-    <Grid container spacing={1.5}>
-      {detail.documents.id_front && (
-        <Grid size={{ xs: 12, md: 4 }}>
-          <SecureDocumentImage applicationId={detail.summary.id} kind="id-front" alt={t('doc.altIdFront')} />
+    <InfoPanel title={t('detail.documents')}>
+      {isPhone && docs.length > 1 && activeDoc ? (
+        <Stack spacing={1.5}>
+          <ResponsiveTabs
+            tabs={docTabs}
+            value={String(Math.min(selectedDoc, docs.length - 1))}
+            onChange={(value) => setSelectedDoc(Number(value))}
+            ariaLabel={t('detail.documents')}
+            phoneMode="scroll"
+          />
+          <SecureDocumentImage applicationId={detail.summary.id} kind={activeDoc.key} alt={activeDoc.label} />
+        </Stack>
+      ) : (
+        <Grid container spacing={1.5}>
+          {docs.map((doc) => (
+            <Grid key={doc.key} size={{ xs: 12, md: 4 }}>
+              <SecureDocumentImage applicationId={detail.summary.id} kind={doc.key} alt={doc.label} />
+            </Grid>
+          ))}
         </Grid>
       )}
-      {detail.documents.id_back && (
-        <Grid size={{ xs: 12, md: 4 }}>
-          <SecureDocumentImage applicationId={detail.summary.id} kind="id-back" alt={t('doc.altIdBack')} />
-        </Grid>
-      )}
-      {detail.documents.selfie && (
-        <Grid size={{ xs: 12, md: 4 }}>
-          <SecureDocumentImage applicationId={detail.summary.id} kind="selfie" alt={t('doc.altSelfie')} />
-        </Grid>
-      )}
-      {detail.documents.proof_of_address && (
-        <Grid size={{ xs: 12, md: 4 }}>
-          <SecureDocumentImage applicationId={detail.summary.id} kind="proof-of-address" alt={t('doc.altProof')} />
-        </Grid>
-      )}
-    </Grid>
-  </InfoPanel>
+    </InfoPanel>
   );
 };
 

@@ -59,6 +59,12 @@ export function calendarDateInput(daysFromToday: number, today = new Date()): st
   return formatCalendarDate(date);
 }
 
+export function addCalendarDays(isoDate: string, days: number): string {
+  const parsed = parseCalendarDate(isoDate);
+  if (!parsed) return isoDate;
+  return formatCalendarDate(new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate() + days, 12));
+}
+
 export function stayOverlapsAvailabilityEvent(
   event: AvailabilityEvent,
   search: GuestBookingSearch,

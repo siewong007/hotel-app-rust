@@ -50,7 +50,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
       ]}
       {...boxProps}
     >
-      <Box sx={{ minWidth: 0 }}>
+      <Box sx={{ minWidth: 0, flex: '1 1 200px' }}>
         {kicker && (
           <Typography
             variant="overline"
@@ -70,7 +70,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
         )}
       </Box>
       {isPhone && overflowActions ? (
-        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
           {mobilePrimaryAction}
           <ActionsMenu actions={overflowActions} />
         </Box>

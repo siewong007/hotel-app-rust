@@ -38,8 +38,8 @@ const EnrollTwoFactorPage: React.FC = () => {
   const deadline = parseEnrollmentDeadline(searchParams.get('deadline'));
 
   return (
-    <Box className="auth-page" sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
-      <Card sx={{ maxWidth: 640, width: '100%' }}>
+    <Box className="auth-page" sx={{ display: 'flex', justifyContent: 'center', px: { xs: 1.5, sm: 2 } }}>
+      <Card className="auth-container" sx={{ maxWidth: 640, width: '100%' }}>
         <CardContent>
           <Typography variant="h5" gutterBottom>
             {t('twoFactorEnrollment.title')}

@@ -30,6 +30,7 @@ import { useTranslation } from '../../../i18n';
 import { useTurnstile } from '../turnstile/useTurnstile';
 import { turnstileErrorMessage } from '../turnstile/turnstileError';
 import { useAutoFocusError } from '../../../hooks/useAutoFocusError';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { ConsentNotice } from '../../legal/components/ConsentNotice';
 import { REGISTRATION_NOTICE } from '../../legal/content';
 import { buildNoticeConsentPayload } from '../../legal/noticeConsent';
@@ -38,6 +39,7 @@ import { useLegalLocale } from '../../legal/LegalLocaleContext';
 const GUEST_LOGIN_REDIRECT_SECONDS = 5;
 
 const RegisterPage: React.FC = () => {
+  const isPhone = useIsPhone();
   const [formData, setFormData] = useState({
     username: '',
     email: '',
@@ -276,6 +278,15 @@ const RegisterPage: React.FC = () => {
                         {t('register.redirecting', { count: redirectCountdown })}
                       </Typography>
                     )}
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="success"
+                      onClick={() => navigate('/login', { replace: true })}
+                      sx={{ mt: 1, textTransform: 'none' }}
+                    >
+                      {t('verifyEmail.goToLogin')}
+                    </Button>
                   </Box>
                   {redirectCountdown !== null && (
                     <Box sx={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}>
@@ -325,7 +336,7 @@ const RegisterPage: React.FC = () => {
                   value={formData.username}
                   onChange={handleInputChange}
                   required
-                  autoFocus
+                  autoFocus={!isPhone}
                 />
               </Grid>
 
@@ -343,7 +354,7 @@ const RegisterPage: React.FC = () => {
                 />
               </Grid>
 
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
                   label={t('register.firstNameLabel')}
@@ -354,7 +365,7 @@ const RegisterPage: React.FC = () => {
                 />
               </Grid>
 
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
                   fullWidth
                   label={t('register.lastNameLabel')}

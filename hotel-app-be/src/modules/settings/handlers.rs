@@ -73,3 +73,51 @@ pub async fn process_auto_checkin_checkout_handler(
         settings_service::process_auto_checkin_checkout(&pool).await?,
     ))
 }
+
+pub async fn list_seasonal_schedules_handler(
+    State(pool): State<DbPool>,
+) -> Result<Json<Vec<SeasonalThemeSchedule>>, ApiError> {
+    Ok(Json(
+        settings_service::list_seasonal_schedules(&pool).await?,
+    ))
+}
+
+pub async fn create_seasonal_schedule_handler(
+    State(pool): State<DbPool>,
+    user_id: i64,
+    Json(input): Json<CreateSeasonalScheduleInput>,
+) -> Result<Json<SeasonalThemeSchedule>, ApiError> {
+    Ok(Json(
+        settings_service::create_seasonal_schedule(&pool, input, user_id).await?,
+    ))
+}
+
+pub async fn update_seasonal_schedule_handler(
+    State(pool): State<DbPool>,
+    Path(id): Path<i64>,
+    user_id: i64,
+    Json(input): Json<UpdateSeasonalScheduleInput>,
+) -> Result<Json<SeasonalThemeSchedule>, ApiError> {
+    Ok(Json(
+        settings_service::update_seasonal_schedule(&pool, id, input, user_id).await?,
+    ))
+}
+
+pub async fn delete_seasonal_schedule_handler(
+    State(pool): State<DbPool>,
+    Path(id): Path<i64>,
+    user_id: i64,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    settings_service::delete_seasonal_schedule(&pool, id, user_id).await?;
+    Ok(Json(serde_json::json!({ "deleted": true, "id": id })))
+}
+
+pub async fn apply_seasonal_presets_handler(
+    State(pool): State<DbPool>,
+    user_id: i64,
+    Json(input): Json<ApplySeasonalPresetsInput>,
+) -> Result<Json<ApplySeasonalPresetsResult>, ApiError> {
+    Ok(Json(
+        settings_service::apply_seasonal_presets(&pool, input.year, user_id).await?,
+    ))
+}

@@ -14,6 +14,7 @@ import { StaffAlertToaster } from '../components/layout/StaffAlertToaster';
 import { useStaffNotifications } from '../features/admin/system/hooks';
 import { CommandPaletteProvider } from '../components/layout/CommandPalette';
 import { UpdateNotifier } from '../desktop/UpdateNotifier';
+import { SeasonalPreviewBanner } from '../components/common/SeasonalPreviewBanner';
 import { BootSplash, LoadingFallback, MinimalLoadingFallback } from './RouteFallbacks';
 import { FirstLoginPasskeyPrompt } from '../navigation/routeRegistry';
 import { ErrorBoundary, OfflineBanner, PageErrorBoundary } from '../components';
@@ -43,6 +44,7 @@ export const RootLayout: React.FC = () => {
     isGuestPortal && (location.search as { view?: string }).view === 'booking';
   const isAdminPortal = pathname === '/admin-portal';
   const isOffersPage = pathname === '/offers' || pathname.startsWith('/offers/');
+  const isGuestCheckIn = pathname === '/guest-checkin' || pathname.startsWith('/guest-checkin/');
   const isGuestExperience = isGuestPortal || isOffersPage || pathname === '/register' || pathname === '/login' || pathname === '/complete-profile';
   const isGuestModelHome = isGuestPortal;
   const isStaffShell =
@@ -131,8 +133,18 @@ export const RootLayout: React.FC = () => {
     if (user?.user_type === 'guest') return <CrossAppRedirect to="/guest-portal" />;
   }
 
-  // Public consumer pages and the signed-in guest's model home remain outside
-  // the operational staff shell.
+  if (isOffersPage || isGuestCheckIn) {
+    return (
+      <GuestPortalShell showAccountNav={isAuthenticated && user?.user_type === 'guest'}>
+        <ErrorBoundary title={tErr('boundary.guest')} detailMessage={t('errorBoundary.detail')}>
+          <Suspense fallback={<LoadingFallback />}>
+            <Outlet />
+          </Suspense>
+        </ErrorBoundary>
+      </GuestPortalShell>
+    );
+  }
+
   if (publicGuestPath) {
     return (
       <ErrorBoundary title={tErr('boundary.guest')} detailMessage={t('errorBoundary.detail')}>
@@ -143,7 +155,7 @@ export const RootLayout: React.FC = () => {
     );
   }
 
-  if (isOffersPage || isGuestModelHome) {
+  if (isGuestModelHome) {
     return (
       <ErrorBoundary title={tErr('boundary.guest')} detailMessage={t('errorBoundary.detail')}>
         <Suspense fallback={<LoadingFallback />}>
@@ -172,7 +184,7 @@ export const RootLayout: React.FC = () => {
 
   return (
     <Box
-      sx={{ display: 'flex', minHeight: '100vh', backgroundColor: 'background.default' }}
+      sx={{ display: 'flex', minHeight: ['100vh', '100dvh'], backgroundColor: 'background.default' }}
     >
       <CommandPaletteProvider>
         <AppSidebar />
@@ -180,6 +192,7 @@ export const RootLayout: React.FC = () => {
           {/* Urgent guest bank-transfer bar rides on top of the topbar and
               sticks with it: it has no close control by design. */}
           <Box sx={{ position: 'sticky', top: 0, zIndex: (theme) => theme.zIndex.appBar + 1 }}>
+            <SeasonalPreviewBanner />
             <OfflineBanner />
             <UrgentTransferAlert />
             <UrgentStaffAlertsBanner />
@@ -194,7 +207,11 @@ export const RootLayout: React.FC = () => {
               px: { xs: 2, sm: 3 },
               // Keep the page end clear of the fixed bottom nav, which only
               // exists below `sm`; from `sm` up the sidebar rail takes over.
+              // Pages mounting a StickyActionBar need extra bottom clearance.
               pb: { xs: 'calc(84px + var(--sab))', sm: 0 },
+              '&:has([data-mobile-action-bar])': {
+                pb: { xs: 'calc(148px + var(--sab))', sm: 0 },
+              },
               flex: 1,
               // Must not trap `position: fixed` descendants — see mainContainment.
               ...MAIN_CONTAINMENT,

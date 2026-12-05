@@ -41,7 +41,8 @@ const BookingModalFooter: React.FC<BookingModalFooterProps> = ({
       alignItems: { xs: 'stretch', sm: 'center' },
       gap: 1.25,
       px: { xs: 2, sm: 2.75 },
-      py: 1.75,
+      pt: 1.75,
+      pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 1.75 },
       borderTop: `1px solid ${D.border}`,
       bgcolor: D.surface2,
     }}>

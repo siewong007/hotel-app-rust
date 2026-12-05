@@ -93,7 +93,8 @@ const CommunicationTab: React.FC<CommunicationTabProps> = ({
           <Stack
             direction="row"
             spacing={0.75}
-            sx={{ alignItems: 'center', justifyContent: 'space-between', width: '100%' }}
+            useFlexGap
+            sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', width: '100%' }}
           >
             <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
               <MailIcon sx={{ fontSize: 16 }} />

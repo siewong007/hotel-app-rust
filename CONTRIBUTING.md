@@ -44,8 +44,8 @@ make test-all
 # Lint all projects
 make lint-all
 
-# Start full stack with Docker
-make docker-up
+# Start production Compose stack on VPS host (see docs/guides/deployment.md — not a local dev stack)
+# make docker-up
 ```
 
 ## Development Workflow
@@ -146,7 +146,7 @@ rules are in [AGENTS.md](AGENTS.md).
   - Or in separate test modules under `tests/`
 - **Integration tests:** Database-backed tests in `hotel-app-be/tests/`
   - Run with `cargo test --all-features` (`postgres` is a default feature — do not pass `--no-default-features`)
-  - **79 of the 83 files read `DATABASE_URL` and return early without it, and the suite still exits 0.** Each early return counts as a *pass*, so the run count looks the same with or without a database — it is no evidence. Point `DATABASE_URL` at a scratch database (baseline + `seed.sql` + patches, never one with real data) and judge by per-suite wall-clock: `payment_characterization` takes ~3.5s for real and 0.00s when skipped. See [`docs/development.md`](docs/development.md#validate).
+  - **80 of the 84 files read `DATABASE_URL` and return early without it, and the suite still exits 0.** Each early return counts as a *pass*, so the run count looks the same with or without a database — it is no evidence. Point `DATABASE_URL` at a scratch database (baseline + `seed.sql` + patches, never one with real data) and judge by per-suite wall-clock: `payment_characterization` takes ~3.5s for real and 0.00s when skipped. See [`docs/development.md`](docs/development.md#validate).
 - **What to test:**
   - Pure business logic and calculations
   - SQL query builders and PostgreSQL helpers
@@ -231,7 +231,7 @@ Use conventional commit messages:
 - `perf` — Performance improvement
 
 **Scopes (examples):**
-- `backend`, `frontend`, `desktop`
+- `backend`, `frontend`, `desktop`, `android`
 - `auth`, `bookings`, `rooms`, `ledgers`, `payments`
 - `ci`, `docs`, `deps`
 
@@ -243,6 +243,18 @@ refactor(backend): extract room repository from handler
 test(frontend): add currency utility tests
 docs: update deployment guide with Docker Compose
 ```
+
+## Versioning & Releases
+
+The canonical project version lives in `VERSION` at the repository root and is kept in
+sync across the backend (`hotel-app-be/Cargo.toml`), web frontend (`hotel-web-fe/package.json`),
+desktop app (`hotel-desktop/package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`),
+and Android app (`hotel-android/app/build.gradle.kts`).
+
+- Check parity: `make version-check`
+- Bump all manifests together (and increment Android `versionCode`): `make version-bump TO=patch|minor|major|X.Y.Z`
+- Release tags (`vX.Y.Z`) are verified against `VERSION` in CI and desktop release builds.
+- Web deployments emit `/version.json` (`Cache-Control: no-cache, no-store, must-revalidate`) so open browser tabs automatically detect new releases and prompt users to reload.
 
 ## Documentation
 
@@ -258,7 +270,7 @@ it. [docs/README.md](docs/README.md) is the full map — the short version:
 - **docs/README.md** — Canonical documentation map (one file per subject)
 - **docs/features.md** — Feature registry; only place delivery status is recorded
 - **docs/architecture/overview.md** — System architecture, flows, gRPC-Web & Guest Relations CRM
-- **docs/architecture/decision-records.md** — Architecture Decision Records (ADRs 001–016)
+- **docs/architecture/decision-records.md** — Architecture Decision Records (ADRs 001–017)
 - **docs/api/README.md** — API contract beside generated `docs/api/openapi.json`
 - **docs/guides/deployment.md** — Deployment, staging, AIC VPS, patching & PG19 upgrade guide
 - **docs/guides/desktop.md** — Desktop packaging, build pipeline, updater & backup/restore

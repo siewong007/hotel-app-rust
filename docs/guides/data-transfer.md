@@ -51,10 +51,10 @@ The domain follows the standard module layout — `src/modules/data_transfer/`:
 
 | Layer | File | Role |
 |---|---|---|
-| Routes | `src/modules/data_transfer/routes.rs` | Path registration, `data_transfer:*` permission guards, the 256 MB `DefaultBodyLimit` on the upload route, the sensitive rate limiter on `/step-up`, the super-admin check on `system`-scope export/preview |
+| Routes | `src/modules/data_transfer/routes.rs` | Path registration, `data_transfer:*` permission guards, the 256 MB `DefaultBodyLimit` on the upload route, the 2-permit `EXPORT_SEMAPHORE` concurrency cap, IP (`sensitive`) + user (`reauth_user`) rate limiters on `/step-up` & `admin_write` on export/import, and the super-admin check on `system`-scope export/preview |
 | Handlers | `src/modules/data_transfer/handlers.rs` | Thin HTTP translation; maps `StageUploadError::PayloadTooLarge` to 413 (the `ApiError` enum has no such variant) |
 | Service | `src/modules/data_transfer/service.rs` | Entity catalog (`TABLE_INSERT_ORDER`, `EXCLUDED_TABLES`, `EXCLUDED_EXPORT_COLUMNS`), the `SENSITIVE_TABLES`/`PROTECTED_TABLE_ORDER` registries, the streaming v1 export writer |
-| Service | `src/modules/data_transfer/jobs.rs` | Staged uploads, format detection, import preview, conditional permission enforcement, the process-local job registry, and the background import runner |
+| Service | `src/modules/data_transfer/jobs.rs` | Staged uploads (`UPLOAD_OWNERS` per-user ownership isolation, 3-per-user & 1 GiB global staging caps), format detection, import preview, conditional permission enforcement, the process-local job registry, and the background import runner |
 | Service | `src/modules/data_transfer/step_up.rs` | Step-up re-authentication: password (+TOTP) verification, the 120 s `X-Step-Up` token check, step-up audit events |
 | Crypto | `src/modules/data_transfer/crypto.rs` | The framed AEAD stream that encrypts `system`-scope exports under the `X-Backup-Passphrase` |
 | Repository | `src/modules/data_transfer/repository.rs` | All SQL: catalog introspection (`pg_class`/`pg_constraint`/`information_schema`), the export cursor, `insert_transfer_row`, FK relax/restore, sequence resets |
@@ -77,7 +77,11 @@ Two registries matter operationally:
 
 - **Staged files** — `private_uploads/data-transfer/upload-<uuid>.json` on disk,
   written through a `upload-<uuid>.part` temp file so a preview or job never
-  opens a half-written body. Files older than 24 h are swept at startup and on
+  opens a half-written body. Each staged file is bound to its uploading `user_id`
+  (`UPLOAD_OWNERS`; preview, execute, discard, and job status enforce caller
+  ownership or `super_admin`). Staging enforces at most **3 pending uploads per
+  user** (`MAX_STAGED_UPLOADS_PER_USER`) and **1 GiB total staged bytes**
+  (`MAX_TOTAL_STAGED_BYTES`). Files older than 24 h are swept at startup and on
   every new upload; a finished job deletes its own file.
 - **Import jobs** — the in-memory registry above. It is *not* durable: a
   backend restart loses every running and finished job (the staged file is
@@ -95,10 +99,9 @@ not serialized by this lock. Job status remains process-local as described above
 
 ## Permissions and step-up authentication
 
-Every endpoint runs on a dedicated `data_transfer:*` permission set, introduced
-by patch `0005_data_transfer_permissions` and reassigned to the
-`manager`/`super_admin` roles by patch `0031_manager_owns_user_management`
-(`admin` no longer holds `data_transfer:*`).
+Every endpoint runs on a dedicated `data_transfer:*` permission set seeded in
+the V1 baseline and granted to `manager` and `super_admin` (`admin` does not
+hold `data_transfer:*`).
 Neither `settings:manage` nor `users.is_super_admin` opens this surface any
 more — access is an explicit grant, and `data_transfer:manage` implies every
 action of the resource through the usual `<resource>:manage` rule.
@@ -127,9 +130,9 @@ neither credential can never step up). Success mints a 120-second token sent
 as the `X-Step-Up` header on the gated call; the token carries its own JWT
 audience (so it can never act as an access token), and is bound to the same
 user *and* session (`sid`) — a token minted on another device is rejected.
-Failures return a generic 401, rate-limited per IP (10 / 5 min), and both
-outcomes are audited as `data_transfer_step_up` /
-`data_transfer_step_up_denied`.
+Failures return a generic 401, rate-limited both per IP (`sensitive`, 10 / 5 min)
+and per user (`reauth_user`, 10 / 5 min), and both outcomes are audited as
+`data_transfer_step_up` / `data_transfer_step_up_denied`.
 
 ## Export scopes
 
@@ -148,18 +151,19 @@ consent, and other confidential business tables.
 
 The protected set is governed separately by `EXCLUDED_TABLES` and
 `PROTECTED_TABLE_ORDER` in the same file. It stays out of `standard`, `full`
-and `backup` entirely; only `system` carries it. The
-`bookings.pre_checkin_token` columns are stripped at the `SELECT` projection
-at **every** scope including `system` — a live portal bearer token has no
-restore value and every reason not to travel. A business-data file declares
+and `backup` entirely; only `system` carries it. Four columns in
+`NEVER_TRANSFERRED_COLUMNS` (`bookings.{pre_checkin_token, pre_checkin_token_expires_at}`
+and `payment_receipt_requests.{receipt_path, receipt_content_type}`) are stripped
+on **both export and import** at **every** scope including `system`. A business-data file declares
 `includesSecrets: false`; a `system` file declares `true` and
 `kind: "full-system"`.
 
 ## The `hotel-backup` v1 file format
 
 One JSON object, emitted in a fixed key order. Downloaded as
-`saliminn-backup-<YYYYmmddTHHMMSSZ>.json` (UTC timestamp) with
-`Content-Type: application/json`.
+`saliminn-backup-<scope>-<YYYYmmddTHHMMSSZ>.json` (UTC timestamp) with
+`Content-Type: application/json`, or `saliminn-backup-<scope>-<YYYYmmddTHHMMSSZ>.json.enc`
+(`application/octet-stream`) when encrypted (`system` scope).
 
 ```json
 {
@@ -172,7 +176,7 @@ One JSON object, emitted in a fixed key order. Downloaded as
   "exportId": "3f8a2c1e-7b9d-4e5f-9a1c-0d2e4f6a8b0c",
   "exportedAt": "2026-09-14T09:25:30.123456+00:00",
   "applicationVersion": "0.3.0",
-  "source": {"environment": "production", "databaseProvider": "postgresql", "schemaRevision": "1.32"},
+  "source": {"environment": "production", "databaseProvider": "postgresql", "schemaRevision": "1.3"},
   "manifest": {
     "entities": [
       {"name": "public.amenities", "primaryKey": ["id"], "columns": ["id", "name", "created_at"]}
@@ -212,7 +216,7 @@ Field by field:
 | `applicationVersion` | The backend's `CARGO_PKG_VERSION`. Preview warns when it differs from the importing build. It does **not** change per deploy (the cloud and a months-old desktop release can both say `0.3.0`), so it is no evidence the two schemas match — `source.schemaRevision` is. |
 | `source.environment` | The exporter's `ENVIRONMENT`/`APP_ENV`, lowercased: `development`, `staging`, or `production`. Preview warns when it differs from the destination's. |
 | `source.databaseProvider` | Always `"postgresql"`. |
-| `source.schemaRevision` | The source database's highest applied patch, `"<generation>.<version>"` from `hotel_schema_revisions` (e.g. `"1.32"`). Preview warns when it differs from the destination's and says which side is newer; absent on files from older builds (preview warns that it cannot compare). Deliberately a string: the upload sniff — in every released build — reads `"version":2…`/`3…` in the first 4 KB as a retired document, so a nested `"version":27` would make new exports unimportable. Older importers ignore the key. |
+| `source.schemaRevision` | The source database's highest applied patch, `"<generation>.<version>"` from `hotel_schema_revisions` (e.g. `"1.3"`). Preview warns when it differs from the destination's and says which side is newer; absent on files from older builds (preview warns that it cannot compare). Deliberately a string: the upload sniff — in every released build — reads `"version":2…`/`3…` in the first 4 KB as a retired document, so a nested `"version":27` would make new exports unimportable. Older importers ignore the key. |
 | `manifest.entities` | One entry per emitted entity, in the same alphabetical order `tables` uses: `name` (schema-qualified), `primaryKey` (column list; `[]` for keyless tables), `columns` (the exported columns, schema order). Carries **no** row counts — those land in `integrity`. |
 | `manifest.exclusions` | Every schema table **not** in the transferable set, with a reason code — nothing is silently omitted. See [Entity coverage](#entity-coverage). |
 | `manifest.omitted` | Standard scope only: the `SENSITIVE_TABLES` entity names left out of the file — names only, never rows. |
@@ -239,8 +243,8 @@ schema.
 Each transferable table is additionally classified in `SENSITIVE_TABLES`
 (same file): the sensitive set carries guest identity/contact data, bookings,
 payments, ledgers, loyalty movement, operational history, support threads,
-consent records, and staff-linked records — 51 tables today. The remainder
-(amenities, rate plans, room types, promotions definitions, …) is the
+consent records, and staff-linked records — 53 tables today. The remainder
+(23 tables: amenities, rate plans, room types, promotions definitions, …) is the
 non-sensitive set a `standard` export emits. The classification is explicit,
 not derived: the registry test fails when a new transferable table lands
 without a sensitivity decision.
@@ -276,11 +280,11 @@ Grouped by domain:
   `self_checkin_events`
 - **Support:** `support_conversations`, `support_messages`, `support_events`
 
-34 entries are **excluded** (`EXCLUDED_TABLES`, backed by 33 tables in `PROTECTED_TABLE_ORDER` plus
-`public.audit_logs_default`). They are excluded from
+36 entries are **excluded** (`EXCLUDED_TABLES`, backed by 33 tables in `PROTECTED_TABLE_ORDER` plus
+`public.audit_logs_default`, `public.consumed_oauth_tokens`, and `public.refresh_token_history`). They are excluded from
 `standard`, `full` and `backup` documents and emitted in those files'
 `manifest.exclusions` with one of five reason codes. A `system` export carries
-them instead, and its manifest lists only what it genuinely left out — the
+the 33 `PROTECTED_TABLE_ORDER` tables instead, and its manifest lists only what it genuinely left out — the
 exclusions list always describes the file you are holding, not a fixed set.
 
 The reason codes still carry: they are why these tables are gated behind super
@@ -289,17 +293,20 @@ admin, step-up and encryption rather than available at `full`.
 | Reason | Tables | Why |
 |---|---|---|
 | `credentials_and_auth_state` | `public.users`, `public.roles`, `public.permissions`, `public.role_permissions`, `public.user_roles`, `public.user_permissions`, `public.route_access_policies`, `public.teams`, `public.team_members`, `public.team_roles`, `public.user_guests` | Password hashes, TOTP seeds, RBAC/team grants, and delegated user–guest links — exporting hands every export holder the credential store; importing could plant a forged `is_super_admin` or privileged grant |
-| `session_or_token_material` | `public.refresh_tokens`, `public.user_sessions`, `public.passkeys`, `public.passkey_challenges`, `public.two_factor_challenges`, `public.guest_portal_sessions`, `public.payment_retry_capabilities` | Live sessions and token/challenge state |
+| `session_or_token_material` | `public.refresh_tokens`, `public.refresh_token_history`, `public.user_sessions`, `public.passkeys`, `public.passkey_challenges`, `public.two_factor_challenges`, `public.guest_portal_sessions`, `public.payment_retry_capabilities`, `public.consumed_oauth_tokens` | Live sessions and token/challenge/replay-detection state |
 | `sensitive_ekyc_pii` | `public.ekyc_verifications`, `public.ekyc_decision_history`, `public.ekyc_access_events`, `public.ekyc_sensitive_reveals`, `public.ekyc_idempotency_keys`, `public.ekyc_notes`, `public.ekyc_reason_codes` | Identity documents and biometric evidence |
 | `ephemeral_queue_state` | `public.email_deliveries`, `public.support_action_idempotency_keys`, `public.support_guest_request_idempotency_keys` | Live send/request queues — re-importing would replay sends |
 | `internal_system_table` | `public.job_runs`, `public.hotel_schema_revisions`, `app.invalid_data_quarantine`, `public.audit_logs`, `public.audit_logs_default`, `public.rate_limit_buckets` | Platform bookkeeping and shared runtime state, not business data |
 
-Two entries behave specially inside a `system` export:
+Three groups behave specially inside a `system` export:
 
 - **`public.audit_logs_default`** is never named as its own entity. It is the
   DEFAULT PARTITION of `public.audit_logs`, and the introspection that builds
   the entity list skips partition children by design. Its rows travel with the
   partitioned parent, so audit history is carried in full.
+- **`public.consumed_oauth_tokens` and `public.refresh_token_history`** are
+  ephemeral replay/reuse-detection state and are omitted even from `system`
+  exports.
 - **`public.hotel_schema_revisions`** is exported but **never imported**, at
   any scope. It records which schema patches the *source* database had
   applied; restoring it would make the destination misreport its own schema,
@@ -308,14 +315,17 @@ Two entries behave specially inside a `system` export:
   the app would not come up at all. It rides the file so an operator can read
   what the source was running, and the importer drops it with a warning.
 
-Two **columns** inside a transferable table are also excluded —
-`EXCLUDED_EXPORT_COLUMNS` strips them from the `SELECT` projection, the manifest
-`columns` list, and the output, so the values never leave the database:
+Four **columns** across two transferable tables are also excluded —
+`EXCLUDED_EXPORT_COLUMNS` (`repository::NEVER_TRANSFERRED_COLUMNS`) strips them
+bidirectionally on export (`SELECT` projection and manifest `columns`) and on
+import, so the values never leave or enter through backups:
 
 | Table | Column | Why |
 |---|---|---|
 | `public.bookings` | `pre_checkin_token` | Live guest-portal bearer token — the token alone authenticates a pre-check-in lookup, so a leaked file would hand out working portal links |
 | `public.bookings` | `pre_checkin_token_expires_at` | Companion expiry for the same token |
+| `public.payment_receipt_requests` | `receipt_path` | Local server file path pointing into `private_uploads/` |
+| `public.payment_receipt_requests` | `receipt_content_type` | Companion MIME metadata for the excluded local receipt file |
 
 Not transferable but also not "missing": uploaded file *blobs* under
 `private_uploads/` (eKYC documents, payment receipts, guest documents) are out
@@ -328,28 +338,29 @@ knowing before you restore:
   environment whose `private_uploads/` tree was preserved and the links keep
   working; restore onto a fresh host and they dangle until the files are
   copied across (the rows themselves import fine).
-- The same applies to `customer_ledger_payments.receipt_file_url` and
-  `payment_receipt_requests.receipt_path`: receipt *metadata* restores, the
-  receipt *files* must move with the `private_uploads` mount.
+- `customer_ledger_payments.receipt_file_url` metadata restores (the receipt
+  files themselves must move with the `private_uploads` mount), whereas
+  `payment_receipt_requests.receipt_path` and `receipt_content_type` are
+  intentionally stripped by `NEVER_TRANSFERRED_COLUMNS` and never transferred.
 
 ## API endpoints
 
 All paths live under `/api`. The `data_transfer:*` permissions below are
-enforced server-side on every request; `full`/`backup` exports and `restore`
+enforced server-side on every request; `full`/`backup`/`system` exports and `restore`
 executes additionally require a fresh `X-Step-Up` token — see
 [Permissions and step-up authentication](#permissions-and-step-up-authentication).
 
 | Method & path | Auth | Purpose |
 |---|---|---|
-| `GET /data-transfer/export?scope=` | `data_transfer:export` (`standard`) or `export_sensitive` + step-up (`full`, `backup`) | Streamed v1 download; `Content-Disposition: attachment; filename="saliminn-backup-<ts>.json"` |
-| `GET /data-transfer/export/preview?scope=` | `data_transfer:view` (`standard`) or `export_sensitive` (sensitive scopes) | `{generated_at, counts, total_records, tables[], entities[], exclusions[]}` — live per-entity counts plus the manifest an export would declare (the legacy wrapper keeps snake_case keys; the `entities`/`exclusions` entries inside are camelCase) |
-| `POST /data-transfer/step-up` | any authenticated session, IP rate-limited | `{password, totpCode?}` → `{stepUpToken, expiresAt}` — the 120 s token for `X-Step-Up`; generic 401 on failure |
-| `GET /data-transfer/history?limit=` | `data_transfer:view` | `{entries: [{id, action, userId, username, createdAt, details}], total}` — recent `data_import`/`data_export`/`data_transfer_step_up*` audit rows (90-day window, limit clamped) |
-| `POST /data-transfer/import/uploads` | `data_transfer:import` | Streams the request body to `private_uploads/data-transfer/upload-<uuid>.json` (via `.part`); returns `{uploadId, bytes, detectedFormat}` where `detectedFormat` is `"v1"`, `"legacy"` (any retired shape: flat v1/v2 or `hotel-backup` v3), or `"unknown"` |
-| `POST /data-transfer/import/preview` | `data_transfer:import` | `{uploadId}` → `ImportPreview` — the pre-flight diff below |
-| `POST /data-transfer/import/execute` | `data_transfer:import` (+ `import_sensitive` for sensitive files, `override` for `onConflict:"update"`, `restore` + step-up for `mode:"restore"`) | `{uploadId, mode, onConflict?, tables?, confirm}` → `202 {jobId}`; `confirm` must be `true` |
-| `GET /data-transfer/import/jobs/{jobId}` | `data_transfer:import` | `{status: "running"\|"succeeded"\|"failed", progress: {entity, rowsApplied, totalRows}, result?, error?}`; finished jobs are retained 1 h, then 404 |
-| `DELETE /data-transfer/import/uploads/{uploadId}` | `data_transfer:import` | Discard a staged file → `204`; 409 while a running job reads it, 404 when absent |
+| `GET /data-transfer/export?scope=` | `data_transfer:export` (`standard`), `export_sensitive` + step-up (`full`, `backup`), or `+ super_admin` + `X-Backup-Passphrase` (`system`); `admin_write` rate limit + 2-permit `EXPORT_SEMAPHORE` | Streamed v1 download; `Content-Disposition: attachment; filename="saliminn-backup-<scope>-<ts>.json[.enc]"` |
+| `GET /data-transfer/export/preview?scope=` | `data_transfer:view` (`standard`), `export_sensitive` (sensitive), `+ super_admin` (`system`); `admin_write` rate limit + `EXPORT_SEMAPHORE` | `{generated_at, counts, total_records, tables[], entities[], exclusions[]}` — live per-entity counts plus the manifest an export would declare (the legacy wrapper keeps snake_case keys; the `entities`/`exclusions` entries inside are camelCase) |
+| `POST /data-transfer/step-up` | any authenticated session, IP (`sensitive`) + user (`reauth_user`) rate-limited | `{password, totpCode?}` → `{stepUpToken, expiresAt}` — the 120 s token for `X-Step-Up`; generic 401 on failure |
+| `GET /data-transfer/history?limit=` | `data_transfer:view` | `{entries: [{id, action, userId, username, createdAt, details}], total}` — recent `data_import`/`data_export`/`data_export_started`/`data_transfer_step_up*` audit rows (90-day window, limit clamped) |
+| `POST /data-transfer/import/uploads` | `data_transfer:import`, IP rate-limited (`sensitive`) | Streams the request body to `private_uploads/data-transfer/upload-<uuid>.json` (via `.part`, bound to uploader `user_id`; max 3 uploads/user, 1 GiB total); returns `{uploadId, bytes, detectedFormat}` where `detectedFormat` is `"v1"`, `"encrypted"`, `"legacy"` (any retired shape: flat v1/v2 or `hotel-backup` v3), or `"unknown"` |
+| `POST /data-transfer/import/preview` | `data_transfer:import` + uploader ownership (or `super_admin`) | `{uploadId, passphrase?}` → `ImportPreview` — the pre-flight diff below |
+| `POST /data-transfer/import/execute` | `data_transfer:import` + uploader ownership + `admin_write` rate limit (+ `import_sensitive` for sensitive files, `override` for `onConflict:"update"`, `restore` + step-up for `mode:"restore"`, `+ super_admin` for `system` files) | `{uploadId, mode, onConflict?, tables?, passphrase?, confirm}` → `202 {jobId}`; `confirm` must be `true` |
+| `GET /data-transfer/import/jobs/{jobId}` | `data_transfer:import` + job ownership (or `super_admin`) | `{status: "running"\|"succeeded"\|"failed", progress: {entity, rowsApplied, totalRows}, result?, error?}`; finished jobs are retained 1 h, then 404 |
+| `DELETE /data-transfer/import/uploads/{uploadId}` | `data_transfer:import` + uploader ownership (or `super_admin`) | Discard a staged file → `204`; 409 while a running job reads it, 404 when absent |
 
 `ImportPreview` (returned by `POST /import/preview`):
 
@@ -411,7 +422,7 @@ An execute runs **one transaction** for the whole file:
 
 1. `relax_foreign_keys` — every immediate FK on the selected tables becomes
    `DEFERRABLE INITIALLY DEFERRED`.
-2. `ALTER TABLE … DISABLE TRIGGER USER` on the selected tables.
+2. `ALTER TABLE … DISABLE TRIGGER USER` on the selected tables (via `public.transfer_import_ddl`, which skips and explicitly refuses `triggers_off` on `public.audit_logs`).
 3. `SET CONSTRAINTS ALL DEFERRED` — ordering no longer matters; this is what
    makes the `users` ↔ `guests` cycle importable.
 4. `mode: "restore"` clears the selected tables in reverse order (`DELETE FROM`,
@@ -520,12 +531,14 @@ and — under `restore` — still expands to dependents.
 |---|---|---|
 | Staging directory | `private_uploads/data-transfer/` relative to the backend working dir — `/app/private_uploads/data-transfer/` in the container | Created on first upload |
 | `private_uploads` mount | `deploy/docker-compose.prod.yml` backend volumes | `/opt/saliminn/data/private_uploads → /app/private_uploads` (staging: `/opt/saliminn-staging/…`); same convention eKYC/receipts use |
-| Upload cap | `MAX_UPLOAD_BODY_BYTES` (route) + `MAX_UPLOAD_BYTES` (service) | 256 MiB, both enforced |
+| Upload cap | `MAX_UPLOAD_BODY_BYTES` (route) + `MAX_UPLOAD_BYTES` (service) | 256 MiB per file, both enforced |
+| Staging quota | `MAX_STAGED_UPLOADS_PER_USER` + `MAX_TOTAL_STAGED_BYTES` | 3 pending uploads/user; 1 GiB total across staging dir |
+| Export concurrency | `EXPORT_SEMAPHORE` (`routes.rs`) | 2 concurrent export/preview reads (429 when saturated) |
 | Format sniff | `SNIFF_PREFIX_BYTES` | First 4 KB |
 | Staged-file TTL | `STAGED_UPLOAD_TTL`, swept in `main.rs` at startup and per upload | 24 h |
 | Finished-job retention | `FINISHED_JOB_TTL` | 1 h |
-| `source.environment` | `APP_ENV`/`ENVIRONMENT` (`development`/`staging`/`production`) | `production` in both compose files; `development` fallback when config is uninitialized |
-| Backend memory | `deploy/docker-compose.prod.yml` `mem_limit` | `384m` |
+| `source.environment` | `APP_ENV`/`ENVIRONMENT` (`development`/`staging`/`production`) | `production` in `deploy/docker-compose.prod.yml`; `development` fallback when config is uninitialized |
+| Backend memory | `deploy/docker-compose.prod.yml` `mem_limit` | `384m` (prod) / `128m` (staging) |
 
 ## Security and retention
 
@@ -539,21 +552,26 @@ and — under `restore` — still expands to dependents.
   document never contains credential/session/eKYC material — the table-level
   exclusions above are enforced at the `SELECT` projection, so the values
   cannot leak into the file, and `includesSecrets` is always `false`.
-  `bookings.pre_checkin_token` is stripped at every scope, `system` included.
+  `bookings.{pre_checkin_token, pre_checkin_token_expires_at}` and
+  `payment_receipt_requests.{receipt_path, receipt_content_type}` are stripped
+  at every scope, `system` included.
 - **`system` exports** add super-admin on top of
   `data_transfer:export_sensitive` and step-up, so the tier cannot be
   delegated through RBAC, and the request is refused before a single row is
-  read unless it carries `X-Backup-Passphrase`. The passphrase travels as a
+  read unless it carries `X-Backup-Passphrase` (minimum 12 characters). The passphrase travels as a
   header, never `?passphrase=`, so it stays out of access logs, proxy logs
   and browser history; the server neither stores nor logs it, and a lost
   passphrase means a lost backup.
-- **Encryption** is AES-256-GCM over 1 MiB frames, keyed by PBKDF2-HMAC-SHA256
-  at 600,000 iterations over a per-file random salt
-  (`modules/data_transfer/crypto.rs`). Framing is what keeps the export streaming — one frame is in
+- **Encryption** is AES-256-GCM over 1 MiB frames (`MAX_CHUNK_PLAINTEXT_BYTES = 8 MiB`
+  on decrypt), keyed by PBKDF2-HMAC-SHA256 at 600,000 iterations over a per-file
+  random salt (`modules/data_transfer/crypto.rs`; decryption rejects envelopes
+  outside `100,000..=2,000,000` iterations against downgrade and CPU-pinning DoS).
+  Framing is what keeps the export streaming — one frame is in
   memory at a time in each direction. Every frame's AAD binds a digest of the
   envelope header, the frame index, and a final-frame marker, so a tampered
   header (for example a downgraded iteration count), reordered or spliced
-  frames, appended bytes, and truncation are each rejected rather than
+  frames, trailing/appended bytes (including after an empty final frame or exact
+  chunk boundary), and truncation are each rejected rather than
   decrypted into a partial backup. An encrypted download is served as
   `application/octet-stream` with a `.json.enc` name.
 - **Encrypted uploads are never decrypted to disk.** The staged file stays in
@@ -570,19 +588,24 @@ and — under `restore` — still expands to dependents.
   `confirm: true`.
 - **Step-up** tokens live 120 s, bind to the session that minted them, and
   their dedicated audience means they can never serve as access tokens.
-- **Audit:** `data_export` is logged once the export body was fully produced
-  (with `export_id`, `exportType`, entity and row counts — a client
-  disconnect skips the audit). `data_import` is logged at job start,
+- **Audit:** `data_export_started` is recorded before streaming begins (failing
+  the export if the audit insert fails), and `data_export` is logged once the
+  export body completes (with `export_id`, `exportType`, entity and row counts —
+  a client disconnect still leaves the `data_export_started` event while
+  omitting the completion row). `data_import` is logged at job start,
   completion, and failure (with `job_id`, mode, conflict policy, per-entity
   counts). `data_transfer_step_up` and `data_transfer_step_up_denied` record
   every re-authentication attempt (reason only — never credentials).
   `job_runs` records each `data_transfer_import` outcome for the admin Jobs
-  page, and `GET /data-transfer/history` exposes the same audit rows to
+  page, and `GET /data-transfer/history` exposes these audit rows to
   `data_transfer:view` holders. No secrets or row contents reach logs or
   error responses.
-- **Token-in-log caveat:** the host Caddy access log (journald) redacts
-  `?token=` query params only; URLs themselves are otherwise logged. Do not put
-  bearer tokens in URLs.
+- **Caddy access-log redaction:** `deploy/Caddyfile` and `deploy/deploy{,-staging}.sh`
+  redact capability-token URI paths (`/guest-portal/(booking|pre-checkin|auto-checkin)/…`,
+  `/booking/recover-payment/…`, `/unsubscribe/…`, and `?token=`) and delete
+  sensitive headers (`Sec-WebSocket-Protocol`, `X-Booking-Access-Token`,
+  `X-Desktop-Client-Token`, `X-Step-Up`, `X-Backup-Passphrase`). Still never pass
+  passphrases or bearer tokens in URLs.
 
 ## Recovery runbook
 
@@ -635,9 +658,11 @@ recovery. Rehearse on staging first (`staging.saliminn.my`, database
 | `403 Missing permission: data_transfer:<action>` | The account lacks the named grant | Assign the permission (or `data_transfer:manage`) via Roles — `settings:manage` and the super-admin flag no longer open this surface |
 | `401 "requires recent re-authentication"` / `"Step-up token is invalid or expired"` | Missing, expired (>120 s), or foreign-session `X-Step-Up` token | `POST /data-transfer/step-up` again and retry immediately — the token is short-lived by design |
 | `401` on `POST /step-up` | Wrong password, missing/wrong TOTP, or an account with no step-up credential | Re-enter credentials; an enrolled TOTP account must send `totpCode`; passwordless accounts need TOTP enrolled |
-| `429` on `POST /step-up` | >10 attempts in 5 min from the IP | Wait out the retry-after window |
+| `429` on `POST /step-up` | >10 attempts in 5 min from the IP (`sensitive`) or account (`reauth_user`) | Wait out the retry-after window |
+| `429` on export / preview | 2 concurrent export/preview reads already active (`EXPORT_SEMAPHORE`) or `admin_write` limit hit | Retry shortly once the active export finishes |
+| `400 "Too many pending backup uploads..."` / `"Backup upload staging capacity is full..."` | Caller hit 3 pending staged uploads or staging dir reached 1 GiB | Discard unused staged uploads (`DELETE /import/uploads/{id}`) or wait for running imports to complete |
 | `413` on upload | Body exceeded 256 MiB | Split the export (export per-entity subsets is not yet a feature — use `pg_dump`/`pg_restore` for very large databases) |
-| `400 "the uploaded file is not a JSON document"` | First non-whitespace byte is not `{` | Upload the `.json` file itself, not a zip/dump |
+| `400 "the uploaded file must be a JSON document or an encrypted backup"` | First non-whitespace byte is neither `{` nor an encrypted backup header | Upload the `.json` or `.json.enc` file itself, not a zip/dump |
 | `400 "confirm must be true"` | Execute sent without `confirm: true` | Deliberate gate — the operation is destructive; send `confirm: true` |
 | `400 "unsupported hotel-backup version N"` / `unsupported backup format` / `unsupported backup kind` | File parses as `hotel-backup`-shaped but carries an unknown version/format/kind | Check what produced the file; preview reports the same under `validationErrors` before you execute |
 | `400 "the staged upload could not be parsed"` | Truncated or malformed file (missing `integrity` trailer, bad JSON) | Re-download/re-export; do not hand-edit mid-document |

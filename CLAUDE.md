@@ -2,7 +2,7 @@
 
 Routing index for coding agents. Hard budget: **≤150 lines**, index/routing only — detail goes to
 `.claude/refs/` (on demand), `.claude/rules/` (auto-loaded, keep lean), or `docs/`. Do not add
-here without removing something. Facts verified `2026-11-25` against `master`.
+here without removing something. Facts verified `2026-12-05` against `master`.
 **What deploys is `origin/master`, not an uncommitted tree** — confirm with `git show origin/master:<path>`.
 Line anchors rot; Grep first. This volume path has a trailing space — quote paths in shell.
 
@@ -18,7 +18,7 @@ Line anchors rot; Grep first. This volume path has a trailing space — quote pa
 | Editing `.claude/`, or after any failure | [.claude/refs/maintenance.md](.claude/refs/maintenance.md) (+ append `lessons.md`) |
 | UI work / i18n / backup & restore | [docs/design-system.md](docs/design-system.md), [docs/guides/internationalization.md](docs/guides/internationalization.md), [docs/guides/data-transfer.md](docs/guides/data-transfer.md) |
 | Deploy, VPS, PG19 upgrade, security | [docs/guides/deployment.md](docs/guides/deployment.md), [docs/security.md](docs/security.md) |
-| Architecture, ADRs (001–016), gRPC | [docs/architecture/overview.md](docs/architecture/overview.md), [docs/architecture/decision-records.md](docs/architecture/decision-records.md) |
+| Architecture, ADRs (001–017), gRPC | [docs/architecture/overview.md](docs/architecture/overview.md), [docs/architecture/decision-records.md](docs/architecture/decision-records.md) |
 | Desktop & Android guides | [docs/guides/desktop.md](docs/guides/desktop.md), [docs/guides/android.md](docs/guides/android.md) |
 | What exists / what's next / index | [docs/features.md](docs/features.md), [docs/ongoing-dev.md](docs/ongoing-dev.md), [docs/README.md](docs/README.md) |
 
@@ -56,9 +56,9 @@ Root `Makefile`: `dev-be`, `lint`, `format`, `typecheck`, `test`, `build`, `inst
 
 ## Database — PostgreSQL only
 
-`make db-baseline` initializes an empty DB **once** (`0001_v1_baseline.sql` + `seed.sql`); `make db-seed` populates deterministic demo data (`cargo run --bin seed -- --list`; refuses production); `make db-patch` converges a V1 DB, and the backend refuses startup until matched (`core/schema_catalog.rs`). Only `database/postgres/patches/` (`manifest.tsv`, generation 1, reset to empty after folding 0002–0038 on `2026-11-29`; future patches start at version 2) executes via `apply-patches.sh` and `src-tauri/src/postgres/patches.rs` — details in `hotel-app-be/database/README.md`.
+`make db-baseline` initializes an empty DB **once** (`0001_v1_baseline.sql` + `seed.sql`); `make db-seed` populates deterministic demo data (`cargo run --bin seed -- --list`; refuses production); `make db-patch` converges a V1 DB, and the backend refuses startup until matched (`core/schema_catalog.rs`). Only `database/postgres/patches/` (`manifest.tsv`, generation 1, head v3: `0002`–`0003` after folding 0002–0038 on `2026-11-29`) executes via `apply-patches.sh` and `src-tauri/src/postgres/patches.rs` — details in `hotel-app-be/database/README.md`.
 
-- **PG19 Beta 4 reverted SQL/PGQ and `SPLIT/MERGE PARTITION`** — patches 0015/0016 removed both; apply on `19beta3` before GA dump-and-restore (`docs/guides/deployment.md`).
+- **PG19 Beta 4 reverted SQL/PGQ and `SPLIT/MERGE PARTITION`** — pre-fold patches 0015/0016 removed both (now in baseline); apply on `19beta3` before GA dump-and-restore (`docs/guides/deployment.md`).
 - **Nothing discovers loose SQL.** Register every `000N_*.sql` in `patches/manifest.tsv`, `deploy/deploy.sh`, `deploy/deploy-staging.sh`, and both `.github/workflows/deploy*.yml` (`tests/postgres_patch_catalog.rs` checks parity).
 - Additive change → baseline **and** a new patch (columns last in `CREATE TABLE`, pg_dump-shaped bodies→PKs→FKs). Prove with `pg_dump --schema-only` diff, then run `bun run sync:resources` in `hotel-desktop/`.
 - Shipped patches & the V1 baseline checksum token (`_begin.sql`/`seed.sql`) are **immutable**. `seed.sql` is one transaction that raises on rerun. `.gitattributes` pins `*.sql`/`*.tsv` to `eol=lf`.
@@ -81,8 +81,8 @@ Root `Makefile`: `dev-be`, `lint`, `format`, `typecheck`, `test`, `build`, `inst
 
 ## Testing & CI
 
-Backend: 83 files in `tests/` (79 read `DATABASE_URL`; skip = PASS in 0.00s — judge by wall-clock, 0 `#[ignore]`). Frontend: 345 Vitest files (17 in `salim-inn/`). Android: 35 test files (67 tests incl. env-gated `LiveBackendE2eTest`).
-`ci.yml` runs 9 jobs (secrets/audit, Markdown link check, proto, DB/proto mirrors, FE, BE, PG suite, desktop placeholder builds). `android-ci.yml` runs unit tests, lint, and debug APK. `deploy.yml` triggers only from green `master` CI.
+Backend: 84 files in `tests/` (80 read `DATABASE_URL`; skip = PASS in 0.00s — judge by wall-clock, 0 `#[ignore]`). Frontend: 354 Vitest files (20 in `salim-inn/`). Android: 33 test files (113 tests incl. 2 env-gated in `LiveBackendE2eTest`).
+`ci.yml` runs 9 jobs (secrets/audit, Markdown link check, proto, DB/proto mirrors, FE, BE, PG suite, desktop placeholder builds). `android-ci.yml` runs unit tests, lint, and debug/release APKs. `deploy.yml` triggers only from green `master` CI (`staging-power.yml` controls non-prod VPS freeze).
 Never read real `.env` files into docs/logs. Required prod backend vars: `DATABASE_URL`, `JWT_SECRET` (≥32 chars), `TOTP_ENCRYPTION_KEY`, `ALLOWED_ORIGINS` (HTTPS, non-localhost), `PASSKEY_RP_ID`.
 
 ## Changing existing behavior

@@ -32,6 +32,7 @@ import {
 import { useTargetingOptions } from "../hooks/usePromotionAdmin";
 import type { Promotion, PromotionInput } from "../types";
 import { discountValueLabel, promotionCurrency, slugifyPromotionName } from "../utils";
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useResetOnChange } from '../../../hooks/useResetOnChange';
 
 interface PromotionEditorDialogProps {
@@ -162,6 +163,7 @@ export function PromotionEditorDialog({
   onSave,
 }: PromotionEditorDialogProps) {
   const { t } = useTranslation('promotions');
+  const isPhone = useIsPhone();
   const [form, setForm] = useState<EditorState>(() =>
     initialEditorState(promotion),
   );
@@ -245,6 +247,7 @@ export function PromotionEditorDialog({
       onClose={isSaving ? undefined : onClose}
       maxWidth="md"
       fullWidth
+      fullScreen={isPhone}
     >
       <DialogTitle sx={{ pb: 1.5 }}>
         <Typography variant="h6" sx={{
@@ -442,7 +445,7 @@ export function PromotionEditorDialog({
             title={t('editor.sectionEligibility')}
             description={t('editor.sectionEligibilityDesc')}
           />
-          <Grid size={{ xs: 6, sm: 3 }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField
               label={t('editor.minNights')}
               type="number"
@@ -454,7 +457,7 @@ export function PromotionEditorDialog({
               fullWidth
             />
           </Grid>
-          <Grid size={{ xs: 6, sm: 3 }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField
               label={t('editor.maxNights')}
               type="number"
@@ -466,7 +469,7 @@ export function PromotionEditorDialog({
               fullWidth
             />
           </Grid>
-          <Grid size={{ xs: 6, sm: 3 }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField
               label={t('editor.claimLimit')}
               type="number"
@@ -478,7 +481,7 @@ export function PromotionEditorDialog({
               fullWidth
             />
           </Grid>
-          <Grid size={{ xs: 6, sm: 3 }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField
               label={t('editor.perGuestLimit')}
               type="number"
@@ -685,7 +688,7 @@ export function PromotionEditorDialog({
           </Alert>
         ) : null}
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 1.5 }}>
+      <DialogActions sx={{ px: 3, pt: 1.5, pb: 'calc(12px + var(--sab, 0px))' }}>
         <Button onClick={onClose} disabled={isSaving}>
           {t('common:actions.cancel')}
         </Button>

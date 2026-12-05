@@ -43,7 +43,7 @@ const RoomDetailsDialog: React.FC<RoomDetailsDialogProps> = ({
         {room && (
           <Box sx={{ mt: 2 }}>
             <Grid container spacing={2}>
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('fields.roomNumber')}</Typography>
@@ -51,7 +51,7 @@ const RoomDetailsDialog: React.FC<RoomDetailsDialogProps> = ({
                   fontWeight: 600
                 }}>{room.room_number}</Typography>
               </Grid>
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('fields.roomType')}</Typography>
@@ -59,7 +59,7 @@ const RoomDetailsDialog: React.FC<RoomDetailsDialogProps> = ({
                   fontWeight: 600
                 }}>{room.room_type}</Typography>
               </Grid>
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('fields.pricePerNight')}</Typography>
@@ -67,7 +67,7 @@ const RoomDetailsDialog: React.FC<RoomDetailsDialogProps> = ({
                   fontWeight: 600
                 }}>{formatCurrency(toMoneyNumber(room.price_per_night))}</Typography>
               </Grid>
-              <Grid size={6}>
+              <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" sx={{
                   color: "text.secondary"
                 }}>{t('fields.maxOccupancy')}</Typography>
@@ -95,7 +95,7 @@ const RoomDetailsDialog: React.FC<RoomDetailsDialogProps> = ({
           </Box>
         )}
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pt: 2, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 }, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
         <Button onClick={onClose} variant="outlined">{t('common:actions.close')}</Button>
       </DialogActions>
     </Dialog>

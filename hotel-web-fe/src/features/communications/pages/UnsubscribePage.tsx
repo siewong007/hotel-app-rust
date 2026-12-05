@@ -74,7 +74,7 @@ export default function UnsubscribePage({ token: routeToken }: { token: string }
   }
   if (prefs.isError) {
     return (
-      <Box sx={{ maxWidth: 480, mx: 'auto', mt: 8, px: 2 }}>
+      <Box sx={{ maxWidth: 480, mx: 'auto', mt: { xs: 3, sm: 8 }, px: 2, pb: 'calc(24px + var(--sab, 0px))' }}>
         <Alert severity="error" role="alert">
           {t('unsubscribe.invalidLink')}
         </Alert>
@@ -85,7 +85,7 @@ export default function UnsubscribePage({ token: routeToken }: { token: string }
   const subscriptions = prefs.data?.subscriptions ?? [];
 
   return (
-    <Box sx={{ maxWidth: 520, mx: 'auto', mt: 6, px: 2 }}>
+    <Box sx={{ maxWidth: 520, mx: 'auto', mt: { xs: 2, sm: 6 }, px: 2, pb: 'calc(24px + var(--sab, 0px))' }}>
       <Card>
         <CardContent>
           <Typography variant="h5" gutterBottom>
@@ -109,16 +109,19 @@ export default function UnsubscribePage({ token: routeToken }: { token: string }
               {t('unsubscribe.saved')}
             </Alert>
           )}
-          <Stack spacing={1}>
+          <Stack divider={<Divider flexItem />} spacing={0.5} sx={{ mb: 1.5 }}>
             {subscriptions.map((s) => (
               <Stack
                 key={s.topic}
                 direction="row"
+                spacing={1.5}
                 sx={{
-                  justifyContent: "space-between",
-                  alignItems: "center"
+                  minHeight: 48,
+                  py: 0.75,
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
                 }}>
-                <Typography>{TOPIC_KEYS[s.topic] ? t(TOPIC_KEYS[s.topic]) : formatStatusLabel(s.topic)}</Typography>
+                <Typography sx={{ minWidth: 0 }}>{TOPIC_KEYS[s.topic] ? t(TOPIC_KEYS[s.topic]) : formatStatusLabel(s.topic)}</Typography>
                 <Switch
                   checked={s.subscribed}
                   disabled={!s.subscribed || apply.isPending}

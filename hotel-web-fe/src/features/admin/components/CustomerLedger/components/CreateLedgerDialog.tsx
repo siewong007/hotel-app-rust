@@ -26,6 +26,7 @@ import type { CustomerLedgerCreateRequest, Room } from '../../../../../types';
 import type { CompanyOption } from '../types';
 import { EXPENSE_TYPES } from '../constants';
 import { isPositiveMoney, toMoneyNumber } from '../../../../../utils/money';
+import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { useTranslation, statusLabel } from '../../../../../i18n';
 
 interface CreateLedgerDialogProps {
@@ -69,8 +70,9 @@ const CreateLedgerDialog: React.FC<CreateLedgerDialogProps> = ({
   currencySymbol,
 }) => {
   const { t } = useTranslation('finance');
+  const isPhone = useIsPhone();
   return (
-  <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+  <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth fullScreen={isPhone}>
     <DialogTitle>{t('ledger.createDialog.title')}</DialogTitle>
     <DialogContent>
       <Grid container spacing={2} sx={{ mt: 1 }}>
@@ -343,7 +345,7 @@ const CreateLedgerDialog: React.FC<CreateLedgerDialogProps> = ({
         </Grid>
       </Grid>
     </DialogContent>
-    <DialogActions>
+    <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
       <Button onClick={onCancel}>{t('common:actions.cancel')}</Button>
       <Button
         onClick={onSubmit}

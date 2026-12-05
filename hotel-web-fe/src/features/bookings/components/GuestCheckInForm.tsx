@@ -20,6 +20,7 @@ import {
   Button,
   Box,
   Alert,
+  LinearProgress,
   Stack,
   Step,
   StepLabel,
@@ -47,6 +48,7 @@ import { usePortalSessionBootstrap } from '../../guest-portal/hooks/usePortalSes
 import { ClaimAccountStep } from './guestCheckIn/ClaimAccountStep';
 import { PreCheckInDetailsStep } from './guestCheckIn/PreCheckInDetailsStep';
 import { useAutoFocusError } from '../../../hooks/useAutoFocusError';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 
 function needsOnlinePayment(status: string | undefined): boolean {
   return status === 'pending' || status === 'pending_payment';
@@ -56,6 +58,7 @@ type StepId = 'payment' | 'details' | 'account' | 'identity' | 'done';
 
 export const GuestCheckInForm: React.FC = () => {
   const { t, tOr } = useTranslation('guestPortal');
+  const isPhone = useIsPhone();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const token = captureBookingAccessToken(searchParams);
@@ -295,8 +298,8 @@ export const GuestCheckInForm: React.FC = () => {
 
   if (error && !booking) {
     return (
-      <Container maxWidth="sm" sx={{ mt: { xs: 3, sm: 8 } }}>
-        <Paper elevation={3} sx={{ p: 4 }}>
+      <Container maxWidth="sm" sx={{ mt: { xs: 2, sm: 8 }, mb: 4 }}>
+        <Paper elevation={3} sx={{ p: { xs: 2.5, sm: 4 } }}>
           <Alert severity="error" role="alert">{error}</Alert>
           <Button
             variant="outlined"
@@ -321,8 +324,8 @@ export const GuestCheckInForm: React.FC = () => {
       : t('checkin.form.payment.notRequiredSubtitle');
 
   return (
-    <Container maxWidth="md" sx={{ mt: { xs: 3, sm: 8 }, mb: 4 }}>
-      <Paper elevation={3} sx={{ p: 4 }}>
+    <Container maxWidth="md" sx={{ mt: { xs: 2, sm: 8 }, mb: 4 }}>
+      <Paper elevation={3} sx={{ p: { xs: 2.5, sm: 4 } }}>
         <Box sx={{ textAlign: 'center', mb: 3 }}>
           <Typography variant="h4" component="h1" gutterBottom>
             {t('checkin.form.title')}
@@ -333,13 +336,26 @@ export const GuestCheckInForm: React.FC = () => {
         </Box>
 
         {steps.length > 1 && stepIndex >= 0 && (
-          <Stepper activeStep={stepIndex} alternativeLabel sx={{ mb: 4 }}>
-            {steps.map((step) => (
-              <Step key={step.id}>
-                <StepLabel>{step.label}</StepLabel>
-              </Step>
-            ))}
-          </Stepper>
+          isPhone ? (
+            <Box sx={{ mb: 3 }} data-testid="checkin-mobile-progress">
+              <Typography variant="body2" sx={{ fontWeight: 700, mb: 1 }}>
+                {stepIndex + 1}/{steps.length} · {steps[stepIndex].label}
+              </Typography>
+              <LinearProgress
+                variant="determinate"
+                value={((stepIndex + 1) / steps.length) * 100}
+                sx={{ borderRadius: 999, height: 6 }}
+              />
+            </Box>
+          ) : (
+            <Stepper activeStep={stepIndex} alternativeLabel sx={{ mb: 4 }}>
+              {steps.map((step) => (
+                <Step key={step.id}>
+                  <StepLabel>{step.label}</StepLabel>
+                </Step>
+              ))}
+            </Stepper>
+          )
         )}
 
         {error && (
@@ -509,10 +525,15 @@ export const GuestCheckInForm: React.FC = () => {
             )}
             {portalToken ? (
               <>
-                <IdentitySection token={portalToken} />
+                <IdentitySection token={portalToken} initialGuest={guest} />
                 <Stack direction="row" spacing={1} sx={{ mt: 3 }}>
+                  {steps.findIndex((step) => step.id === 'identity') > 0 && (
+                    <Button variant="text" onClick={() => goBackFrom('identity')} sx={{ minHeight: 44 }}>
+                      {t('common:actions.back')}
+                    </Button>
+                  )}
                   <Box sx={{ flexGrow: 1 }} />
-                  <Button variant="contained" onClick={() => goToStep('done')}>
+                  <Button variant="contained" onClick={() => goToStep('done')} sx={{ minHeight: 44 }}>
                     {t('checkin.continue')}
                   </Button>
                 </Stack>
@@ -621,16 +642,21 @@ export const GuestCheckInForm: React.FC = () => {
             <Typography variant="body2" sx={{ color: 'text.secondary', mb: 3 }}>
               {t('checkin.form.done.bringId')}
             </Typography>
+            {!checkinResult && steps.findIndex((step) => step.id === 'done') > 0 && (
+              <Button variant="text" onClick={() => goBackFrom('done')} sx={{ minHeight: 44, mb: 1 }}>
+                {t('common:actions.back')}
+              </Button>
+            )}
           </Box>
         )}
 
         <Button
-          variant="outlined"
+          variant="text"
           fullWidth
-          sx={{ mt: 3 }}
+          sx={{ mt: 2, minHeight: 44 }}
           onClick={() => navigate('/guest-checkin')}
         >
-          {t('common:actions.back')}
+          {t('checkin.backToStart')}
         </Button>
       </Paper>
     </Container>

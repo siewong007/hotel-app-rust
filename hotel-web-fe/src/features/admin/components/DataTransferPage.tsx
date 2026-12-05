@@ -78,7 +78,7 @@ const DataTransferPage: React.FC = () => {
 
   if (!canView) {
     return (
-      <Box sx={{ p: 3 }}>
+      <Box sx={{ p: { xs: 0, sm: 3 } }}>
         <Alert severity="warning">{t('page.noPermission')}</Alert>
       </Box>
     );
@@ -92,11 +92,11 @@ const DataTransferPage: React.FC = () => {
     setToast({ open: true, msg, severity });
 
   return (
-    <Box sx={{ p: 3, maxWidth: 1320, mx: 'auto' }}>
+    <Box sx={{ p: { xs: 0, sm: 3 }, maxWidth: 1320, mx: 'auto' }}>
       <PageHeader
         sx={{ mb: 2 }}
         title={
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
             {t('page.title')}
             <Chip
               label={t('page.permissionChip')}
@@ -120,13 +120,16 @@ const DataTransferPage: React.FC = () => {
           onChange={(_, v) => v && setTab(v)}
           sx={{
             mb: 3,
+            width: { xs: '100%', sm: 'auto' },
+            display: 'flex',
             bgcolor: alpha(theme.palette.text.primary, 0.04),
             borderRadius: 2,
             p: 0.5,
             '& .MuiToggleButton-root': {
+              flex: { xs: 1, sm: '0 0 auto' },
               border: 'none',
               borderRadius: 1.5,
-              px: 2,
+              px: { xs: 1.25, sm: 2 },
               py: 0.75,
               fontWeight: 700,
               textTransform: 'none',

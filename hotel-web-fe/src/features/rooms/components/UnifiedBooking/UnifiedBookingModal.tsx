@@ -1163,12 +1163,12 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
         overflow: 'hidden',
       }}>
         {/* LEFT — FORM */}
-        <Box sx={{ p: '22px 24px', overflowY: 'auto' }}>
+        <Box sx={{ p: { xs: 2, sm: '22px 24px' }, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
 
           {/* Room picker — only when opened without a pre-selected room
-             (e.g. the "Add booking" CTA on the Bookings page). */}
+             (e.g. the "Add booking" CTA on the Bookings page). Ordered after Stay on phone so dates come first. */}
           {needsRoomSelection && (
-            <>
+            <Box sx={{ order: { xs: 4, md: 1 } }}>
               <RoomPickerSection
                 D={D}
                 selectedRooms={selectedRooms}
@@ -1190,36 +1190,41 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
                   {roomPickerEmptyText}
                 </Alert>
               )}
-            </>
+            </Box>
           )}
 
           {/* Mode */}
-          <BookingModeSelector
-            D={D}
-            glyph={step(1)}
-            bookingMode={bookingMode}
-            onSelect={handleModeSelect}
-          />
+          <Box sx={{ order: { xs: 1, md: 2 } }}>
+            <BookingModeSelector
+              D={D}
+              glyph={step(1)}
+              bookingMode={bookingMode}
+              onSelect={handleModeSelect}
+            />
+          </Box>
 
           {/* Reservation type — only when mode === reservation */}
           {bookingMode === 'reservation' && (
-            <ReservationTypeSection
-              D={D}
-              glyph={step(2)}
-              reservationType={reservationType}
-              onSelectType={handleReservationTypeSelect}
-              bookingChannels={otaChannels}
-              bookingChannel={bookingChannel}
-              onChannelSelect={setBookingChannel}
-              bookingReference={bookingReference}
-              onReferenceChange={setBookingReference}
-              currencySymbol={currencySymbol}
-            />
+            <Box sx={{ order: { xs: 2, md: 3 } }}>
+              <ReservationTypeSection
+                D={D}
+                glyph={step(2)}
+                reservationType={reservationType}
+                onSelectType={handleReservationTypeSelect}
+                bookingChannels={otaChannels}
+                bookingChannel={bookingChannel}
+                onChannelSelect={setBookingChannel}
+                bookingReference={bookingReference}
+                onReferenceChange={setBookingReference}
+                currencySymbol={currencySymbol}
+              />
+            </Box>
           )}
 
           {/* Guest — expanded always; the header doubles as a collapse
              toggle so a phone user can fold a finished section away. */}
-          <CollapsibleSection title={`${step(3)} ${t('unified.secGuest')}`} sx={{ mb: 2.75 }}>
+          <Box sx={{ order: { xs: 5, md: 4 } }}>
+            <CollapsibleSection title={`${step(3)} ${t('unified.secGuest')}`} sx={{ mb: 2.75 }}>
             <GuestSelector
               guests={guestOptions}
               onGuestSearchChange={setGuestSearch}
@@ -1289,44 +1294,60 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
               )
             )}
           </CollapsibleSection>
+          </Box>
 
           {/* Stay */}
-          <StaySection
-            D={D}
-            glyph={step(4)}
-            checkInDate={checkInDate}
-            checkOutDate={checkOutDate}
-            isHourlyBooking={isHourlyBooking}
-            billableNights={billableNights}
-            onDateChange={handleDateChange}
-            onHourlyToggle={handleHourlyToggle}
-            onQuickSetNights={setNights}
-            formatHumanDate={formatHumanDate}
-          />
+          <Box sx={{ order: { xs: 3, md: 5 } }}>
+            <StaySection
+              D={D}
+              glyph={step(4)}
+              checkInDate={checkInDate}
+              checkOutDate={checkOutDate}
+              isHourlyBooking={isHourlyBooking}
+              billableNights={billableNights}
+              onDateChange={handleDateChange}
+              onHourlyToggle={handleHourlyToggle}
+              onQuickSetNights={setNights}
+              formatHumanDate={formatHumanDate}
+            />
+          </Box>
 
           {/* Rate & payment */}
-          <RatePaymentSection
-            D={D}
-            glyph={step(5)}
-            room={room}
-            useCustomRate={useCustomRate}
-            onUseCustomRateChange={setUseCustomRate}
-            customRate={customRate}
-            onCustomRateChange={setCustomRate}
-            isTourist={isTourist}
-            tourismTaxRate={hotelSettings.tourism_tax_rate}
-            currencySymbol={currencySymbol}
-            formatCurrency={formatCurrency}
-            hideTourismStatus={isCreatingNewGuest}
-          />
+          <Box sx={{ order: { xs: 6, md: 6 } }}>
+            <RatePaymentSection
+              D={D}
+              glyph={step(5)}
+              room={room}
+              useCustomRate={useCustomRate}
+              onUseCustomRateChange={setUseCustomRate}
+              customRate={customRate}
+              onCustomRateChange={setCustomRate}
+              isTourist={isTourist}
+              tourismTaxRate={hotelSettings.tourism_tax_rate}
+              currencySymbol={currencySymbol}
+              formatCurrency={formatCurrency}
+              hideTourismStatus={isCreatingNewGuest}
+            />
+          </Box>
 
           {/* Notes */}
-          <NotesSection
-            D={D}
-            glyph={step(6)}
-            bookingNotes={bookingNotes}
-            onNotesChange={setBookingNotes}
-          />
+          <Box sx={{ order: { xs: 7, md: 7 } }}>
+            <NotesSection
+              D={D}
+              glyph={step(6)}
+              bookingNotes={bookingNotes}
+              onNotesChange={setBookingNotes}
+            />
+          </Box>
+
+          {roomIsAvailable === false && (
+            <Alert severity="error" sx={{ display: { xs: 'flex', md: 'none' }, order: 8, mt: 1 }}>
+              <Box>
+                <AlertTitle>{t('unified.roomConflict')}</AlertTitle>
+                {t('unified.conflictBody')}
+              </Box>
+            </Alert>
+          )}
         </Box>
 
         {/* RIGHT — LIVE SUMMARY */}

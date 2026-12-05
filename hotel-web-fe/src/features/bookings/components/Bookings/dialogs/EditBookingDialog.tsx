@@ -29,6 +29,7 @@ import { useActiveCompanies, useUpdateBooking } from '../../../hooks/useBookingQ
 import { statusLabel, useTranslation } from '../../../../../i18n';
 import { isPositiveMoney, multiplyMoney, subtractMoney, toMoneyNumber } from '../../../../../utils/money';
 import { emitApiNotification } from '../../../../../utils/apiNotifications';
+import { CollapsibleSection } from '../../../../../components/common/CollapsibleSection';
 import {
   getErrorMessage,
   sortRoomsByNumber,
@@ -293,8 +294,8 @@ const EditBookingDialog: React.FC<EditBookingDialogProps> = ({ open, booking, ro
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle>{t('edit.title', { id: booking?.folio_number || booking?.id.toString().substring(0, 8) })}</DialogTitle>
-      <DialogContent>
-        <Grid container spacing={2} sx={{ mt: 1 }}>
+      <DialogContent dividers>
+        <Grid container spacing={2} sx={{ mt: 0.5 }}>
           <Grid size={{ xs: 12, sm: 6 }}>
             <TextField
               fullWidth
@@ -564,26 +565,32 @@ const EditBookingDialog: React.FC<EditBookingDialogProps> = ({ open, booking, ro
             </>
           )}
           <Grid size={12}>
-            <TextField
-              fullWidth
-              label={t('edit.remarks')}
-              multiline
-              rows={2}
-              value={editFormData.remarks || ''}
-              onChange={(e) => setEditFormData((prev: BookingEditFormData) => ({ ...prev, remarks: e.target.value }))}
-              placeholder={t('edit.remarksPlaceholder')}
-            />
-          </Grid>
-          <Grid size={12}>
-            <TextField
-              fullWidth
-              label={t('edit.specialRequests')}
-              multiline
-              rows={2}
-              value={editFormData.special_requests || ''}
-              onChange={(e) => setEditFormData((prev: BookingEditFormData) => ({ ...prev, special_requests: e.target.value }))}
-              placeholder={t('edit.specialRequestsPlaceholder')}
-            />
+            <CollapsibleSection title={t('common:field.notes')} collapseOnPhone>
+              <Grid container spacing={2} sx={{ pt: 0.5 }}>
+                <Grid size={12}>
+                  <TextField
+                    fullWidth
+                    label={t('edit.remarks')}
+                    multiline
+                    rows={2}
+                    value={editFormData.remarks || ''}
+                    onChange={(e) => setEditFormData((prev: BookingEditFormData) => ({ ...prev, remarks: e.target.value }))}
+                    placeholder={t('edit.remarksPlaceholder')}
+                  />
+                </Grid>
+                <Grid size={12}>
+                  <TextField
+                    fullWidth
+                    label={t('edit.specialRequests')}
+                    multiline
+                    rows={2}
+                    value={editFormData.special_requests || ''}
+                    onChange={(e) => setEditFormData((prev: BookingEditFormData) => ({ ...prev, special_requests: e.target.value }))}
+                    placeholder={t('edit.specialRequestsPlaceholder')}
+                  />
+                </Grid>
+              </Grid>
+            </CollapsibleSection>
           </Grid>
           {booking && !['checked_in', 'auto_checked_in', 'checked_out', 'completed'].includes(booking.status) ? (
             <>
@@ -633,7 +640,7 @@ const EditBookingDialog: React.FC<EditBookingDialogProps> = ({ open, booking, ro
           )}
         </Grid>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 } }}>
         <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
         <Button onClick={handleUpdateBooking} variant="contained" disabled={updating}>
           {updating ? t('edit.updating') : t('edit.update')}

@@ -1,6 +1,6 @@
 # Development
 
-Verified setup and commands (`2026-11-25`). Run each project's commands from its own directory — there is no root workspace.
+Verified setup and commands (`2026-12-05`). Run each project's commands from its own directory — there is no root workspace.
 
 ## Prerequisites
 
@@ -8,11 +8,11 @@ Verified setup and commands (`2026-11-25`). Run each project's commands from its
 |---|---|---|
 | Rust + Cargo | `1.95.0` (`rust-toolchain.toml`, edition 2024) | backend + desktop |
 | Bun | `1.3.14` (`.bun-version`, `ci.yml`) | frontend/desktop package manager & script runtime |
-| JDK + Android SDK | JDK `17` + Android SDK `36` + Gradle `9.6.0` (wrapper included) | native Android staff app (`hotel-android/`) |
+| JDK + Android SDK | JDK `17` + Android SDK `37.1` (`compileSdk 37.1`, `targetSdk 36`) + Gradle `9.6.0` (wrapper included) | native Android staff app (`hotel-android/`) |
 | Docker | any recent | PostgreSQL for dev + backend integration tests |
 | PostgreSQL 19 | `postgres:19beta3` image | tracked beta until GA ([ongoing-dev.md](ongoing-dev.md)) |
 
-Optional: `protoc` (`brew install protobuf`) for backend gRPC builds; `psql`/`pg_dump` (`libpq` on macOS) for patch/schema-drift tests.
+Optional: `protoc` (`brew install protobuf`) for backend gRPC builds; `psql`/`pg_dump` (`libpq` on macOS) for patch/schema-drift tests; `gitleaks` for staged secret scanning in pre-commit.
 
 ## Install
 
@@ -21,7 +21,7 @@ cd hotel-web-fe && bun install        # frontend deps
 cd ../hotel-desktop && bun install    # desktop scripts & Tauri CLI
 ```
 
-Backend (`cargo`) and Android (`./gradlew`) fetch dependencies automatically on first run. Install repo git hooks once with `make install-hooks`.
+Backend (`cargo`) and Android (`./gradlew`) fetch dependencies automatically on first run. Install repo git hooks once with `make install-hooks` (`.githooks/pre-commit` runs `rustfmt`, `eslint --max-warnings=0`, `scripts/check-doc-links.py`, and `gitleaks protect --staged` when installed).
 
 ## Environment
 
@@ -50,7 +50,7 @@ cd hotel-android && ./gradlew installDebug       # install Android staff app ont
 make db-baseline
 
 # Canonical: deterministic demo/staging dataset (safe to rerun; never on production):
-make db-seed                                     # = cargo run --bin seed -- --all
+make db-seed                                     # = seed --all (uses SEED_STAFF_PASSWORD, or --allow-dev-default-password on loopback)
 cd hotel-app-be && cargo run --bin seed -- --list   # named scenarios
 
 # Equivalent by hand, once and in this order:
@@ -69,23 +69,19 @@ with `--ref-date YYYY-MM-DD`. Apply a subset with `--scenario <name>`, or
 wipe only with `--reset`, which is refused unless the environment is a
 development one or the database is on loopback.
 
-**Development logins.** Every seeded staff account shares the password
-`HotelStaging2026!`. The seed binary points here for credentials. Accounts
-include `manager_stg`, `frontdesk_amy`, `finance_mei`, `marketing_nadia`, and
-`hk_siti`, plus the portal login `guest_portal` and an inactive and a locked
-account. Never reuse them outside development or staging. The scenario table,
-fixture inventory, and safety rules are in
-`hotel-app-be/database/README.md`.
+**Development logins.** Invoking `seed` directly requires `SEED_STAFF_PASSWORD` (at least 12 characters); on loopback databases only, `--allow-dev-default-password` (passed automatically by `make db-seed` when `SEED_STAFF_PASSWORD` is unset) assigns the development password `HotelStaging2026!`. Accounts include `manager_stg`, `frontdesk_amy`, `finance_mei`, `marketing_nadia`, and `hk_siti`, plus the portal login `guest_portal` and an inactive and a locked account. Never reuse them outside development or staging. The scenario table, fixture inventory, and safety rules are in `hotel-app-be/database/README.md`.
 
 The compose service auto-initializes `hotel_management` on first boot.
 Schema rules: additive changes go in the baseline **and** a new catalog patch
 registered in `patches/manifest.tsv` + `deploy/deploy.sh` +
 `deploy/deploy-staging.sh` + both deploy workflows — a loose `000N_*.sql`
 file is never executed. The catalog publishes converge-style patches
-registered in `patches/manifest.tsv` (the original 1.2–1.23 lineage was
-folded into the baseline and the catalog republished from empty — read the
-manifest for the current entries). A database that still records the pre-fold 1.2+ names/checksums aborts
-on `patch 1.N checksum mismatch` — the one-time lineage reset runbook is in
+registered in `patches/manifest.tsv` (the pre-fold `1.2–1.38` lineage was
+folded into the baseline on `2026-11-29` and post-fold iterative patches
+resumed at version 2 — read `patches/manifest.tsv` for current entries). Production
+and staging deploys automatically retire verified pre-fold `2..38` lineages; a
+local/manual database that still records pre-fold names/checksums aborts on
+`patch 1.N checksum mismatch` — the one-time lineage reset runbook is in
 `docs/guides/deployment.md`.
 
 ## Validate
@@ -146,8 +142,8 @@ bun run build        # vite build
 Desktop (`hotel-desktop/`):
 
 ```bash
-cd src-tauri && cargo check && cargo clippy --all-targets -- -D warnings
-bun run test:scripts   # 31 script unit tests (provision-pgsql / sync)
+cd src-tauri && cargo fmt --check && cargo check && cargo clippy -- -D warnings && cargo test
+bun run test:scripts   # 34 script unit tests across 4 files (provision-pgsql / sync / parity / manifest)
 bun run build          # installer(s) for the current OS; build:fast = debug without installer
 bun run package:portable
 ```
@@ -162,7 +158,7 @@ HOTEL_E2E_BASE_URL=http://127.0.0.1:13039 ./gradlew testDebugUnitTest --tests "c
 
 Cross-platform desktop packaging, signing, and PostgreSQL provisioning: [guides/desktop.md](guides/desktop.md).
 
-Root Makefile: `make check-all`, `make test-all`, `make lint-all`, `make format`, `make build`, `make install-hooks`, `make docs-check`, `make help`.
+Root Makefile: `make check-all`, `make test-all`, `make lint-all`, `make format`, `make build`, `make install-hooks`, `make docs-check`, `make db-mirror-check`, `make proto-mirror-check`, `make test-android`, `make lint-android`, `make help`.
 
 `make test-be` (also `make test-be-pg`) and `make test-all` reject a missing or
 blank `DATABASE_URL` before launching tests, including parallel Make runs.

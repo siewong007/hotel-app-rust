@@ -188,7 +188,7 @@ export function SupportWorkflowCard({
               </Typography>
               <Grid container spacing={2}>
                 {SUPPORT_PRIORITIES.map((priority) => (
-                  <Grid key={priority} size={{ xs: 6, sm: 3 }}>
+                  <Grid key={priority} size={{ xs: 12, sm: 3 }}>
                     <TextField
                       fullWidth
                       label={`${t(SUPPORT_PRIORITY_LABEL_KEYS[priority])} (${t('common:units.minutes')})`}
@@ -220,7 +220,7 @@ export function SupportWorkflowCard({
               </Typography>
               <Grid container spacing={2}>
                 {SUPPORT_PRIORITIES.map((priority) => (
-                  <Grid key={priority} size={{ xs: 6, sm: 3 }}>
+                  <Grid key={priority} size={{ xs: 12, sm: 3 }}>
                     <TextField
                       fullWidth
                       label={`${t(SUPPORT_PRIORITY_LABEL_KEYS[priority])} (${t('common:units.minutes')})`}

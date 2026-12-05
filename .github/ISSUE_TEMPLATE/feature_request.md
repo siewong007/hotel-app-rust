@@ -27,6 +27,7 @@ List other approaches, if any.
 - [ ] Backend API
 - [ ] Frontend web app
 - [ ] Desktop app
+- [ ] Android staff app
 - [ ] Database or migrations
 - [ ] Documentation
 - [ ] CI/CD

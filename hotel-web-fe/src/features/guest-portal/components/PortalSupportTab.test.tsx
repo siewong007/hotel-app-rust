@@ -235,4 +235,29 @@ describe('PortalSupportTab', () => {
     expect(screen.queryByRole('button', { name: /send reply/i })).toBeNull();
     expect(screen.getByText(/conversation is closed/i)).toBeTruthy();
   });
+
+  it('prioritizes conversations over FAQ behind a phone toggle when below desktop width', () => {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('max-width'),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+      })),
+    });
+
+    render(<PortalSupportTab token="guest-session-token" />);
+
+    const convToggle = screen.getByRole('button', { name: 'Conversations' });
+    const faqToggle = screen.getByRole('button', { name: 'Good to know' });
+    expect(convToggle.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('No support conversations yet')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Good to know' })).toBeNull();
+
+    fireEvent.click(faqToggle);
+    expect(faqToggle.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('heading', { name: 'Good to know' })).toBeTruthy();
+  });
 });

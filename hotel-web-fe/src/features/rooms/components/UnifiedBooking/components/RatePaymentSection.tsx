@@ -23,6 +23,8 @@ interface RatePaymentSectionProps {
   hideTourismStatus?: boolean;
 }
 
+const TWO_COLS = '1fr 1fr';
+
 const defaultRate = (room: Room | null): number =>
   toMoneyNumber(room?.price_per_night);
 
@@ -44,7 +46,7 @@ const RatePaymentSection: React.FC<RatePaymentSectionProps> = ({
 
   return (
   <CollapsibleSection title={`${glyph} ${t('unified.secRatePayment')}`} collapseOnPhone sx={{ mb: 2.75 }}>
-    <Box sx={{ display: 'grid', gridTemplateColumns: hideTourismStatus ? '1fr' : '1fr 1fr', gap: 1.5 }}>
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: hideTourismStatus ? '1fr' : TWO_COLS }, gap: 1.5 }}>
       <Box>
         <Typography sx={{ fontSize: 11, color: D.ink3, mb: 0.75, fontWeight: 600 }}>{t('extendCheckout.ratePerNight')}</Typography>
         <TextField

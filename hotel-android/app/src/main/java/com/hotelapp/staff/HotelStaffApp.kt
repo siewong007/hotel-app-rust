@@ -353,6 +353,9 @@ class HotelStaffApp : Application() {
         appScope.launch {
             container.realtimeSocketClient.domainEvents.collect { domain ->
                 container.staffNotificationManager.onRealtimeDomainEvent(domain)
+                if (domain == "settings") {
+                    container.serverRepository.refreshBranding()
+                }
             }
         }
     }

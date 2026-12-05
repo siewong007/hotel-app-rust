@@ -267,7 +267,7 @@ export function GuestPortalNotificationBell({
                     variant="contained"
                     color="error"
                     onClick={() => handleReviewReceipt(booking)}
-                    sx={{ mt: 1.5, minHeight: 40, fontWeight: 800 }}
+                    sx={{ mt: 1.5, fontWeight: 800 }}
                   >
                     {t('notifications.viewRequest')}
                   </Button>
@@ -317,7 +317,12 @@ export function GuestPortalNotificationBell({
               }}>
                 {t('notifications.uploadHint')}
               </Typography>
-              <Button component="label" variant="outlined" disabled={isUploading}>
+              <Button
+                component="label"
+                variant="outlined"
+                disabled={isUploading}
+                sx={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', justifyContent: 'flex-start' }}
+              >
                 {receiptFile ? receiptFile.name : t('notifications.uploadChoose')}
                 <input
                   hidden

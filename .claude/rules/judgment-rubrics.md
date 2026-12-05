@@ -22,7 +22,7 @@ job), or unfamiliarity you can resolve by reading one more file.
 
 A task is complete ONLY when all of these hold:
 1. The stated acceptance criteria pass, verified by execution or fresh read-back — not by re-reading your own diff.
-2. Backend touched → `cargo check --all-features` passes (clippy for CI-ready). Frontend touched → `bun run typecheck && bun run lint && bun run test` pass.
+2. Backend touched → `cargo check --all-features` passes (clippy for CI-ready). Frontend touched → `bun run typecheck && bun run lint:strict && bun run test` pass.
 3. Cross-cutting checklist from `00-diagnosis.md` Leak #3 walked item-by-item.
 4. Any command you cite as evidence was run bare and its real exit code read — see `lessons.md` theme 2.
 5. The user-visible summary states what was verified and HOW ("clippy clean, 42 tests pass"), not "should be fine".

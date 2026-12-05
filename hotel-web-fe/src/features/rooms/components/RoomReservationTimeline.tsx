@@ -11,6 +11,7 @@ import '@fontsource/caveat/latin-ext-700.css';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Box,
+  Button,
   Paper,
   Typography,
   Chip,
@@ -36,6 +37,8 @@ import {
   AttachMoney,
 } from '@mui/icons-material';
 import { LogoLoader } from '../../../components';
+import { BottomSheet } from '../../../components/common/BottomSheet';
+import { Link } from '../../../router';
 import { Room, BookingWithDetails } from '../../../types';
 import {
   getLocalizedStatusLabel,
@@ -471,7 +474,7 @@ const RoomReservationTimeline: React.FC = () => {
   return (
     <Box
       sx={{
-        p: 4,
+        p: { xs: 0, sm: 2, md: 4 },
         bgcolor: PALETTE.pageBg,
         minHeight: '100vh',
         fontFamily: "'Caveat', cursive",
@@ -922,7 +925,8 @@ const RoomReservationTimeline: React.FC = () => {
                       const sc = statusBarColors(b.status, b.is_complimentary);
                       const left = roomCol + b.startCol * dayW + 4;
                       const width = span * dayW - 8;
-                      const showText = width > 90;
+                      const showText = width >= 36;
+                      const showSubtext = width > 90;
                       const showRate = width > 160;
                       const isSynthetic = String(b.id).startsWith('synthetic-');
 
@@ -962,7 +966,7 @@ const RoomReservationTimeline: React.FC = () => {
                               <Typography
                                 sx={{
                                   fontFamily: "'Caveat', cursive",
-                                  fontSize: 18,
+                                  fontSize: width < 72 ? 14 : 18,
                                   fontWeight: 700,
                                   color: PALETTE.ink,
                                   lineHeight: 1.05,
@@ -973,20 +977,22 @@ const RoomReservationTimeline: React.FC = () => {
                               >
                                 {b.guest_name}
                               </Typography>
-                              <Typography
-                                sx={{
-                                  fontFamily: "'Caveat', cursive",
-                                  fontSize: 14,
-                                  color: PALETTE.inkSubtle,
-                                  lineHeight: 1.1,
-                                }}
-                              >
-                                {b.is_complimentary
-                                  ? t('timeline.complimentaryBar', { count: b.complimentary_nights || 0 })
-                                  : (['confirmed', 'pending', 'pending_payment', 'pending_confirmation', 'reserved', 'reserved_dirty'].includes(b.status)
-                                    ? t('timeline.reservedRange', { range: formatHoldRange(b.check_in_date, b.check_out_date) })
-                                    : getLocalizedStatusLabel(t, b.status))}
-                              </Typography>
+                              {showSubtext && (
+                                <Typography
+                                  sx={{
+                                    fontFamily: "'Caveat', cursive",
+                                    fontSize: 14,
+                                    color: PALETTE.inkSubtle,
+                                    lineHeight: 1.1,
+                                  }}
+                                >
+                                  {b.is_complimentary
+                                    ? t('timeline.complimentaryBar', { count: b.complimentary_nights || 0 })
+                                    : (['confirmed', 'pending', 'pending_payment', 'pending_confirmation', 'reserved', 'reserved_dirty'].includes(b.status)
+                                      ? t('timeline.reservedRange', { range: formatHoldRange(b.check_in_date, b.check_out_date) })
+                                      : getLocalizedStatusLabel(t, b.status))}
+                                </Typography>
+                              )}
                               {showRate && isPositiveMoney(b.price_per_night) && !b.is_complimentary && (
                                 <Typography
                                   sx={{
@@ -1022,34 +1028,11 @@ const RoomReservationTimeline: React.FC = () => {
           </Box>
         )}
       </Box>
-      {/* ── Booking detail popover ── */}
-      <Popover
-        open={Boolean(popoverAnchor) && Boolean(hoveredBooking)}
-        anchorEl={popoverAnchor}
-        onClose={handlePopoverMouseLeave}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'center' }}
-        disableRestoreFocus
-        sx={{
-          pointerEvents: 'none',
-          '& .MuiPopover-paper': {
-            pointerEvents: 'auto',
-            border: `2px solid ${PALETTE.ink}`,
-            borderRadius: '6px',
-            boxShadow: `4px 4px 0 ${PALETTE.ink}`,
-            maxWidth: 360,
-            bgcolor: PALETTE.panelBg,
-          },
-        }}
-        slotProps={{
-          paper: {
-            onMouseEnter: handlePopoverMouseEnter,
-            onMouseLeave: handlePopoverMouseLeave,
-          },
-        }}
-      >
-        {hoveredBooking && (
-          <Box sx={{ p: 2 }}>
+      {/* ── Booking detail sheet (phone) / popover (desktop) ── */}
+      {(() => {
+        if (!hoveredBooking) return null;
+        const detailsBody = (
+          <Box sx={{ p: { xs: 0, sm: 2 } }}>
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Person sx={{ fontSize: 20, color: PALETTE.ink }} />
@@ -1264,8 +1247,61 @@ const RoomReservationTimeline: React.FC = () => {
               </Box>
             )}
           </Box>
-        )}
-      </Popover>
+        );
+        const bookingIdStr = String(hoveredBooking.id);
+        const hasRealBooking = !bookingIdStr.startsWith('synthetic-');
+        if (isPhone) {
+          return (
+            <BottomSheet
+              open
+              onClose={handlePopoverMouseLeave}
+              title={hoveredBooking.guest_name}
+              footer={hasRealBooking ? (
+                <Button
+                  fullWidth
+                  variant="contained"
+                  component={Link}
+                  to={`/bookings/${bookingIdStr}`}
+                  onClick={handlePopoverMouseLeave}
+                >
+                  {t('common:actions.viewDetails')}
+                </Button>
+              ) : undefined}
+            >
+              {detailsBody}
+            </BottomSheet>
+          );
+        }
+        return (
+          <Popover
+            open={Boolean(popoverAnchor)}
+            anchorEl={popoverAnchor}
+            onClose={handlePopoverMouseLeave}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+            transformOrigin={{ vertical: 'top', horizontal: 'center' }}
+            disableRestoreFocus
+            sx={{
+              pointerEvents: 'none',
+              '& .MuiPopover-paper': {
+                pointerEvents: 'auto',
+                border: `2px solid ${PALETTE.ink}`,
+                borderRadius: '6px',
+                boxShadow: `4px 4px 0 ${PALETTE.ink}`,
+                maxWidth: 360,
+                bgcolor: PALETTE.panelBg,
+              },
+            }}
+            slotProps={{
+              paper: {
+                onMouseEnter: handlePopoverMouseEnter,
+                onMouseLeave: handlePopoverMouseLeave,
+              },
+            }}
+          >
+            {detailsBody}
+          </Popover>
+        );
+      })()}
     </Box>
   );
 };
@@ -1277,6 +1313,8 @@ const SketchyBtn: React.FC<{
   filled?: boolean;
 }> = ({ children, onClick, filled }) => (
   <Box
+    component="button"
+    type="button"
     onClick={onClick}
     sx={{
       fontFamily: "'Caveat', cursive",
@@ -1291,6 +1329,14 @@ const SketchyBtn: React.FC<{
       lineHeight: 1.2,
       userSelect: 'none',
       whiteSpace: 'nowrap',
+      '@media (pointer: coarse)': {
+        minHeight: 44,
+        minWidth: 44,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        px: 1.75,
+      },
       '&:hover': { bgcolor: filled ? 'var(--hotel-primary-active)' : PALETTE.inkHover },
     }}
   >

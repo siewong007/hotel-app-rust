@@ -14,8 +14,10 @@ import AcUnitIcon from '@mui/icons-material/AcUnit';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import CelebrationIcon from '@mui/icons-material/Celebration';
 import CheckIcon from '@mui/icons-material/Check';
+import FlagIcon from '@mui/icons-material/Flag';
 import NightsStayIcon from '@mui/icons-material/NightsStay';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
+import SparklesIcon from '@mui/icons-material/AutoFixHigh';
 import { useAuth } from '../../auth/AuthContext';
 import { useTranslation } from '../../i18n';
 import { useOptionalSeasonalTheme } from '../../router/SeasonalThemeContext';
@@ -31,6 +33,8 @@ const SEASON_TRIGGERS: Record<SeasonalTheme, React.ReactNode> = {
   hari_raya: <NightsStayIcon fontSize="small" />,
   chinese_new_year: <CelebrationIcon fontSize="small" />,
   deepavali: <AutoAwesomeIcon fontSize="small" />,
+  new_year: <SparklesIcon fontSize="small" />,
+  merdeka: <FlagIcon fontSize="small" />,
 };
 
 /**
@@ -40,7 +44,7 @@ const SEASON_TRIGGERS: Record<SeasonalTheme, React.ReactNode> = {
  * without settings permissions.
  */
 export const SeasonalThemeSwitcher: React.FC = () => {
-  const { hasPermission } = useAuth();
+  const { hasPermission, hasRole } = useAuth();
   const {
     seasonalTheme,
     onSeasonalThemeChange,
@@ -53,7 +57,9 @@ export const SeasonalThemeSwitcher: React.FC = () => {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
 
   const canManageSeason = Boolean(
-    hasPermission?.('settings:update') || hasPermission?.('settings:manage'),
+    hasPermission?.('settings:update') ||
+      hasPermission?.('settings:manage') ||
+      hasRole?.('manager'),
   );
 
   if (!canManageSeason || !onSeasonalThemeChange) {

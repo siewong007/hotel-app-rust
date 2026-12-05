@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useRegisterGuestCartBar } from './guestBottomChrome';
 
 const mocks = vi.hoisted(() => ({
   search: '?section=overview',
@@ -285,5 +286,34 @@ describe('GuestPortalShell', () => {
     mocks.isLoading = false;
     rerender(<GuestPortalShell showAccountNav={false}>public page</GuestPortalShell>);
     expect(screen.getByText('Sign in')).toBeTruthy();
+  });
+
+  it('hides mobile bottom nav and support FAB while CartBar registers active bottom chrome', () => {
+    function CartProbe({ visible }: { visible: boolean }) {
+      useRegisterGuestCartBar(visible);
+      return <div data-testid="cart-probe">{visible ? 'active' : 'idle'}</div>;
+    }
+
+    const { rerender } = render(
+      <GuestPortalShell>
+        <CartProbe visible />
+      </GuestPortalShell>,
+    );
+
+    expect(supportWidgetProps.current?.hideFabOnPhone).toBe(true);
+    const mobileNavActive = document.querySelectorAll('nav')[1];
+    expect(mobileNavActive).toBeTruthy();
+    expect(getComputedStyle(mobileNavActive).display).toBe('none');
+
+    rerender(
+      <GuestPortalShell>
+        <CartProbe visible={false} />
+      </GuestPortalShell>,
+    );
+
+    expect(supportWidgetProps.current?.hideFabOnPhone).toBe(false);
+    const mobileNavIdle = document.querySelectorAll('nav')[1];
+    expect(mobileNavIdle).toBeTruthy();
+    expect(getComputedStyle(mobileNavIdle).display).toBe('block');
   });
 });

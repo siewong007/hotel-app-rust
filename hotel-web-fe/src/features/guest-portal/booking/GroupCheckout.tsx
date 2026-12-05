@@ -24,11 +24,13 @@ import { placementFromQuote, toggleCreditNight } from './creditPlacement';
 import type { Voucher } from '../../promotions/types';
 import { GuestPaymentPanel } from '../components/GuestPaymentPanel';
 import type { PaymentActionResponse } from '../../../types';
+import { useRegisterGuestCartBar } from '../components/guestBottomChrome';
 import { type Cart, type CartRoom, MAX_CART_ROOMS } from './cart';
 import type { GroupBookingConfirmation, GroupQuote, GroupCreditNight } from './types';
 
 /** WCAG 2.5.5 / Apple HIG minimum touch target. */
 export const TOUCH_TARGET = 44;
+const CART_BAR_BOTTOM = { xs: 'var(--keyboard-inset, 0px)', md: 0 } as const;
 
 function money(amount: string | number, currency: string): string {
   const value = typeof amount === 'number' ? amount : Number(amount);
@@ -128,6 +130,7 @@ export function CartBar({
   onPrimary: () => void;
 }) {
   const { t } = useTranslation('guestPortal');
+  useRegisterGuestCartBar(roomCount > 0);
   if (roomCount < 1) return null;
   // Portalled to <body>: the app shell's <main> carries a transform from its
   // page transition, which would make `position: fixed` scroll with the page.
@@ -139,7 +142,7 @@ export function CartBar({
       elevation={8}
       data-testid="cart-bar"
       sx={{
-        position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: (theme) => theme.zIndex.appBar,
+        position: 'fixed', left: 0, right: 0, bottom: CART_BAR_BOTTOM, zIndex: (theme) => theme.zIndex.appBar,
         borderTop: '2px solid', borderColor: 'primary.main', borderRadius: 0,
         bgcolor: 'background.paper', backdropFilter: 'blur(8px)',
         px: { xs: 2, sm: 3 }, pt: 1.5, pb: 'calc(12px + env(safe-area-inset-bottom, 0px))',

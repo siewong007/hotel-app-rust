@@ -113,11 +113,14 @@ const ComplimentaryBookingsTable: React.FC<ComplimentaryBookingsTableProps> = ({
                 key={booking.id}
                 title={`${booking.guest_name} · ${booking.booking_number}`}
                 subtitle={`${t('list.roomNumber', { number: booking.room_number })} ${booking.room_type ?? ''} · ${formatHotelDate(booking.check_in_date)} – ${formatHotelDate(booking.check_out_date)}`}
+                wrapSubtitle
                 meta={
                   booking.complimentary_start_date && booking.complimentary_end_date
                     ? `${t('comp.compNights', { count: booking.complimentary_nights || 0 })} · ${formatDateRange(booking.complimentary_start_date, booking.complimentary_end_date)}`
                     : t('comp.compNights', { count: booking.complimentary_nights || 0 })
                 }
+                wrapMeta
+                onClick={() => onEdit(booking)}
                 status={
                   <Chip
                     label={statusLabel(t, 'booking', booking.status as string)}

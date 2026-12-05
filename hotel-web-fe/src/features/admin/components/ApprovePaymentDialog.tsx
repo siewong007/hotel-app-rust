@@ -11,6 +11,7 @@ import {
   Typography,
 } from '@mui/material';
 import type { PendingPaymentEntry } from '../../../api';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { formatCurrency } from '../../../utils/currency';
 import { formatHotelDate } from '../../../utils/date';
 import { statusLabel, useTranslation } from '../../../i18n';
@@ -22,6 +23,7 @@ export interface ApprovePaymentDialogProps {
   isApproving: boolean;
   onCancel: () => void;
   onConfirm: (entry: PendingPaymentEntry) => void;
+  onViewReceipt?: (entry: PendingPaymentEntry) => void;
 }
 
 /**
@@ -35,8 +37,10 @@ const ApprovePaymentDialog: React.FC<ApprovePaymentDialogProps> = ({
   isApproving,
   onCancel,
   onConfirm,
+  onViewReceipt,
 }) => {
   const { t } = useTranslation('admin');
+  const isPhone = useIsPhone();
   const receiptPresent = entry ? hasPaymentReceipt(entry) : false;
   const alreadyHandled = entry ? !canRejectPaymentClaim(entry.booking_status) : false;
   const bookingRef = entry ? entry.booking_number ?? `#${entry.booking_id}` : '';
@@ -70,6 +74,7 @@ const ApprovePaymentDialog: React.FC<ApprovePaymentDialogProps> = ({
       onClose={() => !isApproving && onCancel()}
       maxWidth="sm"
       fullWidth
+      fullScreen={isPhone}
       aria-labelledby="approve-payment-dialog-title"
     >
       <DialogTitle id="approve-payment-dialog-title">
@@ -81,9 +86,9 @@ const ApprovePaymentDialog: React.FC<ApprovePaymentDialogProps> = ({
           component="dl"
           sx={{
             display: 'grid',
-            gridTemplateColumns: 'max-content 1fr',
+            gridTemplateColumns: { xs: '1fr', sm: 'minmax(112px, max-content) 1fr' },
             columnGap: 2,
-            rowGap: 0.75,
+            rowGap: { xs: 0.5, sm: 0.75 },
             m: 0,
             mb: 2,
           }}
@@ -111,8 +116,19 @@ const ApprovePaymentDialog: React.FC<ApprovePaymentDialogProps> = ({
             })}
           </Alert>
         ) : null}
+        {entry && receiptPresent && onViewReceipt ? (
+          <Box sx={{ mt: 1.5 }}>
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => onViewReceipt(entry)}
+            >
+              {t('paymentApprovals.receipt')}
+            </Button>
+          </Box>
+        ) : null}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ flexWrap: 'wrap', gap: 1, pb: 'calc(12px + var(--sab, 0px))' }}>
         <Button onClick={onCancel} disabled={isApproving}>
           {t('common:actions.cancel')}
         </Button>

@@ -48,31 +48,22 @@ export const CellEditorSheet = ({ view, onClose, onApply }: CellEditorSheetProps
           ? undefined
           : `${view.room_type_name} · ${FULL_DATE.format(new Date(`${view.stay_date}T12:00:00`))}`
       }
-    >
-      {view !== null && (
-        <>
-          <CellEditorForm
-            view={view}
-            draft={draft}
-            onDraftChange={patchDraft}
-            priceInvalid={priceInvalid}
-            priceError={priceError}
-            overHeld={overHeld}
-            formatPrice={formatPrice}
-          />
-          <Stack direction="row" spacing={1.5} sx={{ mt: 2.5, '& > *': { flex: 1 } }}>
-            {view.is_override && (
-              <Button
-                variant="outlined"
-                color="inherit"
-                aria-label={t('editor.resetAria')}
-                sx={{ minHeight: 44 }}
-                onClick={reset}
-                fullWidth
-              >
-                {t('editor.reset')}
-              </Button>
-            )}
+      headerAction={
+        view !== null && view.is_override ? (
+          <Button
+            size="small"
+            color="inherit"
+            aria-label={t('editor.resetAria')}
+            onClick={reset}
+            sx={{ minHeight: 36 }}
+          >
+            {t('editor.reset')}
+          </Button>
+        ) : undefined
+      }
+      footer={
+        view !== null ? (
+          <Stack direction="row" spacing={1.5} sx={{ width: '100%', '& > *': { flex: 1 } }}>
             <Button variant="outlined" sx={{ minHeight: 44 }} onClick={onClose} fullWidth>
               {t('common:actions.cancel')}
             </Button>
@@ -86,7 +77,19 @@ export const CellEditorSheet = ({ view, onClose, onApply }: CellEditorSheetProps
               {t('common:actions.apply')}
             </Button>
           </Stack>
-        </>
+        ) : undefined
+      }
+    >
+      {view !== null && (
+        <CellEditorForm
+          view={view}
+          draft={draft}
+          onDraftChange={patchDraft}
+          priceInvalid={priceInvalid}
+          priceError={priceError}
+          overHeld={overHeld}
+          formatPrice={formatPrice}
+        />
       )}
     </BottomSheet>
   );

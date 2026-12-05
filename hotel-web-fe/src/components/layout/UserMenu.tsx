@@ -157,6 +157,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ variant = 'avatar' }) => {
           borderColor: 'divider',
           bgcolor: userMenuOpen ? 'action.selected' : 'transparent',
           '&:hover': { bgcolor: 'action.hover' },
+          '@media (pointer: coarse)': { minWidth: 44, minHeight: 44, justifyContent: 'center' },
         }}
       >
         {avatar}

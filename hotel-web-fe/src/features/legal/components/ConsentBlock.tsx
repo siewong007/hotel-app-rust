@@ -98,7 +98,7 @@ export const ConsentBlock: React.FC<ConsentBlockProps> = ({
           return (
             <Box key={prompt.documentId}>
               <FormControlLabel
-                sx={{ alignItems: 'flex-start', m: 0 }}
+                sx={{ alignItems: 'flex-start', m: 0, minHeight: 44 }}
                 control={
                   <Checkbox
                     checked={Boolean(state.checked[prompt.documentId])}

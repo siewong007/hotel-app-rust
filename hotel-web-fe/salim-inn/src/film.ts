@@ -26,6 +26,7 @@ import { dishes, neighbourhoodTitle, places } from './data/neighbourhood';
 import { copy } from './content';
 import { atmosphere, type Sky } from './atmosphere';
 import { seasonController } from './atmosphere/season';
+import { seasonalAudio } from './atmosphere/seasonalAudio';
 import { tradingAt, type Trading } from './atmosphere/hours';
 
 // ('other' names no condition: the film as designed, whatever today's weather)
@@ -297,9 +298,14 @@ async function boot(): Promise<void> {
     world.setAtmosphere(s.look);
     world.setTrading(trading(s.now));
   });
-  world.setSeason(seasonController.season, seasonController.effectsEnabled);
+  world.setSeason(seasonController.season, seasonController.effectsEnabled, seasonController.intensity);
+  seasonalAudio.sync(
+    seasonController.season,
+    seasonController.effectsEnabled && seasonController.audioEnabled,
+  );
   seasonController.subscribe((s) => {
-    world.setSeason(s.season, s.effectsEnabled);
+    world.setSeason(s.season, s.effectsEnabled, s.intensity);
+    seasonalAudio.sync(s.season, s.effectsEnabled && s.audioEnabled);
   });
 
   // Precompile every material before the preloader leaves (no first-use hitches).
@@ -445,6 +451,30 @@ async function boot(): Promise<void> {
   // a lost context takes the post chain's buffers with it (a phone reclaiming
   // memory): the first frame after the restore is drawn in full
   canvas.addEventListener('webglcontextrestored', () => sceneEdits.bump());
+
+  let downX = 0;
+  let downY = 0;
+  let downTime = 0;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    downX = e.clientX;
+    downY = e.clientY;
+    downTime = performance.now();
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (REDUCED || seasonController.season === 'normal' || !seasonController.effectsEnabled) return;
+    const dx = e.clientX - downX;
+    const dy = e.clientY - downY;
+    if (dx * dx + dy * dy > 36 || performance.now() - downTime > 500) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+    if (world.triggerSeasonalBurst(ndcX, ndcY, camera)) {
+      seasonalAudio.playBurst(seasonController.season);
+    }
+  });
   let filmPast = false;
   let ticks = 0;
   let camP = 0;

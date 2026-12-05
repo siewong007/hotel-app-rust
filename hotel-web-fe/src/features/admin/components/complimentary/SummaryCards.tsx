@@ -20,7 +20,7 @@ const SummaryCards: React.FC<SummaryCardsProps> = ({ summary }) => {
 
   return (
     <Grid container spacing={2} sx={{ mb: 3 }}>
-      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+      <Grid size={{ xs: 6, sm: 6, md: 3 }}>
         <Card>
           <CardContent>
             <Box
@@ -42,7 +42,7 @@ const SummaryCards: React.FC<SummaryCardsProps> = ({ summary }) => {
           </CardContent>
         </Card>
       </Grid>
-      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+      <Grid size={{ xs: 6, sm: 6, md: 3 }}>
         <Card>
           <CardContent>
             <Box
@@ -64,7 +64,7 @@ const SummaryCards: React.FC<SummaryCardsProps> = ({ summary }) => {
           </CardContent>
         </Card>
       </Grid>
-      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+      <Grid size={{ xs: 6, sm: 6, md: 3 }}>
         <Card>
           <CardContent>
             <Box
@@ -93,7 +93,7 @@ const SummaryCards: React.FC<SummaryCardsProps> = ({ summary }) => {
           </CardContent>
         </Card>
       </Grid>
-      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+      <Grid size={{ xs: 6, sm: 6, md: 3 }}>
         <Card>
           <CardContent>
             <Box

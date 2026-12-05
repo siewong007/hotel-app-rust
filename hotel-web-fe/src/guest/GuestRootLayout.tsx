@@ -33,6 +33,7 @@ export function GuestRootLayout() {
   // funnel that links to them, not fall back to the bare document chrome.
   const isLegal = pathname.startsWith('/legal/');
   const isOffers = pathname === '/offers';
+  const isGuestCheckIn = pathname === '/guest-checkin' || pathname.startsWith('/guest-checkin/');
 
   const [hotelName, setHotelName] = useState(() => getHotelSettings().hotel_name);
 
@@ -84,7 +85,7 @@ export function GuestRootLayout() {
     );
   }
 
-  if (isPortal || isLegal || isOffers) {
+  if (isPortal || isLegal || isOffers || isGuestCheckIn) {
     return (
       <>
         <OfflineBanner />

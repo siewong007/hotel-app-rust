@@ -116,7 +116,7 @@ const CompanyInvoiceDialog: React.FC<CompanyInvoiceDialogProps> = ({
   const isPhone = useIsPhone();
   const { t } = useTranslation('finance');
   return (
-  <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+  <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth fullScreen={isPhone}>
     <DialogTitle>
       <Box
         sx={{
@@ -494,7 +494,7 @@ const CompanyInvoiceDialog: React.FC<CompanyInvoiceDialogProps> = ({
           </Box>
 
           {/* Two-column: Bill To + Invoice Details */}
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 3 }}>
+          <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, justifyContent: 'space-between', gap: { xs: 2, sm: 0 }, mb: 3 }}>
             {/* Bill To */}
             <Box sx={{ flex: 1 }}>
               <Typography variant="overline" sx={{ color: 'var(--hotel-primary-text)', fontWeight: 700, letterSpacing: 1.5, display: 'block', mb: 1 }}>
@@ -535,7 +535,7 @@ const CompanyInvoiceDialog: React.FC<CompanyInvoiceDialogProps> = ({
             </Box>
 
             {/* Invoice Details */}
-            <Box sx={{ minWidth: 220, textAlign: 'right' }}>
+            <Box sx={{ minWidth: { xs: 0, sm: 220 }, textAlign: { xs: 'left', sm: 'right' } }}>
               <Typography variant="overline" sx={{ color: 'var(--hotel-primary-text)', fontWeight: 700, letterSpacing: 1.5, display: 'block', mb: 1 }}>
                 {t('ledger.invoice.docDetails')}
               </Typography>
@@ -561,7 +561,7 @@ const CompanyInvoiceDialog: React.FC<CompanyInvoiceDialogProps> = ({
           </Box>
 
           {/* Line Items Table */}
-          <TableContainer component={Paper} elevation={0} sx={{ border: '1px solid var(--hotel-border)', borderRadius: 0, mb: 0 }}>
+          <TableContainer component={Paper} elevation={0} sx={{ border: '1px solid var(--hotel-border)', borderRadius: 0, mb: 0, overflowX: 'auto' }}>
             <Table size="small">
               <TableHead>
                 <TableRow>
@@ -673,7 +673,7 @@ const CompanyInvoiceDialog: React.FC<CompanyInvoiceDialogProps> = ({
     </DialogContent>
     {/* The preview state shows three icon buttons; let the row wrap on
         narrow viewports rather than clip the ms labels. */}
-    <DialogActions sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+    <DialogActions sx={{ flexWrap: 'wrap', rowGap: 1, pb: 'calc(12px + var(--sab, 0px))' }}>
       {!showInvoicePreview ? (
         <>
           <Button onClick={onClose}>

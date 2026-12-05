@@ -10,7 +10,12 @@
 // separated by real spaces (the dots between them are CSS, silent), or a
 // browser reads the name as one word: "Sibu31°COvercast".
 import { MODES, type AtmosphereController, type AtmosphereState, type Mode, type Sky } from '../atmosphere';
-import type { SeasonController, SeasonState } from '../atmosphere/season';
+import {
+  SEASON_INTENSITIES,
+  type SeasonController,
+  type SeasonIntensity,
+  type SeasonState,
+} from '../atmosphere/season';
 import { sibuTime } from '../atmosphere/solar';
 import { copy, fill } from '../content';
 import { esc } from '../utils/html';
@@ -100,6 +105,13 @@ export function mountWeatherChip(
         <p class="wx__hint">${esc(t.atmosphereHint)}</p>
       </fieldset>
       <label class="wx__season" hidden><input type="checkbox" name="wx-season-effects"><span>${esc(t.festiveEffects)}</span></label>
+      <div class="wx__season-sub" hidden>
+        <div class="wx__season-row">
+          <span class="wx__season-label">${esc(t.seasonIntensity)}</span>
+          <div class="wx__season-intensity" role="radiogroup" aria-label="${esc(t.seasonIntensity)}">${SEASON_INTENSITIES.map((lvl) => `<label class="wx__option"><input type="radio" name="wx-season-intensity" value="${lvl}"><span>${esc(t.seasonIntensities[lvl])}</span></label>`).join('')}</div>
+        </div>
+        <label class="wx__season-audio"><input type="checkbox" name="wx-season-audio"><span>${esc(t.festiveSound)}</span></label>
+      </div>
       <p class="wx__source"></p>
     </div>`;
   if (!root.parentElement) host.prepend(root);
@@ -140,13 +152,36 @@ export function mountWeatherChip(
 
   const seasonToggleRow = root.querySelector<HTMLLabelElement>('.wx__season');
   const seasonToggleInput = root.querySelector<HTMLInputElement>('input[name="wx-season-effects"]');
+  const seasonSub = root.querySelector<HTMLDivElement>('.wx__season-sub');
+  const seasonAudioInput = root.querySelector<HTMLInputElement>('input[name="wx-season-audio"]');
+  const intensityInputs = Array.from(
+    root.querySelectorAll<HTMLInputElement>('input[name="wx-season-intensity"]'),
+  );
   if (season && seasonToggleRow && seasonToggleInput) {
     seasonToggleInput.addEventListener('change', () => {
       season.setEffectsEnabled(seasonToggleInput.checked);
     });
+    for (const input of intensityInputs) {
+      input.addEventListener('change', () => {
+        if (input.checked) season.setIntensity(input.value as SeasonIntensity);
+      });
+    }
+    if (seasonAudioInput) {
+      seasonAudioInput.addEventListener('change', () => {
+        season.setAudioEnabled(seasonAudioInput.checked);
+      });
+    }
     const renderSeason = (state: SeasonState) => {
-      seasonToggleRow.hidden = state.season === 'normal';
+      const hasSeason = state.season !== 'normal';
+      seasonToggleRow.hidden = !hasSeason;
       seasonToggleInput.checked = state.effectsEnabled;
+      if (seasonSub) seasonSub.hidden = !hasSeason || !state.effectsEnabled;
+      for (const input of intensityInputs) {
+        input.checked = input.value === state.intensity;
+      }
+      if (seasonAudioInput) {
+        seasonAudioInput.checked = state.audioEnabled;
+      }
     };
     season.subscribe(renderSeason);
   }

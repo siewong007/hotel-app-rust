@@ -46,9 +46,12 @@ import { getValidPortalToken, PORTAL_TOKEN_CHANGE_EVENT } from '../api/portalTok
 import { useGuestSignOut } from '../hooks/useGuestSignOut';
 import { GuestPortalNotificationBell } from './GuestPortalNotificationBell';
 import { PortalSupportWidget } from './PortalSupportWidget';
+import { GuestBottomChromeProvider, useGuestCartBarVisible } from './guestBottomChrome';
 import { getHotelSettings } from '../../../utils/hotelSettings';
 import { useTranslation } from '../../../i18n';
 import { LanguageSwitcher } from '../../../components/common/LanguageSwitcher';
+import { SeasonalPreviewBanner } from '../../../components/common/SeasonalPreviewBanner';
+import { SeasonalGuestBanner } from './SeasonalGuestBanner';
 
 interface GuestPortalShellProps {
   children: ReactNode;
@@ -65,6 +68,10 @@ interface GuestPortalShellProps {
 
 const DASHBOARD_LINK = '/guest-portal?section=overview';
 const BOOKING_LINK = '/guest-portal?view=booking';
+const MOBILE_NAV_DISPLAY = { xs: 'block', md: 'none' } as const;
+const SHELL_NAV_PB = 'calc(92px + env(safe-area-inset-bottom, 0px))';
+const SHELL_PLAIN_PB = 'max(16px, env(safe-area-inset-bottom, 0px))';
+const TOPBAR_SAFE_PT = 'env(safe-area-inset-top)';
 // Returns to the checkout when one was in progress; otherwise the booking view.
 const SIGN_IN_LINK = GUEST_CHECKOUT_SIGN_IN;
 const HOTEL_INDEX_LINK = '/salim-inn/index.html?account=guest';
@@ -157,7 +164,16 @@ const groupLabelSx = {
 };
 
 /** Guest-only navigation that preserves the existing portal route contract. */
-export function GuestPortalShell({ children, showAccountNav = true }: GuestPortalShellProps) {
+export function GuestPortalShell(props: GuestPortalShellProps) {
+  return (
+    <GuestBottomChromeProvider>
+      <GuestPortalShellInner {...props} />
+    </GuestBottomChromeProvider>
+  );
+}
+
+function GuestPortalShellInner({ children, showAccountNav = true }: GuestPortalShellProps) {
+  const cartBarVisible = useGuestCartBarVisible();
   const { t } = useTranslation('guestPortal');
   const location = useLocation();
   const navigate = useNavigate();
@@ -232,7 +248,7 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
 
   return (
     <GuestPortalThemeProvider>
-      <Box sx={{ minHeight: '100vh', bgcolor: 'var(--hotel-bg)', color: 'text.primary', pb: { xs: showAccountNav ? 10 : 2, md: 0 } }}>
+      <Box sx={{ minHeight: '100vh', bgcolor: 'var(--hotel-bg)', color: 'text.primary', pb: { xs: showAccountNav ? SHELL_NAV_PB : SHELL_PLAIN_PB, md: 0 } }}>
         <Box
           component="a"
           href="#guest-portal-main"
@@ -262,6 +278,7 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
           position="sticky"
           elevation={0}
           sx={{
+            pt: TOPBAR_SAFE_PT,
             bgcolor: brand.bg,
             color: brand.text,
             borderBottom: `1px solid ${brand.border}`,
@@ -496,11 +513,13 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
         </AppBar>
 
         <Box id="guest-portal-main" component="main" tabIndex={-1} sx={{ animation: 'guest-portal-enter 220ms ease-out both', '@media (prefers-reduced-motion: reduce)': { animation: 'none' }, '@keyframes guest-portal-enter': { from: { opacity: 0, transform: 'translateY(4px)' }, to: { opacity: 1, transform: 'translateY(0)' } } }}>
+          <SeasonalPreviewBanner />
+          <SeasonalGuestBanner />
           {children}
         </Box>
 
-        <Box component="nav" aria-label={t('shell.mobileNavAria')} sx={{ display: { xs: showAccountNav ? 'block' : 'none', md: 'none' }, position: 'fixed', inset: 'auto 0 0', zIndex: theme => theme.zIndex.appBar, px: 1, pb: 'max(8px, env(safe-area-inset-bottom))', pt: 1, bgcolor: 'color-mix(in srgb, var(--hotel-bg) var(--hotel-glass-alpha, 82%), transparent)', backdropFilter: 'blur(var(--hotel-glass-blur, 10px))', WebkitBackdropFilter: 'blur(var(--hotel-glass-blur, 10px))', borderTop: '1px solid var(--hotel-border)' }}>
-          <BottomNavigation showLabels value={mobileValue} sx={{ height: 64, borderRadius: 2, bgcolor: 'var(--hotel-surface-overlay)', boxShadow: 'var(--hotel-shadow-md)', overflow: 'hidden', '& .MuiBottomNavigationAction-root': { minWidth: 0, maxWidth: 'none', color: 'var(--hotel-text-muted)', transition: 'color 200ms ease, transform 200ms ease', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }, '& .MuiBottomNavigationAction-root.Mui-selected': { color: 'var(--hotel-primary)' }, '& .MuiBottomNavigationAction-label': { fontSize: '0.625rem', fontWeight: 700, mt: 0.25 }, '& .MuiBottomNavigationAction-label.Mui-selected': { fontSize: '0.625rem' } }}>
+        <Box component="nav" aria-label={t('shell.mobileNavAria')} sx={{ display: showAccountNav && !cartBarVisible ? MOBILE_NAV_DISPLAY : 'none', position: 'fixed', inset: 'auto 0 0', zIndex: theme => theme.zIndex.appBar, px: 1, pb: 'max(8px, env(safe-area-inset-bottom))', pt: 1, bgcolor: 'color-mix(in srgb, var(--hotel-bg) var(--hotel-glass-alpha, 82%), transparent)', backdropFilter: 'blur(var(--hotel-glass-blur, 10px))', WebkitBackdropFilter: 'blur(var(--hotel-glass-blur, 10px))', borderTop: '1px solid var(--hotel-border)' }}>
+          <BottomNavigation showLabels value={mobileValue} sx={{ height: 64, borderRadius: 2, bgcolor: 'var(--hotel-surface-overlay)', boxShadow: 'var(--hotel-shadow-md)', overflow: 'hidden', '& .MuiBottomNavigationAction-root': { minWidth: 0, maxWidth: 'none', color: 'var(--hotel-text-muted)', transition: 'color 200ms ease, transform 200ms ease', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }, '& .MuiBottomNavigationAction-root.Mui-selected': { color: 'var(--hotel-primary)' }, '& .MuiBottomNavigationAction-label': { fontSize: '0.6875rem', fontWeight: 700, mt: 0.25 }, '& .MuiBottomNavigationAction-label.Mui-selected': { fontSize: '0.6875rem' } }}>
             {primarySections.map(link => (
               <BottomNavigationAction key={link.section} component={Link} to={link.to} value={link.to} label={t(`nav.${link.section}`)} icon={link.icon} aria-current={activeSection === link.section ? 'page' : undefined} />
             ))}
@@ -603,7 +622,12 @@ export function GuestPortalShell({ children, showAccountNav = true }: GuestPorta
         </Drawer>
 
         {portalToken && showAccountNav ? (
-          <PortalSupportWidget token={portalToken} open={supportOpen} onOpenChange={handleSupportOpenChange} />
+          <PortalSupportWidget
+            token={portalToken}
+            open={supportOpen}
+            onOpenChange={handleSupportOpenChange}
+            hideFabOnPhone={cartBarVisible}
+          />
         ) : null}
       </Box>
     </GuestPortalThemeProvider>

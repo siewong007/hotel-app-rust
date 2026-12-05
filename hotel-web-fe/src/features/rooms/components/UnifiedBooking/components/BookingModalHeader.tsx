@@ -27,7 +27,7 @@ const BookingModalHeader: React.FC<BookingModalHeaderProps> = ({
   const { t } = useTranslation('rooms');
 
   return (
-  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75, px: 2.75, py: 2, borderBottom: `1px solid ${D.border}`, bgcolor: D.surface }}>
+  <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: { xs: 1.25, sm: 1.75 }, px: { xs: 2, sm: 2.75 }, py: { xs: 1.5, sm: 2 }, borderBottom: `1px solid ${D.border}`, bgcolor: D.surface }}>
     <Box sx={{
       width: 40,
       height: 40,

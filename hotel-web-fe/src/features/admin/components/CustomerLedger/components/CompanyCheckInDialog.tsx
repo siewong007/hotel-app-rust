@@ -27,6 +27,7 @@ import {
 import type { Company, Guest, Room, BookingWithDetails } from '../../../../../types';
 import { formatDateForDisplay } from '../helpers';
 import { isPositiveMoney, toMoneyNumber } from '../../../../../utils/money';
+import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../../i18n';
 
 export interface NewCheckInGuestForm {
@@ -107,6 +108,7 @@ const CompanyCheckInDialog: React.FC<CompanyCheckInDialogProps> = ({
   formatCurrency,
 }) => {
   const { t } = useTranslation('finance');
+  const isPhone = useIsPhone();
   const selectedRoomDefaultRate = checkInRoom ? toMoneyNumber(checkInRoom.price_per_night) : 0;
   const customRateValue = customRoomRate.trim() ? toMoneyNumber(customRoomRate) : undefined;
   const effectiveRoomRate = customRateValue !== undefined && isPositiveMoney(customRateValue)
@@ -114,7 +116,7 @@ const CompanyCheckInDialog: React.FC<CompanyCheckInDialogProps> = ({
     : selectedRoomDefaultRate;
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth fullScreen={isPhone}>
       <DialogTitle>
         <Box
           sx={{
@@ -543,7 +545,7 @@ const CompanyCheckInDialog: React.FC<CompanyCheckInDialogProps> = ({
           )}
         </Grid>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
         <Button onClick={onClose}>
           {t('common:actions.cancel')}
         </Button>

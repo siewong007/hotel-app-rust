@@ -196,9 +196,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           docker build \
             --platform linux/amd64 \
             --pull \
+            --build-arg APP_COMMIT="$DEPLOY_SHA" \
+            --build-arg APP_BUILT_AT="$BUILT_AT" \
             --label "org.opencontainers.image.revision=$DEPLOY_SHA" \
             --tag "saliminn-backend:$DEPLOY_SHA" \
             hotel-app-be
@@ -208,6 +211,8 @@ jobs:
             --build-arg VITE_API_URL= \
             --build-arg VITE_GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
             --build-arg VITE_TURNSTILE_SITE_KEY="$TURNSTILE_SITE_KEY" \
+            --build-arg VITE_APP_COMMIT="$DEPLOY_SHA" \
+            --build-arg VITE_APP_BUILT_AT="$BUILT_AT" \
             --label "org.opencontainers.image.revision=$DEPLOY_SHA" \
             --tag "saliminn-frontend:$DEPLOY_SHA" \
             hotel-web-fe
@@ -250,6 +255,8 @@ jobs:
             "$bundle_dir/database/patches/0002_seasonal_theme.sql"
           cp hotel-app-be/database/postgres/patches/0003_security_hardening.sql \
             "$bundle_dir/database/patches/0003_security_hardening.sql"
+          cp hotel-app-be/database/postgres/patches/0004_seasonal_theme_enhancements.sql \
+            "$bundle_dir/database/patches/0004_seasonal_theme_enhancements.sql"
           cp deploy/db-least-privilege.sql "$bundle_dir/database/db-least-privilege.sql"
           (
             cd "$bundle_dir"
@@ -268,6 +275,7 @@ jobs:
               database/patches/_end.sql \
               database/patches/0002_seasonal_theme.sql \
               database/patches/0003_security_hardening.sql \
+              database/patches/0004_seasonal_theme_enhancements.sql \
               database/db-least-privilege.sql \
               > SHA256SUMS
           )

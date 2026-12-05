@@ -27,6 +27,7 @@ import { getHotelSettings } from '../../../../utils/hotelSettings';
 import type { Booking, BookingUpdateRequest, BookingWithDetails, Guest } from '../../../../types';
 import type { CompanyOption, ValidationErrors } from './checkInTypes';
 import { useTranslation } from '../../../../i18n';
+import { useIsPhone } from '../../../../hooks/useIsPhone';
 import RoomPaymentMethodSelect from '../payment/RoomPaymentMethodSelect';
 
 export interface PaymentInfoTabProps {
@@ -137,6 +138,7 @@ export function PaymentInfoTab({
   waiveReason,
 }: PaymentInfoTabProps) {
   const { t } = useTranslation('bookings');
+  const isPhone = useIsPhone();
   const deskPaymentMethods = useMemo(() => {
     const channelNames = (getHotelSettings().booking_channels ?? []).map((c) => c.name.toLowerCase());
     const filtered = paymentMethods.filter(
@@ -179,7 +181,8 @@ export function PaymentInfoTab({
             exclusive
             onChange={(_, val) => { if (val) setPaymentChoice(val); }}
             fullWidth
-            size="large"
+            size={isPhone ? 'medium' : 'large'}
+            orientation={isPhone ? 'vertical' : 'horizontal'}
             sx={{ mb: 1 }}
           >
             <ToggleButton value="pay_now" color="success" sx={{ py: 1.5, fontWeight: 600 }}>
@@ -405,48 +408,48 @@ export function PaymentInfoTab({
                       <Grid container spacing={1}>
                         {selectedCompany.company_registration_number && (
                           <>
-                            <Grid size={4}>
+                            <Grid size={{ xs: 12, sm: 4 }}>
                               <Typography variant="caption" sx={{
                                 color: "text.secondary"
                               }}>{t('checkInForm.payment.regNo')}</Typography>
                             </Grid>
-                            <Grid size={8}>
+                            <Grid size={{ xs: 12, sm: 8 }}>
                               <Typography variant="body2">{selectedCompany.company_registration_number}</Typography>
                             </Grid>
                           </>
                         )}
                         {selectedCompany.contact_person && (
                           <>
-                            <Grid size={4}>
+                            <Grid size={{ xs: 12, sm: 4 }}>
                               <Typography variant="caption" sx={{
                                 color: "text.secondary"
                               }}>{t('checkInForm.payment.contact')}</Typography>
                             </Grid>
-                            <Grid size={8}>
+                            <Grid size={{ xs: 12, sm: 8 }}>
                               <Typography variant="body2">{selectedCompany.contact_person}</Typography>
                             </Grid>
                           </>
                         )}
                         {selectedCompany.contact_email && (
                           <>
-                            <Grid size={4}>
+                            <Grid size={{ xs: 12, sm: 4 }}>
                               <Typography variant="caption" sx={{
                                 color: "text.secondary"
                               }}>{t('checkInForm.payment.emailLabel')}</Typography>
                             </Grid>
-                            <Grid size={8}>
-                              <Typography variant="body2">{selectedCompany.contact_email}</Typography>
+                            <Grid size={{ xs: 12, sm: 8 }}>
+                              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{selectedCompany.contact_email}</Typography>
                             </Grid>
                           </>
                         )}
                         {selectedCompany.contact_phone && (
                           <>
-                            <Grid size={4}>
+                            <Grid size={{ xs: 12, sm: 4 }}>
                               <Typography variant="caption" sx={{
                                 color: "text.secondary"
                               }}>{t('checkInForm.payment.phoneLabel')}</Typography>
                             </Grid>
-                            <Grid size={8}>
+                            <Grid size={{ xs: 12, sm: 8 }}>
                               <Typography variant="body2">{selectedCompany.contact_phone}</Typography>
                             </Grid>
                           </>
@@ -561,7 +564,8 @@ export function PaymentInfoTab({
             exclusive
             onChange={(_, val) => { if (val) setDepositChoice(val); }}
             fullWidth
-            size="large"
+            size={isPhone ? 'medium' : 'large'}
+            orientation={isPhone ? 'vertical' : 'horizontal'}
             sx={{ mb: 1 }}
           >
             <ToggleButton value="receive" color="success" sx={{ py: 1.5, fontWeight: 600 }}>

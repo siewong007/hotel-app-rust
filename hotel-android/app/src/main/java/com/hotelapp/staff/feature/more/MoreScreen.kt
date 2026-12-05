@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.HorizontalDivider
@@ -87,6 +88,7 @@ import com.hotelapp.staff.core.design.HotelTheme
 import com.hotelapp.staff.core.design.InlineAlertBanner
 import com.hotelapp.staff.core.design.ListCardSkeleton
 import com.hotelapp.staff.core.design.OnResumeRefreshEffect
+import com.hotelapp.staff.core.design.SeasonalTheme
 import com.hotelapp.staff.core.design.StatusPill
 import com.hotelapp.staff.core.design.ThemePreference
 import com.hotelapp.staff.core.design.findActivity
@@ -136,6 +138,12 @@ class MoreViewModel(
     fun setOsNotifications(enabled: Boolean) {
         viewModelScope.launch {
             serverConfigStore.setOsNotificationsEnabled(enabled)
+        }
+    }
+
+    fun setLocalSeasonalThemeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            serverConfigStore.setLocalSeasonalThemeEnabled(enabled)
         }
     }
 
@@ -388,6 +396,52 @@ fun MoreScreen(
                 selected = config.themePreference,
                 onSelect = viewModel::setTheme,
             )
+            if (config.seasonalTheme != SeasonalTheme.NORMAL) {
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = colors.borderSubtle)
+                val seasonalToggleChecked = config.seasonalAndroidEnabled && config.localSeasonalThemeEnabled
+                ListItem(
+                    modifier = Modifier.toggleable(
+                        value = seasonalToggleChecked,
+                        enabled = config.seasonalAndroidEnabled,
+                        role = Role.Switch,
+                        onValueChange = viewModel::setLocalSeasonalThemeEnabled,
+                    ),
+                    leadingContent = {
+                        Icon(Icons.Outlined.Palette, contentDescription = null, tint = colors.primaryOnSurface)
+                    },
+                    headlineContent = {
+                        Text(
+                            text = "Seasonal Theme \u00b7 ${config.seasonalTheme.label}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.textPrimary,
+                        )
+                    },
+                    supportingContent = {
+                        Text(
+                            text = if (config.seasonalAndroidEnabled) {
+                                "Use hotel seasonal colors on this device"
+                            } else {
+                                "Disabled for Android by administrator"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = seasonalToggleChecked,
+                            enabled = config.seasonalAndroidEnabled,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.primaryContrastText,
+                                checkedTrackColor = colors.primaryMain,
+                            ),
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
         }
 
         HotelCard(contentPadding = PaddingValues(vertical = 8.dp)) {

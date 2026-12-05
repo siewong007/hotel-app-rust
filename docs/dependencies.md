@@ -1,6 +1,6 @@
 # Dependencies
 
-Architecturally significant dependencies and the reasoning behind them — not a lockfile dump. Last reviewed `2026-11-25`.
+Architecturally significant dependencies and the reasoning behind them — not a lockfile dump. Last reviewed `2026-12-05`.
 
 ## Frontend (`hotel-web-fe`)
 
@@ -23,7 +23,7 @@ Architecturally significant dependencies and the reasoning behind them — not a
 | qrcode.react | QR rendering | 2FA enrollment, share links |
 | web-vitals 6 | RUM metrics | `onINP` (FID removed in v6) |
 | vitest 5 + jsdom 30 + @testing-library/* | Tests | Three independent gates: `typecheck`, `lint`, `test` |
-| eslint 10 + `@typescript-eslint/parser` (`^8.72.0`) | Lint | Parser only — neither the `typescript-eslint` meta-package nor `@typescript-eslint/eslint-plugin` is installed; `eslint.config.js` pairs the parser with `eslint-plugin-react-hooks` v7 (which now bundles React Compiler diagnostics directly; standalone `eslint-plugin-react-compiler` was removed). The parser's `typescript` peer range `<6.1.0` is the TypeScript 7 blocker — see below |
+| eslint 10 + `@typescript-eslint/parser` (`^8.73.0`) | Lint | Parser only — neither the `typescript-eslint` meta-package nor `@typescript-eslint/eslint-plugin` is installed; `eslint.config.js` pairs the parser with `eslint-plugin-react-hooks` v7 (which now bundles React Compiler diagnostics directly; standalone `eslint-plugin-react-compiler` was removed). The parser's `typescript` peer range `<6.1.0` is the TypeScript 7 blocker — see below |
 
 ### Why TypeScript 6, not 7
 
@@ -32,8 +32,8 @@ it. Verified against **npm**, not just `node_modules`, on 2026-09-15:
 
 | Package | Version | `peerDependencies.typescript` |
 |---|---|---|
-| `@typescript-eslint/parser` (installed) | `^8.72.0` | `>=4.8.4 <6.1.0` |
-| `@typescript-eslint/parser` (npm `latest` at check) | `8.72.0` | `>=4.8.4 <6.1.0` |
+| `@typescript-eslint/parser` (installed) | `^8.73.0` | `>=4.8.4 <6.1.0` |
+| `@typescript-eslint/parser` (verified npm peer range) | `8.73.0` | `>=4.8.4 <6.1.0` |
 
 `@typescript-eslint/typescript-estree` hard-codes the same range as
 `SUPPORTED_TYPESCRIPT_VERSIONS`, so on TS 7 the parser throws at module load and
@@ -45,9 +45,9 @@ TS ≥ 7.1. Do not retry the bump until that issue closes — re-check with
 
 ### Dependency hygiene
 
-Checked via `cargo audit` and `bun audit` in CI (`security.yml`). Direct
+Checked via `cargo audit` and `bun audit` (`security.yml` runs `bun audit --ignore=GHSA-fc5q-39xc-vjpf` for an unpatched dev-tooling advisory). Direct
 dependencies are kept on current stable releases (e.g. `@tanstack/react-router`
-`^1.170.46`, `web-vitals` `^6.2.3`, `dompurify` override `^3.4.17`). Re-check
+`^1.170.46`, `web-vitals` `^6.2.3`, `dompurify` override `^3.5.1`, `minimatch` `^11.0.10`, `cross-spawn` `^7.1.2`). Re-check
 upstream versions with `npm view <pkg> version` and
 `curl -H 'User-Agent: …' https://crates.io/api/v1/crates/<crate>` (crates.io
 rejects requests without a User-Agent and returns nothing useful).
@@ -58,7 +58,7 @@ rejects requests without a User-Agent and returns nothing useful).
 |---|---|---|
 | axum 0.8 + tower-http 0.7 | HTTP | `catch-panic`, `set-header`, CORS, tracing |
 | tonic 0.14 + prost 0.14 | gRPC services | `tonic-web` (Connect/gRPC-Web for the browser), `tonic-reflection`, `tonic-health`, `tonic-types`, `tonic-prost(-build)`; services merged into the same Axum router/port — no sidecar; contracts in `proto/` (ADR 014) |
-| sqlx 0.9 | PostgreSQL | Runtime queries only — no `query!` macros, so type/column mismatches need live-DB tests. v9 requires `AssertSqlSafe` on dynamic SQL — every wrapped site is template SQL (constants + `param!` bind placeholders), never user input |
+| sqlx 0.9 | PostgreSQL | Runtime queries only — no `query!` macros, so type/column mismatches need live-DB tests. v0.9 requires `AssertSqlSafe` on dynamic SQL — every wrapped site is template SQL (constants + `param!` bind placeholders), never user input |
 | tokio 1 | Async runtime | |
 | jsonwebtoken 11 | JWT | `rust_crypto` provider (HMAC only); exactly one provider required |
 | bcrypt 0.19 | Password hashing | On `spawn_blocking` |
@@ -85,7 +85,7 @@ builds), `lazy_static` (replaced by `std::sync::LazyLock`).
 
 | Crate | Purpose | Notes |
 |---|---|---|
-| tauri 2 + shell/updater/process plugins | Desktop shell | Updater shares the reqwest instance via feature unification |
+| tauri 2 + shell/updater plugins | Desktop shell | `tauri-plugin-process` removed (restarts use RBAC-gated `restart_app`); updater disables default `zip` feature (`rustls-tls`, `system-proxy`) and shares `reqwest` via feature unification |
 | reqwest 0.13 | Outbound HTTP | Same `rustls` feature set as backend; `charset`/`http2`/`system-proxy` kept for the updater |
 | tokio, serde/serde_json, thiserror 2, log/env_logger | Plumbing | |
 | tar 0.4, flate2 1 | Managed backup archives | Uploads `.tar.gz` bundling & extraction (`guides/desktop.md`) |
@@ -98,15 +98,15 @@ Version catalog: `hotel-android/gradle/libs.versions.toml` (`agp 9.5.3`, `kotlin
 
 | Library | Purpose | Notes |
 |---|---|---|
-| Jetpack Compose BOM `2025.10.00` + Material 3 + `material3-window-size-class` | UI & adaptive navigation | Phone `NavigationBar` vs tablet `NavigationRail`; Material 3 icons |
-| `androidx.navigation:navigation-compose` `2.9.0` + `androidx.lifecycle` `2.9.0` | Navigation & ViewModels | Strict RBAC route & deep-link enforcement |
-| Retrofit `2.11.0` + OkHttp `4.12.0` + `kotlinx-serialization-json` `1.9.0` | HTTP + WebSocket | Reuses backend `/api/*` + `/api/updates/socket`; zero codegen plugins needed |
-| `androidx.datastore:datastore-preferences` `1.1.7` + Android SQLite | Preferences & offline store | Server config + offline read cache & pending mutation queue (`HotelLocalDatabase`) |
+| Jetpack Compose BOM `2026.11.01` + Material 3 + `material3-window-size-class` | UI & adaptive navigation | Phone `NavigationBar` vs tablet `NavigationRail`; Material 3 icons |
+| `androidx.navigation:navigation-compose` `2.10.2` + `androidx.lifecycle` `2.9.0` | Navigation & ViewModels | Strict RBAC route & deep-link enforcement |
+| Retrofit `3.0.0` + OkHttp `5.5.1` + `kotlinx-serialization-json` `1.13.0` | HTTP + WebSocket | Reuses backend `/api/*` + `/api/updates/socket`; zero codegen plugins needed |
+| `androidx.datastore:datastore-preferences` `1.3.0` + Android SQLite | Preferences & offline store | Server config + AES-GCM encrypted offline cache & pending mutation queue (`HotelLocalDatabase`) |
 | `androidx.biometric` `1.1.0` + `androidx.credentials` `1.5.0` | Biometric cold-lock & passkeys | Hardware-backed lock + Credential Manager saved logins/WebAuthn |
-| `androidx.work:work-runtime-ktx` `2.10.1` | Background sync & widget refresh | Connectivity-gated `SyncPendingMutationsWorker` + `WidgetRefreshWorker` |
+| `androidx.work:work-runtime-ktx` `2.12.0` | Background sync & widget refresh | Connectivity-gated `SyncPendingMutationsWorker` + `WidgetRefreshWorker` |
 | `androidx.glance:glance-{appwidget,material3}` `1.1.1` | Home-screen widget | `HotelOpsWidget` operational metrics |
-| `androidx.core:core-splashscreen` `1.0.1` + `androidx.profileinstaller` `1.4.1` | Cold start UX | System splash integration + baseline profile optimization |
-| JUnit `4.13.2` + `kotlinx-coroutines-test` `1.10.2` + `okhttp-mockwebserver` | Testing | Offline ViewModel/network suite + env-gated `LiveBackendE2eTest` |
+| `androidx.core:core-splashscreen` `1.2.0` + `androidx.profileinstaller` `1.4.1` | Cold start UX | System splash integration + baseline profile optimization |
+| JUnit `4.13.2` + `kotlinx-coroutines-test` `1.11.0` + `okhttp-mockwebserver` | Testing | Offline ViewModel/network suite + env-gated `LiveBackendE2eTest` |
 
 ## Modernization & TLS Notes
 

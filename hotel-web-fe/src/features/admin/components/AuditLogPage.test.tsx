@@ -118,4 +118,29 @@ describe('AuditLogPage', () => {
     await screen.findAllByText('All activity');
     await expectNoCriticalAxeViolations(container);
   });
+
+  it('collapses extra audit filters behind the FilterSheet trigger on phone viewports', async () => {
+    const origMatchMedia = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('max-width'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    try {
+      renderIt();
+      await screen.findAllByText('All activity');
+      expect(screen.getByRole('button', { name: /Filter/i })).toBeTruthy();
+    } finally {
+      Object.defineProperty(window, 'matchMedia', { writable: true, value: origMatchMedia });
+    }
+  });
 });

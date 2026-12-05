@@ -143,20 +143,35 @@ describe('the weather chip', () => {
     expect(document.documentElement.dataset.atmosphere).toBe('night');
   });
 
-  it('shows festive effects checkbox only during active seasonal themes', () => {
+  it('shows festive effects, intensity, and opt-in sound controls only during active seasonal themes', () => {
     const season = new SeasonController();
     const root = mountWeatherChip(atmo, host, season)!;
     const toggleRow = root.querySelector<HTMLLabelElement>('.wx__season')!;
+    const subRow = root.querySelector<HTMLDivElement>('.wx__season-sub')!;
     const checkbox = root.querySelector<HTMLInputElement>('input[name="wx-season-effects"]')!;
+    const audioBox = root.querySelector<HTMLInputElement>('input[name="wx-season-audio"]')!;
+    const festiveRadio = root.querySelector<HTMLInputElement>('input[name="wx-season-intensity"][value="festive"]')!;
 
     expect(toggleRow.hidden).toBe(true);
+    expect(subRow.hidden).toBe(true);
+    expect(audioBox.checked).toBe(false);
 
     season.setSeason('christmas', false);
     expect(toggleRow.hidden).toBe(false);
+    expect(subRow.hidden).toBe(false);
     expect(checkbox.checked).toBe(true);
+
+    festiveRadio.checked = true;
+    festiveRadio.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(season.intensity).toBe('festive');
+
+    audioBox.checked = true;
+    audioBox.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(season.audioEnabled).toBe(true);
 
     checkbox.checked = false;
     checkbox.dispatchEvent(new Event('change', { bubbles: true }));
     expect(season.effectsEnabled).toBe(false);
+    expect(subRow.hidden).toBe(true);
   });
 });

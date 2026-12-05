@@ -13,6 +13,7 @@ type StorageKey =
   | 'themeMode'
   | 'guestThemeMode'
   | 'seasonalEffectsEnabled'
+  | 'seasonalEffectsIntensity'
   | 'glassBlur'
   | 'locale'
   | 'cmdRecents'

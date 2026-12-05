@@ -165,7 +165,70 @@
         "label": "Deepavali",
         "short": "Royal plum & diya light",
         "description": "Festive plum and saffron palette with warm diya sparkles"
+      },
+      "new_year": {
+        "label": "New Year's Eve",
+        "short": "Midnight obsidian & champagne gold",
+        "description": "Celebration black-gold palette with willow fireworks & stardust"
+      },
+      "merdeka": {
+        "label": "Merdeka & Malaysia Day",
+        "short": "Royal cobalt, solar gold & crimson",
+        "description": "Heritage tricolor palette with 14-point starlight ribbons"
       }
+    },
+    "seasonalIntensity": {
+      "label": "Effect intensity",
+      "options": {
+        "subtle": "Subtle",
+        "standard": "Standard",
+        "festive": "Festive"
+      }
+    },
+    "seasonalPreview": {
+      "previewButton": "Preview",
+      "badge": "Preview Mode",
+      "bannerAria": "Seasonal theme preview controls",
+      "activeText": "Previewing {{season}} — visible only in your session",
+      "open3d": "Open 3D Preview",
+      "publish": "Publish Live",
+      "exit": "Exit Preview"
+    },
+    "seasonalSurfaces": {
+      "title": "Active Surfaces",
+      "hint": "Choose which guest and staff apps adopt the active seasonal theme.",
+      "items": {
+        "guest_landing": "3D Landing Page (salim-inn)",
+        "guest_portal": "Guest Portal & Offers",
+        "staff_pms": "Staff Web & Desktop PMS",
+        "android_staff": "Android Staff App",
+        "guest_emails": "Hospitality Guest Emails"
+      }
+    },
+    "seasonalBanner": {
+      "title": "Guest Portal Festive Banner",
+      "hint": "Optional greeting & promo code strip shown on guest portal pages (never on invoices or printouts).",
+      "messageLabel": "Custom greeting message (optional)",
+      "promoCodeLabel": "Promo code",
+      "ctaLabel": "Button label",
+      "saveButton": "Save Banner"
+    },
+    "seasonalSchedules": {
+      "title": "Scheduled Festive Windows",
+      "hint": "Automatically switch seasonal theme during configured date windows (evaluated in hotel timezone) and revert afterward.",
+      "applyPresets": "Install {{year}} MY Presets",
+      "seasonField": "Season",
+      "labelField": "Campaign label",
+      "startsAtField": "Starts at",
+      "endsAtField": "Ends at",
+      "priorityField": "Priority",
+      "addButton": "Schedule",
+      "empty": "No scheduled festive windows yet. Add a window or install Malaysian presets.",
+      "activeNow": "Active now",
+      "deleteAction": "Delete schedule",
+      "saved": "Seasonal schedule saved.",
+      "presetsApplied": "Installed {{created}} festive preset(s) ({{skipped}} already existed).",
+      "error": "Unable to update seasonal schedule."
     },
     "reportsTitle": "Report Settings",
     "fontPreset": "Report Font Preset",
@@ -665,7 +728,9 @@
     "backgroundJobs": "Background jobs",
     "jobsNotInstalledStart": "Job monitoring is not installed on this database yet — the ",
     "jobsNotInstalledEnd": " table arrives with its migration patch. Loops still run; they are simply not recorded.",
-    "noJobRuns": "No job runs recorded yet."
+    "noJobRuns": "No job runs recorded yet.",
+    "webVersion": "Web version",
+    "backendVersion": "Backend version"
   },
   "complimentary": {
     "title": "Complimentary Management",

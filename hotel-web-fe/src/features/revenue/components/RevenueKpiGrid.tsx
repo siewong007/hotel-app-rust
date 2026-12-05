@@ -87,11 +87,11 @@ const RevenueKpiGrid: React.FC<RevenueKpiGridProps> = ({ kpis, deltas, currency 
       sx={{
         display: 'grid',
         gridTemplateColumns: {
-          xs: '1fr',
+          xs: 'repeat(2, minmax(0, 1fr))',
           sm: 'repeat(2, minmax(0, 1fr))',
           lg: 'repeat(4, minmax(0, 1fr))',
         },
-        gap: 2,
+        gap: { xs: 1.5, sm: 2 },
         mb: 3,
       }}
     >
@@ -103,7 +103,10 @@ const RevenueKpiGrid: React.FC<RevenueKpiGridProps> = ({ kpis, deltas, currency 
             title={card.title}
             value={card.value}
             subtitle={
-              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+              <Box
+                component="span"
+                sx={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}
+              >
                 {card.subtitle}
                 {delta === null && (
                   <Tooltip title={t('kpi.noBaseline')}>

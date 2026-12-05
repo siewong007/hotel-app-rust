@@ -219,7 +219,7 @@ const TwoFactorSetup: React.FC<TwoFactorSetupProps> = ({ onSetupComplete }) => {
     <Box>
       <Card>
         <CardContent sx={{ p: { xs: 2, sm: 3 }, '&:last-child': { pb: { xs: 2, sm: 3 } } }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5, mb: { xs: 2, sm: 3 } }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1.5, mb: { xs: 2, sm: 3 } }}>
             <Box sx={{ minWidth: 0 }}>
               <Typography variant="h6" component="h3" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}>
                 <SecurityIcon />
@@ -351,30 +351,59 @@ const TwoFactorSetup: React.FC<TwoFactorSetupProps> = ({ onSetupComplete }) => {
               <Typography variant="body1" sx={{ mb: 2 }}>
                 {t('twoFactorSetup.stepInstall')}
               </Typography>
-              <Typography variant="body1" sx={{ mb: 3 }}>
-                {t('twoFactorSetup.stepScan')}
-              </Typography>
-
-              <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3 }}>
-                {/* Rendered locally: the otpauth URI contains the TOTP secret and must not be sent to a third-party QR service */}
-                <Box sx={{ border: '1px solid', borderColor: 'divider', lineHeight: 0 }}>
-                  <QRCodeSVG value={setupData.qr_code_url} size={200} marginSize={4} title={t('twoFactorSetup.qrCodeTitle')} />
-                </Box>
-              </Box>
-
-              <Typography variant="body1" sx={{ mb: 1 }}>
-                {t('twoFactorSetup.manualEntry')}
-              </Typography>
-              <Paper sx={{ p: 2, bgcolor: 'var(--hotel-surface-sunken)', mb: 3 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Typography variant="body2" sx={{ fontFamily: 'monospace', flexGrow: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                    {setupData.secret}
+              {fullScreen ? (
+                <>
+                  <Typography variant="body1" sx={{ mb: 1 }}>
+                    {t('twoFactorSetup.manualEntry')}
                   </Typography>
-                  <IconButton size="small" onClick={() => copyToClipboard(setupData.secret)} aria-label={t('twoFactorSetup.copySetupKey')}>
-                    <CopyIcon fontSize="small" />
-                  </IconButton>
-                </Box>
-              </Paper>
+                  <Paper sx={{ p: 2, bgcolor: 'var(--hotel-surface-sunken)', mb: 2.5 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Typography variant="body2" sx={{ fontFamily: 'monospace', flexGrow: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                        {setupData.secret}
+                      </Typography>
+                      <IconButton size="small" onClick={() => copyToClipboard(setupData.secret)} aria-label={t('twoFactorSetup.copySetupKey')}>
+                        <CopyIcon fontSize="small" />
+                      </IconButton>
+                    </Box>
+                  </Paper>
+
+                  <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1.5 }}>
+                    {t('twoFactorSetup.stepScan')}
+                  </Typography>
+                  <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3 }}>
+                    <Box sx={{ border: '1px solid', borderColor: 'divider', lineHeight: 0 }}>
+                      <QRCodeSVG value={setupData.qr_code_url} size={160} marginSize={4} title={t('twoFactorSetup.qrCodeTitle')} />
+                    </Box>
+                  </Box>
+                </>
+              ) : (
+                <>
+                  <Typography variant="body1" sx={{ mb: 3 }}>
+                    {t('twoFactorSetup.stepScan')}
+                  </Typography>
+
+                  <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3 }}>
+                    {/* Rendered locally: the otpauth URI contains the TOTP secret and must not be sent to a third-party QR service */}
+                    <Box sx={{ border: '1px solid', borderColor: 'divider', lineHeight: 0 }}>
+                      <QRCodeSVG value={setupData.qr_code_url} size={200} marginSize={4} title={t('twoFactorSetup.qrCodeTitle')} />
+                    </Box>
+                  </Box>
+
+                  <Typography variant="body1" sx={{ mb: 1 }}>
+                    {t('twoFactorSetup.manualEntry')}
+                  </Typography>
+                  <Paper sx={{ p: 2, bgcolor: 'var(--hotel-surface-sunken)', mb: 3 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Typography variant="body2" sx={{ fontFamily: 'monospace', flexGrow: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                        {setupData.secret}
+                      </Typography>
+                      <IconButton size="small" onClick={() => copyToClipboard(setupData.secret)} aria-label={t('twoFactorSetup.copySetupKey')}>
+                        <CopyIcon fontSize="small" />
+                      </IconButton>
+                    </Box>
+                  </Paper>
+                </>
+              )}
 
               <Typography variant="body1" sx={{ mb: 2 }}>
                 {t('twoFactorSetup.stepVerify')}

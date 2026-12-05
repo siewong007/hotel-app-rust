@@ -45,7 +45,7 @@ export const InfoField: React.FC<{ label: string; value: React.ReactNode; span?:
   value,
   span,
 }) => (
-  <Box sx={{ gridColumn: span ? `span ${span}` : 'auto' }}>
+  <Box sx={{ gridColumn: span ? { xs: 'auto', sm: `span ${span}` } : 'auto' }}>
     <Typography
       variant="caption"
       sx={{

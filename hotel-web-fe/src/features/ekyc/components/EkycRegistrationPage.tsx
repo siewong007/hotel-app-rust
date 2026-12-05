@@ -40,6 +40,9 @@ import { EKYC_CONSENTS, EKYC_KEY_POINTS } from '../../legal/content';
 import { useLegalLocale } from '../../legal/LegalLocaleContext';
 import { useConsent } from '../../legal/useConsent';
 import { useTranslation } from '../../../i18n';
+import { StickyActionBar } from '../../../components';
+import { useIsPhone } from '../../../hooks/useIsPhone';
+import LinearProgress from '@mui/material/LinearProgress';
 
 interface PersonalInfo {
   fullName: string;
@@ -82,6 +85,7 @@ const countries = [
 
 const EkycRegistrationPage: React.FC = () => {
   const { t } = useTranslation('ekyc');
+  const isPhone = useIsPhone();
   const navigate = useNavigate();
   const { user } = useAuth();
   const [activeStep, setActiveStep] = useState(0);
@@ -491,7 +495,7 @@ const EkycRegistrationPage: React.FC = () => {
                         <img
                           src={uploads.idFront}
                           alt={t('register.idFront')}
-                          style={{ width: '100%', borderRadius: 8, marginBottom: 16 }}
+                          style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: 8, marginBottom: 16 }}
                         />
                         <Button
                           fullWidth
@@ -509,6 +513,7 @@ const EkycRegistrationPage: React.FC = () => {
                           ref={idFrontRef}
                           type="file"
                           accept="image/*"
+                          capture="environment"
                           style={{ display: 'none' }}
                           onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'idFront')}
                         />
@@ -540,7 +545,7 @@ const EkycRegistrationPage: React.FC = () => {
                           <img
                             src={uploads.idBack}
                             alt={t('register.idBack')}
-                            style={{ width: '100%', borderRadius: 8, marginBottom: 16 }}
+                            style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: 8, marginBottom: 16 }}
                           />
                           <Button
                             fullWidth
@@ -558,6 +563,7 @@ const EkycRegistrationPage: React.FC = () => {
                             ref={idBackRef}
                             type="file"
                             accept="image/*"
+                            capture="environment"
                             style={{ display: 'none' }}
                             onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'idBack')}
                           />
@@ -598,7 +604,7 @@ const EkycRegistrationPage: React.FC = () => {
                         <img
                           src={uploads.selfie}
                           alt={t('register.selfie')}
-                          style={{ width: '100%', borderRadius: 8, marginBottom: 16 }}
+                          style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: 8, marginBottom: 16 }}
                         />
                         <Button
                           fullWidth
@@ -656,7 +662,7 @@ const EkycRegistrationPage: React.FC = () => {
                         <img
                           src={uploads.proofOfAddress}
                           alt={t('register.proofOfAddress')}
-                          style={{ width: '100%', borderRadius: 8, marginBottom: 16 }}
+                          style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: 8, marginBottom: 16 }}
                         />
                         <Button
                           fullWidth
@@ -674,6 +680,7 @@ const EkycRegistrationPage: React.FC = () => {
                           ref={proofRef}
                           type="file"
                           accept="image/*"
+                          capture="environment"
                           style={{ display: 'none' }}
                           onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'proofOfAddress')}
                         />
@@ -714,25 +721,25 @@ const EkycRegistrationPage: React.FC = () => {
                   {t('register.personalTitle')}
                 </Typography>
                 <Grid container spacing={2}>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>{t('register.reviewFullName')}</Typography>
                     <Typography variant="body1">{personalInfo.fullName}</Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>{t('register.reviewDob')}</Typography>
                     <Typography variant="body1">{personalInfo.dateOfBirth}</Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>{t('register.reviewNationality')}</Typography>
                     <Typography variant="body1">{personalInfo.nationality}</Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>{t('register.reviewPhone')}</Typography>
@@ -753,7 +760,7 @@ const EkycRegistrationPage: React.FC = () => {
                   {t('register.reviewDocTitle')}
                 </Typography>
                 <Grid container spacing={2}>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>{t('register.reviewIdType')}</Typography>
@@ -761,19 +768,19 @@ const EkycRegistrationPage: React.FC = () => {
                       {idTypes.find(d => d.value === documentInfo.idType)?.labelKey ? t(idTypes.find(d => d.value === documentInfo.idType)!.labelKey) : documentInfo.idType}
                     </Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>{t('register.reviewIdNumber')}</Typography>
                     <Typography variant="body1">{documentInfo.idNumber}</Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>{t('register.reviewIssuingCountry')}</Typography>
                     <Typography variant="body1">{documentInfo.idIssuingCountry}</Typography>
                   </Grid>
-                  <Grid size={6}>
+                  <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="body2" sx={{
                       color: "text.secondary"
                     }}>{t('register.reviewExpiryDate')}</Typography>
@@ -835,7 +842,7 @@ const EkycRegistrationPage: React.FC = () => {
   // route (reachable by URL) shows a notice instead of a doomed form.
   if (user && user.user_type !== 'guest') {
     return (
-      <Container maxWidth="md" sx={{ mt: 4, mb: 4 }}>
+      <Container maxWidth="md" disableGutters={isPhone} sx={{ mt: { xs: 1, sm: 4 }, mb: { xs: 2, sm: 4 } }}>
         <Alert
           severity="info"
           action={
@@ -852,8 +859,8 @@ const EkycRegistrationPage: React.FC = () => {
 
   if (success) {
     return (
-      <Container maxWidth="md" sx={{ mt: 4, mb: 4 }}>
-        <Paper sx={{ p: 4, textAlign: 'center' }}>
+      <Container maxWidth="md" disableGutters={isPhone} sx={{ mt: { xs: 1, sm: 4 }, mb: { xs: 2, sm: 4 } }}>
+        <Paper sx={{ p: { xs: 2.5, sm: 4 }, textAlign: 'center' }}>
           <CheckIcon sx={{ fontSize: 80, color: 'success.main', mb: 2 }} />
           <Typography variant="h4" gutterBottom>
             {t('register.successTitle')}
@@ -877,26 +884,56 @@ const EkycRegistrationPage: React.FC = () => {
   }
 
   return (
-    <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-      <Paper sx={{ p: 4 }}>
-        <Box sx={{ mb: 4 }}>
-          <Typography variant="h4" gutterBottom>
-            {t('register.title')}
-          </Typography>
-          <Typography variant="body1" sx={{
-            color: "text.secondary"
-          }}>
-            {t('register.subtitle')}
-          </Typography>
+    <Container maxWidth="lg" disableGutters={isPhone} sx={{ mt: { xs: 1, sm: 4 }, mb: { xs: 2, sm: 4 } }}>
+      <Paper sx={{ p: { xs: 2, sm: 3, md: 4 } }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, mb: { xs: 2.5, sm: 4 } }}>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="h4" gutterBottom>
+              {t('register.title')}
+            </Typography>
+            <Typography variant="body1" sx={{
+              color: "text.secondary"
+            }}>
+              {t('register.subtitle')}
+            </Typography>
+          </Box>
+          {isPhone && (
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => navigate('/profile')}
+              sx={{ flexShrink: 0, minHeight: 40, textTransform: 'none' }}
+            >
+              {t('common:actions.cancel')}
+            </Button>
+          )}
         </Box>
 
-        <Stepper activeStep={activeStep} sx={{ mb: 4 }}>
-          {STEP_KEYS.map((stepKey) => (
-            <Step key={stepKey}>
-              <StepLabel>{t(`register.steps.${stepKey}`)}</StepLabel>
-            </Step>
-          ))}
-        </Stepper>
+        {isPhone ? (
+          <Box sx={{ mb: 3 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', mb: 1 }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                {t(`register.steps.${STEP_KEYS[activeStep]}`)}
+              </Typography>
+              <Typography variant="caption" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+                {activeStep + 1} / {STEP_KEYS.length}
+              </Typography>
+            </Box>
+            <LinearProgress
+              variant="determinate"
+              value={((activeStep + 1) / STEP_KEYS.length) * 100}
+              sx={{ height: 6, borderRadius: 3 }}
+            />
+          </Box>
+        ) : (
+          <Stepper activeStep={activeStep} sx={{ mb: 4 }}>
+            {STEP_KEYS.map((stepKey) => (
+              <Step key={stepKey}>
+                <StepLabel>{t(`register.steps.${stepKey}`)}</StepLabel>
+              </Step>
+            ))}
+          </Stepper>
+        )}
 
         {error && (
           <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError('')}>
@@ -904,49 +941,86 @@ const EkycRegistrationPage: React.FC = () => {
           </Alert>
         )}
 
-        <Box sx={{ mb: 4 }}>
+        <Box sx={{ mb: { xs: 2, sm: 4 } }}>
           {renderStepContent(activeStep)}
         </Box>
 
-        <Divider sx={{ my: 3 }} />
+        {!isPhone && <Divider sx={{ my: 3 }} />}
 
-        <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-          <Button
-            disabled={activeStep === 0}
-            onClick={handleBack}
-            startIcon={<BackIcon />}
-          >
-            {t('common:actions.back')}
-          </Button>
-
-          <Box sx={{ display: 'flex', gap: 2 }}>
+        {isPhone ? (
+          <StickyActionBar
+            secondary={
+              <Button
+                disabled={activeStep === 0}
+                onClick={handleBack}
+                startIcon={<BackIcon />}
+                variant="outlined"
+              >
+                {t('common:actions.back')}
+              </Button>
+            }
+            primary={
+              activeStep === STEP_KEYS.length - 1 ? (
+                <Button
+                  fullWidth
+                  variant="contained"
+                  onClick={handleSubmit}
+                  disabled={loading}
+                  endIcon={loading ? <CircularProgress size={20} /> : <CheckIcon />}
+                >
+                  {loading ? t('register.submitting') : t('register.submit')}
+                </Button>
+              ) : (
+                <Button
+                  fullWidth
+                  variant="contained"
+                  onClick={handleNext}
+                  endIcon={<ForwardIcon />}
+                >
+                  {t('common:actions.next')}
+                </Button>
+              )
+            }
+          />
+        ) : (
+          <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
             <Button
-              variant="outlined"
-              onClick={() => navigate('/profile')}
+              disabled={activeStep === 0}
+              onClick={handleBack}
+              startIcon={<BackIcon />}
             >
-              {t('common:actions.cancel')}
+              {t('common:actions.back')}
             </Button>
 
-            {activeStep === STEP_KEYS.length - 1 ? (
+            <Box sx={{ display: 'flex', gap: 2 }}>
               <Button
-                variant="contained"
-                onClick={handleSubmit}
-                disabled={loading}
-                endIcon={loading ? <CircularProgress size={20} /> : <CheckIcon />}
+                variant="outlined"
+                onClick={() => navigate('/profile')}
               >
-                {loading ? t('register.submitting') : t('register.submit')}
+                {t('common:actions.cancel')}
               </Button>
-            ) : (
-              <Button
-                variant="contained"
-                onClick={handleNext}
-                endIcon={<ForwardIcon />}
-              >
-                {t('common:actions.next')}
-              </Button>
-            )}
+
+              {activeStep === STEP_KEYS.length - 1 ? (
+                <Button
+                  variant="contained"
+                  onClick={handleSubmit}
+                  disabled={loading}
+                  endIcon={loading ? <CircularProgress size={20} /> : <CheckIcon />}
+                >
+                  {loading ? t('register.submitting') : t('register.submit')}
+                </Button>
+              ) : (
+                <Button
+                  variant="contained"
+                  onClick={handleNext}
+                  endIcon={<ForwardIcon />}
+                >
+                  {t('common:actions.next')}
+                </Button>
+              )}
+            </Box>
           </Box>
-        </Box>
+        )}
       </Paper>
     </Container>
   );

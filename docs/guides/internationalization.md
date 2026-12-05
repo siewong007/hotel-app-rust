@@ -1,6 +1,6 @@
 # Internationalisation & Terminology
 
-Canonical guide for multi-language implementation, bundle parity enforcement, formatting rules, UI/locale coverage (`2026-11-25`), and the EN/ZH/MS/ZH-TW domain terminology glossary. Design rationale lives in [ADR 012](../architecture/decision-records.md#adr-012-hand-rolled-internationalisation-on-intl).
+Canonical guide for multi-language implementation, bundle parity enforcement, formatting rules, UI/locale coverage (`2026-12-05`), and the EN/ZH/MS/ZH-TW domain terminology glossary. Design rationale lives in [ADR 012](../architecture/decision-records.md#adr-012-hand-rolled-internationalisation-on-intl).
 
 Supported locales: **English (`en`, source of truth)**, **Bahasa Melayu (`ms`)**, **简体中文 (`zh`, `Intl` tag `zh-CN`)**, and **繁體中文 (`zh-TW`)**.
 
@@ -43,7 +43,7 @@ Outside React components (interceptors, utils), import bare `t` from `src/i18n` 
 ### Language Resolution Order
 
 - **Web**: `?lang=<code>` URL param (persists to localStorage `locale`) → stored switcher choice → hotel `default_locale` setting → `navigator.languages` → `en`.
-- **Server (email)**: `guests.language_preference` → `default_locale` system setting (default `en`, patch `0011`) → `en`. `Locale::from_accept_language` handles `zh-Hant*`/`zh-TW`/`zh-HK`/`zh-MO` → `zh-TW` and `zh-Hans*`/`zh-CN`/`zh-SG`/`zh-MY`/`zh` → `zh`.
+- **Server (email)**: `guests.language_preference` → `default_locale` system setting (default `en`) → `en`. `Locale::from_accept_language` handles `zh-Hant*`/`zh-TW`/`zh-HK`/`zh-MO` → `zh-TW` and `zh-Hans*`/`zh-CN`/`zh-SG`/`zh-MY`/`zh` → `zh`.
 
 ---
 
@@ -51,21 +51,21 @@ Outside React components (interceptors, utils), import bare `t` from `src/i18n` 
 
 1. **Legal corpus (`hotel-web-fe/src/features/legal/content/`)**: Typed `LocalizedText` requires all four locales at compile time (`2026-11-18` generation; `en`/`ms` statutory floor, `zh`/`zh-TW` annotated for native legal sign-off).
 2. **Help articles (`hotel-web-fe/src/features/help/content/articles.<locale>.ts`)**: Resolved per locale via `ARTICLE_SETS` (`zh-TW` converted from `zh` and meriting a native review).
-3. **PDF exports**: jsPDF `zh`/`zh-TW` exports lazily embed Noto Sans CJK SC via `src/utils/pdfFont.ts`; `en`/`ms` use `helvetica`.
+3. **PDF exports**: Client-side jsPDF `zh`/`zh-TW` exports lazily embed Noto Sans CJK SC via `src/utils/pdfFont.ts` (`en`/`ms` use `helvetica`), and server-side checkout receipt PDFs (`hotel-app-be/src/modules/payments/receipt_pdf.rs`) embed `NotoSansCJKsc-Regular.ttf` via `krilla` across all four locales.
 4. **Salim Inn landing (`hotel-web-fe/salim-inn/`)**: Standalone Vite document with typed `Copy` (`src/content/{en,ms,zh,zhTW}.ts`), `data-i18n` parity tested in `salim-inn/src/i18n.test.ts`, sharing the browser `locale` storage key.
 5. **Formatting**: Dates use `src/utils/date.ts` (`hotel_today` / hotel timezone), numbers use `formatNumber`/`formatPercent`, and money uses `src/utils/currency.ts` (tracks property currency, deliberately independent of interface language). Server emails format dates via `Locale::format_date` (avoiding English-only `%b`).
 
 ---
 
-## 4. Coverage & Test Gates (`2026-11-25`)
+## 4. Coverage & Test Gates (`2026-12-05`)
 
-- **30 namespaces per locale**: Flattened leaf keys measured `2026-11-25`: **`en` 8,134 · `ms` 8,077 · `zh` 8,062 · `zh-TW` 8,011** (`ms`/`zh`/`zh-TW` omit `_one` plural keys by design).
+- **30 namespaces per locale**: Flattened leaf keys measured `2026-12-05`: **`en` 8,221 · `ms` 8,164 · `zh` 8,149 · `zh-TW` 8,098** (`ms`/`zh`/`zh-TW` omit `_one` plural keys by design).
 - **Enforced CI gates**:
   - `hotel-web-fe/src/i18n/resources.test.ts`: key completeness, no extra keys, plural category rendering, `{{var}}` placeholder parity, non-blank values, bundle registration on disk.
   - `hotel-web-fe/src/i18n/keyUsage.test.ts`: every literal `t()`/`tOr()`/`translate*()`/`statusLabel()` exists in `en`.
   - `hotel-web-fe/src/i18n/hardcoded.test.ts`: blocks un-allowlisted hardcoded JSX text/props.
-  - `hotel-app-be/src/core/i18n.rs`: backend email catalog key & placeholder parity.
-- **Accepted dynamic `tOr` & known caveats**: Dynamic enum/route lookups use `tOr` deliberately (~102 call sites across `CustomerLedger`, `NightAuditReportViews`, `DataTransfer`, `Support`, `GuestRelations`, `routeLabels`, `CommandPalette`, `UserMenu`). Known minors: `segments:page.activeGuestsMatch` lacks pluralization, `charts/format.ts` `fmtShortDate` uses day-first order, and `audit.service.ts` PDF body rows humanize backend enums via `formatStatusLabel`.
+  - `hotel-app-be/src/core/i18n.rs`: backend email catalog key & placeholder parity (123 keys per locale).
+- **Accepted dynamic `tOr` & known caveats**: Dynamic enum/route lookups use `tOr` deliberately (108 call sites across `CustomerLedger`, `NightAuditReportViews`, `DataTransfer`, `Support`, `GuestRelations`, `Channels`, `Communications`, `Loyalty`, `CheckoutInvoiceModal`, `Insights`, `routeLabels`, `CommandPalette`, `UserMenu`). Known minors: `segments:page.activeGuestsMatch` lacks pluralization, `charts/format.ts` `fmtShortDate` uses day-first order, and `audit.service.ts` PDF body rows humanize backend enums via `formatStatusLabel`.
 
 ---
 

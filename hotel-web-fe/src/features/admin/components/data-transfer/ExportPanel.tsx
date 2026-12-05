@@ -36,6 +36,7 @@ import {
 } from '@mui/icons-material';
 import { queryKeys } from '../../../../api/queryKeys';
 import { useAuth } from '../../../../auth/AuthContext';
+import { useIsPhone } from '../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../i18n';
 import type { ExportPreview, ExportScope } from '../../../../types';
 import { useExportDataMutation, useExportPreviewMutation } from '../../hooks/useDataTransferQueries';
@@ -79,6 +80,7 @@ const TIERS: TierDef[] = [
 
 const ExportPanel: React.FC<ExportPanelProps> = ({ notify }) => {
   const theme = useTheme();
+  const isPhone = useIsPhone();
   const { t, tOr } = useTranslation('dataTransfer');
   const { hasPermission, user } = useAuth();
   const queryClient = useQueryClient();
@@ -213,6 +215,29 @@ const ExportPanel: React.FC<ExportPanelProps> = ({ notify }) => {
           </AccordionDetails>
         </Accordion>
 
+        {isPhone ? (
+          <Box sx={{ maxHeight: 280, overflowY: 'auto', px: 2, py: 0.5 }} aria-label={t('export.previewScope', { scope })}>
+            {preview.tables.map((table) => (
+              <Box
+                key={table.name}
+                sx={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 2,
+                  py: 0.75,
+                  borderBottom: `1px solid ${theme.palette.divider}`,
+                  '&:last-child': { borderBottom: 0 },
+                }}
+              >
+                <Typography variant="body2">{shortEntityName(table.name)}</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                  {formatNum(table.count)}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
+        ) : (
         <TableContainer sx={{ maxHeight: 280 }}>
           <Table size="small" stickyHeader aria-label={t('export.previewScope', { scope })}>
             <TableHead>
@@ -233,6 +258,7 @@ const ExportPanel: React.FC<ExportPanelProps> = ({ notify }) => {
             </TableBody>
           </Table>
         </TableContainer>
+        )}
       </Box>
     );
   };
@@ -404,7 +430,16 @@ const ExportPanel: React.FC<ExportPanelProps> = ({ notify }) => {
             <Typography variant="body2">{t('export.sensitiveConfirmAck')}</Typography>
           </Box>
         </DialogContent>
-        <DialogActions sx={{ p: 3, pt: 0 }}>
+        <DialogActions
+          sx={{
+            p: 3,
+            pt: 0,
+            pb: 'calc(16px + var(--sab, 0px))',
+            flexDirection: { xs: 'column', sm: 'row' },
+            gap: 1,
+            '& > :not(style) ~ :not(style)': { ml: { xs: 0, sm: 1 } },
+          }}
+        >
           <Button onClick={() => setConfirmScope(null)} color="inherit" fullWidth>
             {t('common:actions.cancel')}
           </Button>
@@ -444,6 +479,7 @@ const ExportPanel: React.FC<ExportPanelProps> = ({ notify }) => {
         onClose={() => setPassphraseScope(null)}
         maxWidth="xs"
         fullWidth
+        fullScreen={isPhone}
       >
         <DialogContent sx={{ pt: 3 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
@@ -491,7 +527,7 @@ const ExportPanel: React.FC<ExportPanelProps> = ({ notify }) => {
             }
           />
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 'calc(16px + var(--sab, 0px))' }}>
           <Button onClick={() => setPassphraseScope(null)} color="inherit">
             {t('common:actions.cancel')}
           </Button>

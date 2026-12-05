@@ -58,7 +58,7 @@ const BookingDetailPage: React.FC<BookingDetailPageProps> = ({ bookingId }) => {
     : '';
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 }, pb: 4 }}>
+    <Box sx={{ px: { xs: 0, md: 3 }, pt: { xs: 1, md: 3 }, pb: 4 }}>
       <MuiLink
         component={Link}
         to="/bookings"

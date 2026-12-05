@@ -287,7 +287,7 @@ export default function HousekeepingPage() {
   ];
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1440, mx: 'auto' }}>
+    <Box sx={{ px: { xs: 0, md: 3 }, pt: { xs: 1, md: 3 }, pb: 3, maxWidth: 1440, mx: 'auto' }}>
       <PageHeader
         kicker={t('page.kicker', { date: formatLocalDate() })}
         title={t('title')}
@@ -484,6 +484,7 @@ export default function HousekeepingPage() {
         onClose={() => setSnack(null)}
         message={snack?.message}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        sx={{ bottom: { xs: 'calc(76px + var(--sab, 0px))', sm: 24 } }}
       />
     </Box>
   );

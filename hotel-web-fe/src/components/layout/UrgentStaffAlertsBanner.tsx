@@ -76,11 +76,11 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
       sx={{
         bgcolor: 'error.dark',
         color: 'error.contrastText',
-        px: { xs: 1.5, sm: 2.5 },
-        py: { xs: 1, sm: 0.75 },
+        px: { xs: 1.25, sm: 2.5 },
+        py: { xs: 0.75, sm: 0.75 },
         display: 'flex',
         alignItems: 'center',
-        flexWrap: 'wrap',
+        flexWrap: { xs: 'nowrap', sm: 'wrap' },
         gap: 1,
         borderTop: '1px solid rgba(255,255,255,0.16)',
         animation: `${pulse} 2s infinite`,
@@ -101,8 +101,17 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
         <PriorityHighIcon fontSize="small" />
       </Badge>
 
-      <Box sx={{ flex: '1 1 240px', minWidth: 0, ml: 1 }}>
-        <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.25 }}>
+      <Box sx={{ flex: '1 1 0', minWidth: 0, ml: { xs: 0.5, sm: 1 } }}>
+        <Typography
+          variant="body2"
+          sx={{
+            fontWeight: 700,
+            lineHeight: 1.25,
+            overflow: { xs: 'hidden', sm: 'visible' },
+            textOverflow: { xs: 'ellipsis', sm: 'clip' },
+            whiteSpace: { xs: 'nowrap', sm: 'normal' },
+          }}
+        >
           {urgentItems.length > 1
             ? t('center.urgentBannerCount', { count: urgentItems.length, title })
             : title}
@@ -111,7 +120,7 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
           <Typography
             variant="caption"
             sx={{
-              display: 'block',
+              display: { xs: 'none', sm: 'block' },
               opacity: 0.92,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
@@ -145,6 +154,7 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
           variant="outlined"
           onClick={() => navigate('/notifications?filter=urgent')}
           sx={{
+            display: { xs: 'none', sm: 'inline-flex' },
             borderColor: 'rgba(255,255,255,0.65)',
             color: 'common.white',
             textTransform: 'none',

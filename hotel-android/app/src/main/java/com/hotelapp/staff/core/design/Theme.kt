@@ -128,6 +128,7 @@ private val HotelShapes = Shapes(
 @Composable
 fun HotelTheme(
     themePreference: ThemePreference = ThemePreference.SYSTEM,
+    seasonalTheme: SeasonalTheme = SeasonalTheme.NORMAL,
     content: @Composable () -> Unit,
 ) {
     val useDark = when (themePreference) {
@@ -136,7 +137,8 @@ fun HotelTheme(
         ThemePreference.LIGHT -> false
     }
 
-    val tokens = if (useDark) DarkHotelColors else LightHotelColors
+    val baseTokens = if (useDark) DarkHotelColors else LightHotelColors
+    val tokens = resolveSeasonalHotelColors(baseTokens, seasonalTheme)
 
     val colorScheme = if (useDark) {
         darkColorScheme(

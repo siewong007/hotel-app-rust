@@ -78,7 +78,7 @@ const ReservationTypeSection: React.FC<ReservationTypeSectionProps> = ({
       collapseOnPhone
       sx={{ mb: 2.75 }}
     >
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1.25 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 1.25 }}>
         {typeTiles.map((tile) => {
           const on = reservationType === tile.k;
           return (
@@ -172,7 +172,7 @@ const ReservationTypeSection: React.FC<ReservationTypeSectionProps> = ({
               );
             })}
           </Box>
-          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, mt: 1.5 }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5, mt: 1.5 }}>
             <Box>
               <Typography sx={{ fontSize: 11, color: D.ink3, mb: 0.75, fontWeight: 600 }}>{t('fields.bookingReference')} *</Typography>
               <TextField

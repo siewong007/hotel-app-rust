@@ -1,8 +1,7 @@
 // "Company info" tab body of the ledger detail pane: contact + billing terms.
 
 import React from 'react';
-import { Box, Typography, Button } from '@mui/material';
-import { Edit as EditIcon } from '@mui/icons-material';
+import { Box, Typography } from '@mui/material';
 import type { Company } from '../../../../../types';
 import { InfoField } from '../StatusPill';
 import { subtractMoney, toMoneyNumber } from '../../../../../utils/money';
@@ -19,21 +18,11 @@ const CompanyInfoTab: React.FC<CompanyInfoTabProps> = ({
   company,
   dueAmount,
   formatCurrency,
-  onEdit,
+  onEdit: _onEdit,
 }) => {
   const { t } = useTranslation('finance');
   return (
-    <Box sx={{ p: 2.5 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
-        <Button
-          size="small"
-          variant="outlined"
-          startIcon={<EditIcon fontSize="small" />}
-          onClick={onEdit}
-        >
-          {t('ledger.editCompany')}
-        </Button>
-      </Box>
+    <Box sx={{ p: { xs: 2, sm: 2.5 } }}>
       <Typography
         variant="caption"
         sx={{

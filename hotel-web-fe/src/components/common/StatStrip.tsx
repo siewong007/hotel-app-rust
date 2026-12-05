@@ -32,10 +32,12 @@ const StatStrip: React.FC<StatStripProps> = ({ items, itemSx, sx, ...boxProps })
         display: 'grid',
         gap: 1.5,
         gridTemplateColumns: {
-          xs: `repeat(${items.length}, minmax(150px, 1fr))`,
+          xs: `repeat(${items.length}, minmax(168px, 1fr))`,
           sm: 'repeat(auto-fit, minmax(170px, 1fr))',
         },
         overflowX: { xs: 'auto', sm: 'visible' },
+        scrollbarWidth: 'none',
+        '&::-webkit-scrollbar': { display: 'none' },
         pb: { xs: 1, sm: 0 },
         scrollSnapType: { xs: 'x proximity', sm: 'none' },
       },

@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   MenuItem,
+  Paper,
   Table,
   TableBody,
   TableCell,
@@ -13,7 +14,9 @@ import {
   Typography,
 } from '@mui/material';
 
+import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import { TableScroll } from '../../../components/data-table/TableScroll';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useTranslation } from '../../../i18n/useTranslation';
 import ModernDatePicker from '../../../components/common/ModernDatePicker';
 import { formatCurrency, toNumber } from '../../../utils/currency';
@@ -31,6 +34,7 @@ const optNum = (value: string | number | null | undefined): number | null =>
 /** Preview calculator: resolve one stay on this channel without writing. */
 export const PreviewPanel = ({ channelId }: Props) => {
   const { t } = useTranslation('channels');
+  const isPhone = useIsPhone();
   const roomTypes = useRateRoomTypes();
   const plans = useRatePlans();
   const preview = useChannelPreview();
@@ -58,13 +62,21 @@ export const PreviewPanel = ({ channelId }: Props) => {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr)) auto' },
+          gap: 1.5,
+          alignItems: 'center',
+        }}
+      >
         <TextField
           select
+          size="small"
+          fullWidth
           label={t('preview.roomType')}
           value={roomTypeId}
           onChange={(event) => setRoomTypeId(event.target.value)}
-          sx={{ minWidth: 200 }}
         >
           {(roomTypes.data ?? []).map((rt) => (
             <MenuItem key={rt.id} value={String(rt.id)}>
@@ -74,10 +86,11 @@ export const PreviewPanel = ({ channelId }: Props) => {
         </TextField>
         <TextField
           select
+          size="small"
+          fullWidth
           label={t('preview.ratePlan')}
           value={ratePlanId}
           onChange={(event) => setRatePlanId(event.target.value)}
-          sx={{ minWidth: 200 }}
         >
           <MenuItem value="">{t('rules.scopeAnyPlan')}</MenuItem>
           {(plans.data ?? []).map((plan) => (
@@ -90,13 +103,22 @@ export const PreviewPanel = ({ channelId }: Props) => {
           label={t('preview.checkIn')}
           value={checkIn}
           onChange={setCheckIn}
+          margin="none"
+          size="small"
         />
         <ModernDatePicker
           label={t('preview.checkOut')}
           value={checkOut}
           onChange={setCheckOut}
+          margin="none"
+          size="small"
         />
-        <Button variant="contained" onClick={run} disabled={!canRun || preview.isPending}>
+        <Button
+          variant="contained"
+          onClick={run}
+          disabled={!canRun || preview.isPending}
+          sx={{ width: { xs: '100%', md: 'auto' }, minHeight: { xs: 44, md: 40 }, gridColumn: { xs: '1 / -1', md: 'auto' } }}
+        >
           {t('preview.run')}
         </Button>
       </Box>
@@ -107,6 +129,36 @@ export const PreviewPanel = ({ channelId }: Props) => {
 
       {result && (
         <>
+          {isPhone ? (
+            <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+              {result.nights.map((night) => {
+                const sellDisplay =
+                  optNum(night.selling_price) !== null
+                    ? formatCurrency(toNumber(night.selling_price), result.currency)
+                    : night.net_rate !== null
+                      ? `${formatCurrency(toNumber(night.net_rate), result.currency)} ${t('matrix.netTag')}`
+                      : '—';
+                return (
+                  <Box
+                    key={night.date}
+                    sx={{ borderBottom: '1px solid', borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}
+                  >
+                    <MobileCardRow
+                      title={night.date}
+                      subtitle={night.rule_label}
+                      wrapSubtitle
+                      meta={`${t('preview.columns.sourceRate')}: ${formatCurrency(toNumber(night.source_rate), result.currency)}`}
+                      status={
+                        <Typography variant="body2" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                          {sellDisplay}
+                        </Typography>
+                      }
+                    />
+                  </Box>
+                );
+              })}
+            </Paper>
+          ) : (
           <TableScroll stickyFirstColumn>
             <Table size="small">
               <TableHead>
@@ -137,6 +189,7 @@ export const PreviewPanel = ({ channelId }: Props) => {
               </TableBody>
             </Table>
           </TableScroll>
+          )}
           <Box sx={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
             <Typography variant="body2">
               {t('preview.sellingSubtotal')}:{' '}

@@ -10,12 +10,14 @@ import {
   Button,
   Chip,
   Container,
+  FormControl,
   IconButton,
   InputAdornment,
+  InputLabel,
+  MenuItem,
   Paper,
+  Select,
   Stack,
-  Tab,
-  Tabs,
   TextField,
   Tooltip,
   ToggleButton,
@@ -54,8 +56,10 @@ import { VoucherDetailsDrawer } from "../components/VoucherDetailsDrawer";
 import { VoucherIssueDialog } from "../components/VoucherIssueDialog";
 import { useConfirm } from "../../../components/common/ConfirmProvider";
 import PageHeader from "../../../components/common/PageHeader";
+import { ResponsiveTabs } from "../../../components/common/ResponsiveTabs";
 import StatStrip from "../../../components/common/StatStrip";
 import type { StatStripItem } from "../../../components/common/StatStrip";
+import { useIsPhone } from "../../../hooks/useIsPhone";
 
 type WorkspaceTab = "campaigns" | "vouchers";
 
@@ -81,6 +85,7 @@ const VOUCHER_FILTER_VALUES: Array<VoucherStatusFilter | "all"> = [
 
 export default function PromotionManagementPage() {
   const { t } = useTranslation('promotions');
+  const isPhone = useIsPhone();
   const { hasPermission } = useAuth();
   const confirm = useConfirm();
   const canReadPromotions =
@@ -453,8 +458,29 @@ export default function PromotionManagementPage() {
     }
   };
 
+  const primaryHeaderAction =
+    tab === "campaigns" && canManagePromotions ? (
+      <Button
+        variant="contained"
+        startIcon={<AddIcon />}
+        onClick={openCreate}
+        sx={{ whiteSpace: "nowrap" }}
+      >
+        {t('page.createCampaign')}
+      </Button>
+    ) : tab === "vouchers" && canManageVouchers ? (
+      <Button
+        variant="contained"
+        startIcon={<AddIcon />}
+        onClick={() => setIssueDialogOpen(true)}
+        sx={{ whiteSpace: "nowrap" }}
+      >
+        {t('page.issueVoucher')}
+      </Button>
+    ) : undefined;
+
   return (
-    <Container maxWidth="xl" sx={{ py: { xs: 2, md: 3 } }}>
+    <Container maxWidth="xl" disableGutters={isPhone} sx={{ py: { xs: 1, md: 3 } }}>
       <PageHeader
         kicker={t('page.kicker')}
         title={tab === "campaigns" ? t('page.campaignsTitle') : t('page.vouchersTitle')}
@@ -464,30 +490,8 @@ export default function PromotionManagementPage() {
             : t('page.vouchersSubtitle')
         }
         sx={{ mb: 0 }}
-        actions={
-          <>
-            {tab === "campaigns" && canManagePromotions ? (
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={openCreate}
-                sx={{ whiteSpace: "nowrap" }}
-              >
-                {t('page.createCampaign')}
-              </Button>
-            ) : null}
-            {tab === "vouchers" && canManageVouchers ? (
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={() => setIssueDialogOpen(true)}
-                sx={{ whiteSpace: "nowrap" }}
-              >
-                {t('page.issueVoucher')}
-              </Button>
-            ) : null}
-          </>
-        }
+        mobilePrimaryAction={primaryHeaderAction}
+        actions={primaryHeaderAction}
       />
       <Stack spacing={2.5} sx={{ mt: 2.5 }}>
         <StatStrip items={statItems} />
@@ -538,33 +542,32 @@ export default function PromotionManagementPage() {
           variant="outlined"
           sx={{ overflow: "hidden", borderRadius: 2.5 }}
         >
-          <Tabs
-            value={tab}
-            onChange={(_, value: WorkspaceTab) => {
-              setTab(value);
-              setSearch("");
-            }}
-            sx={{
-              px: { xs: 0.5, sm: 1.5 },
-              borderBottom: 1,
-              borderColor: "divider",
-            }}
-          >
-            <Tab
-              value="campaigns"
-              icon={<CampaignOutlinedIcon fontSize="small" />}
-              iconPosition="start"
-              label={t('page.campaignsTitle')}
+          <Box sx={{ px: { xs: 1, sm: 1.5 }, borderBottom: 1, borderColor: "divider" }}>
+            <ResponsiveTabs
+              value={tab}
+              onChange={(value) => {
+                setTab(value as WorkspaceTab);
+                setSearch("");
+              }}
+              phoneMode="scroll"
+              tabs={[
+                {
+                  value: "campaigns",
+                  icon: <CampaignOutlinedIcon fontSize="small" />,
+                  label: t('page.campaignsTitle'),
+                },
+                ...(canReadVouchers
+                  ? [
+                      {
+                        value: "vouchers",
+                        icon: <ConfirmationNumberOutlinedIcon fontSize="small" />,
+                        label: t('page.vouchersTitle'),
+                      },
+                    ]
+                  : []),
+              ]}
             />
-            {canReadVouchers ? (
-              <Tab
-                value="vouchers"
-                icon={<ConfirmationNumberOutlinedIcon fontSize="small" />}
-                iconPosition="start"
-                label={t('page.vouchersTitle')}
-              />
-            ) : null}
-          </Tabs>
+          </Box>
 
           <Box
             sx={{
@@ -575,10 +578,10 @@ export default function PromotionManagementPage() {
             }}
           >
             <Stack
-              direction={{ xs: "column", md: "row" }}
-              spacing={1.5}
+              direction="row"
+              spacing={1}
               sx={{
-                alignItems: { md: "center" }
+                alignItems: "center"
               }}
             >
               <TextField
@@ -623,6 +626,8 @@ export default function PromotionManagementPage() {
                       border: 1,
                       borderColor: "divider",
                       borderRadius: 1.5,
+                      minWidth: 44,
+                      minHeight: 44,
                     }}
                   >
                     <RefreshIcon />
@@ -639,6 +644,36 @@ export default function PromotionManagementPage() {
                 gap: 1,
                 mt: 1.5
               }}>
+              {isPhone ? (
+                <FormControl size="small" fullWidth>
+                  <InputLabel id="promotions-status-filter-label">
+                    {t('campaigns.colStatus')}
+                  </InputLabel>
+                  <Select
+                    labelId="promotions-status-filter-label"
+                    label={t('campaigns.colStatus')}
+                    value={activeStatus}
+                    onChange={(event) => {
+                      const next = event.target.value as PromotionLifecycle | VoucherStatusFilter | "all";
+                      if (tab === "campaigns") {
+                        setPromotionStatus(next as PromotionLifecycle | "all");
+                        setPromotionPage(0);
+                      } else {
+                        applyVoucherStatus(next as VoucherStatusFilter | "all");
+                      }
+                    }}
+                  >
+                    {(tab === "campaigns"
+                      ? CAMPAIGN_FILTER_VALUES
+                      : VOUCHER_FILTER_VALUES
+                    ).map((value) => (
+                      <MenuItem key={value} value={value}>
+                        {statusFilterLabel(value)}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              ) : (
               <Box sx={{ overflowX: "auto", pb: 0.25 }}>
                 <ToggleButtonGroup
                   exclusive
@@ -673,6 +708,7 @@ export default function PromotionManagementPage() {
                   ))}
                 </ToggleButtonGroup>
               </Box>
+              )}
               <Stack direction="row" spacing={1} sx={{
                 alignItems: "center"
               }}>

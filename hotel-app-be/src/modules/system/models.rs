@@ -76,6 +76,9 @@ pub struct StaffNotificationsResponse {
 /// an honest empty state instead of implying every loop is dead.
 #[derive(Debug, Serialize)]
 pub struct SystemHealthResponse {
+    pub version: &'static str,
+    pub commit: Option<&'static str>,
+    pub built_at: Option<&'static str>,
     pub database: &'static str,
     pub uptime_seconds: u64,
     pub metrics: MetricsSnapshot,

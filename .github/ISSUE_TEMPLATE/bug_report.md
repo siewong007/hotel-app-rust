@@ -15,6 +15,7 @@ Describe the problem clearly and concisely.
 - [ ] Backend API
 - [ ] Frontend web app
 - [ ] Desktop app
+- [ ] Android staff app
 - [ ] Database or migrations
 - [ ] Documentation
 - [ ] CI/CD
@@ -43,7 +44,7 @@ What happened instead?
 | Rust version |  |
 | Database | PostgreSQL (image tag, e.g. `postgres:19beta3`) |
 | Commit / release | e.g. `v0.3.0` or a commit SHA |
-| App mode | Web / Desktop |
+| App mode | Web / Desktop / Android |
 
 ## Logs or Screenshots
 

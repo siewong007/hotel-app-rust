@@ -89,6 +89,7 @@ export const RoomRatesEditor = ({
       <TextField
         select
         size="small"
+        label={isPhone ? t('bands.colRoomType') : undefined}
         value={draft.room_type_id}
         onChange={(event) =>
           setDraft({ ...draft, room_type_id: event.target.value })
@@ -104,6 +105,7 @@ export const RoomRatesEditor = ({
       </TextField>
       <TextField
         size="small"
+        label={isPhone ? t('bands.colPrice') : undefined}
         type="number"
         value={draft.price}
         onChange={(event) =>
@@ -114,16 +116,18 @@ export const RoomRatesEditor = ({
         fullWidth={isPhone}
       />
       <ModernDatePicker
-        label=""
+        label={isPhone ? t('bands.colFrom') : ''}
         size="small"
+        margin={isPhone ? 'none' : undefined}
         value={draft.effective_from}
         onChange={(value) =>
           setDraft({ ...draft, effective_from: value })
         }
       />
       <ModernDatePicker
-        label=""
+        label={isPhone ? t('bands.colTo') : ''}
         size="small"
+        margin={isPhone ? 'none' : undefined}
         value={draft.effective_to}
         onChange={(value) => setDraft({ ...draft, effective_to: value })}
         helperText={t('bands.openEndedHint')}

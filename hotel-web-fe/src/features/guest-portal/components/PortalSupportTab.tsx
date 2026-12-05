@@ -24,6 +24,8 @@ import {
   Paper,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
   useMediaQuery,
   useTheme,
@@ -445,7 +447,7 @@ function ConversationDetail({
   };
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: { xs: 'calc(100dvh - 172px)', md: 540 }, bgcolor: 'var(--hotel-surface-raised)' }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: { xs: 360, md: 540 }, bgcolor: 'var(--hotel-surface-raised)' }}>
       <Box sx={{ px: { xs: 2, md: 3 }, py: 2, borderBottom: 1, borderColor: 'divider' }}>
         <Box sx={{ mx: { xs: -1, md: 0 }, mt: { xs: -1.5, md: 0 }, mb: { xs: 1, md: 0 } }}>{mobileNavigation}</Box>
         <Stack
@@ -533,6 +535,7 @@ export function PortalSupportTab({ token }: { token: string }) {
   const [newConversationOpen, setNewConversationOpen] = useState(false);
   const [selectedConversationId, setSelectedConversationId] = useState<PortalSupportConversationId | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [mobileView, setMobileView] = useState<'conversations' | 'faq'>('conversations');
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
   usePortalSupportRealtime(token);
@@ -610,8 +613,28 @@ export function PortalSupportTab({ token }: { token: string }) {
       <Alert severity="warning" sx={{ mb: 3 }}>
         {t('support.emergencyNotice')}
       </Alert>
-      <GuestFaq />
-      {conversationsQuery.isLoading ? (
+      {!isDesktop && (
+        <ToggleButtonGroup
+          exclusive
+          fullWidth
+          size="small"
+          value={mobileView}
+          onChange={(_event, next: 'conversations' | 'faq' | null) => {
+            if (next) setMobileView(next);
+          }}
+          sx={{ mb: 2.5 }}
+        >
+          <ToggleButton value="conversations" sx={{ minHeight: 44 }}>
+            {t('support.conversationsHeading')}
+          </ToggleButton>
+          <ToggleButton value="faq" sx={{ minHeight: 44 }}>
+            {t('faq.title')}
+          </ToggleButton>
+        </ToggleButtonGroup>
+      )}
+      {isDesktop || mobileView === 'faq' ? <GuestFaq /> : null}
+      {isDesktop || mobileView === 'conversations' ? (
+        conversationsQuery.isLoading ? (
         <LogoLoader variant="page" minHeight={280} />
       ) : conversationsQuery.error ? (
         <Alert severity="error" role="alert" action={<Button color="inherit" size="small" onClick={() => void conversationsQuery.refetch()}>{t('common:actions.retry')}</Button>}>
@@ -673,7 +696,8 @@ export function PortalSupportTab({ token }: { token: string }) {
             />
           </Paper>
         </Box>
-      )}
+      )
+      ) : null}
       <NewConversationDialog
         open={newConversationOpen}
         isSubmitting={createConversation.isPending}

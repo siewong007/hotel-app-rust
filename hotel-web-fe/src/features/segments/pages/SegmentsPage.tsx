@@ -26,6 +26,8 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { ActionsMenu } from '../../../components';
+import type { ActionMenuItem } from '../../../components';
 import EmptyState from '../../../components/common/EmptyState';
 import PageHeader from '../../../components/common/PageHeader';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
@@ -130,10 +132,11 @@ const SegmentsPage = () => {
           {error}
         </Alert>
       )}
-      <Paper sx={{ p: 2 }}>
-        <Stack direction="row" spacing={2} sx={{ mb: 2 }}>
+      <Paper sx={{ p: { xs: 1.5, sm: 2 } }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1.25, sm: 2 }} sx={{ mb: 2 }}>
           <TextField
             size="small"
+            fullWidth={isPhone}
             label={t('common:actions.search')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -141,10 +144,11 @@ const SegmentsPage = () => {
           <TextField
             select
             size="small"
+            fullWidth={isPhone}
             label={t('common:field.status')}
             value={activeFilter}
             onChange={(e) => setActiveFilter(e.target.value as typeof activeFilter)}
-            sx={{ minWidth: 140 }}
+            sx={{ minWidth: { xs: 0, sm: 140 } }}
           >
             <MenuItem value="all">{t('page.filterAll')}</MenuItem>
             <MenuItem value="active">{t('page.filterActive')}</MenuItem>
@@ -159,63 +163,73 @@ const SegmentsPage = () => {
             description={t('page.emptyDescription')}
           />
         ) : isPhone ? (
-          <Box>
-            {(segments.data?.items ?? []).map((s) => (
-              <MobileCardRow
-                key={s.id}
-                title={s.name}
-                subtitle={s.description || describeRules(t, s)}
-                meta={t('page.cardMeta', { count: s.member_count, date: formatHotelDate(s.updated_at) })}
-                status={
-                  <Chip
-                    size="small"
-                    label={s.is_active ? t('page.filterActive') : t('page.filterInactive')}
-                    color={s.is_active ? 'success' : 'default'}
-                  />
-                }
-                footer={
-                  <>
-                    <Button size="small" onClick={() => setPreviewFor(s)}>
-                      {t('page.preview')}
-                    </Button>
-                    {canManage && (
+          <Box sx={{ mx: -1.5 }}>
+            {(segments.data?.items ?? []).map((s) => {
+              const rowActions: ActionMenuItem[] = [
+                {
+                  id: 'edit',
+                  label: t('common:actions.edit'),
+                  hidden: !canManage,
+                  onClick: () => setEditor({ open: true, segment: s }),
+                },
+                {
+                  id: 'toggle',
+                  label: s.is_active ? t('page.deactivate') : t('page.activate'),
+                  hidden: !canManage,
+                  disabled: toggleActive.isPending,
+                  onClick: () => toggleActive.mutate(s),
+                },
+                {
+                  id: 'delete',
+                  label: t('common:actions.delete'),
+                  destructive: true,
+                  hidden: !canManage,
+                  disabled: remove.isPending,
+                  onClick: async () => {
+                    if (
+                      !(await confirm({
+                        title: t('page.deleteTitle'),
+                        message: t('page.deleteConfirm', { name: s.name }),
+                        confirmText: t('common:actions.delete'),
+                        severity: 'warning',
+                      }))
+                    ) {
+                      return;
+                    }
+                    remove.mutate(s.id);
+                  },
+                },
+              ];
+              return (
+                <Box key={s.id} sx={{ borderBottom: '1px solid', borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
+                  <MobileCardRow
+                    title={s.name}
+                    subtitle={s.description || describeRules(t, s)}
+                    wrapSubtitle
+                    meta={t('page.cardMeta', { count: s.member_count, date: formatHotelDate(s.updated_at) })}
+                    wrapMeta
+                    onClick={() => setPreviewFor(s)}
+                    status={
+                      <Chip
+                        size="small"
+                        label={s.is_active ? t('page.filterActive') : t('page.filterInactive')}
+                        color={s.is_active ? 'success' : 'default'}
+                      />
+                    }
+                    footer={
                       <>
-                        <Button size="small" onClick={() => setEditor({ open: true, segment: s })}>
-                          {t('common:actions.edit')}
+                        <Button size="small" onClick={() => setPreviewFor(s)} sx={{ minHeight: 36 }}>
+                          {t('page.preview')}
                         </Button>
-                        <Button
-                          size="small"
-                          onClick={() => toggleActive.mutate(s)}
-                          disabled={toggleActive.isPending}
-                        >
-                          {s.is_active ? t('page.deactivate') : t('page.activate')}
-                        </Button>
-                        <Button
-                          size="small"
-                          color="error"
-                          disabled={remove.isPending}
-                          onClick={async () => {
-                            if (
-                              !(await confirm({
-                                title: t('page.deleteTitle'),
-                                message: t('page.deleteConfirm', { name: s.name }),
-                                confirmText: t('common:actions.delete'),
-                                severity: 'warning',
-                              }))
-                            ) {
-                              return;
-                            }
-                            remove.mutate(s.id);
-                          }}
-                        >
-                          {t('common:actions.delete')}
-                        </Button>
+                        {canManage && (
+                          <ActionsMenu actions={rowActions} title={s.name} />
+                        )}
                       </>
-                    )}
-                  </>
-                }
-              />
-            ))}
+                    }
+                  />
+                </Box>
+              );
+            })}
           </Box>
         ) : (
           <TableScroll>
@@ -328,7 +342,7 @@ const SegmentsPage = () => {
           ) : preview.isError ? (
             <Alert severity="error">{t('page.previewFailed')}</Alert>
           ) : (
-            <Stack spacing={2} sx={{ minWidth: 320 }}>
+            <Stack spacing={2} sx={{ minWidth: { xs: 0, sm: 320 } }}>
               <Typography variant="body2">
                 {t('editor.previewCount', { count: preview.data?.count ?? 0 })}
               </Typography>

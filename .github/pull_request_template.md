@@ -16,6 +16,7 @@ Describe what changed and why.
 - [ ] `hotel-app-be`
 - [ ] `hotel-web-fe`
 - [ ] `hotel-desktop`
+- [ ] `hotel-android`
 - [ ] Repository documentation/community files
 
 ## Testing

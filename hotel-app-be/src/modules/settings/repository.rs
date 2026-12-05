@@ -1,6 +1,6 @@
 //! System settings repository for database operations
 
-use super::models::{PublicSetting, SystemSetting};
+use super::models::{PublicSetting, SeasonalThemeSchedule, SystemSetting};
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
 use chrono::{DateTime, Utc};
@@ -226,6 +226,165 @@ impl SettingsRepository {
         .bind(value)
         .bind(description)
         .bind(category)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    }
+
+    /// Update an existing setting from a background scheduler without a user actor.
+    pub async fn update_value_system(
+        pool: &DbPool,
+        key: &str,
+        value: &str,
+    ) -> Result<u64, ApiError> {
+        sqlx::query(
+            "UPDATE system_settings SET value = $1, updated_at = CURRENT_TIMESTAMP WHERE key = $2",
+        )
+        .bind(value)
+        .bind(key)
+        .execute(pool)
+        .await
+        .map(|res| res.rows_affected())
+        .map_err(|e| ApiError::Database(e.to_string()))
+    }
+
+    pub async fn list_seasonal_schedules(
+        pool: &DbPool,
+    ) -> Result<Vec<SeasonalThemeSchedule>, ApiError> {
+        sqlx::query_as::<_, SeasonalThemeSchedule>(
+            "SELECT id, season, label, starts_at, ends_at, priority, auto_revert_to, \
+                    enabled, created_by, created_at, updated_at \
+             FROM seasonal_theme_schedules \
+             ORDER BY starts_at ASC, priority DESC, id ASC",
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    }
+
+    pub async fn find_seasonal_schedule_by_id(
+        pool: &DbPool,
+        id: i64,
+    ) -> Result<Option<SeasonalThemeSchedule>, ApiError> {
+        sqlx::query_as::<_, SeasonalThemeSchedule>(
+            "SELECT id, season, label, starts_at, ends_at, priority, auto_revert_to, \
+                    enabled, created_by, created_at, updated_at \
+             FROM seasonal_theme_schedules \
+             WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    }
+
+    pub async fn find_active_seasonal_schedule(
+        pool: &DbPool,
+    ) -> Result<Option<SeasonalThemeSchedule>, ApiError> {
+        sqlx::query_as::<_, SeasonalThemeSchedule>(
+            "SELECT id, season, label, starts_at, ends_at, priority, auto_revert_to, \
+                    enabled, created_by, created_at, updated_at \
+             FROM seasonal_theme_schedules \
+             WHERE enabled = true \
+               AND starts_at <= CURRENT_TIMESTAMP \
+               AND ends_at > CURRENT_TIMESTAMP \
+             ORDER BY priority DESC, starts_at DESC, id DESC \
+             LIMIT 1",
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn insert_seasonal_schedule(
+        pool: &DbPool,
+        season: &str,
+        label: &str,
+        starts_at: DateTime<Utc>,
+        ends_at: DateTime<Utc>,
+        priority: i32,
+        auto_revert_to: &str,
+        enabled: bool,
+        created_by: i64,
+    ) -> Result<SeasonalThemeSchedule, ApiError> {
+        sqlx::query_as::<_, SeasonalThemeSchedule>(
+            "INSERT INTO seasonal_theme_schedules \
+                 (season, label, starts_at, ends_at, priority, auto_revert_to, enabled, created_by) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+             RETURNING id, season, label, starts_at, ends_at, priority, auto_revert_to, \
+                       enabled, created_by, created_at, updated_at",
+        )
+        .bind(season)
+        .bind(label)
+        .bind(starts_at)
+        .bind(ends_at)
+        .bind(priority)
+        .bind(auto_revert_to)
+        .bind(enabled)
+        .bind(created_by)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_seasonal_schedule(
+        pool: &DbPool,
+        id: i64,
+        season: &str,
+        label: &str,
+        starts_at: DateTime<Utc>,
+        ends_at: DateTime<Utc>,
+        priority: i32,
+        auto_revert_to: &str,
+        enabled: bool,
+    ) -> Result<Option<SeasonalThemeSchedule>, ApiError> {
+        sqlx::query_as::<_, SeasonalThemeSchedule>(
+            "UPDATE seasonal_theme_schedules \
+             SET season = $1, label = $2, starts_at = $3, ends_at = $4, \
+                 priority = $5, auto_revert_to = $6, enabled = $7, updated_at = CURRENT_TIMESTAMP \
+             WHERE id = $8 \
+             RETURNING id, season, label, starts_at, ends_at, priority, auto_revert_to, \
+                       enabled, created_by, created_at, updated_at",
+        )
+        .bind(season)
+        .bind(label)
+        .bind(starts_at)
+        .bind(ends_at)
+        .bind(priority)
+        .bind(auto_revert_to)
+        .bind(enabled)
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    }
+
+    pub async fn delete_seasonal_schedule(pool: &DbPool, id: i64) -> Result<bool, ApiError> {
+        sqlx::query("DELETE FROM seasonal_theme_schedules WHERE id = $1")
+            .bind(id)
+            .execute(pool)
+            .await
+            .map(|res| res.rows_affected() > 0)
+            .map_err(|e| ApiError::Database(e.to_string()))
+    }
+
+    pub async fn exists_seasonal_schedule_window(
+        pool: &DbPool,
+        season: &str,
+        starts_at: DateTime<Utc>,
+        ends_at: DateTime<Utc>,
+    ) -> Result<bool, ApiError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS( \
+                 SELECT 1 FROM seasonal_theme_schedules \
+                 WHERE season = $1 AND starts_at = $2 AND ends_at = $3 \
+             )",
+        )
+        .bind(season)
+        .bind(starts_at)
+        .bind(ends_at)
         .fetch_one(pool)
         .await
         .map_err(|e| ApiError::Database(e.to_string()))

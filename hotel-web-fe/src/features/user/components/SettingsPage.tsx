@@ -8,8 +8,6 @@ import {
   Alert,
   CircularProgress,
   Paper,
-  Tab,
-  Tabs,
 } from "@mui/material";
 import { Save as SaveIcon } from "@mui/icons-material";
 import ReportSettingsCard from "./settings/ReportSettingsCard";
@@ -48,6 +46,9 @@ import {
 } from "../hooks/useSettingsQueries";
 import { ReportsService } from "../../../api/reports.service";
 import { useConfirm } from "../../../components/common/ConfirmProvider";
+import { ResponsiveTabs } from "../../../components/common/ResponsiveTabs";
+import { StickyActionBar } from "../../../components/common/StickyActionBar";
+import { useIsPhone } from "../../../hooks/useIsPhone";
 import { DEFAULT_LOCALE, useTranslation, type LocaleCode } from "../../../i18n";
 import { mobileActionBarProps } from "../../../components/common/mobileActionBar";
 
@@ -116,18 +117,34 @@ const SECTION_KEYS = {
 // would dirty the form spuriously. seasonal_theme is hot-swapped live via its
 // own selector so changing season never triggers a false unsaved-changes bar.
 const comparableSettings = (settings: HotelSettings) =>
-  JSON.stringify({ ...settings, booking_channels: [], seasonal_theme: undefined });
+  JSON.stringify({
+    ...settings,
+    booking_channels: [],
+    seasonal_theme: undefined,
+    seasonal_theme_surfaces: undefined,
+    seasonal_effects_intensity: undefined,
+    seasonal_promo_banner: undefined,
+  });
 
 const SettingsPage: React.FC = () => {
   const { t } = useTranslation('admin');
+  const isPhone = useIsPhone();
   const { hasPermission, hasRole } = useAuth();
   const { themeMode, onThemeModeChange } = useThemeMode();
   const {
     seasonalTheme,
+    liveSeasonalTheme,
+    startPreview,
     onSeasonalThemeChange,
     isUpdatingSeason,
     effectsEnabled,
     onEffectsEnabledChange,
+    effectsIntensity,
+    onEffectsIntensityChange,
+    surfaces,
+    onSurfacesChange,
+    promoBanner,
+    onPromoBannerChange,
   } = useOptionalSeasonalTheme();
   const { glassBlur, onGlassBlurChange } = useGlassBlur();
   const isAdmin =
@@ -348,6 +365,10 @@ const SettingsPage: React.FC = () => {
         timezone,
         default_locale: defaultLocale,
         seasonal_theme: seasonalTheme,
+        seasonal_theme_surfaces: surfaces ?? getHotelSettings().seasonal_theme_surfaces,
+        seasonal_effects_intensity:
+          effectsIntensity ?? getHotelSettings().seasonal_effects_intensity,
+        seasonal_promo_banner: promoBanner ?? getHotelSettings().seasonal_promo_banner,
         deposit_amount: depositAmount,
         service_tax_rate: serviceTaxRate,
         tourism_tax_rate: tourismTaxRate,
@@ -413,7 +434,7 @@ const SettingsPage: React.FC = () => {
     supportEnabled, guestBookingCancellationEnabled, supportCategories,
     supportFirstResponseMinutes, supportResolutionMinutes,
     supportReopenWindowDays, rateCodes, marketCodes,
-    bookingChannels, paymentMethods,
+    bookingChannels, paymentMethods, surfaces, effectsIntensity, promoBanner,
   ]);
 
   // Baseline of the last loaded/saved form — the dirty check compares the
@@ -549,21 +570,21 @@ const SettingsPage: React.FC = () => {
           {success}
         </Alert>
       )}
-      <Tabs
-        value={activeTab}
-        onChange={(_, value) => setActiveTab(value)}
-        variant="scrollable"
-        scrollButtons="auto"
-        sx={{ mb: 3, borderBottom: 1, borderColor: "divider" }}
-      >
-        <Tab value="hotel" label={t('settings.tabs.hotel')} />
-        <Tab value="finance" label={t('settings.tabs.finance')} />
-        <Tab value="reports" label={t('settings.tabs.reports')} />
-        <Tab value="guest" label={t('settings.tabs.guest')} />
-        <Tab value="security" label={t('settings.tabs.security')} />
-        <Tab value="appearance" label={t('settings.tabs.appearance')} />
-        <Tab value="system" label={t('settings.tabs.system')} />
-      </Tabs>
+      <Box sx={{ mb: 3 }}>
+        <ResponsiveTabs
+          value={activeTab}
+          onChange={(value) => setActiveTab(value as keyof typeof SECTION_KEYS | "appearance")}
+          tabs={[
+            { value: 'hotel', label: t('settings.tabs.hotel') },
+            { value: 'finance', label: t('settings.tabs.finance') },
+            { value: 'reports', label: t('settings.tabs.reports') },
+            { value: 'guest', label: t('settings.tabs.guest') },
+            { value: 'security', label: t('settings.tabs.security') },
+            { value: 'appearance', label: t('settings.tabs.appearance') },
+            { value: 'system', label: t('settings.tabs.system') },
+          ]}
+        />
+      </Box>
       {activeTab === "hotel" && (
         <>
           {sectionResetButton(SECTION_KEYS.hotel)}
@@ -688,12 +709,20 @@ const SettingsPage: React.FC = () => {
             onThemeModeChange={onThemeModeChange}
             glassBlur={glassBlur}
             onGlassBlurChange={onGlassBlurChange}
-            seasonalTheme={seasonalTheme}
+            seasonalTheme={liveSeasonalTheme ?? seasonalTheme}
             onSeasonalThemeChange={onSeasonalThemeChange}
+            onPreviewSeason={startPreview}
             isUpdatingSeason={isUpdatingSeason}
-            canManageSeason={isAdmin}
+            canManageSeason={isAdmin || isManager}
             effectsEnabled={effectsEnabled}
             onEffectsEnabledChange={onEffectsEnabledChange}
+            effectsIntensity={effectsIntensity}
+            onEffectsIntensityChange={onEffectsIntensityChange}
+            surfaces={surfaces}
+            onSurfacesChange={onSurfacesChange}
+            promoBanner={promoBanner}
+            onPromoBannerChange={onPromoBannerChange}
+            showSchedules={isAdmin || isManager}
           />
         </>
       )}
@@ -715,6 +744,30 @@ const SettingsPage: React.FC = () => {
       )}
       {/* Sticky save bar — the dirty state was previously invisible anywhere
           but this bottom row, which a long form scrolls far away from. */}
+      {/* Sticky save bar — on phone, show only when there are dirty changes
+          to save outside the instant-apply Appearance tab. */}
+      {isPhone ? (
+        isDirty && activeTab !== 'appearance' ? (
+          <StickyActionBar
+            summary={t('settings.unsaved')}
+            secondary={
+              <Button variant="outlined" onClick={loadSettings} disabled={saving || (isAdmin && !isDirty)}>
+                {t('common:actions.discardChanges')}
+              </Button>
+            }
+            primary={
+              <Button
+                variant="contained"
+                onClick={saveSettings}
+                disabled={saving || (isAdmin && !isDirty)}
+                startIcon={saving ? <CircularProgress size={20} /> : <SaveIcon />}
+              >
+                {saving ? t('common:state.saving') : t('settings.saveSettings')}
+              </Button>
+            }
+          />
+        ) : null
+      ) : (
       <Paper
         {...mobileActionBarProps}
         elevation={8}
@@ -762,6 +815,7 @@ const SettingsPage: React.FC = () => {
           </Button>
         </Box>
       </Paper>
+      )}
     </Box>
   );
 };

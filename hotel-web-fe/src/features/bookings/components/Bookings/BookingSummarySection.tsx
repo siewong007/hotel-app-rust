@@ -36,6 +36,8 @@ interface BookingSummarySectionProps {
   activeView: BookingView;
   onSelectView: (view: BookingView) => void;
   onTakePayment: () => void;
+  /** Suppresses the phone chip row when a sibling filter bar renders view chips right below. */
+  hidePhoneChips?: boolean;
 }
 
 const BookingSummarySection: React.FC<BookingSummarySectionProps> = ({
@@ -43,6 +45,7 @@ const BookingSummarySection: React.FC<BookingSummarySectionProps> = ({
   activeView,
   onSelectView,
   onTakePayment,
+  hidePhoneChips = false,
 }) => {
   const { format: formatCurrency } = useCurrency();
   const isPhone = useIsPhone();
@@ -122,6 +125,7 @@ const BookingSummarySection: React.FC<BookingSummarySectionProps> = ({
           the booking list — the actionable content — is not buried under six
           stacked stat cards. Wider viewports keep the full card grid. */}
       {isPhone ? (
+        hidePhoneChips ? null : (
         <Box
           sx={{
             display: 'flex',
@@ -149,6 +153,7 @@ const BookingSummarySection: React.FC<BookingSummarySectionProps> = ({
             />
           ))}
         </Box>
+        )
       ) : (
       <Box
         sx={{
@@ -213,13 +218,13 @@ const BookingSummarySection: React.FC<BookingSummarySectionProps> = ({
                 },
               }}
             >
-              <CardContent sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 2, '&:last-child': { pb: 2 } }}>
-                <Box sx={{ width: 42, height: 42, borderRadius: 2, bgcolor: 'var(--hotel-danger)', color: 'var(--hotel-on-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <PaymentIcon />
+              <CardContent sx={{ p: { xs: 1.25, sm: 2 }, display: 'flex', alignItems: 'center', gap: { xs: 1.25, sm: 2 }, '&:last-child': { pb: { xs: 1.25, sm: 2 } } }}>
+                <Box sx={{ width: { xs: 36, sm: 42 }, height: { xs: 36, sm: 42 }, borderRadius: 2, bgcolor: 'var(--hotel-danger)', color: 'var(--hotel-on-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <PaymentIcon fontSize={isPhone ? 'small' : 'medium'} />
                 </Box>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 800, lineHeight: 1.1, color: 'inherit' }}>{t('summary.takePayment')}</Typography>
-                  <Typography variant="body2" sx={{ color: 'var(--hotel-text-secondary)' }}>
+                  <Typography variant={isPhone ? 'subtitle2' : 'subtitle1'} sx={{ fontWeight: 800, lineHeight: 1.15, color: 'inherit' }}>{t('summary.takePayment')}</Typography>
+                  <Typography variant="body2" noWrap={isPhone} sx={{ color: 'var(--hotel-text-secondary)' }}>
                     {t('summary.takePaymentDetail', { amount: formatCurrency(stats.normalOutstandingDue) })}
                   </Typography>
                 </Box>

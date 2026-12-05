@@ -19,7 +19,7 @@ describe('SeasonalGarland', () => {
     expect(garland.hidden).toBe(true);
     expect(garland.innerHTML).toBe('');
 
-    for (const season of ['christmas', 'hari_raya', 'chinese_new_year', 'deepavali'] as const) {
+    for (const season of ['christmas', 'hari_raya', 'chinese_new_year', 'deepavali', 'new_year', 'merdeka'] as const) {
       ctrl.setSeason(season, false);
       expect(garland.hidden).toBe(false);
       expect(garland.dataset.season).toBe(season);
@@ -38,5 +38,35 @@ describe('SeasonalGarland', () => {
 
     unmount();
     expect(document.querySelector('.salim-season-garland')).toBeNull();
+    expect(document.querySelector('.salim-promo-pill')).toBeNull();
+  });
+
+  it('mounts a dismissible seasonal promo pill outside .topbar when enabled', () => {
+    window.localStorage.setItem(
+      'hotelSettings',
+      JSON.stringify({
+        seasonal_theme: 'new_year',
+        seasonal_promo_banner: {
+          enabled: true,
+          custom_message: 'Countdown 2027',
+          promo_code: 'NY2027',
+          cta_label: 'Book Now',
+        },
+      }),
+    );
+    const ctrl = new SeasonController();
+    const unmount = mountSeasonalGarland(ctrl);
+
+    const pill = document.querySelector<HTMLElement>('.salim-promo-pill')!;
+    expect(pill).toBeTruthy();
+    expect(pill.hidden).toBe(false);
+    expect(pill.textContent).toContain('Countdown 2027');
+    expect(pill.textContent).toContain('NY2027');
+
+    pill.querySelector<HTMLButtonElement>('.salim-promo-pill__close')!.click();
+    expect(pill.hidden).toBe(true);
+
+    unmount();
+    window.localStorage.clear();
   });
 });

@@ -369,6 +369,7 @@ function PasskeysCard({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
                       aria-label={t('dashboard.security.passkeys.saveNameAria')}
                       color="primary"
                       onClick={() => void handleRename(passkey.id)}
+                      sx={{ minWidth: 44, minHeight: 44 }}
                     >
                       <CheckOutlinedIcon />
                     </IconButton>
@@ -378,6 +379,7 @@ function PasskeysCard({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
                         setEditingId(null);
                         setDraftName('');
                       }}
+                      sx={{ minWidth: 44, minHeight: 44 }}
                     >
                       <CancelOutlinedIcon />
                     </IconButton>
@@ -414,6 +416,7 @@ function PasskeysCard({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
                           setEditingId(passkey.id);
                           setDraftName(passkey.device_name || '');
                         }}
+                        sx={{ minWidth: 44, minHeight: 44 }}
                       >
                         <EditOutlinedIcon />
                       </IconButton>
@@ -423,6 +426,7 @@ function PasskeysCard({ twoFactorEnabled }: { twoFactorEnabled: boolean }) {
                         })}
                         color="error"
                         onClick={() => void handleDelete(passkey)}
+                        sx={{ minWidth: 44, minHeight: 44 }}
                       >
                         <DeleteOutlineIcon />
                       </IconButton>

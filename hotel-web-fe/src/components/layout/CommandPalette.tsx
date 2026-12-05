@@ -1,11 +1,14 @@
 import React from 'react';
 import {
   Box,
+  Dialog,
+  IconButton,
   Typography,
   Popover,
   InputBase,
   CircularProgress,
 } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import AddTaskIcon from '@mui/icons-material/AddTask';
@@ -47,9 +50,14 @@ import {
   navigationRouteDefinitions,
 } from '../../navigation/routeRegistry';
 import { useRouteLabels } from '../../navigation/routeLabels';
+import { useIsPhone } from '../../hooks/useIsPhone';
+import { useKeyboardInset } from '../../features/auth/components/twoFactor/useKeyboardInset';
 
 const PALETTE_SCOPES = ['all', 'bookings', 'guests', 'ledgers', 'rooms', 'pages', 'help'] as const;
 type PaletteScope = (typeof PALETTE_SCOPES)[number];
+
+const PHONE_HEADER_PT = 'max(12px, var(--sat, 0px))';
+const PHONE_LIST_PB = 'calc(16px + var(--sab, 0px))';
 
 const PaletteContext = React.createContext<{ open: () => void } | null>(null);
 
@@ -64,6 +72,8 @@ export const useCommandPalette = () => {
 // (inside the staff shell) so any trigger can open it via useCommandPalette().
 export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navigate = useNavigate();
+  const isPhone = useIsPhone();
+  const keyboardInset = useKeyboardInset();
   const themeCtx = React.useContext(ThemeModeContext);
   const seasonalCtx = useOptionalSeasonalTheme();
   const { hasPermission, hasRole, getRoutePolicy, user } = useAuth();
@@ -382,6 +392,8 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
           hari_raya: <NightsStayIcon sx={{ fontSize: 16 }} />,
           chinese_new_year: <CelebrationIcon sx={{ fontSize: 16 }} />,
           deepavali: <AutoAwesomeIcon sx={{ fontSize: 16 }} />,
+          new_year: <AutoAwesomeIcon sx={{ fontSize: 16 }} />,
+          merdeka: <CelebrationIcon sx={{ fontSize: 16 }} />,
         };
         const seasonKeywords: Record<SeasonalTheme, string[]> = {
           normal: ['season', 'theme', 'normal', 'classic', 'default'],
@@ -389,6 +401,8 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
           hari_raya: ['season', 'theme', 'festive', 'raya', 'aidilfitri', 'hari'],
           chinese_new_year: ['season', 'theme', 'festive', 'cny', 'chinese', 'lunar'],
           deepavali: ['season', 'theme', 'festive', 'deepavali', 'diwali'],
+          new_year: ['season', 'theme', 'festive', 'new year', 'nye', 'fireworks'],
+          merdeka: ['season', 'theme', 'festive', 'merdeka', 'malaysia', 'national'],
         };
         const switchSeasonal = seasonalCtx.onSeasonalThemeChange;
         for (const seasonId of SEASONAL_THEMES) {
@@ -533,124 +547,167 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
 
   const paletteApi = React.useMemo(() => ({ open: openCmd }), [openCmd]);
 
-  return (
-    <PaletteContext.Provider value={paletteApi}>
-      {children}
-      <Popover
-        open={cmdOpen}
-        anchorReference="anchorPosition"
-        anchorPosition={{ top: 72, left: viewportCenterX }}
-        onClose={closeCmd}
-        transformOrigin={{ vertical: 'top', horizontal: 'center' }}
-        marginThreshold={16}
-        slotProps={{ paper: { sx: { mt: 1, width: 'min(620px, 92vw)', borderRadius: 2, overflow: 'hidden' } } }}
+  const paletteContent = (
+    <>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1,
+          px: 1.75,
+          py: isPhone ? 1.5 : 1.25,
+          pt: isPhone ? PHONE_HEADER_PT : 1.25,
+          borderBottom: '1px solid',
+          borderColor: 'divider',
+          flexShrink: 0,
+        }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.75, py: 1.25, borderBottom: '1px solid', borderColor: 'divider' }}>
-          <SearchIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
-          <InputBase
-            inputRef={cmdInputRef}
-            value={cmdQuery}
-            onChange={(e) => {
-              setCmdQuery(e.target.value);
-              setActiveIndex(0);
-            }}
-            onKeyDown={onPaletteKeyDown}
-            placeholder={isGuest ? tNav('palette.placeholderGuest') : tNav('palette.placeholder')}
-            sx={{ flex: 1, fontSize: '0.9rem' }}
-          />
-          {serverLoading && <CircularProgress size={14} />}
+        <SearchIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
+        <InputBase
+          inputRef={cmdInputRef}
+          value={cmdQuery}
+          onChange={(e) => {
+            setCmdQuery(e.target.value);
+            setActiveIndex(0);
+          }}
+          onKeyDown={onPaletteKeyDown}
+          placeholder={isGuest ? tNav('palette.placeholderGuest') : tNav('palette.placeholder')}
+          sx={{ flex: 1, fontSize: isPhone ? '1rem' : '0.9rem' }}
+        />
+        {serverLoading && <CircularProgress size={14} />}
+        {isPhone ? (
+          <IconButton aria-label={tNav('common:actions.close')} onClick={closeCmd} edge="end" size="small">
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        ) : (
           <Box sx={{ fontFamily: 'monospace', fontSize: '0.66rem', px: 0.875, py: '2px', borderRadius: 0.75, bgcolor: 'action.hover', color: 'text.secondary', fontWeight: 600 }}>
             esc
           </Box>
-        </Box>
+        )}
+      </Box>
 
-        {!isGuest && (
-          <Box sx={{ display: 'flex', gap: 0.75, px: 1.5, py: 1, borderBottom: '1px solid', borderColor: 'divider', flexWrap: 'wrap' }}>
-            {PALETTE_SCOPES.map((k) => {
-              const on = scope === k;
-              return (
-                <Box
-                  key={k}
-                  component="button"
-                  type="button"
-                  onClick={() => {
-                    setScope(k);
-                    setActiveIndex(0);
-                  }}
-                  sx={{
-                    px: 1.25, py: 0.5, borderRadius: 999, border: '1px solid',
-                    borderColor: on ? 'text.primary' : 'divider', cursor: 'pointer',
-                    fontSize: '0.72rem', fontWeight: 600,
-                    color: on ? 'background.paper' : 'text.secondary',
-                    bgcolor: on ? 'text.primary' : 'transparent',
-                  }}
-                >
-                  {tNav(`palette.scopes.${k}`)}
-                </Box>
-              );
-            })}
+      {!isGuest && (
+        <Box
+          sx={{
+            display: 'flex',
+            gap: 0.75,
+            px: 1.5,
+            py: 1,
+            borderBottom: '1px solid',
+            borderColor: 'divider',
+            flexWrap: isPhone ? 'nowrap' : 'wrap',
+            overflowX: isPhone ? 'auto' : 'visible',
+            scrollbarWidth: 'none',
+            '&::-webkit-scrollbar': { display: 'none' },
+            flexShrink: 0,
+          }}
+        >
+          {PALETTE_SCOPES.map((k) => {
+            const on = scope === k;
+            return (
+              <Box
+                key={k}
+                component="button"
+                type="button"
+                onClick={() => {
+                  setScope(k);
+                  setActiveIndex(0);
+                }}
+                sx={{
+                  px: 1.5,
+                  py: isPhone ? 0.875 : 0.5,
+                  minHeight: isPhone ? 36 : 'auto',
+                  flexShrink: 0,
+                  borderRadius: 999,
+                  border: '1px solid',
+                  borderColor: on ? 'text.primary' : 'divider',
+                  cursor: 'pointer',
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  color: on ? 'background.paper' : 'text.secondary',
+                  bgcolor: on ? 'text.primary' : 'transparent',
+                }}
+              >
+                {tNav(`palette.scopes.${k}`)}
+              </Box>
+            );
+          })}
+        </Box>
+      )}
+
+      <Box
+        ref={listboxRef}
+        role="listbox"
+        aria-label={tNav('aria.searchResults')}
+        sx={{
+          maxHeight: isPhone ? 'none' : 380,
+          flex: isPhone ? 1 : undefined,
+          minHeight: 0,
+          overflowY: 'auto',
+          py: 0.5,
+          pb: isPhone ? PHONE_LIST_PB : 0.5,
+        }}
+      >
+        {flatItems.length === 0 && (
+          <Box sx={{ px: 2, py: 4, textAlign: 'center', color: 'text.secondary', fontSize: '0.85rem' }}>
+            {term.length >= 2 ? tNav('palette.noMatches') : serverLoading ? tNav('common:state.searching') : tNav('palette.hint')}
           </Box>
         )}
-
-        <Box
-          ref={listboxRef}
-          role="listbox"
-          aria-label={tNav('aria.searchResults')}
-          sx={{ maxHeight: 380, overflowY: 'auto', py: 0.5 }}
-        >
-          {flatItems.length === 0 && (
-            <Box sx={{ px: 2, py: 4, textAlign: 'center', color: 'text.secondary', fontSize: '0.85rem' }}>
-              {term.length >= 2 ? tNav('palette.noMatches') : serverLoading ? tNav('common:state.searching') : tNav('palette.hint')}
-            </Box>
-          )}
-          {(() => {
-            let idx = -1;
-            return groups.map((g) => (
-              <Box key={g.key}>
-                <Typography sx={{ px: 1.75, pt: 1, pb: 0.5, fontSize: '0.66rem', fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 0.6 }}>
-                  {g.label}
-                </Typography>
-                {g.items.map((item) => {
-                  idx += 1;
-                  const myIdx = idx;
-                  const active = myIdx === safeActiveIndex;
-                  return (
-                    <Box
-                      key={item.key}
-                      data-palette-idx={myIdx}
-                      role="option"
-                      aria-selected={active}
-                      onMouseEnter={() => setActiveIndex(myIdx)}
-                      onClick={() => select(item)}
-                      sx={{
-                        display: 'flex', alignItems: 'center', gap: 1.25, px: 1.75, py: 1, cursor: 'pointer',
-                        bgcolor: active ? 'action.selected' : 'transparent',
-                      }}
-                    >
-                      <Box sx={{ display: 'grid', placeItems: 'center', width: 26, height: 26, borderRadius: 1, bgcolor: 'action.hover', color: 'text.secondary', flexShrink: 0 }}>
-                        {item.icon}
-                      </Box>
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <Typography sx={{ fontSize: '0.86rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {item.title}
+        {(() => {
+          let idx = -1;
+          return groups.map((g) => (
+            <Box key={g.key}>
+              <Typography sx={{ px: 1.75, pt: 1, pb: 0.5, fontSize: '0.66rem', fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: 0.6 }}>
+                {g.label}
+              </Typography>
+              {g.items.map((item) => {
+                idx += 1;
+                const myIdx = idx;
+                const active = myIdx === safeActiveIndex;
+                return (
+                  <Box
+                    key={item.key}
+                    data-palette-idx={myIdx}
+                    role="option"
+                    aria-selected={active}
+                    onMouseEnter={() => setActiveIndex(myIdx)}
+                    onClick={() => select(item)}
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 1.25,
+                      px: 1.75,
+                      py: isPhone ? 1.25 : 1,
+                      minHeight: isPhone ? 48 : 'auto',
+                      cursor: 'pointer',
+                      bgcolor: active ? 'action.selected' : 'transparent',
+                    }}
+                  >
+                    <Box sx={{ display: 'grid', placeItems: 'center', width: 26, height: 26, borderRadius: 1, bgcolor: 'action.hover', color: 'text.secondary', flexShrink: 0 }}>
+                      {item.icon}
+                    </Box>
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Typography sx={{ fontSize: '0.86rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {item.title}
+                      </Typography>
+                      {item.subtitle && (
+                        <Typography sx={{ fontSize: '0.72rem', color: 'text.secondary', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {item.subtitle}
                         </Typography>
-                        {item.subtitle && (
-                          <Typography sx={{ fontSize: '0.72rem', color: 'text.secondary', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {item.subtitle}
-                          </Typography>
-                        )}
-                      </Box>
-                      {active && (
-                        <Box sx={{ fontFamily: 'monospace', fontSize: '0.62rem', color: 'text.secondary' }}>↵</Box>
                       )}
                     </Box>
-                  );
-                })}
-              </Box>
-            ));
-          })()}
-        </Box>
+                    {active && !isPhone && (
+                      <Box sx={{ fontFamily: 'monospace', fontSize: '0.62rem', color: 'text.secondary' }}>↵</Box>
+                    )}
+                  </Box>
+                );
+              })}
+            </Box>
+          ));
+        })()}
+      </Box>
 
+      {!isPhone && (
         <Box
           sx={{
             display: 'flex',
@@ -681,7 +738,45 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
             </Box>
           )}
         </Box>
-      </Popover>
+      )}
+    </>
+  );
+
+  return (
+    <PaletteContext.Provider value={paletteApi}>
+      {children}
+      {isPhone ? (
+        <Dialog
+          open={cmdOpen}
+          onClose={closeCmd}
+          fullScreen
+          slotProps={{
+            paper: {
+              sx: {
+                display: 'flex',
+                flexDirection: 'column',
+                height: keyboardInset > 0 ? `calc(100dvh - ${keyboardInset}px)` : '100dvh',
+                maxHeight: keyboardInset > 0 ? `calc(100dvh - ${keyboardInset}px)` : '100dvh',
+                overflow: 'hidden',
+              },
+            },
+          }}
+        >
+          {paletteContent}
+        </Dialog>
+      ) : (
+        <Popover
+          open={cmdOpen}
+          anchorReference="anchorPosition"
+          anchorPosition={{ top: 72, left: viewportCenterX }}
+          onClose={closeCmd}
+          transformOrigin={{ vertical: 'top', horizontal: 'center' }}
+          marginThreshold={16}
+          slotProps={{ paper: { sx: { mt: 1, width: 'min(620px, 92vw)', borderRadius: 2, overflow: 'hidden' } } }}
+        >
+          {paletteContent}
+        </Popover>
+      )}
     </PaletteContext.Provider>
   );
 };

@@ -26,7 +26,7 @@ const BookingModeSelector: React.FC<BookingModeSelectorProps> = ({ D, glyph, boo
   <CollapsibleSection title={`${glyph} ${t('unified.secMode')}`} sx={{ mb: 2.75 }}>
     <Box sx={{
       display: 'grid',
-      gridTemplateColumns: '1fr 1fr',
+      gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
       gap: 1,
       bgcolor: D.surface2,
       border: `1px solid ${D.border}`,

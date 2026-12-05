@@ -124,6 +124,15 @@ const PaymentApprovalsPage: React.FC = () => {
         setPage(0);
       }}
       labelRowsPerPage={t('paymentApprovals.perPage')}
+      sx={{
+        '& .MuiTablePagination-toolbar': {
+          flexWrap: { xs: 'wrap', sm: 'nowrap' },
+          justifyContent: { xs: 'flex-end', sm: 'normal' },
+          px: { xs: 1, sm: 2 },
+          gap: 0.5,
+        },
+        '& .MuiTablePagination-spacer': { display: { xs: 'none', sm: 'block' } },
+      }}
     />
   );
 
@@ -296,7 +305,7 @@ const PaymentApprovalsPage: React.FC = () => {
   };
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 } }}>
+    <Box sx={{ p: { xs: 0, md: 3 } }}>
       <PageHeader
         title={t('paymentApprovals.title')}
         subtitle={t('paymentApprovals.subtitle')}
@@ -373,6 +382,7 @@ const PaymentApprovalsPage: React.FC = () => {
                 key={entry.id}
                 title={entry.guest_name ?? entry.booking_number ?? `#${entry.booking_id}`}
                 subtitle={`${entry.booking_number ?? `#${entry.booking_id}`} · ${formatCurrency(entry.amount)} · ${tOr(`finance:ledger.paymentMethod.${entry.payment_method}`, formatStatusLabel(entry.payment_method))}`}
+                wrapSubtitle
                 meta={[
                   formatStay(entry),
                   entry.room_number ? t('paymentApprovals.roomLabel', { room: entry.room_number }) : null,
@@ -381,14 +391,12 @@ const PaymentApprovalsPage: React.FC = () => {
                     ? t('paymentApprovals.reviewedAt', { at: formatHotelDateTime(entry.processed_at) })
                     : null,
                 ].filter(Boolean).join(' · ')}
-                status={
-                  <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5 }}>
-                    <Chip label={statusLabel(t, 'payment', entry.status)} size="small" color={statusColor(entry.status)} />
-                    {renderBookingStatus(entry)}
-                  </Box>
-                }
+                wrapMeta
+                status={<Chip label={statusLabel(t, 'payment', entry.status)} size="small" color={statusColor(entry.status)} />}
+                onClick={view !== 'history' && !isPaypal ? () => openApproveDialog(entry) : entry.receipt_file_available ? () => void handleViewReceipt(entry) : undefined}
                 footer={
                   <>
+                    {renderBookingStatus(entry)}
                     {entry.receipt_file_available ? (
                       <Button
                         size="small"
@@ -547,8 +555,9 @@ const PaymentApprovalsPage: React.FC = () => {
         isApproving={approveMutation.isPending}
         onCancel={() => setApproveTarget(null)}
         onConfirm={(entry) => void handleApprove(entry)}
+        onViewReceipt={(entry) => void handleViewReceipt(entry)}
       />
-      <Dialog open={Boolean(receiptTarget)} onClose={() => setReceiptTarget(null)} maxWidth="sm" fullWidth>
+      <Dialog open={Boolean(receiptTarget)} onClose={() => setReceiptTarget(null)} maxWidth="sm" fullWidth fullScreen={isPhone}>
         <DialogTitle>{receiptTarget?.receipt_requested ? t('paymentApprovals.receiptDialog.titleAgain') : t('paymentApprovals.receiptDialog.title')}</DialogTitle>
         <DialogContent>
           <Typography sx={{ mb: 2 }}>
@@ -566,7 +575,7 @@ const PaymentApprovalsPage: React.FC = () => {
             onChange={(event) => setReceiptMessage(event.target.value)}
           />
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
           <Button onClick={() => setReceiptTarget(null)}>{t('common:actions.cancel')}</Button>
           <Button
             variant="contained"
@@ -577,7 +586,7 @@ const PaymentApprovalsPage: React.FC = () => {
           </Button>
         </DialogActions>
       </Dialog>
-      <Dialog open={Boolean(rejectTarget)} onClose={() => !rejectMutation.isPending && setRejectTarget(null)} maxWidth="sm" fullWidth>
+      <Dialog open={Boolean(rejectTarget)} onClose={() => !rejectMutation.isPending && setRejectTarget(null)} maxWidth="sm" fullWidth fullScreen={isPhone}>
         <DialogTitle>
           {rejectTarget?.payment_method === 'paypal'
             ? t('paymentApprovals.cancelPaypal')
@@ -625,7 +634,7 @@ const PaymentApprovalsPage: React.FC = () => {
             }}
           />
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
           <Button onClick={() => setRejectTarget(null)} disabled={rejectMutation.isPending}>{t('common:actions.cancel')}</Button>
           <Button
             color="error"
@@ -643,9 +652,9 @@ const PaymentApprovalsPage: React.FC = () => {
           </Button>
         </DialogActions>
       </Dialog>
-      <Dialog open={Boolean(receiptPreview)} onClose={closeReceiptPreview} maxWidth="md" fullWidth>
+      <Dialog open={Boolean(receiptPreview)} onClose={closeReceiptPreview} maxWidth="md" fullWidth fullScreen={isPhone}>
         <DialogTitle>{t('paymentApprovals.receiptPreview.title', { ref: receiptPreview?.bookingNumber ?? '' })}</DialogTitle>
-        <DialogContent dividers sx={{ p: 0, height: '75vh' }}>
+        <DialogContent dividers sx={{ p: 0, height: isPhone ? undefined : '75vh' }}>
           {receiptPreview ? (
             <Box
               component="iframe"
@@ -653,11 +662,11 @@ const PaymentApprovalsPage: React.FC = () => {
               referrerPolicy="no-referrer"
               title={t('paymentApprovals.receiptPreview.iframeTitle', { ref: receiptPreview.bookingNumber })}
               src={receiptPreview.url}
-              sx={{ border: 0, display: 'block', width: '100%', height: '100%' }}
+              sx={{ border: 0, display: 'block', width: '100%', height: '100%', minHeight: isPhone ? '65vh' : undefined }}
             />
           ) : null}
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
           <Button onClick={downloadReceipt}>{t('common:actions.download')}</Button>
           <Button onClick={closeReceiptPreview}>{t('common:actions.close')}</Button>
         </DialogActions>

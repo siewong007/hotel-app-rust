@@ -632,7 +632,7 @@ const NightAuditPage: React.FC = () => {
   };
 
   return (
-    <Box sx={{ p: 3 }}>
+    <Box sx={{ p: { xs: 0, sm: 3 } }}>
       {/* Header */}
       <PageHeader
         title={t('title')}
@@ -755,7 +755,7 @@ const NightAuditPage: React.FC = () => {
       {/* Tab 2: Audit History */}
       <TabPanel value={tabValue} index={1} idPrefix="night-audit" contentSx={{ pt: 2 }}>
         {/* Year/Month Filter Controls */}
-        <Box sx={{ display: 'flex', gap: 2, mb: 2, alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', gap: 1.5, mb: 2, alignItems: 'center', flexWrap: 'wrap' }}>
           <TextField
             select
             label={t('fields.year')}
@@ -765,7 +765,7 @@ const NightAuditPage: React.FC = () => {
               setHistoryPage(0);
             }}
             size="small"
-            sx={{ minWidth: 120 }}
+            sx={{ minWidth: 120, flex: { xs: '1 1 120px', sm: '0 0 auto' } }}
             slotProps={{
               select: { native: true }
             }}
@@ -789,7 +789,7 @@ const NightAuditPage: React.FC = () => {
               setHistoryPage(0);
             }}
             size="small"
-            sx={{ minWidth: 140 }}
+            sx={{ minWidth: 140, flex: { xs: '1 1 130px', sm: '0 0 auto' } }}
             slotProps={{
               select: { native: true }
             }}
@@ -837,7 +837,7 @@ const NightAuditPage: React.FC = () => {
                     onClick={() => toggleRowExpansion(audit.id)}
                   />
                   <Collapse in={isExpanded}>
-                    <Box sx={{ bgcolor: 'var(--hotel-surface-sunken)', p: 2 }}>
+                    <Box sx={{ bgcolor: 'var(--hotel-surface-sunken)', p: { xs: 1, sm: 2 } }}>
                       <CompletedReportView
                         audit={audit}
                         details={auditDetails[audit.id]}
@@ -948,7 +948,7 @@ const NightAuditPage: React.FC = () => {
                       <TableRow>
                         <TableCell colSpan={7} sx={{ py: 0, borderBottom: isExpanded ? undefined : 'none' }}>
                           <Collapse in={isExpanded}>
-                            <Box sx={{ bgcolor: 'var(--hotel-surface-sunken)', p: 2 }}>
+                            <Box sx={{ bgcolor: 'var(--hotel-surface-sunken)', p: { xs: 1, sm: 2 } }}>
                               <CompletedReportView
                                 audit={audit}
                                 details={auditDetails[audit.id]}
@@ -1002,7 +1002,7 @@ const NightAuditPage: React.FC = () => {
         )}
       </TabPanel>
       {/* Confirmation Dialog */}
-      <Dialog open={confirmDialogOpen} onClose={() => setConfirmDialogOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={confirmDialogOpen} onClose={() => setConfirmDialogOpen(false)} maxWidth="sm" fullWidth fullScreen={isPhone}>
         <DialogTitle>{t('confirm.title')}</DialogTitle>
         <DialogContent>
           <Typography sx={{ mb: 2 }}>
@@ -1029,7 +1029,7 @@ const NightAuditPage: React.FC = () => {
             placeholder={t('fields.notesPlaceholder')}
           />
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
           <Button onClick={() => setConfirmDialogOpen(false)}>{t('common:actions.cancel')}</Button>
           <Button
             variant="contained"

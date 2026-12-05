@@ -695,7 +695,7 @@ const RoomManagementPage: React.FC = () => {
 
   if (loading) {
     return (
-      <Box sx={{ p: { xs: 1.5, md: 2.5 } }}>
+      <Box sx={{ px: { xs: 0, md: 2.5 }, py: { xs: 1, md: 2.5 } }}>
         <Skeleton variant="rounded" height={130} sx={{ borderRadius: 2 }} />
         <Box
           sx={{
@@ -719,7 +719,7 @@ const RoomManagementPage: React.FC = () => {
   }
 
   return (
-    <Box sx={{ p: { xs: 1.5, md: 2.5 } }}>
+    <Box sx={{ px: { xs: 0, md: 2.5 }, py: { xs: 1, md: 2.5 } }}>
       {/* Header */}
       <RoomManagementHeader
         rooms={filteredRooms}

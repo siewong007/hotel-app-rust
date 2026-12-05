@@ -24,6 +24,8 @@ import { guestErrorMessage } from '../../guest-portal/utils/feedback';
 import { useTranslation } from '../../../i18n';
 import { safeGuestRedirect } from '../guestRedirect';
 import { useAutoFocusError } from '../../../hooks/useAutoFocusError';
+import { useIsPhone } from '../../../hooks/useIsPhone';
+import { LanguageSwitcher } from '../../../components/common/LanguageSwitcher';
 import { useResetOnChange } from '../../../hooks/useResetOnChange';
 
 // A Google account only ever supplies one combined name; split it into the
@@ -40,6 +42,7 @@ function splitFullName(fullName: string | undefined): { firstName: string; lastN
 const CompleteProfilePage: React.FC = () => {
   const { isAuthenticated, isLoading, user, applyProfileUpdate } = useAuth();
   const { t } = useTranslation('auth');
+  const isPhone = useIsPhone();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
@@ -141,22 +144,17 @@ const CompleteProfilePage: React.FC = () => {
   };
 
   return (
-    <Box
-      sx={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        py: 4,
-      }}
-    >
-      <Container maxWidth="sm">
-        <Paper elevation={3} sx={{ p: { xs: 3, sm: 4 } }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1 }}>
-            <ProfileIcon sx={{ color: 'var(--hotel-primary)', fontSize: 32 }} />
-            <Typography variant="h5" sx={{ fontWeight: 700 }}>
-              {t('completeProfile.title')}
-            </Typography>
+    <Box className="auth-page" sx={{ px: { xs: 1, sm: 2 } }}>
+      <Container maxWidth="sm" className="auth-container">
+        <Paper elevation={3} sx={{ p: { xs: 2.5, sm: 4 }, borderRadius: 3 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+              <ProfileIcon sx={{ color: 'var(--hotel-primary)', fontSize: 32, flexShrink: 0 }} />
+              <Typography variant="h5" sx={{ fontWeight: 700 }}>
+                {t('completeProfile.title')}
+              </Typography>
+            </Box>
+            <LanguageSwitcher size="small" />
           </Box>
           <Typography variant="body2" sx={{ color: 'text.secondary', mb: 3 }}>
             {t('completeProfile.subtitle')}
@@ -183,7 +181,7 @@ const CompleteProfilePage: React.FC = () => {
                   error={!!firstNameError}
                   helperText={firstNameError}
                   required
-                  autoFocus
+                  autoFocus={!isPhone}
                 />
               </Grid>
               <Grid size={{ xs: 12, sm: 6 }}>

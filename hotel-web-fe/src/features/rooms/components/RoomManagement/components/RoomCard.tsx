@@ -48,11 +48,11 @@ const CardActionRow: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   <Box
     sx={{
       position: 'absolute',
-      bottom: 12,
-      left: 12,
-      right: 12,
+      bottom: { xs: 10, sm: 12 },
+      left: { xs: 10, sm: 12 },
+      right: { xs: 10, sm: 12 },
       display: 'flex',
-      gap: 0.4,
+      gap: 0.6,
       alignItems: 'center',
       minWidth: 0,
     }}
@@ -74,14 +74,16 @@ const CardPillButton: React.FC<{
       onClick();
     }}
     sx={{
+      ...COARSE_HIT_AREA_SX,
       flex: '1 1 auto',
-      fontSize: '0.62rem',
+      fontSize: { xs: '0.7rem', sm: '0.62rem' },
       fontWeight: 700,
       textTransform: 'none',
       whiteSpace: 'nowrap',
       minWidth: 0,
+      minHeight: { xs: 34, sm: 'auto' },
       py: 0.35,
-      px: 0.65,
+      px: { xs: 0.9, sm: 0.65 },
       borderRadius: 999,
       ...(tone === 'dark'
         ? {
@@ -368,12 +370,12 @@ const RoomCard: React.FC<RoomCardProps> = ({
           <CardContent
             sx={{
               p: 1.25,
-              pb: '44px',
+              pb: '54px',
               flex: 1,
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
-              '&:last-child': { pb: '44px' },
+              '&:last-child': { pb: '54px' },
             }}
           >
             {/* Room number + type code */}
@@ -477,6 +479,51 @@ const RoomCard: React.FC<RoomCardProps> = ({
                 </Typography>
                 {!isOccupied && isAwaitingPayment && (
                   <AwaitingPaymentBadge status={guestBooking.status} />
+                )}
+              </Box>
+            )}
+
+            {(overdueDays != null && overdueDays > 0 || isComplimentary) && (
+              <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mt: 0.5 }}>
+                {overdueDays != null && overdueDays > 0 && (
+                  <Box
+                    sx={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      px: 0.65,
+                      py: 0.2,
+                      borderRadius: 0.75,
+                      bgcolor: 'var(--hotel-danger)',
+                      border: '1px solid',
+                      borderColor: onFill(40),
+                      color: ON_FILL,
+                    }}
+                  >
+                    <Typography sx={{ fontSize: '0.55rem', fontWeight: 800, letterSpacing: 0.6 }}>
+                      {t('card.overdueBadge', { count: overdueDays })}
+                    </Typography>
+                  </Box>
+                )}
+                {isComplimentary && (
+                  <Box
+                    sx={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 0.35,
+                      px: 0.65,
+                      py: 0.2,
+                      borderRadius: 0.75,
+                      bgcolor: 'var(--hotel-success-dark)',
+                      border: '1px solid',
+                      borderColor: onFill(40),
+                      color: ON_FILL,
+                    }}
+                  >
+                    <GiftIcon sx={{ fontSize: 11 }} />
+                    <Typography sx={{ fontSize: '0.55rem', fontWeight: 800, letterSpacing: 0.6 }}>
+                      {t('card.freeGift')}
+                    </Typography>
+                  </Box>
                 )}
               </Box>
             )}

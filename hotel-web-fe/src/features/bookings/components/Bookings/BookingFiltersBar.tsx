@@ -305,7 +305,12 @@ const BookingFiltersBar: React.FC<BookingFiltersBarProps> = ({
         <FilterSheet
           open={filtersOpen}
           onClose={() => setFiltersOpen(false)}
-          onReset={onClearFilters}
+          onReset={() => {
+            onPaymentMethodFilterChange('all');
+            onOnlineChannelFilterChange('all');
+            onClearSearchDate();
+            onClearMonthSearch();
+          }}
         >
           {secondaryFilters}
         </FilterSheet>

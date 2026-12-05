@@ -9,10 +9,14 @@ export interface BottomSheetProps {
   title?: React.ReactNode;
   /** Extra actions rendered at the right of the title row (e.g. a Reset button). */
   headerAction?: React.ReactNode;
+  /** Sticky footer rendered below the scrollable body with safe-area padding. */
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
 const noop = () => {};
+const SAFE_BODY_PB = 'calc(16px + var(--sab))';
+const SAFE_FOOTER_PB = 'calc(14px + var(--sab))';
 
 /**
  * The app's mobile sheet: a bottom-anchored swipeable drawer with a drag
@@ -26,9 +30,11 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   onClose,
   title,
   headerAction,
+  footer,
   children,
 }) => {
   const { t } = useTranslation('common');
+  const titleId = React.useId();
 
   return (
     <SwipeableDrawer
@@ -37,6 +43,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       onClose={onClose}
       onOpen={noop}
       disableSwipeToOpen
+      aria-labelledby={title ? titleId : undefined}
       slotProps={{
         paper: {
           sx: {
@@ -67,7 +74,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             flexShrink: 0,
           }}
         >
-          <Typography variant="subtitle1" sx={{ fontWeight: 650, flex: 1, minWidth: 0 }}>
+          <Typography id={titleId} variant="subtitle1" sx={{ fontWeight: 650, flex: 1, minWidth: 0 }}>
             {title}
           </Typography>
           {headerAction}
@@ -80,13 +87,29 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         sx={{
           px: 2,
           pt: 1.5,
-          pb: 'calc(16px + var(--sab))',
+          pb: footer ? 2 : SAFE_BODY_PB,
           overflowY: 'auto',
+          flex: 1,
           minHeight: 0,
         }}
       >
         {children}
       </Box>
+      {footer ? (
+        <Box
+          sx={{
+            px: 2,
+            pt: 1.5,
+            pb: SAFE_FOOTER_PB,
+            borderTop: '1px solid',
+            borderColor: 'divider',
+            bgcolor: 'background.paper',
+            flexShrink: 0,
+          }}
+        >
+          {footer}
+        </Box>
+      ) : null}
     </SwipeableDrawer>
   );
 };

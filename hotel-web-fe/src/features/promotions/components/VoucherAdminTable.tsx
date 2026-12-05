@@ -19,11 +19,10 @@ import {
   TableRow,
   Tooltip,
   Typography,
-  useMediaQuery,
-  useTheme,
 } from '@mui/material';
 import { useState } from 'react';
 import EmptyState from '../../../components/common/EmptyState';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useTranslation } from '../../../i18n';
 import type { Voucher } from '../types';
 import {
@@ -193,8 +192,7 @@ export function VoucherAdminTable({
   onPageSizeChange,
 }: VoucherAdminTableProps) {
   const { t, tOr } = useTranslation('promotions');
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const isMobile = useIsPhone();
 
   const emptyState = (
     <EmptyState
@@ -215,6 +213,15 @@ export function VoucherAdminTable({
       onRowsPerPageChange={(event) =>
         onPageSizeChange(Number(event.target.value))
       }
+      sx={{
+        '& .MuiTablePagination-toolbar': {
+          flexWrap: { xs: 'wrap', sm: 'nowrap' },
+          justifyContent: { xs: 'flex-end', sm: 'normal' },
+          px: { xs: 1, sm: 2 },
+          gap: 0.5,
+        },
+        '& .MuiTablePagination-spacer': { display: { xs: 'none', sm: 'block' } },
+      }}
     />
   );
 

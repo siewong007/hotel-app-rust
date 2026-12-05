@@ -115,7 +115,7 @@ export const UrgentTransferDialogs: React.FC<UrgentTransferDialogsProps> = ({
                   <Box
                     sx={{
                       display: 'grid',
-                      gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' },
+                      gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' },
                       gap: 1,
                       mb: 1.5,
                     }}
@@ -127,11 +127,11 @@ export const UrgentTransferDialogs: React.FC<UrgentTransferDialogsProps> = ({
                       [t('urgentTransfer.submitted'), formatHotelDateTime(entry.created_at)],
                       [t('urgentTransfer.waiting'), formatWaiting(entry.created_at, now, t)],
                     ].map(([label, value]) => (
-                      <Box key={label}>
+                      <Box key={label} sx={{ minWidth: 0 }}>
                         <Typography variant="caption" color="text.secondary">
                           {label}
                         </Typography>
-                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
                           {value}
                         </Typography>
                       </Box>
@@ -146,7 +146,7 @@ export const UrgentTransferDialogs: React.FC<UrgentTransferDialogsProps> = ({
                             size="small"
                             startIcon={<ReceiptLongOutlinedIcon />}
                             onClick={() => onOpenReceipt(entry)}
-                            sx={{ p: 0, minWidth: 0 }}
+                            sx={{ px: 1, minHeight: 36 }}
                           >
                             {t('urgentTransfer.viewReceipt')}
                           </Button>

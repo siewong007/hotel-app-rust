@@ -107,6 +107,7 @@ pub const TABLE_INSERT_ORDER: &[&str] = &[
     "services",
     "booking_services",
     "system_settings",
+    "seasonal_theme_schedules",
 ];
 
 /// Transferable tables carrying sensitive business data — guest PII,
@@ -181,6 +182,7 @@ pub const SENSITIVE_TABLES: &[&str] = &[
     "online_inventory_allocations",
     // system configuration (gated behind sensitive/settings checks)
     "system_settings",
+    "seasonal_theme_schedules",
 ];
 
 /// Whether a qualified (`public.guests`) or bare (`guests`) table name is in
@@ -1018,9 +1020,9 @@ mod tests {
             TABLE_INSERT_ORDER.len(),
             "TABLE_INSERT_ORDER must not contain duplicates"
         );
-        // The business-data set the API exports/imports — 76 tables outside the
+        // The business-data set the API exports/imports — 77 tables outside the
         // RBAC/credential/identity protected set (see `PROTECTED_TABLE_ORDER`).
-        assert_eq!(TABLE_INSERT_ORDER.len(), 76);
+        assert_eq!(TABLE_INSERT_ORDER.len(), 77);
         // Introspection list and the canonical order must stay in lock-step.
         assert_eq!(ALL_IMPORT_TABLES, TABLE_INSERT_ORDER);
     }

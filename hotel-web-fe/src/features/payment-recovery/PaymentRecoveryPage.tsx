@@ -131,7 +131,7 @@ export default function PaymentRecoveryPage({ token: routeToken }: { token: stri
 
   if (recovery.isError || !recovery.data) {
     return (
-      <Box sx={{ maxWidth: 480, mx: 'auto', mt: 8, px: 2 }}>
+      <Box sx={{ maxWidth: 480, mx: 'auto', mt: { xs: 3, sm: 8 }, px: 2, pb: 'calc(24px + var(--sab, 0px))' }}>
         <Alert severity="error">
           <Typography variant="subtitle2" gutterBottom>
             {t('recoverPayment.unavailableTitle')}
@@ -161,7 +161,7 @@ export default function PaymentRecoveryPage({ token: routeToken }: { token: stri
     done && receiptPaymentId != null && (submit.isSuccess || view.receipt_uploadable);
 
   return (
-    <Box sx={{ maxWidth: 520, mx: 'auto', mt: 6, px: 2 }}>
+    <Box sx={{ maxWidth: 520, mx: 'auto', mt: { xs: 2, sm: 6 }, px: 2, pb: 'calc(24px + var(--sab, 0px))' }}>
       <Card>
         <CardContent>
           <Typography variant="h5" gutterBottom>
@@ -175,7 +175,7 @@ export default function PaymentRecoveryPage({ token: routeToken }: { token: stri
           )}
 
           <Stack spacing={1} sx={{ my: 2 }}>
-            <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+            <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
               <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                 {t('recoverPayment.reference')}
               </Typography>
@@ -183,7 +183,7 @@ export default function PaymentRecoveryPage({ token: routeToken }: { token: stri
                 {view.booking_number}
               </Typography>
             </Stack>
-            <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+            <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
               <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                 {t('recoverPayment.amountDue')}
               </Typography>
@@ -192,7 +192,7 @@ export default function PaymentRecoveryPage({ token: routeToken }: { token: stri
               </Typography>
             </Stack>
             {!done && (
-              <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+              <Stack direction="row" spacing={1.5} sx={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
                 <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                   {t('recoverPayment.expires')}
                 </Typography>

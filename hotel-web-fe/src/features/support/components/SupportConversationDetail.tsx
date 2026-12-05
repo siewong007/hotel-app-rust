@@ -19,6 +19,7 @@ import {
   Typography,
 } from '@mui/material';
 import {
+  ArrowBack as BackIcon,
   AssignmentInd as ClaimIcon,
   CheckCircleOutlined as ResolveIcon,
   Close as CloseIcon,
@@ -29,7 +30,9 @@ import {
   StickyNote2Outlined as InternalNoteIcon,
 } from '@mui/icons-material';
 import { useMemo, useRef, useState } from 'react';
-import { LogoLoader } from '../../../components';
+import { ActionsMenu, LogoLoader } from '../../../components';
+import type { ActionMenuItem } from '../../../components';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useTranslation, type UseTranslationResult } from '../../../i18n/useTranslation';
 import { statusLabel } from '../../../i18n/statusLabel';
 import { newSupportClientId } from '../api';
@@ -68,6 +71,7 @@ interface SupportConversationDetailProps {
   canEscalate: boolean;
   canManage: boolean;
   isBusy: boolean;
+  onBack?: () => void;
   onAction: (payload: SupportActionPayload) => Promise<void>;
   onSendMessage: (payload: { message: string; client_message_id: string; expected_version: number }) => Promise<void>;
 }
@@ -101,10 +105,12 @@ export default function SupportConversationDetail({
   canEscalate,
   canManage,
   isBusy,
+  onBack,
   onAction,
   onSendMessage,
 }: SupportConversationDetailProps) {
   const { t, tOr } = useTranslation('support');
+  const isPhone = useIsPhone();
   const [composerMode, setComposerMode] = useState<ComposerMode>('reply');
   const [draft, setDraft] = useState('');
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
@@ -248,6 +254,15 @@ export default function SupportConversationDetail({
     canManage,
   }, (key) => t(key));
   const activeComposerMode = composerMode === 'note' && !access.canAddInternalNote ? 'reply' : composerMode;
+  const phoneActions: ActionMenuItem[] = [
+    { id: 'claim', label: t('detail.actions.claim'), icon: <ClaimIcon fontSize="small" />, hidden: !access.canClaim, disabled: isBusy, onClick: () => void performAction({ action: 'claim' }) },
+    { id: 'assign', label: t('detail.actions.assign'), icon: <AssignIcon fontSize="small" />, hidden: !access.canAssign, disabled: isBusy, onClick: () => setDialogMode('assign') },
+    { id: 'release', label: t('detail.actions.release'), hidden: !access.canRelease, disabled: isBusy, onClick: () => void performAction({ action: 'release' }) },
+    { id: 'escalate', label: t('detail.actions.escalate'), icon: <EscalateIcon fontSize="small" />, hidden: !access.canEscalate, disabled: isBusy, onClick: () => setDialogMode('escalate') },
+    { id: 'resolve', label: t('detail.actions.resolve'), icon: <ResolveIcon fontSize="small" />, hidden: !access.canResolve, disabled: isBusy, onClick: () => setDialogMode('resolve') },
+    { id: 'close', label: t('detail.actions.close'), icon: <CloseIcon fontSize="small" />, hidden: !access.canClose, disabled: isBusy, onClick: () => setDialogMode('close') },
+    { id: 'reopen', label: t('detail.actions.reopen'), icon: <ReopenIcon fontSize="small" />, hidden: !access.canReopen, disabled: isBusy, onClick: () => setDialogMode('reopen') },
+  ];
 
   return (
     <Stack
@@ -255,7 +270,40 @@ export default function SupportConversationDetail({
         height: "100%",
         minHeight: 0
       }}>
-      <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
+      {isPhone && onBack ? (
+        <Box
+          sx={{
+            position: 'sticky',
+            top: 'var(--hotel-topbar-h, 56px)',
+            zIndex: 2,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+            px: 1,
+            py: 0.5,
+            bgcolor: 'background.paper',
+            borderBottom: 1,
+            borderColor: 'divider',
+          }}
+        >
+          <Button
+            size="small"
+            startIcon={<BackIcon />}
+            onClick={onBack}
+            sx={{ minHeight: 44, textTransform: 'none' }}
+          >
+            {t('common:actions.back')}
+          </Button>
+          <Typography variant="subtitle2" noWrap sx={{ flex: 1, fontWeight: 700, textAlign: 'center' }}>
+            {conversation.conversation_number}
+          </Typography>
+          <Box sx={{ '& .MuiIconButton-root': { minWidth: 44, minHeight: 44 } }}>
+            <ActionsMenu actions={phoneActions} title={conversation.conversation_number} />
+          </Box>
+        </Box>
+      ) : null}
+      <Box sx={{ p: { xs: 1.5, sm: 2 }, borderBottom: 1, borderColor: 'divider' }}>
         <Stack spacing={1.25}>
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
@@ -327,23 +375,23 @@ export default function SupportConversationDetail({
               flexWrap: "wrap",
               alignItems: "center"
             }}>
-            {access.canClaim ? (
+            {(!isPhone || !onBack) && access.canClaim ? (
               <Button size="small" variant="outlined" startIcon={<ClaimIcon />} disabled={isBusy} onClick={() => void performAction({ action: 'claim' })}>
                 {t('detail.actions.claim')}
               </Button>
             ) : null}
-            {access.canAssign ? (
+            {(!isPhone || !onBack) && access.canAssign ? (
               <Button size="small" variant="outlined" startIcon={<AssignIcon />} disabled={isBusy} onClick={() => setDialogMode('assign')}>
                 {t('detail.actions.assign')}
               </Button>
             ) : null}
-            {access.canRelease ? (
+            {(!isPhone || !onBack) && access.canRelease ? (
               <Button size="small" variant="text" disabled={isBusy} onClick={() => void performAction({ action: 'release' })}>
                 {t('detail.actions.release')}
               </Button>
             ) : null}
             {canManage && access.isActive ? (
-              <FormControl size="small" sx={{ minWidth: 132 }}>
+              <FormControl size="small" sx={{ minWidth: { xs: 120, sm: 132 } }}>
                 <InputLabel id="support-priority-label">{t('detail.priority')}</InputLabel>
                 <Select
                   labelId="support-priority-label"
@@ -358,22 +406,22 @@ export default function SupportConversationDetail({
                 </Select>
               </FormControl>
             ) : null}
-            {access.canEscalate ? (
+            {(!isPhone || !onBack) && access.canEscalate ? (
               <Button size="small" color="warning" variant="outlined" startIcon={<EscalateIcon />} disabled={isBusy} onClick={() => setDialogMode('escalate')}>
                 {t('detail.actions.escalate')}
               </Button>
             ) : null}
-            {access.canResolve ? (
+            {(!isPhone || !onBack) && access.canResolve ? (
               <Button size="small" color="success" variant="contained" startIcon={<ResolveIcon />} disabled={isBusy} onClick={() => setDialogMode('resolve')}>
                 {t('detail.actions.resolve')}
               </Button>
             ) : null}
-            {access.canClose ? (
+            {(!isPhone || !onBack) && access.canClose ? (
               <Button size="small" variant="outlined" startIcon={<CloseIcon />} disabled={isBusy} onClick={() => setDialogMode('close')}>
                 {t('detail.actions.close')}
               </Button>
             ) : null}
-            {access.canReopen ? (
+            {(!isPhone || !onBack) && access.canReopen ? (
               <Button size="small" variant="outlined" startIcon={<ReopenIcon />} disabled={isBusy} onClick={() => setDialogMode('reopen')}>
                 {t('detail.actions.reopen')}
               </Button>
@@ -488,7 +536,7 @@ export default function SupportConversationDetail({
         </Stack>
       </Box>
       <Divider />
-      <Box sx={{ p: 2 }}>
+      <Box sx={{ px: { xs: 1.5, sm: 2 }, pt: { xs: 1.5, sm: 2 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
         {localError ? <Alert severity="error" sx={{ mb: 1.25 }} onClose={() => setLocalError(null)}>{localError}</Alert> : null}
         {!access.canReply ? (
           <Alert severity="info">
@@ -531,6 +579,7 @@ export default function SupportConversationDetail({
                 startIcon={activeComposerMode === 'note' ? <InternalNoteIcon /> : <ReplyIcon />}
                 disabled={!draft.trim() || isBusy}
                 onClick={() => void handleComposerSubmit()}
+                sx={{ width: { xs: '100%', sm: 'auto' }, minHeight: { xs: 44, sm: 'auto' } }}
               >
                 {activeComposerMode === 'note' ? t('detail.addNote') : t('detail.sendReply')}
               </Button>
@@ -617,7 +666,7 @@ export default function SupportConversationDetail({
             ) : null}
           </Stack>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={resetDialog} disabled={isBusy}>{t('common:actions.cancel')}</Button>
           <Button
             variant="contained"

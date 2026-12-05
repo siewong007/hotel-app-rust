@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
   Box,
@@ -6,6 +6,7 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  Collapse,
   IconButton,
   Table,
   TableBody,
@@ -30,13 +31,14 @@ import { formatHotelDateTime } from '../../../utils/date';
 const JobsPage: React.FC = () => {
   const { t } = useTranslation('admin');
   const isPhone = useIsPhone();
+  const [expandedFailureId, setExpandedFailureId] = useState<string | number | null>(null);
   const health = useSystemHealth();
   const failures = useJobFailures(health.data?.job_runs_enabled ?? true);
 
   const isPending = health.isPending || failures.isPending;
 
   return (
-    <Box sx={{ p: 3 }}>
+    <Box sx={{ p: { xs: 0, sm: 3 } }}>
       <PageHeader
         title={t('jobs.title')}
         subtitle={t('jobs.subtitle')}
@@ -92,18 +94,37 @@ const JobsPage: React.FC = () => {
             <Alert severity="success">{t('jobs.noFailures')}</Alert>
           ) : isPhone ? (
             <Card variant="outlined">
-              {(failures.data ?? []).map((run) => (
-                <Box
-                  key={run.id}
-                  sx={{ borderBottom: '1px solid', borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}
-                >
-                  <MobileCardRow
-                    title={run.job_name}
-                    subtitle={formatHotelDateTime(run.created_at)}
-                    meta={run.error ? `${run.error} · ${run.duration_ms !== null ? `${run.duration_ms}ms` : '—'}` : (run.duration_ms !== null ? `${run.duration_ms}ms` : '—')}
-                  />
-                </Box>
-              ))}
+              {(failures.data ?? []).map((run) => {
+                const isExpanded = expandedFailureId === run.id;
+                return (
+                  <Box
+                    key={run.id}
+                    sx={{ borderBottom: '1px solid', borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}
+                  >
+                    <MobileCardRow
+                      title={run.job_name}
+                      subtitle={formatHotelDateTime(run.created_at)}
+                      wrapSubtitle
+                      meta={run.error ? `${run.error} · ${run.duration_ms !== null ? `${run.duration_ms}ms` : '—'}` : (run.duration_ms !== null ? `${run.duration_ms}ms` : '—')}
+                      wrapMeta
+                      onClick={run.error ? () => setExpandedFailureId(isExpanded ? null : run.id) : undefined}
+                      footer={
+                        run.error ? (
+                          <Collapse in={isExpanded} unmountOnExit sx={{ width: '100%' }}>
+                            <Typography
+                              variant="caption"
+                              color="error.main"
+                              sx={{ display: 'block', fontFamily: 'monospace', overflowWrap: 'anywhere', pt: 0.5 }}
+                            >
+                              {run.error}
+                            </Typography>
+                          </Collapse>
+                        ) : undefined
+                      }
+                    />
+                  </Box>
+                );
+              })}
             </Card>
           ) : (
             <Card variant="outlined">

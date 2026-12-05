@@ -1,6 +1,6 @@
 # Documentation Index
 
-Canonical documentation map (`2026-11-25`). **One canonical file owns each subject** — update facts in the single owning document rather than restating them elsewhere. If two documents disagree, the code wins and the stale doc is fixed.
+Canonical documentation map (`2026-12-05`). **One canonical file owns each subject** — update facts in the single owning document rather than restating them elsewhere. If two documents disagree, the code wins and the stale doc is fixed.
 
 **Rule of truth:** source code > schema/seed > routes/services > config/deploy files > tests > docs.
 
@@ -19,7 +19,7 @@ Canonical documentation map (`2026-11-25`). **One canonical file owns each subje
 |---|---|
 | Project overview, quick start, stack summary | [`../README.md`](../README.md) |
 | System architecture, flows, gRPC-Web & Guest Relations | [`architecture/overview.md`](architecture/overview.md) |
-| Architecture Decision Records (ADRs 001–016) | [`architecture/decision-records.md`](architecture/decision-records.md) |
+| Architecture Decision Records (ADRs 001–017) | [`architecture/decision-records.md`](architecture/decision-records.md) |
 | Feature delivery registry | [`features.md`](features.md) |
 | API contract (REST, auth, errors, rate limits, WS, gRPC index) | [`api/README.md`](api/README.md) + [`api/openapi.json`](api/openapi.json) |
 | Dev setup, commands, testing & troubleshooting | [`development.md`](development.md) |

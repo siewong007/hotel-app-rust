@@ -7,6 +7,7 @@ import BrandMark from '../../common/BrandMark';
 import { Link, useLocation, useNavigate } from '../../../router';
 import { useAuth } from '../../../auth/AuthContext';
 import { useTranslation } from '../../../i18n';
+import { CURRENT_APP_VERSION, formatVersionBadge } from '../../../utils/appVersion';
 import { getHotelSettings } from '../../../utils/hotelSettings';
 import {
   canAccessNavigationRoute,
@@ -192,30 +193,49 @@ export const SidebarContent: React.FC<SidebarContentProps> = ({
 
       <Divider />
 
-      {/* ── Rail toggle ───────────────────────────────────────────── */}
+      {/* ── Rail toggle & release version ─────────────────────────── */}
       {/* Desktop-only affordance: below `lg` the rail is forced by viewport
           width (see AppSidebar), so the toggle would be inert. */}
-      <Box
-        sx={{
-          display: railLocked ? 'none' : 'flex',
-          justifyContent: collapsed ? 'center' : 'flex-end',
-          px: collapsed ? 1 : 1.5,
-          pb: 1.5,
-        }}
-      >
-        <Tooltip
-          title={collapsed ? tNav('aria.expandSidebar') : tNav('aria.collapseSidebar')}
-          placement="right"
+      {(!collapsed || !railLocked) && (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: collapsed ? 'center' : 'space-between',
+            px: collapsed ? 1 : 1.5,
+            py: 1,
+          }}
         >
-          <IconButton
-            aria-label={collapsed ? tNav('aria.expandSidebar') : tNav('aria.collapseSidebar')}
-            onClick={onToggleCollapse}
-            size="small"
-          >
-            {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
-          </IconButton>
-        </Tooltip>
-      </Box>
+          {!collapsed && (
+            <Tooltip
+              title={formatVersionBadge(CURRENT_APP_VERSION.version, CURRENT_APP_VERSION.commit)}
+              placement="right"
+            >
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ fontFamily: 'monospace', fontSize: '0.72rem', opacity: 0.75 }}
+              >
+                {formatVersionBadge(CURRENT_APP_VERSION.version)}
+              </Typography>
+            </Tooltip>
+          )}
+          {!railLocked && (
+            <Tooltip
+              title={collapsed ? tNav('aria.expandSidebar') : tNav('aria.collapseSidebar')}
+              placement="right"
+            >
+              <IconButton
+                aria-label={collapsed ? tNav('aria.expandSidebar') : tNav('aria.collapseSidebar')}
+                onClick={onToggleCollapse}
+                size="small"
+              >
+                {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+              </IconButton>
+            </Tooltip>
+          )}
+        </Box>
+      )}
     </Box>
   );
 };

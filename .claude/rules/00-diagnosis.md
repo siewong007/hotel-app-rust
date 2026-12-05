@@ -5,16 +5,16 @@ Every rule here is executable — no judgment required.
 
 ## Leak #1: Reading large files whole (biggest token leak)
 
-The hot files are huge (measured 2026-11-18, all under `hotel-app-be/src/modules/`
-since the domain-module migration): the V1 baseline SQL ~11.2k lines,
-`modules/payments/service.rs` ~4.3k, `modules/bookings/lifecycle.rs` ~4.2k,
-`src-tauri/src/postgres.rs` ~2.8k, `modules/payments/repository.rs` ~2.7k,
-`modules/guest_booking/service.rs` ~2.6k, `modules/analytics/repository.rs` ~2.5k,
-`features/invoices/components/CheckoutInvoiceModal.tsx` ~2.2k,
-`features/admin/components/CustomerLedger/CustomerLedgerPage.tsx` ~2.2k,
-`modules/ledgers/repository.rs` ~2.2k, `seed.sql` ~1.7k. Reading one whole can burn 30–60k tokens in a single call. Handlers are
+The hot files are huge (measured 2026-12-05, all under `hotel-app-be/src/modules/`
+since the domain-module migration): the V1 baseline SQL ~11.7k lines,
+`modules/payments/service.rs` ~5.0k, `modules/bookings/lifecycle.rs` ~4.7k,
+`src-tauri/src/postgres.rs` ~3.6k, `modules/payments/repository.rs` ~3.0k,
+`modules/guest_booking/service.rs` ~2.6k, `modules/analytics/repository.rs` ~2.7k,
+`features/invoices/components/CheckoutInvoiceModal.tsx` ~2.4k,
+`features/admin/components/CustomerLedger/CustomerLedgerPage.tsx` ~2.1k,
+`modules/ledgers/repository.rs` ~2.4k, `seed.sql` ~1.7k. Reading one whole can burn 30–60k tokens in a single call. Handlers are
 thin wrappers now — `modules/bookings/handlers.rs` is ~274 lines, and `BookingsPage.tsx` was split
-down to ~450, so neither is worth avoiding any more.
+down to ~470, so neither is worth avoiding any more.
 
 **Fix (mandatory procedure):**
 1. For architecture, dependency, caller, or change-impact questions, start with
@@ -24,14 +24,14 @@ down to ~450, so neither is worth avoiding any more.
 3. If the file is >400 lines, NEVER Read it without `offset`/`limit`. Grep for the
    function name first to get a line number, then Read ±80 lines around it.
 4. CLAUDE.md and `.claude/refs/*.md` already list known line anchors
-   (e.g. `create_booking_handler` at modules/bookings/lifecycle.rs:1116 — that name also
+   (e.g. `create_booking_handler` at modules/bookings/lifecycle.rs:1165 — that name also
    exists in `modules/bookings/handlers.rs` and `modules/guest_booking/handlers.rs`, so grep the
    qualified path). Start from those, but always verify — anchors rot as code moves.
 5. If you need a broad sweep ("where is X handled across the repo"), delegate to an
    Explore subagent (see `model-dispatch.md`) instead of reading files yourself.
 
-- ✅ Good: `grep -n "fn create_booking_handler" modules/bookings/lifecycle.rs` → Read offset 1076, limit 160.
-- ❌ Bad: `Read modules/bookings/lifecycle.rs` with no limit "to get context" (3.7k lines).
+- ✅ Good: `grep -n "fn create_booking_handler" modules/bookings/lifecycle.rs` → Read offset 1125, limit 160.
+- ❌ Bad: `Read modules/bookings/lifecycle.rs` with no limit "to get context" (4.7k lines).
 
 ## Leak #2: SQL and schema contract violations (silent at compile time)
 

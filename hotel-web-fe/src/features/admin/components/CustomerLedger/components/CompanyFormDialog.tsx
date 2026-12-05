@@ -17,6 +17,7 @@ import {
   Edit as EditIcon,
   Add as AddIcon,
 } from '@mui/icons-material';
+import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../../i18n';
 
 export interface CompanyFormValues {
@@ -61,11 +62,12 @@ const CompanyFormDialog: React.FC<CompanyFormDialogProps> = ({
   onSubmit,
 }) => {
   const { t } = useTranslation('finance');
+  const isPhone = useIsPhone();
   const isCreate = mode === 'create';
   const ph = (key: string) => (isCreate ? t(key) : undefined);
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth fullScreen={isPhone}>
       <DialogTitle>
         <Box
           sx={{
@@ -233,7 +235,7 @@ const CompanyFormDialog: React.FC<CompanyFormDialogProps> = ({
           </Grid>
         </Grid>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
         <Button onClick={onCancel}>{t('common:actions.cancel')}</Button>
         <Button
           onClick={onSubmit}

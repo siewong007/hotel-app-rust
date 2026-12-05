@@ -8,6 +8,7 @@ import { queryClient } from '../api/queryClient';
 import { type ThemeMode } from '../theme';
 import { storage } from '../utils/storage';
 import { ApiNotificationHost } from '../components/common/ApiNotificationHost';
+import { WebUpdateNotifier } from '../components/common/WebUpdateNotifier';
 import { SeasonalAmbientOverlay } from '../components/common/SeasonalAmbientOverlay';
 import { ConfirmProvider } from '../components/common/ConfirmProvider';
 import { I18nProvider } from '../i18n';
@@ -38,7 +39,10 @@ function GuestAppShell() {
     ),
   );
   const [systemDark, setSystemDark] = useState(systemPrefersDark);
-  const seasonalContextValue = useSeasonalThemeState({ refreshOnVisible: true });
+  const seasonalContextValue = useSeasonalThemeState({
+    refreshOnVisible: true,
+    surface: 'guest_portal',
+  });
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
@@ -73,6 +77,7 @@ function GuestAppShell() {
         <CssBaseline />
         <AuthProvider>
           <ApiNotificationHost />
+          <WebUpdateNotifier />
           <ThemeModeContext.Provider value={themeModeContextValue}>
             <SeasonalThemeContext.Provider value={seasonalContextValue}>
               <GuestThemePreferenceContext.Provider value={guestThemeContextValue}>

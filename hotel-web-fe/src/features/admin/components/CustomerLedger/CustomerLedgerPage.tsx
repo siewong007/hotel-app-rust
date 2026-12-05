@@ -138,6 +138,7 @@ import CompanyInfoTab from './components/CompanyInfoTab';
 import { useCustomerLedgerWorkspace } from './hooks/useCustomerLedgerWorkspace';
 import { useCompanyCheckIn, sortRoomsByNumber } from './hooks/useCompanyCheckIn';
 import { LogoLoader } from '../../../../components';
+import { ActionsMenu } from '../../../../components/common/ActionsMenu';
 import { useConfirm } from '../../../../components/common/ConfirmProvider';
 
 const normalizeOptionalPaymentText = (value?: string): string | undefined => {
@@ -1530,9 +1531,12 @@ const CustomerLedgerPage: React.FC = () => {
     );
   }
 
+  const showGlobalHeader = !isPhone || !activeCompany;
+
   return (
     <Box sx={{ maxWidth: 1480, mx: 'auto' }}>
       {/* Page header */}
+      {showGlobalHeader && (
       <Box
         sx={{
           display: 'flex',
@@ -1626,6 +1630,7 @@ const CustomerLedgerPage: React.FC = () => {
           </Menu>
         </Box>
       </Box>
+      )}
       {error && (
         <Alert
           severity="error"
@@ -1640,13 +1645,15 @@ const CustomerLedgerPage: React.FC = () => {
         </Alert>
       )}
       {/* Slim stats strip: Billed / Collected / Outstanding / Overdue */}
-      <LedgerSummaryStrip
-        summary={summary}
-        ledgers={ledgers}
-        companiesCount={companies.length}
-        formatCurrency={formatCurrency}
-        currencySymbol={currencySymbol}
-      />
+      {showGlobalHeader && (
+        <LedgerSummaryStrip
+          summary={summary}
+          ledgers={ledgers}
+          companiesCount={companies.length}
+          formatCurrency={formatCurrency}
+          currencySymbol={currencySymbol}
+        />
+      )}
       {/* Two-pane workspace: company list (left) + detail pane (right) */}
       <Box
         sx={{
@@ -1724,24 +1731,58 @@ const CustomerLedgerPage: React.FC = () => {
             <>
               {/* Phone master→detail: the list pane is unmounted while a
                   company is selected, so the detail pane carries its own
-                  way back (clears the selection → list view). */}
+                  way back + quick company switcher + company actions. */}
               {isPhone && (
                 <Box
                   sx={{
                     px: 1.5,
-                    py: 0.5,
+                    py: 0.75,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1,
                     borderBottom: '1px solid',
                     borderColor: 'divider',
+                    position: 'sticky',
+                    top: 0,
+                    zIndex: 2,
+                    bgcolor: 'background.paper',
                   }}
                 >
                   <Button
                     size="small"
                     startIcon={<BackIcon fontSize="small" />}
                     onClick={() => setSelectedCompanyId(null)}
-                    sx={{ minWidth: 0, px: 1, fontSize: 12, textTransform: 'none' }}
+                    sx={{ minWidth: 0, minHeight: 40, px: 1, fontSize: 12, textTransform: 'none', flexShrink: 0 }}
                   >
                     {tNav('mobile.backToList')}
                   </Button>
+                  {companies.length > 1 && (
+                    <Select
+                      size="small"
+                      value={activeCompany.id}
+                      onChange={(e) => setSelectedCompanyId(Number(e.target.value))}
+                      aria-label={t('ledger.companies')}
+                      sx={{ flex: 1, minWidth: 0, fontSize: 13 }}
+                    >
+                      {companies.map((c) => (
+                        <MenuItem key={c.id} value={c.id}>
+                          {c.company_name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  )}
+                  <ActionsMenu
+                    actions={[
+                      { id: 'entry', label: t('ledger.menu.newEntry'), icon: <AddIcon fontSize="small" />, onClick: () => openContextualCreate('entry') },
+                      { id: 'payment', label: t('ledger.payment.record'), icon: <PaymentIcon fontSize="small" />, disabled: !isPositiveMoney(activeAgg.due), onClick: () => openContextualCreate('payment') },
+                      { id: 'invoice', label: t('ledger.menu.generateInvoice'), icon: <InvoiceIcon fontSize="small" />, onClick: () => openContextualCreate('invoice') },
+                      { id: 'checkin', label: t('ledger.checkin.title'), icon: <CheckInIcon fontSize="small" />, onClick: () => openContextualCreate('checkin') },
+                      { id: 'credit', label: t('ledger.menu.creditNote'), icon: <CreditNoteIcon fontSize="small" />, onClick: () => openContextualCreate('credit') },
+                      { id: 'edit', label: t('ledger.editCompany'), icon: <EditIcon fontSize="small" />, onClick: () => handleOpenEditCompany(activeCompany) },
+                      { id: 'print', label: t('common:actions.print'), icon: <PrintIcon fontSize="small" />, onClick: () => handlePrintCompanyStatement(activeCompany.company_name) },
+                      { id: 'delete', label: t('common:actions.delete'), icon: <DeleteIcon fontSize="small" />, destructive: true, onClick: () => handleOpenDeleteCompany(activeCompany) },
+                    ]}
+                  />
                 </Box>
               )}
 

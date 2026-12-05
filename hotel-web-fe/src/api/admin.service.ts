@@ -35,6 +35,37 @@ export interface SystemSetting {
 /** Key/value pair from the unauthenticated `settings/public` endpoint. */
 export type PublicSetting = Pick<SystemSetting, 'key' | 'value'>;
 
+export interface SeasonalThemeSchedule {
+  id: number;
+  season: string;
+  label: string;
+  starts_at: string;
+  ends_at: string;
+  priority: number;
+  auto_revert_to: string;
+  enabled: boolean;
+  created_by?: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateSeasonalScheduleInput {
+  season: string;
+  label?: string;
+  starts_at: string;
+  ends_at: string;
+  priority?: number;
+  auto_revert_to?: string;
+  enabled?: boolean;
+}
+
+export type UpdateSeasonalScheduleInput = Partial<CreateSeasonalScheduleInput>;
+
+export interface ApplySeasonalPresetsResult {
+  created: SeasonalThemeSchedule[];
+  skipped: number;
+}
+
 const PUBLIC_SETTINGS_TIMEOUT_MS = 3_000;
 
 export class AdminService {
@@ -138,5 +169,36 @@ export class AdminService {
   /** Restore a setting to its seeded default. 400 when the key has none. */
   static async resetSystemSetting(key: string): Promise<SystemSetting> {
     return await api.post(`settings/${key}/reset`).json<SystemSetting>();
+  }
+
+  static async getSeasonalSchedules(): Promise<SeasonalThemeSchedule[]> {
+    return await api.get('settings/seasonal-schedules').json<SeasonalThemeSchedule[]>();
+  }
+
+  static async createSeasonalSchedule(
+    input: CreateSeasonalScheduleInput,
+  ): Promise<SeasonalThemeSchedule> {
+    return await api
+      .post('settings/seasonal-schedules', { json: input })
+      .json<SeasonalThemeSchedule>();
+  }
+
+  static async updateSeasonalSchedule(
+    id: number,
+    input: UpdateSeasonalScheduleInput,
+  ): Promise<SeasonalThemeSchedule> {
+    return await api
+      .patch(`settings/seasonal-schedules/${id}`, { json: input })
+      .json<SeasonalThemeSchedule>();
+  }
+
+  static async deleteSeasonalSchedule(id: number): Promise<void> {
+    await api.delete(`settings/seasonal-schedules/${id}`);
+  }
+
+  static async applySeasonalPresets(year?: number): Promise<ApplySeasonalPresetsResult> {
+    return await api
+      .post('settings/seasonal-schedules/apply-presets', { json: { year } })
+      .json<ApplySeasonalPresetsResult>();
   }
 }

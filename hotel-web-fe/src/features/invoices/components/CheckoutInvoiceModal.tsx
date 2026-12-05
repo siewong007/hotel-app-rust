@@ -993,14 +993,15 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
           // STEP 1: Invoice Preview — the paper document on a paper surface
           // (print identity is intentionally light; see docs/design-system.md).
           // PaperIsland re-themes everything inside to the warm-paper palette.
-          (<PaperIsland sx={{ fontFamily: 'Arial, sans-serif', color: 'var(--hotel-text)', bgcolor: 'var(--hotel-surface)', p: 3, borderRadius: 1 }}>
+          (<PaperIsland sx={{ fontFamily: 'Arial, sans-serif', color: 'var(--hotel-text)', bgcolor: 'var(--hotel-surface)', p: { xs: 1.5, sm: 3 }, borderRadius: 1 }}>
             {error && (
-              <Alert severity="error" onClose={() => setError(null)} sx={{ mb: 3 }}>
+              <Alert severity="error" onClose={() => setError(null)} sx={{ mb: { xs: 2, sm: 3 } }}>
                 {error}
               </Alert>
             )}
+            {isPhone && readinessStrip}
             {!readOnly && (
-              <Alert severity="info" sx={{ mb: 3 }}>
+              <Alert severity="info" sx={{ mb: { xs: 2, sm: 3 } }}>
                 <Typography variant="body2" sx={{
                   fontWeight: 600
                 }}>{t('checkout.reviewTitle')}</Typography>
@@ -1012,7 +1013,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
               <Alert
                 severity="warning"
                 icon={<BusinessIcon />}
-                sx={{ mb: 3 }}
+                sx={{ mb: { xs: 2, sm: 3 } }}
               >
                 <Typography variant="body2" sx={{
                   fontWeight: 600
@@ -1024,9 +1025,10 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                 </Typography>
               </Alert>
             )}
+            <PhoneCollapsibleSection isPhone={isPhone} title={t('checkout.invoiceDetails')} collapseOnPhone>
             {/* Invoice Header */}
-            <Box sx={{ textAlign: 'center', mb: 4, borderBottom: '2px solid var(--hotel-primary)', pb: 2 }}>
-              <Typography variant="h4" sx={{ color: 'var(--hotel-primary-text)', fontWeight: 700, mb: 0.5 }}>
+            <Box sx={{ textAlign: 'center', mb: { xs: 2.5, sm: 4 }, borderBottom: '2px solid var(--hotel-primary)', pb: 2 }}>
+              <Typography variant="h4" sx={{ color: 'var(--hotel-primary-text)', fontWeight: 700, mb: 0.5, fontSize: { xs: '1.35rem', sm: '2.125rem' } }}>
                 {hotelSettings.hotel_name}
               </Typography>
               <Typography variant="body2" sx={{
@@ -1041,17 +1043,17 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
               </Typography>
             </Box>
             {/* Invoice Meta */}
-            <Grid container spacing={3} sx={{ mb: 3 }}>
+            <Grid container spacing={{ xs: 2, sm: 3 }} sx={{ mb: { xs: 2, sm: 3 } }}>
               <Grid size={{ xs: 12, md: 4 }}>
                 <Typography variant="subtitle2" sx={{ color: 'var(--hotel-primary-text)', mb: 1, textTransform: 'uppercase' }}>{t('checkout.invoiceDetails')}</Typography>
                 <Typography variant="body2" sx={{ mb: 0.5 }}>
-                  <Box component="span" sx={{ color: 'var(--hotel-text-secondary)', display: 'inline-block', minWidth: '120px' }}>{t('checkout.field.invoiceNumber')}:</Box>
+                  <Box component="span" sx={{ color: 'var(--hotel-text-secondary)', display: 'inline-block', minWidth: { xs: 96, sm: 120 } }}>{t('checkout.field.invoiceNumber')}:</Box>
                   <Box component="span" sx={{ fontWeight: 600 }}>
                     {booking?.invoice_number || booking?.folio_number || `#${booking?.id}`}
                   </Box>
                 </Typography>
                 <Typography variant="body2" sx={{ mb: 0.5 }}>
-                  <Box component="span" sx={{ color: 'var(--hotel-text-secondary)', display: 'inline-block', minWidth: '120px' }}>
+                  <Box component="span" sx={{ color: 'var(--hotel-text-secondary)', display: 'inline-block', minWidth: { xs: 96, sm: 120 } }}>
                     {t('common:field.date')}:
                   </Box>
                   <Box component="span" sx={{ fontWeight: 600 }}>
@@ -1059,7 +1061,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                   </Box>
                 </Typography>
                 <Typography variant="body2">
-                  <Box component="span" sx={{ color: 'var(--hotel-text-secondary)', display: 'inline-block', minWidth: '120px' }}>
+                  <Box component="span" sx={{ color: 'var(--hotel-text-secondary)', display: 'inline-block', minWidth: { xs: 96, sm: 120 } }}>
                     {t('common:field.status')}:
                   </Box>
                   <Box component="span" sx={{ fontWeight: 600 }}>
@@ -1137,6 +1139,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                 </Typography>
               </Grid>
             </Grid>
+            </PhoneCollapsibleSection>
             {/* Charges Table */}
             <PhoneCollapsibleSection isPhone={isPhone} title={t('checkout.sections.charges')}>
             <Box sx={{ border: '1px solid var(--hotel-border)', borderRadius: 1, overflow: 'hidden', mb: 3 }}>
@@ -1411,7 +1414,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
             </Box>
             </PhoneCollapsibleSection>
             {/* Deposit status card — guided refund/forfeit/cancel workflow. */}
-            <PhoneCollapsibleSection isPhone={isPhone} title={t('checkout.sections.depositAdjustments')} collapseOnPhone>
+            <PhoneCollapsibleSection isPhone={isPhone} title={t('checkout.sections.depositAdjustments')} collapseOnPhone={depositResolution.status !== 'pending'}>
               <DepositSection
                 resolution={depositResolution}
                 busy={{
@@ -1570,10 +1573,10 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                         </Box>)
                       ) : (
                         // Normal display
-                        (<Grid container sx={{
+                        (<Grid container spacing={{ xs: 0.75, sm: 1 }} sx={{
                         alignItems: "center"
                       }}>
-                          <Grid size={4}>
+                          <Grid size={{ xs: 7, sm: 4 }}>
                             <Typography variant="body2">
                               {formatStatusLabel(p.payment_method, '')}
                             </Typography>
@@ -1595,19 +1598,19 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                               </Typography>
                             )}
                           </Grid>
-                          <Grid size={3}>
+                          <Grid sx={{ textAlign: 'right', order: { xs: 2, sm: 3 } }} size={{ xs: 5, sm: 3 }}>
+                            <Typography variant="body2" sx={{ fontWeight: 600, color: 'var(--hotel-success)' }}>
+                              {formatCurrency(toMoneyNumber(p.total_amount))}
+                            </Typography>
+                          </Grid>
+                          <Grid sx={{ order: { xs: 3, sm: 2 } }} size={{ xs: 8, sm: 3 }}>
                             <Typography variant="caption" sx={{
                               color: "text.secondary"
                             }}>
                               {p.transaction_reference || p.notes || ''}
                             </Typography>
                           </Grid>
-                          <Grid sx={{ textAlign: 'right' }} size={3}>
-                            <Typography variant="body2" sx={{ fontWeight: 600, color: 'var(--hotel-success)' }}>
-                              {formatCurrency(toMoneyNumber(p.total_amount))}
-                            </Typography>
-                          </Grid>
-                          <Grid sx={{ textAlign: 'right' }} size={2}>
+                          <Grid sx={{ textAlign: 'right', order: { xs: 4, sm: 4 } }} size={{ xs: 4, sm: 2 }}>
                             {!readOnly && (<Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
                               <Button
                                 size="small"
@@ -1667,7 +1670,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                           // Select plus Save/Cancel.
                           (<Box>
                             <Grid container spacing={1} sx={{ mb: 1 }}>
-                              <Grid size={4}>
+                              <Grid size={{ xs: 12, sm: 5 }}>
                                 <FormControl fullWidth size="small">
                                   <InputLabel>{t('checkout.field.method')}</InputLabel>
                                   <Select
@@ -1699,10 +1702,10 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                             </Box>
                           </Box>)
                         ) : (
-                          <Grid container sx={{
+                          <Grid container spacing={{ xs: 0.75, sm: 1 }} sx={{
                             alignItems: "center"
                           }}>
-                            <Grid size={4}>
+                            <Grid size={{ xs: 7, sm: 4 }}>
                               <Typography variant="body2">
                                 {formatStatusLabel(p.payment_method, '')}
                               </Typography>
@@ -1712,7 +1715,12 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                                 {formatPaymentDateTime(p)}
                               </Typography>
                             </Grid>
-                            <Grid size={5}>
+                            <Grid sx={{ textAlign: 'right', order: { xs: 2, sm: 3 } }} size={{ xs: 5, sm: 2 }}>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'var(--hotel-orange)' }}>
+                                {formatCurrency(toMoneyNumber(p.total_amount))}
+                              </Typography>
+                            </Grid>
+                            <Grid sx={{ order: { xs: 3, sm: 2 } }} size={{ xs: 9, sm: 5 }}>
                               <Chip
                                 label={forfeited ? t('deposit.chipForfeited') : t('deposit.chipHeld')}
                                 size="small"
@@ -1728,12 +1736,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                                 </Typography>
                               )}
                             </Grid>
-                            <Grid sx={{ textAlign: 'right' }} size={2}>
-                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'var(--hotel-orange)' }}>
-                                {formatCurrency(toMoneyNumber(p.total_amount))}
-                              </Typography>
-                            </Grid>
-                            <Grid sx={{ textAlign: 'right' }} size={1}>
+                            <Grid sx={{ textAlign: 'right', order: { xs: 4, sm: 4 } }} size={{ xs: 3, sm: 1 }}>
                               {!readOnly && (<Button
                                 size="small"
                                 sx={{ minWidth: 'auto', p: 0.5 }}
@@ -1759,10 +1762,10 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                 <Box sx={{ p: 0 }}>
                   {refundedPayments.map((p, idx) => (
                     <Box key={p.id || idx} sx={{ p: 1.5, borderBottom: '1px solid var(--hotel-border-subtle)', bgcolor: 'var(--hotel-success-bg)' }}>
-                      <Grid container sx={{
+                      <Grid container spacing={{ xs: 0.75, sm: 1 }} sx={{
                         alignItems: "center"
                       }}>
-                        <Grid size={5}>
+                        <Grid size={{ xs: 7, sm: 5 }}>
                           <Typography variant="body2" sx={{ color: 'var(--hotel-success)' }}>
                             {t('deposit.refundLine', { method: formatStatusLabel(p.payment_method, '') })}
                           </Typography>
@@ -1772,15 +1775,15 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                             {formatPaymentDateTime(p)}
                           </Typography>
                         </Grid>
-                        <Grid size={2}>
-                          <Chip label={t('deposit.chipRefunded')} size="small" color="success" sx={{ height: 20, fontSize: '0.7rem' }} />
-                        </Grid>
-                        <Grid sx={{ textAlign: 'right' }} size={3}>
+                        <Grid sx={{ textAlign: 'right', order: { xs: 2, sm: 3 } }} size={{ xs: 5, sm: 3 }}>
                           <Typography variant="body2" sx={{ fontWeight: 600, color: 'var(--hotel-success)' }}>
                             -{formatCurrency(toMoneyNumber(p.total_amount))}
                           </Typography>
                         </Grid>
-                        <Grid size={2} />
+                        <Grid sx={{ order: { xs: 3, sm: 2 } }} size={{ xs: 12, sm: 2 }}>
+                          <Chip label={t('deposit.chipRefunded')} size="small" color="success" sx={{ height: 20, fontSize: '0.7rem' }} />
+                        </Grid>
+                        <Grid sx={{ display: { xs: 'none', sm: 'block' }, order: 4 }} size={{ xs: 12, sm: 2 }} />
                       </Grid>
                     </Box>
                   ))}
@@ -1796,8 +1799,8 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                   </Box>
                   {voidedPayments.map((p, idx) => (
                     <Box key={p.id || idx} sx={{ p: 1.5, borderBottom: '1px solid var(--hotel-border-subtle)', opacity: 0.75 }}>
-                      <Grid container sx={{ alignItems: 'center' }}>
-                        <Grid size={4}>
+                      <Grid container spacing={{ xs: 0.75, sm: 1 }} sx={{ alignItems: 'center' }}>
+                        <Grid size={{ xs: 7, sm: 4 }}>
                           <Typography variant="body2" sx={{ textDecoration: 'line-through' }}>
                             {formatStatusLabel(p.payment_method, '')}
                           </Typography>
@@ -1805,7 +1808,12 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                             {formatPaymentDateTime(p)}
                           </Typography>
                         </Grid>
-                        <Grid size={6}>
+                        <Grid sx={{ textAlign: 'right', order: { xs: 2, sm: 3 } }} size={{ xs: 5, sm: 2 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary', textDecoration: 'line-through' }}>
+                            {formatCurrency(toMoneyNumber(p.total_amount))}
+                          </Typography>
+                        </Grid>
+                        <Grid sx={{ order: { xs: 3, sm: 2 } }} size={{ xs: 12, sm: 6 }}>
                           <Chip label={t('checkout.voided.chip')} size="small" sx={{ height: 20, fontSize: '0.7rem' }} />
                           <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>
                             {p.void_reason
@@ -1825,11 +1833,6 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                               {t('checkout.voided.reversal', { date: formatHotelDate(p.void_reversal_date) })}
                             </Typography>
                           )}
-                        </Grid>
-                        <Grid sx={{ textAlign: 'right' }} size={2}>
-                          <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary', textDecoration: 'line-through' }}>
-                            {formatCurrency(toMoneyNumber(p.total_amount))}
-                          </Typography>
                         </Grid>
                       </Grid>
                     </Box>
@@ -1948,9 +1951,8 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
               </Box>
             </Box>
             </PhoneCollapsibleSection>
-            {/* Checkout readiness — the single strip that replaced the old
-                scattered deposit/payment alerts. */}
-            {readinessStrip}
+            {/* Checkout readiness — on phone placed at top for immediate visibility, on desktop below summary. */}
+            {!isPhone && readinessStrip}
           </PaperIsland>)
         ) : (
           // STEP 3: Confirmation Summary (After Review)

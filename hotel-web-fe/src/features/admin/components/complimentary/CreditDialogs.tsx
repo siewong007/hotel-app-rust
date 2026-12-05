@@ -20,6 +20,7 @@ import { BookingsService } from '../../../../api';
 import { errorMessage } from '../../../../utils';
 import { emitApiNotification } from '../../../../utils/apiNotifications';
 import type { GuestCredit, GuestOption, RoomTypeOption } from './types';
+import { useIsPhone } from '../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../i18n';
 import { useResetOnChange } from '../../../../hooks/useResetOnChange';
 
@@ -39,6 +40,7 @@ export const AddCreditDialog: React.FC<AddCreditDialogProps> = ({
   onCompleted,
 }) => {
   const { t } = useTranslation('bookings');
+  const isPhone = useIsPhone();
   const [formData, setFormData] = useState({
     guest_id: 0,
     room_type_id: 0,
@@ -81,7 +83,7 @@ export const AddCreditDialog: React.FC<AddCreditDialogProps> = ({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth fullScreen={isPhone}>
       <DialogTitle>{t('comp.addDialog.title')}</DialogTitle>
       <DialogContent>
         <Box sx={{ pt: 1 }}>
@@ -140,7 +142,7 @@ export const AddCreditDialog: React.FC<AddCreditDialogProps> = ({
           </Grid>
         </Box>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
         <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
         <Button
           onClick={handleAdd}
@@ -169,6 +171,7 @@ export const EditCreditDialog: React.FC<CreditDialogProps> = ({
   onCompleted,
 }) => {
   const { t } = useTranslation('bookings');
+  const isPhone = useIsPhone();
   const [formData, setFormData] = useState({
     nights_available: 0,
     notes: '',
@@ -207,7 +210,7 @@ export const EditCreditDialog: React.FC<CreditDialogProps> = ({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth fullScreen={isPhone}>
       <DialogTitle>{t('comp.editCredit.title')}</DialogTitle>
       <DialogContent>
         {credit && (
@@ -247,7 +250,7 @@ export const EditCreditDialog: React.FC<CreditDialogProps> = ({
           </Box>
         )}
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
         <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
         <Button onClick={handleUpdate} variant="contained" disabled={processing}>
           {processing ? t('comp.editCredit.updating') : t('comp.editCredit.confirm')}

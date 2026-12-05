@@ -410,7 +410,12 @@ export function GuestPaymentPanel({
         <Stack spacing={1.25} sx={{
           alignItems: "flex-start"
         }}>
-          <Button component="label" size="small" startIcon={<UploadFileOutlinedIcon />}>
+          <Button
+            component="label"
+            size="small"
+            startIcon={<UploadFileOutlinedIcon />}
+            sx={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', justifyContent: 'flex-start' }}
+          >
             {receiptFile ? t('payment.receiptSelected', { name: receiptFile.name }) : t('payment.attachReceipt')}
             <input
               hidden

@@ -41,19 +41,16 @@ export const AppTopbar: React.FC = () => {
     <Box
       component="header"
       data-seasonal-header="true"
-      sx={(theme) => ({
+      sx={{
         height: 56,
-        px: { xs: 1.5, sm: 2.5 },
+        px: { xs: 1, sm: 2.5 },
         display: 'flex',
         alignItems: 'center',
-        gap: { xs: 0.5, sm: 1.5 },
+        gap: { xs: 0.25, sm: 1.5 },
         bgcolor: 'background.paper',
         borderBottom: '1px solid',
         borderColor: 'divider',
-        position: 'sticky',
-        top: 0,
-        zIndex: theme.zIndex.appBar,
-      })}
+      }}
     >
       <Box sx={{ display: { xs: 'flex', sm: 'none' }, minWidth: 0, flex: 1 }}>
         <CurrentPageTitle />

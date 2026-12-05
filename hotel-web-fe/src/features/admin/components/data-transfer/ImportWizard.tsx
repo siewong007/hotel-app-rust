@@ -52,6 +52,7 @@ import {
 import { useAuth } from '../../../../auth/AuthContext';
 import { useIsPhone } from '../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../i18n';
+import { StickyActionBar } from '../../../../components/common/StickyActionBar';
 import { MobileCardRow } from '../../../../components/data-table/MobileCardRow';
 import { IMPORT_JOB_POLL_MS, MAX_BACKUP_FILE_BYTES } from './constants';
 import StepUpDialog from './StepUpDialog';
@@ -109,6 +110,7 @@ const PhoneEntityList: React.FC<{ rows: EntityTableRow[]; headers: string[] }> =
           <MobileCardRow
             title={shortEntityName(row.name)}
             meta={row.cells.map((cell, i) => `${headers[i]}: ${nullableCount(cell)}`).join(' · ')}
+            wrapMeta
           />
         </Box>
       ))}
@@ -382,7 +384,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({ notify, onFinished, pollInt
       onDrop={handleDrop}
       sx={{
         ...cardSx,
-        p: 6,
+        p: { xs: 2.5, sm: 6 },
         textAlign: 'center',
         borderStyle: 'dashed',
         borderWidth: 2,
@@ -660,6 +662,24 @@ const ImportWizard: React.FC<ImportWizardProps> = ({ notify, onFinished, pollInt
           )}
         </Paper>
 
+        {isPhone ? (
+          <StickyActionBar
+            secondary={
+              <Button color="inherit" onClick={discardAndReset}>
+                {t('import.chooseDifferent')}
+              </Button>
+            }
+            primary={
+              <Button
+                variant="contained"
+                onClick={openConfirm}
+                disabled={blockedByValidation || missingPermissions.length > 0 || busy}
+              >
+                {t('import.reviewImport')}
+              </Button>
+            }
+          />
+        ) : (
         <Paper
           elevation={0}
           sx={{ ...cardSx, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1.5, p: 2 }}
@@ -676,6 +696,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({ notify, onFinished, pollInt
             {t('import.reviewImport')}
           </Button>
         </Paper>
+        )}
       </Box>
     );
   };
@@ -886,7 +907,16 @@ const ImportWizard: React.FC<ImportWizardProps> = ({ notify, onFinished, pollInt
             </Typography>
           </Box>
         </DialogContent>
-        <DialogActions sx={{ p: 3, pt: 0 }}>
+        <DialogActions
+          sx={{
+            p: 3,
+            pt: 0,
+            pb: 'calc(16px + var(--sab, 0px))',
+            flexDirection: { xs: 'column', sm: 'row' },
+            gap: 1,
+            '& > :not(style) ~ :not(style)': { ml: { xs: 0, sm: 1 } },
+          }}
+        >
           <Button onClick={() => setConfirmOpen(false)} color="inherit" fullWidth>
             {t('common:actions.cancel')}
           </Button>
@@ -906,7 +936,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({ notify, onFinished, pollInt
 
       {/* An encrypted upload cannot even be previewed until it opens, so the
           passphrase is collected before the diff rather than at execute. */}
-      <Dialog open={passphrasePrompt !== null} onClose={cancelPassphrase} maxWidth="xs" fullWidth>
+      <Dialog open={passphrasePrompt !== null} onClose={cancelPassphrase} maxWidth="xs" fullWidth fullScreen={isPhone}>
         <DialogContent sx={{ pt: 3 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
             <LockIcon sx={{ fontSize: 20, color: 'text.secondary' }} />
@@ -937,7 +967,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({ notify, onFinished, pollInt
             autoFocus
           />
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ px: 3, pb: 'calc(16px + var(--sab, 0px))' }}>
           <Button onClick={cancelPassphrase} color="inherit">
             {t('common:actions.cancel')}
           </Button>

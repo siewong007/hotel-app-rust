@@ -80,40 +80,40 @@ const ChangeRoomDialog: React.FC<ChangeRoomDialogProps> = ({
                 {t('changeRoom.currentRoom')}
               </Typography>
               <Grid container spacing={1}>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <Typography variant="body2" sx={{
                     color: "text.secondary"
                   }}>
                     {t('fields.roomNumber')}:
                   </Typography>
                 </Grid>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <Typography variant="body2" sx={{
                     fontWeight: "bold"
                   }}>
                     {currentRoom?.room_number}
                   </Typography>
                 </Grid>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <Typography variant="body2" sx={{
                     color: "text.secondary"
                   }}>
                     {t('fields.roomType')}:
                   </Typography>
                 </Grid>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <Typography variant="body2">
                     {currentRoom?.room_type}
                   </Typography>
                 </Grid>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <Typography variant="body2" sx={{
                     color: "text.secondary"
                   }}>
                     {t('changeRoom.currentRate')}:
                   </Typography>
                 </Grid>
-                <Grid size={6}>
+                <Grid size={{ xs: 12, sm: 6 }}>
                   <Typography variant="body2">
                     {t('changeRoom.ratePerNight', { symbol: currencySymbol, rate: toMoneyNumber(currentRoom?.price_per_night).toFixed(2) })}
                   </Typography>
@@ -181,14 +181,14 @@ const ChangeRoomDialog: React.FC<ChangeRoomDialogProps> = ({
                     {t('changeRoom.priceSummary')}
                   </Typography>
                   <Grid container spacing={1}>
-                    <Grid size={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <Typography variant="body2" sx={{
                         color: "text.secondary"
                       }}>
                         {t('changeRoom.newRate')}:
                       </Typography>
                     </Grid>
-                    <Grid size={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <Typography variant="body2" sx={{
                         fontWeight: "bold"
                       }}>
@@ -200,14 +200,14 @@ const ChangeRoomDialog: React.FC<ChangeRoomDialogProps> = ({
                         )}
                       </Typography>
                     </Grid>
-                    <Grid size={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <Typography variant="body2" sx={{
                         color: "text.secondary"
                       }}>
                         {t('changeRoom.differencePerNight')}:
                       </Typography>
                     </Grid>
-                    <Grid size={6}>
+                    <Grid size={{ xs: 12, sm: 6 }}>
                       <Typography
                         variant="body2"
                         color={(() => {
@@ -235,7 +235,7 @@ const ChangeRoomDialog: React.FC<ChangeRoomDialogProps> = ({
           )}
         </Grid>
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
+      <DialogActions sx={{ px: { xs: 2, sm: 3 }, pt: 2, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 }, bgcolor: 'var(--hotel-surface-raised)', borderTop: 1, borderColor: 'divider' }}>
         <Button onClick={onCancel} disabled={changing}>
           {t('common:actions.cancel')}
         </Button>

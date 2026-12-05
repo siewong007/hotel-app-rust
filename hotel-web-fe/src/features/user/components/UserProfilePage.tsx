@@ -21,6 +21,7 @@ import { ApiNotificationSeverity, emitApiNotification } from '../../../utils/api
 import TwoFactorSetup from '../../auth/components/TwoFactorSetup';
 import { useTwoFactorStatus } from '../../auth/hooks/useTwoFactorQueries';
 import { useAutoFocusError } from '../../../hooks/useAutoFocusError';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 import {
   useDeletePasskeyMutation,
   usePasskeysQuery,
@@ -60,6 +61,7 @@ const errorMessage = (error: unknown, fallback: string) =>
 
 const UserProfilePage: React.FC = () => {
   const { t } = useTranslation('auth');
+  const isPhone = useIsPhone();
   const [searchParams, setSearchParams] = useSearchParams();
   const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
@@ -93,6 +95,7 @@ const UserProfilePage: React.FC = () => {
   const SECTIONS = [
     { id: 'profile-account', label: t('profile.sections.accountDetails') },
     { id: 'profile-security', label: t('profile.tabs.security') },
+    { id: 'profile-passkeys', label: t('profile.tabs.passkeys') },
     { id: 'profile-devices', label: t('profile.tabs.devices') },
   ];
   const jumpTo = (id: string) => {
@@ -393,13 +396,15 @@ const UserProfilePage: React.FC = () => {
               notify={notify}
             />
             <TwoFactorSetup />
-            <PasskeysTab
-              passkeys={passkeysQuery.data ?? []}
-              onAdd={handleAddPasskey}
-              onDelete={handleDeletePasskey}
-              onRename={handleRenamePasskey}
-              notify={notify}
-            />
+            <Box id="profile-passkeys">
+              <PasskeysTab
+                passkeys={passkeysQuery.data ?? []}
+                onAdd={handleAddPasskey}
+                onDelete={handleDeletePasskey}
+                onRename={handleRenamePasskey}
+                notify={notify}
+              />
+            </Box>
           </Stack>
         </Box>
 
@@ -408,7 +413,7 @@ const UserProfilePage: React.FC = () => {
         </Box>
       </Box>
 
-      <Dialog open={stepUpAction !== null} onClose={closeStepUp} maxWidth="xs" fullWidth>
+      <Dialog open={stepUpAction !== null} onClose={closeStepUp} maxWidth="xs" fullWidth fullScreen={isPhone}>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -455,7 +460,7 @@ const UserProfilePage: React.FC = () => {
               </>
             ) : null}
           </DialogContent>
-          <DialogActions>
+          <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
             <Button onClick={closeStepUp}>{t('common:actions.cancel')}</Button>
             <Button
               type="submit"

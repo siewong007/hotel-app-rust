@@ -2,6 +2,8 @@
 // for the Salim Inn landing page. Mounted outside .topbar so headerFit stays untouched,
 // and removed automatically for 'normal', muted effects, or reduced motion.
 import type { Season, SeasonController } from '../atmosphere/season';
+import { copy } from '../content';
+import { esc } from '../utils/html';
 
 const BULB_XS = [52, 148, 256, 376, 504, 632, 720, 808, 936, 1064, 1184, 1292, 1388];
 
@@ -165,6 +167,58 @@ function renderSeasonMarkup(season: Exclude<Season, 'normal'>): string {
           <path d="M16,40 Q40,46 64,40 Q56,56 40,56 Q24,56 16,40 Z" fill="url(#salim-deep-brass-r)" stroke="#f4c772" stroke-width="1"/>
         </svg>
       `;
+    case 'new_year':
+      return `
+        <svg class="salim-garland-top" viewBox="0 0 1440 46" preserveAspectRatio="none">
+          <path d="M0,4 Q180,26 360,7 Q540,26 720,7 Q900,26 1080,7 Q1260,26 1440,4" fill="none" stroke="rgba(246,213,122,0.5)" stroke-width="1.2"/>
+          ${volumetricBulbStrip(['#fff4c2', '#f7cf6b', '#cfe3ff'], 'salim-ny')}
+        </svg>
+        <svg class="salim-garland-corner salim-garland-corner--left" viewBox="0 0 64 88">
+          <defs>
+            <radialGradient id="salim-ny-orb-l" cx="45%" cy="40%" r="60%">
+              <stop offset="0%" stop-color="#ffffff"/><stop offset="45%" stop-color="#f7d572"/><stop offset="100%" stop-color="#695017"/>
+            </radialGradient>
+          </defs>
+          <line x1="32" y1="0" x2="32" y2="20" stroke="#f7d572" stroke-width="1.2"/>
+          <path d="M32,16 L36,28 L48,32 L36,36 L32,48 L28,36 L16,32 L28,28 Z" fill="url(#salim-ny-orb-l)"/>
+          <circle cx="20" cy="56" r="2.2" fill="#fff4c2"/>
+          <circle cx="43" cy="58" r="1.8" fill="#cfe3ff"/>
+          <circle cx="32" cy="68" r="2.5" fill="#f7d572"/>
+        </svg>
+        <svg class="salim-garland-corner salim-garland-corner--right" viewBox="0 0 64 88">
+          <defs>
+            <radialGradient id="salim-ny-orb-r" cx="45%" cy="40%" r="60%">
+              <stop offset="0%" stop-color="#ffffff"/><stop offset="45%" stop-color="#f7d572"/><stop offset="100%" stop-color="#695017"/>
+            </radialGradient>
+          </defs>
+          <line x1="32" y1="0" x2="32" y2="20" stroke="#f7d572" stroke-width="1.2"/>
+          <path d="M32,16 L36,28 L48,32 L36,36 L32,48 L28,36 L16,32 L28,28 Z" fill="url(#salim-ny-orb-r)"/>
+          <circle cx="21" cy="58" r="1.8" fill="#cfe3ff"/>
+          <circle cx="44" cy="56" r="2.2" fill="#fff4c2"/>
+          <circle cx="32" cy="68" r="2.5" fill="#f7d572"/>
+        </svg>
+      `;
+    case 'merdeka':
+      return `
+        <svg class="salim-garland-top" viewBox="0 0 1440 46" preserveAspectRatio="none">
+          <path d="M0,4 Q180,26 360,7 Q540,26 720,7 Q900,26 1080,7 Q1260,26 1440,4" fill="none" stroke="rgba(255,209,51,0.52)" stroke-width="1.2"/>
+          ${volumetricBulbStrip(['#ffcc00', '#0038a8', '#cc0001', '#ffffff'], 'salim-merdeka')}
+        </svg>
+        <svg class="salim-garland-corner salim-garland-corner--left" viewBox="0 0 64 96">
+          <line x1="32" y1="0" x2="32" y2="18" stroke="#ffcc00" stroke-width="1.3"/>
+          <polygon points="32,14 36,24 46,24 38,31 41,41 32,35 23,41 26,31 18,24 28,24" fill="#ffcc00"/>
+          <rect x="24" y="45" width="5" height="30" rx="2" fill="#cc0001"/>
+          <rect x="30" y="45" width="4" height="34" rx="2" fill="#ffffff"/>
+          <rect x="35" y="45" width="5" height="30" rx="2" fill="#0038a8"/>
+        </svg>
+        <svg class="salim-garland-corner salim-garland-corner--right" viewBox="0 0 64 96">
+          <line x1="32" y1="0" x2="32" y2="18" stroke="#ffcc00" stroke-width="1.3"/>
+          <polygon points="32,14 36,24 46,24 38,31 41,41 32,35 23,41 26,31 18,24 28,24" fill="#ffcc00"/>
+          <rect x="24" y="45" width="5" height="30" rx="2" fill="#0038a8"/>
+          <rect x="30" y="45" width="4" height="34" rx="2" fill="#ffffff"/>
+          <rect x="35" y="45" width="5" height="30" rx="2" fill="#cc0001"/>
+        </svg>
+      `;
   }
 }
 
@@ -174,19 +228,65 @@ export function mountSeasonalGarland(controller: SeasonController): () => void {
   root.setAttribute('aria-hidden', 'true');
   document.body.appendChild(root);
 
+  const promoHost = document.createElement('aside');
+  promoHost.className = 'salim-promo-pill';
+  promoHost.hidden = true;
+  document.body.appendChild(promoHost);
+
+  let dismissedSignature = '';
+  let lastPromoSignature = '';
+
   const reduced =
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const sync = () => {
-    if (reduced || controller.season === 'normal' || !controller.effectsEnabled) {
+    const season = controller.season;
+    if (reduced || season === 'normal' || !controller.effectsEnabled) {
       root.hidden = true;
       root.removeAttribute('data-season');
       root.innerHTML = '';
+    } else {
+      root.hidden = false;
+      root.dataset.season = season;
+      root.innerHTML = renderSeasonMarkup(season);
+    }
+
+    const promo = controller.promoBanner;
+    const promoSignature = `${season}|${promo.enabled}|${promo.custom_message}|${promo.promo_code}|${promo.cta_label}`;
+    const hasPromoContent = Boolean(promo.custom_message || promo.promo_code);
+    if (season === 'normal' || !promo.enabled || !hasPromoContent || dismissedSignature === promoSignature) {
+      promoHost.hidden = true;
+      promoHost.innerHTML = '';
+      lastPromoSignature = '';
       return;
     }
-    root.hidden = false;
-    root.dataset.season = controller.season;
-    root.innerHTML = renderSeasonMarkup(controller.season);
+    promoHost.hidden = false;
+    promoHost.dataset.season = season;
+    if (promoSignature !== lastPromoSignature) {
+      lastPromoSignature = promoSignature;
+      const ctaText = promo.cta_label || copy.weather.promoBannerCta;
+      const msgHtml = promo.custom_message
+        ? `<span class="salim-promo-pill__msg">${esc(promo.custom_message)}</span>`
+        : '';
+      const codeHtml = promo.promo_code
+        ? `<code class="salim-promo-pill__code">${esc(promo.promo_code)}</code>`
+        : '';
+      const ctaHref = promo.promo_code
+        ? `/guest?promo=${encodeURIComponent(promo.promo_code)}`
+        : '#book';
+      promoHost.innerHTML = `
+        <div class="salim-promo-pill__card">
+          ${msgHtml}
+          ${codeHtml}
+          <a class="salim-promo-pill__cta" href="${ctaHref}">${esc(ctaText)}</a>
+          <button type="button" class="salim-promo-pill__close" aria-label="${esc(copy.weather.close)}">&times;</button>
+        </div>
+      `;
+      promoHost.querySelector('.salim-promo-pill__close')?.addEventListener('click', () => {
+        dismissedSignature = promoSignature;
+        promoHost.hidden = true;
+      });
+    }
   };
 
   sync();
@@ -195,5 +295,6 @@ export function mountSeasonalGarland(controller: SeasonController): () => void {
   return () => {
     unsub();
     root.remove();
+    promoHost.remove();
   };
 }

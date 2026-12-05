@@ -5,6 +5,7 @@ import { getAccessToken } from '../auth/tokenStore';
 import { apiUrl } from '../desktop/runtimeApi';
 import { invalidateDomain, type ApiDomain } from '../api/queryInvalidation';
 import { applyPublicHotelSettings } from '../features/user/hooks/useSettingsQueries';
+import { requestWebVersionCheck } from '../utils/appVersion';
 
 const RECONNECT_BASE_MS = 3_000;
 const RECONNECT_MAX_MS = 30_000;
@@ -51,7 +52,11 @@ export function useDataChangeSocket(enabled: boolean): void {
       socket = new WebSocket(url.toString(), ['hotel-updates', token]);
 
       socket.onopen = () => {
+        const wasReconnect = attempts > 0;
         attempts = 0;
+        if (wasReconnect) {
+          requestWebVersionCheck();
+        }
       };
       socket.onmessage = (message) => {
         try {

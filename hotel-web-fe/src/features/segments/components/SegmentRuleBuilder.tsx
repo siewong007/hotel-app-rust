@@ -11,6 +11,7 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
+import { useIsPhone } from '../../../hooks/useIsPhone';
 
 import { useTranslation } from '../../../i18n';
 import {
@@ -49,6 +50,7 @@ function ConditionRow({
   onRemove: () => void;
 }) {
   const { t, tOr } = useTranslation('segments');
+  const isPhone = useIsPhone();
   const meta = segmentFieldMeta(condition.field);
 
   const changeField = (field: string) => {
@@ -82,7 +84,8 @@ function ConditionRow({
             });
           }}
           slotProps={{ select: { multiple: true } }}
-          sx={{ minWidth: 220 }}
+          fullWidth={isPhone}
+          sx={{ minWidth: { xs: 0, sm: 220 } }}
           disabled={disabled}
         >
           {options.map((o) => (
@@ -102,7 +105,8 @@ function ConditionRow({
             label={t('builder.value')}
             value={condition.value === true || condition.value === 'true' ? 'true' : 'false'}
             onChange={(e) => onChange({ ...condition, value: e.target.value === 'true' })}
-            sx={{ minWidth: 120 }}
+            sx={{ minWidth: { xs: 0, sm: 120 } }}
+            fullWidth={isPhone}
             disabled={disabled}
           >
             <MenuItem value="true">{t('builder.true')}</MenuItem>
@@ -116,7 +120,8 @@ function ConditionRow({
             type="number"
             value={condition.value ?? ''}
             onChange={(e) => onChange({ ...condition, value: Number(e.target.value) })}
-            sx={{ minWidth: 140 }}
+            sx={{ minWidth: { xs: 0, sm: 140 } }}
+            fullWidth={isPhone}
             disabled={disabled}
           />
         );
@@ -135,7 +140,8 @@ function ConditionRow({
                 value: numeric ? Number(e.target.value) : e.target.value,
               })
             }
-            sx={{ minWidth: 200 }}
+            sx={{ minWidth: { xs: 0, sm: 200 } }}
+            fullWidth={isPhone}
             disabled={disabled}
             helperText={options.length === 0 ? t('builder.noRecordedValues') : undefined}
           >
@@ -153,12 +159,63 @@ function ConditionRow({
             label={m.kind === 'tag' ? t('builder.tag') : t('builder.value')}
             value={condition.value ?? ''}
             onChange={(e) => onChange({ ...condition, value: e.target.value })}
-            sx={{ minWidth: 200 }}
+            sx={{ minWidth: { xs: 0, sm: 200 } }}
+            fullWidth={isPhone}
             disabled={disabled}
           />
         );
     }
   };
+
+  if (isPhone) {
+    return (
+      <Paper variant="outlined" sx={{ p: 1.25, bgcolor: 'background.default' }}>
+        <Stack spacing={1.25}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <TextField
+              select
+              size="small"
+              fullWidth
+              label={t('builder.field')}
+              value={condition.field}
+              onChange={(e) => changeField(e.target.value)}
+              disabled={disabled}
+            >
+              {SEGMENT_FIELDS.map((f) => (
+                <MenuItem key={f.field} value={f.field}>
+                  {t(f.labelKey)}
+                </MenuItem>
+              ))}
+            </TextField>
+            <IconButton
+              aria-label={t('builder.removeCondition')}
+              onClick={onRemove}
+              disabled={disabled}
+              sx={{ minWidth: 44, minHeight: 44, flexShrink: 0 }}
+            >
+              <DeleteOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Stack>
+          <TextField
+            select
+            size="small"
+            fullWidth
+            label={t('builder.condition')}
+            value={condition.op}
+            onChange={(e) => changeOp(e.target.value)}
+            disabled={disabled}
+          >
+            {(meta?.ops ?? []).map((o) => (
+              <MenuItem key={o.op} value={o.op}>
+                {t(o.labelKey)}
+              </MenuItem>
+            ))}
+          </TextField>
+          {meta && valueInput(meta)}
+        </Stack>
+      </Paper>
+    );
+  }
 
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>

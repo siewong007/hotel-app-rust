@@ -136,6 +136,8 @@ const HelpSearchBar: React.FC = () => {
                 sx={{
                   cursor: 'pointer',
                   borderColor: 'divider',
+                  minHeight: 34,
+                  '@media (pointer: coarse)': { minHeight: 40 },
                   transition: (theme) => theme.transitions.create(['border-color', 'background-color'], { duration: 'shortest' }),
                   '&:hover': { borderColor: 'primary.light', bgcolor: 'action.hover' },
                 }}
@@ -155,7 +157,12 @@ const HelpSearchBar: React.FC = () => {
                   icon={<HistoryIcon sx={{ fontSize: 14 }} />}
                   label={term}
                   onClick={() => search.setQuery(term)}
-                  sx={{ cursor: 'pointer', borderColor: 'divider' }}
+                  sx={{
+                    cursor: 'pointer',
+                    borderColor: 'divider',
+                    minHeight: 34,
+                    '@media (pointer: coarse)': { minHeight: 40 },
+                  }}
                 />
               ))}
             </Stack>
@@ -178,7 +185,7 @@ const HelpSearchBar: React.FC = () => {
             right: 0,
             mt: 1,
             zIndex: 20,
-            maxHeight: 420,
+            maxHeight: { xs: '45dvh', sm: 420 },
             overflowY: 'auto',
             border: '1px solid',
             borderColor: 'divider',

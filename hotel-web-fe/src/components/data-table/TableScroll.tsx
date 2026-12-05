@@ -16,6 +16,7 @@ const stickyFirstColumnSx: SxProps<Theme> = {
     position: 'sticky',
     left: 0,
     zIndex: 1,
+    maxWidth: { xs: '42vw', sm: 'none' },
     bgcolor: 'background.paper',
     // Hairline so the pinned column reads as separate from what scrolls under it.
     boxShadow: (theme: Theme) => `inset -1px 0 0 ${theme.palette.divider}`,

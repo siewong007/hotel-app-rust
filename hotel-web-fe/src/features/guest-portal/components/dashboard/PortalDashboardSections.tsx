@@ -73,6 +73,17 @@ import {
 } from "./dashboardUtils";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
+const WRAP_PAGINATION_SX = {
+  '& .MuiTablePagination-toolbar': {
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    px: 0,
+    gap: 0.5,
+  },
+  '& .MuiTablePagination-spacer': {
+    display: 'none',
+  },
+} as const;
 // TablePagination's getItemAriaLabel hands us its English type names; map them
 // to keys rather than branching on translated copy.
 const PAGINATION_ARIA_KEYS = {
@@ -634,18 +645,32 @@ export function OverviewSection({
                 <CalendarMonthOutlinedIcon sx={{ color: "var(--hotel-primary)", fontSize: 34 }} />
               </Stack>
               {nextStay ? (
-                <Button
-                  endIcon={<EastOutlinedIcon />}
-                  onClick={() => onSectionChange("stays")}
-                  sx={{
-                    color: "var(--hotel-text)",
-                    mt: 3,
-                    px: 0,
-                    "&:hover": { bgcolor: "transparent", color: "var(--hotel-primary)" },
-                  }}
-                >
-                  {t("dashboard.overview.viewStays")}
-                </Button>
+                <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center', mt: 2.5 }}>
+                  <Button
+                    endIcon={<EastOutlinedIcon />}
+                    onClick={() => onSectionChange("stays")}
+                    sx={{
+                      color: "var(--hotel-text)",
+                      px: 0,
+                      "&:hover": { bgcolor: "transparent", color: "var(--hotel-primary)" },
+                    }}
+                  >
+                    {t("dashboard.overview.viewStays")}
+                  </Button>
+                  {requiresPaymentReceipt(nextStay) ||
+                  ["pending", "pending_payment"].includes(nextStay.status.toLowerCase()) ? (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() => onSectionChange("stays")}
+                      sx={{ minHeight: 44 }}
+                    >
+                      {requiresPaymentReceipt(nextStay)
+                        ? t("dashboard.bookings.uploadReceipt")
+                        : t("dashboard.bookings.viewDetails")}
+                    </Button>
+                  ) : null}
+                </Stack>
               ) : null}
             </CardContent>
           </Card>
@@ -1340,6 +1365,7 @@ export function BookingsSection({ token }: { token: string }) {
             getItemAriaLabel={(type) =>
               t(`dashboard.pagination.${PAGINATION_ARIA_KEYS[type]}`)
             }
+            sx={WRAP_PAGINATION_SX}
           />
           <RefundBookingDialog
             booking={dialogBooking}
@@ -1700,6 +1726,7 @@ export function PaymentsSection({ token }: { token: string }) {
             getItemAriaLabel={(type) =>
               t(`dashboard.pagination.${PAGINATION_ARIA_KEYS[type]}`)
             }
+            sx={WRAP_PAGINATION_SX}
           />
         </>
       )}
@@ -1775,28 +1802,38 @@ export function CreditsSection({ token }: { token: string }) {
               <ListItem
                 key={credit.room_type_id}
                 divider
-                secondaryAction={
+                sx={{ px: 0, py: 1.5 }}
+              >
+                <Stack
+                  direction={{ xs: "column", sm: "row" }}
+                  spacing={1.5}
+                  sx={{
+                    width: "100%",
+                    alignItems: { xs: "stretch", sm: "center" },
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <ListItemText
+                    primary={credit.room_type_name}
+                    secondary={t("dashboard.credits.roomTypeEntry", {
+                      code: credit.room_type_code,
+                      count: credit.nights_available,
+                    })}
+                    slotProps={{
+                      primary: { sx: { fontWeight: 700, color: "var(--hotel-text)" } }
+                    }}
+                    sx={{ my: 0 }}
+                  />
                   <Button
                     size="small"
                     variant="contained"
                     endIcon={<EastOutlinedIcon />}
                     href="/guest-portal?view=booking"
+                    sx={{ flexShrink: 0, minHeight: 44 }}
                   >
                     {t("actions.book")}
                   </Button>
-                }
-                sx={{ px: 0 }}
-              >
-                <ListItemText
-                  primary={credit.room_type_name}
-                  secondary={t("dashboard.credits.roomTypeEntry", {
-                    code: credit.room_type_code,
-                    count: credit.nights_available,
-                  })}
-                  slotProps={{
-                    primary: { sx: { fontWeight: 700, color: "var(--hotel-text)" } }
-                  }}
-                />
+                </Stack>
               </ListItem>
             ))}
           </List>

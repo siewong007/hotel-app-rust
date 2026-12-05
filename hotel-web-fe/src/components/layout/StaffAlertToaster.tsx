@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert, Button, Snackbar, Typography } from '@mui/material';
 import { useAuth } from '../../auth/AuthContext';
+import { WHILE_MOBILE_ACTION_BAR } from '../common/mobileActionBar';
 import { useResetOnChange } from '../../hooks/useResetOnChange';
 import { useTranslation } from '../../i18n';
 import { useNavigate } from '../../router/compat';
@@ -96,6 +97,10 @@ export const StaffAlertToaster: React.FC = () => {
         dismissCurrent();
       }}
       anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      sx={{
+        bottom: { xs: 'calc(72px + var(--sab))', sm: 24 },
+        [WHILE_MOBILE_ACTION_BAR]: { bottom: { xs: 'calc(144px + var(--sab))', sm: 24 } },
+      }}
     >
       <Alert
         severity={severity}
@@ -105,6 +110,7 @@ export const StaffAlertToaster: React.FC = () => {
           width: '100%',
           maxWidth: 420,
           alignItems: 'center',
+          flexWrap: { xs: 'wrap', sm: 'nowrap' },
           boxShadow: 6,
         }}
         action={

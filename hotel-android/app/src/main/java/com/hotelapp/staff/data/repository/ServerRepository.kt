@@ -4,6 +4,7 @@ import com.hotelapp.staff.core.auth.AuthState
 import com.hotelapp.staff.core.auth.SessionManager
 import com.hotelapp.staff.core.config.ServerConfigGateway
 import com.hotelapp.staff.core.config.ServerUrlNormalizer
+import com.hotelapp.staff.core.design.parseAndroidSurfaceEnabled
 import com.hotelapp.staff.core.network.RealtimeSocketClient
 import com.hotelapp.staff.core.network.runSuspendCatching
 import com.hotelapp.staff.core.network.safeApiCall
@@ -16,6 +17,8 @@ data class ServerProbeResult(
     val hotelName: String?,
     val currency: String?,
     val timezone: String?,
+    val seasonalTheme: String? = null,
+    val seasonalAndroidEnabled: Boolean? = null,
 )
 
 interface ServerRepository {
@@ -54,7 +57,9 @@ class DefaultServerRepository(
             val hotelName = map["hotel_name"]
             val currency = map["currency"]
             val timezone = map["timezone"]
-            ServerProbeResult(normalized, hotelName, currency, timezone)
+            val seasonalTheme = map["seasonal_theme"]
+            val seasonalAndroidEnabled = map["seasonal_theme_surfaces"]?.let(::parseAndroidSurfaceEnabled)
+            ServerProbeResult(normalized, hotelName, currency, timezone, seasonalTheme, seasonalAndroidEnabled)
         }
 
         val probe = probeResult.getOrElse { return Result.failure(it) }
@@ -72,6 +77,11 @@ class DefaultServerRepository(
                     hotelName = probe.hotelName,
                     currency = probe.currency,
                     timezone = probe.timezone,
+                    resetMissing = serverChanged,
+                )
+                serverConfigStore.updateSeasonalTheme(
+                    seasonalTheme = probe.seasonalTheme,
+                    androidSurfaceEnabled = probe.seasonalAndroidEnabled,
                     resetMissing = serverChanged,
                 )
                 Result.success(probe)
@@ -98,6 +108,10 @@ class DefaultServerRepository(
             hotelName = map["hotel_name"],
             currency = map["currency"],
             timezone = resolvedTimezone,
+        )
+        serverConfigStore.updateSeasonalTheme(
+            seasonalTheme = map["seasonal_theme"],
+            androidSurfaceEnabled = map["seasonal_theme_surfaces"]?.let(::parseAndroidSurfaceEnabled),
         )
     }
 }

@@ -31,7 +31,8 @@ import {
 } from '@mui/icons-material';
 import type { SvgIconProps } from '@mui/material';
 import { useAuth } from '../../../../auth/AuthContext';
-import { useConfirm } from '../../../../components';
+import { CollapsibleSection, useConfirm } from '../../../../components';
+import { useResetOnChange } from '../../../../hooks/useResetOnChange';
 import { useTranslation } from '../../../../i18n/useTranslation';
 import { getQueryErrorMessage } from '../../../../api/queryConfig';
 import { emitApiNotification } from '../../../../utils/apiNotifications';
@@ -127,6 +128,11 @@ const InteractionsTab: React.FC<InteractionsTabProps> = ({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [expandAddOnPhone, setExpandAddOnPhone] = useState(addNoteRequested);
+
+  useResetOnChange([addNoteRequested], () => {
+    if (addNoteRequested) setExpandAddOnPhone(true);
+  });
 
   // Focus the add form once per "Add Note" click — including when the tab was
   // already active (the consume callback resets the parent's flag so
@@ -426,28 +432,33 @@ const InteractionsTab: React.FC<InteractionsTabProps> = ({
 
   return (
     <Stack spacing={2.5}>
-      {/* Add form — always mounted at the top so the header's "Add Note"
-          quick action lands on something already visible. */}
+      {/* Add form — expanded on desktop or when triggered by header quick action; collapsible on phone. */}
       {canWrite && (
-        <Paper variant="outlined" sx={{ p: 2 }}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1.5 }}>
-            {t('interactions.add')}
-          </Typography>
-          <InteractionForm
-            key={addFormKey}
-            mode="create"
-            initial={emptyInteractionDraft()}
-            reservations={reservations}
-            canAssign={canAssign}
-            agents={agentsQuery.data}
-            agentsLoading={agentsQuery.isPending}
-            agentsError={agentsQuery.isError}
-            submitting={createMutation.isPending}
-            submitLabel={t('interactions.addNote')}
-            error={addError}
-            onSubmit={(draft) => void handleCreate(draft)}
-            contentInputRef={addContentRef}
-          />
+        <Paper variant="outlined" sx={{ p: { xs: 1, sm: 2 } }}>
+          <CollapsibleSection
+            key={expandAddOnPhone ? 'add-open' : 'add-auto'}
+            title={t('interactions.add')}
+            collapseOnPhone={!expandAddOnPhone}
+            defaultExpanded
+          >
+            <Box sx={{ pt: 1, px: { xs: 0.5, sm: 0 } }}>
+              <InteractionForm
+                key={addFormKey}
+                mode="create"
+                initial={emptyInteractionDraft()}
+                reservations={reservations}
+                canAssign={canAssign}
+                agents={agentsQuery.data}
+                agentsLoading={agentsQuery.isPending}
+                agentsError={agentsQuery.isError}
+                submitting={createMutation.isPending}
+                submitLabel={t('interactions.addNote')}
+                error={addError}
+                onSubmit={(draft) => void handleCreate(draft)}
+                contentInputRef={addContentRef}
+              />
+            </Box>
+          </CollapsibleSection>
         </Paper>
       )}
 

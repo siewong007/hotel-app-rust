@@ -38,6 +38,9 @@ export interface EmailQueueHealth {
 }
 
 export interface SystemHealthResponse {
+  version?: string;
+  commit?: string | null;
+  built_at?: string | null;
   database: string;
   uptime_seconds: number;
   metrics: MetricsSnapshot;

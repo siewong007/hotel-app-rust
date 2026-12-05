@@ -104,8 +104,8 @@ const GuestCreditsPanel: React.FC<GuestCreditsPanelProps> = ({
   ], [onEdit, onDelete, t]);
 
   return (
-    <Paper sx={{ p: 2 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+    <Paper sx={{ p: { xs: 0, sm: 2 } }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, p: { xs: 2, sm: 0 }, pb: { xs: 1.5, sm: 0 }, mb: { sm: 2 } }}>
         <Typography variant="h6">
           {t('comp.creditsTitle')}
         </Typography>
@@ -120,7 +120,9 @@ const GuestCreditsPanel: React.FC<GuestCreditsPanelProps> = ({
       </Box>
       {!loading && credits.length === 0 ? (
         <Typography sx={{
-          color: "text.secondary"
+          color: "text.secondary",
+          px: { xs: 2, sm: 0 },
+          pb: { xs: 2, sm: 0 },
         }}>{t('comp.noCredits')}</Typography>
       ) : (
         <DataTable<GuestCredit>

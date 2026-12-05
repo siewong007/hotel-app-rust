@@ -7,11 +7,13 @@ import { PortalSupportTab } from './PortalSupportTab';
 import { GUEST_BRAND } from '../theme/guestPortalTheme';
 
 const WIDGET_Z_INDEX = 1200;
+const FAB_MOBILE_BOTTOM = 'calc(96px + env(safe-area-inset-bottom, 0px))';
 
 interface PortalSupportWidgetProps {
   token: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  hideFabOnPhone?: boolean;
 }
 
 /**
@@ -24,7 +26,12 @@ interface PortalSupportWidgetProps {
  * full-screen sheet, so it never floats awkwardly over — and partially blocks —
  * the page content. From tablet up it becomes a docked bottom-right card.
  */
-export function PortalSupportWidget({ token, open, onOpenChange }: PortalSupportWidgetProps) {
+export function PortalSupportWidget({
+  token,
+  open,
+  onOpenChange,
+  hideFabOnPhone = false,
+}: PortalSupportWidgetProps) {
   const { t } = useTranslation('guestPortal');
   const theme = useTheme();
   const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
@@ -55,9 +62,9 @@ export function PortalSupportWidget({ token, open, onOpenChange }: PortalSupport
           position: 'fixed',
           // Lifted above the mobile bottom navigation (present below md); tucked to the corner on desktop.
           right: { xs: 16, md: 24 },
-          bottom: { xs: 88, md: 24 },
+          bottom: { xs: FAB_MOBILE_BOTTOM, md: 24 },
           zIndex: WIDGET_Z_INDEX,
-          display: open ? 'none' : 'inline-flex',
+          display: open ? 'none' : hideFabOnPhone ? { xs: 'none', md: 'inline-flex' } : 'inline-flex',
           textTransform: 'none',
           fontWeight: 700,
           bgcolor: 'var(--hotel-primary)',
@@ -126,7 +133,7 @@ export function PortalSupportWidget({ token, open, onOpenChange }: PortalSupport
               onClick={() => onOpenChange(false)}
               aria-label={t('support.widgetClose')}
               size="small"
-              sx={{ color: GUEST_BRAND.text, '&:hover': { bgcolor: GUEST_BRAND.hover } }}
+              sx={{ minWidth: 44, minHeight: 44, color: GUEST_BRAND.text, '&:hover': { bgcolor: GUEST_BRAND.hover } }}
             >
               <CloseRoundedIcon />
             </IconButton>

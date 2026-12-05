@@ -32,6 +32,7 @@ interface GridToolbarProps {
   /** Phone select-mode state — the Select/Done toggle renders only when both are given. */
   selectMode?: boolean;
   onToggleSelectMode?(): void;
+  onOpenRangeSelect?(): void;
   /** Inclusive bounds for the window start (YYYY-MM-DD). */
   minStart?: string;
   maxStart?: string;
@@ -106,6 +107,7 @@ export const GridToolbar = ({
   selectedCount,
   selectMode,
   onToggleSelectMode,
+  onOpenRangeSelect,
   minStart,
   maxStart,
 }: GridToolbarProps) => {
@@ -195,6 +197,16 @@ export const GridToolbar = ({
               sx={{ minHeight: 44, flexShrink: 0 }}
             >
               {selectMode ? t('common:actions.done') : t('toolbar.select')}
+            </Button>
+          )}
+          {!selectMode && onOpenRangeSelect !== undefined && (
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={onOpenRangeSelect}
+              sx={{ minHeight: 44, flexShrink: 0 }}
+            >
+              {t('bulk.editSelectedCells')}
             </Button>
           )}
 

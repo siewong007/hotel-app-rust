@@ -36,6 +36,13 @@ COPY assets ./assets
 # at the same path relative to src/ — without it the build fails to compile.
 COPY database/postgres/patches/manifest.tsv ./database/postgres/patches/manifest.tsv
 
+# Build metadata is injected after the dependency stub layer so release builds
+# preserve Cargo dependency caching across commits.
+ARG APP_COMMIT=""
+ARG APP_BUILT_AT=""
+ENV APP_COMMIT=$APP_COMMIT
+ENV APP_BUILT_AT=$APP_BUILT_AT
+
 # Build the application
 # Refresh every source mtime: cargo may otherwise treat copied files as fresh
 # and keep the dependency-layer stubs — with the bin linking hotel_app_be, a

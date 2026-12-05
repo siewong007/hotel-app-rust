@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
-  Table, TableBody, TableCell, TableHead, TableRow, Typography,
+  Divider, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography,
 } from '@mui/material';
 import { Print as PrintIcon, ReceiptLong as ReceiptIcon } from '@mui/icons-material';
 import { useQuery } from '@tanstack/react-query';
@@ -9,6 +9,8 @@ import { fetchBookingGroup } from '../../bookings/api';
 import { fetchGroupReceipt, type GroupReceipt } from '../api/groupReceipt';
 import { useTranslation } from '../../../i18n';
 import { useCurrency } from '../../../hooks/useCurrency';
+import { useIsPhone } from '../../../hooks/useIsPhone';
+import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import { formatHotelDate } from '../../../utils/date';
 import { toMoneyNumber } from '../../../utils/money';
 import { paperTokens } from '../../../theme';
@@ -68,6 +70,7 @@ interface Props {
 const GroupReceiptButton: React.FC<Props> = ({ bookingId, hotelSettings }) => {
   const { t } = useTranslation('finance');
   const { format: formatCurrency } = useCurrency();
+  const isPhone = useIsPhone();
   const [open, setOpen] = useState(false);
   const groupQuery = useQuery({
     queryKey: ['bookings', 'group', bookingId],
@@ -133,6 +136,27 @@ const GroupReceiptButton: React.FC<Props> = ({ bookingId, hotelSettings }) => {
           {receiptQuery.isLoading && <Box sx={{ textAlign: 'center', py: 3 }}><CircularProgress size={28} /></Box>}
           {receiptQuery.isError && <Alert severity="error">{t('groupReceipt.loadFailed')}</Alert>}
           {receipt && (
+            isPhone ? (
+              <Stack divider={<Divider />} spacing={0.5}>
+                {receipt.rooms.map((room) => (
+                  <MobileCardRow
+                    key={room.booking_id}
+                    title={room.invoice_number}
+                    subtitle={`${room.room_number ?? ''}${room.room_type ? ` - ${room.room_type}` : ''} · ${formatHotelDate(room.check_in_date)} – ${formatHotelDate(room.check_out_date)}`}
+                    meta={`${room.nights} ${t('groupReceipt.nights')} · ${t('groupReceipt.roomCharges')}: ${money(room.room_total)}`}
+                    status={<Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{money(room.total)}</Typography>}
+                    wrapSubtitle
+                    wrapMeta
+                  />
+                ))}
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pt: 1.5 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{t('groupReceipt.grandTotal')}</Typography>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 800 }} data-testid="group-receipt-grand-total">
+                    {money(receipt.grand_total)}
+                  </Typography>
+                </Box>
+              </Stack>
+            ) : (
             <Box sx={{ overflowX: 'auto' }}>
               <Table size="small" data-testid="group-receipt-table" sx={{ '& td, & th': { whiteSpace: 'nowrap' } }}>
                 <TableHead>
@@ -169,9 +193,10 @@ const GroupReceiptButton: React.FC<Props> = ({ bookingId, hotelSettings }) => {
                 </TableBody>
               </Table>
             </Box>
+            )
           )}
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={() => setOpen(false)}>{t('common:actions.close')}</Button>
           <Button
             variant="contained"

@@ -33,6 +33,7 @@ import type { BookingWithDetails } from '../../../../types';
 import { useCurrency } from '../../../../hooks/useCurrency';
 import { useIsPhone } from '../../../../hooks/useIsPhone';
 import ActionsMenu from '../../../../components/common/ActionsMenu';
+import { StickyActionBar } from '../../../../components/common/StickyActionBar';
 import type { ActionMenuItem } from '../../../../components/common/ActionsMenu';
 import { statusLabel, useTranslation } from '../../../../i18n';
 import { formatStatusLabel } from '../../../../utils/formatters';
@@ -147,8 +148,43 @@ const BookingDetailsPanel: React.FC<BookingDetailsPanelProps> = ({
   const billingChipLabel = getBillingChipLabel(booking, t);
   const nightAuditInvolved = isNightAuditInvolved(booking);
 
+  const foldEditIntoMenu = isPhone && showPayment && isAdmin;
+  const stickyPrimaryAction: React.ReactNode =
+    isPhone && !scrollWithinParent
+      ? showCheckIn
+        ? (
+          <Button
+            variant="contained"
+            color="success"
+            startIcon={earlyCheckIn ? <EarlyCheckInIcon /> : <LoginIcon />}
+            onClick={() => onCheckIn(booking)}
+          >
+            {earlyCheckIn ? t('details.earlyCheckIn') : t('details.checkInAction')}
+          </Button>
+        )
+        : showCheckOut
+          ? (
+            <Button
+              variant="contained"
+              color="warning"
+              startIcon={<CheckOutIcon />}
+              onClick={() => onCheckOut(booking)}
+            >
+              {t('details.checkOutAction')}
+            </Button>
+          )
+          : null
+      : null;
+
   // Phone overflow menu: everything past the lifecycle CTA + Payment/Edit.
   const menuActions: ActionMenuItem[] = [
+    {
+      id: 'edit',
+      label: t('details.edit'),
+      icon: <EditIcon fontSize="small" />,
+      onClick: () => onEdit(booking),
+      hidden: !foldEditIntoMenu,
+    },
     {
       id: 'workflow',
       label: t('details.workflow'),
@@ -195,7 +231,7 @@ const BookingDetailsPanel: React.FC<BookingDetailsPanelProps> = ({
         // (Workflow, Invoice, Release, Void, Reactivate — same gates as
         // desktop) collapse into an ActionsMenu bottom sheet.
         <Stack spacing={1} sx={{ mt: 1 }}>
-          {showCheckIn ? (
+          {!stickyPrimaryAction && (showCheckIn ? (
             earlyCheckIn ? (
               <Tooltip title={t('details.earlyCheckInTooltip', { time: getHotelSettings().check_in_time || '15:00' })} arrow>
                 <Button fullWidth variant="contained" color="success" startIcon={<EarlyCheckInIcon />} onClick={() => onCheckIn(booking)}>{t('details.earlyCheckIn')}</Button>
@@ -205,17 +241,17 @@ const BookingDetailsPanel: React.FC<BookingDetailsPanelProps> = ({
             )
           ) : showCheckOut ? (
             <Button fullWidth variant="contained" color="warning" startIcon={<CheckOutIcon />} onClick={() => onCheckOut(booking)}>{t('details.checkOutAction')}</Button>
-          ) : null}
+          ) : null)}
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             {showPayment && (
               <Button variant="outlined" color="success" startIcon={<PaymentIcon />} sx={{ flex: 1 }} onClick={() => onPayment(booking)}>{t('details.payment')}</Button>
             )}
-            {isAdmin && (
+            {isAdmin && !foldEditIntoMenu && (
               <Button variant="outlined" startIcon={<EditIcon />} sx={{ flex: 1 }} onClick={() => onEdit(booking)}>{t('details.edit')}</Button>
             )}
             <ActionsMenu
               trigger={
-                <Button variant="outlined" startIcon={<MoreVertIcon />} sx={{ flex: showPayment || isAdmin ? undefined : 1 }}>
+                <Button variant="outlined" startIcon={<MoreVertIcon />} sx={{ flex: showPayment || (isAdmin && !foldEditIntoMenu) ? undefined : 1 }}>
                   {t('details.more')}
                 </Button>
               }
@@ -556,9 +592,24 @@ const BookingDetailsPanel: React.FC<BookingDetailsPanelProps> = ({
         </Box>
 
         {scrollWithinParent && (
-          <Box sx={{ p: 2, borderTop: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', flexShrink: 0 }}>
+          <Box sx={{ px: 2, pt: 2, pb: { xs: 'calc(16px + var(--sab, 0px))', sm: 2 }, borderTop: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', flexShrink: 0 }}>
             {actionsContent}
           </Box>
+        )}
+        {stickyPrimaryAction && (
+          <StickyActionBar
+            summary={
+              <Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                  {statusLabel(t, 'booking', booking.status)}
+                </Typography>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>
+                  {formatCurrency(getBookingTotal(booking))}
+                </Typography>
+              </Box>
+            }
+            primary={stickyPrimaryAction}
+          />
         )}
       </>
     </Card>

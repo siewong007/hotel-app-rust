@@ -78,10 +78,9 @@ html.film-live .poster { visibility: hidden; }
 
 /* ---------------------------------------------------------------- top bar */
 .topbar {
-  position: fixed; inset: 0 0 auto 0; z-index: 20; height: var(--topbar);
+  position: fixed; inset: 0 0 auto 0; z-index: 20; min-height: calc(var(--topbar) + env(safe-area-inset-top, 0px));
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 var(--gutter);
-  padding-top: env(safe-area-inset-top);
+  padding: env(safe-area-inset-top) var(--gutter) 0;
 }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }
 .brand-logo { display: block; width: clamp(170px, 16vw, 236px); height: auto; filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.28)); }
@@ -190,6 +189,13 @@ html.film-live .poster { visibility: hidden; }
 }
 .wx__season[hidden] { display: none; }
 .wx__season input { accent-color: var(--gold); width: 15px; height: 15px; margin: 0; cursor: pointer; }
+.wx__season-sub { margin-top: 8px; display: grid; gap: 8px; }
+.wx__season-sub[hidden] { display: none; }
+.wx__season-row { display: grid; gap: 6px; }
+.wx__season-label { font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.wx__season-intensity { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 3px; border-radius: 10px; background: rgba(255, 253, 247, 0.05); }
+.wx__season-audio { display: flex; align-items: center; gap: 8px; font-size: 0.74rem; color: var(--muted); cursor: pointer; }
+.wx__season-audio input { accent-color: var(--gold); width: 14px; height: 14px; margin: 0; cursor: pointer; }
 .wx__source { margin: 12px 0 0; font-size: 0.7rem; color: var(--muted); }
 .wx__source:empty { display: none; }
 .wx__source a { color: var(--gold-soft); }
@@ -204,11 +210,12 @@ html.film-live .poster { visibility: hidden; }
      slot before it mounts: the bar spaces its row apart, so a change of width
      moved the language picker (a layout shift) */
   .wx { min-width: 92px; }
-  .wx__chip { min-height: 38px; min-width: 92px; justify-content: center; font-size: 0.74rem; }
+  .wx__chip { min-height: 44px; min-width: 92px; justify-content: center; font-size: 0.74rem; }
+  .wx__close { width: 44px; height: 44px; }
   /* under the bar, edge to edge (the bar is its containing block: it is
      promoted for Safari, above) */
   .wx__panel { position: fixed; top: calc(var(--topbar) + 6px); left: 12px; right: 12px; width: auto; max-height: calc(100dvh - var(--topbar) - 110px); overflow-y: auto; overscroll-behavior: contain; }
-  .wx__option span { min-height: 40px; }
+  .wx__option span { min-height: 44px; }
 }
 
 /* Seasonal accents on the landing page (atmosphere/season.ts): normal stays identical. */
@@ -243,6 +250,24 @@ html[data-season='deepavali'] .scrim {
     linear-gradient(90deg, rgba(16, 10, 24, 0.88) 0%, rgba(16, 10, 24, 0.7) 30%, rgba(16, 10, 24, 0.28) 46%, rgba(16, 10, 24, 0) 62%),
     linear-gradient(180deg, rgba(16, 10, 24, 0.5) 0%, rgba(16, 10, 24, 0) 18%, rgba(16, 10, 24, 0) 78%, rgba(16, 10, 24, 0.45) 100%);
 }
+html[data-season='new_year'] {
+  --gold: #f6d57a;
+  --gold-soft: #ffebaa;
+}
+html[data-season='new_year'] .scrim {
+  background:
+    linear-gradient(90deg, rgba(8, 12, 26, 0.88) 0%, rgba(8, 12, 26, 0.7) 30%, rgba(8, 12, 26, 0.28) 46%, rgba(8, 12, 26, 0) 62%),
+    linear-gradient(180deg, rgba(8, 12, 26, 0.52) 0%, rgba(8, 12, 26, 0) 18%, rgba(8, 12, 26, 0) 78%, rgba(8, 12, 26, 0.45) 100%);
+}
+html[data-season='merdeka'] {
+  --gold: #ffcc33;
+  --gold-soft: #ffe57f;
+}
+html[data-season='merdeka'] .scrim {
+  background:
+    linear-gradient(90deg, rgba(9, 14, 28, 0.88) 0%, rgba(9, 14, 28, 0.7) 30%, rgba(9, 14, 28, 0.28) 46%, rgba(9, 14, 28, 0) 62%),
+    linear-gradient(180deg, rgba(9, 14, 28, 0.5) 0%, rgba(9, 14, 28, 0) 18%, rgba(9, 14, 28, 0) 78%, rgba(9, 14, 28, 0.45) 100%);
+}
 
 /* Festive edge garlands (ui/SeasonalGarland.ts) */
 @keyframes salimBulbTwinkle {
@@ -259,6 +284,15 @@ html[data-season='deepavali'] .scrim {
 }
 .salim-season-garland { position: fixed; inset: 0; pointer-events: none; z-index: 15; overflow: hidden; }
 .salim-season-garland[hidden] { display: none; }
+.salim-promo-pill { position: fixed; top: calc(var(--topbar) + 10px); left: 50%; transform: translateX(-50%); z-index: 18; max-width: calc(100vw - 32px); pointer-events: none; }
+.salim-promo-pill[hidden] { display: none; }
+.salim-promo-pill__card { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 14px; border-radius: 999px; background: rgba(7, 17, 14, 0.78); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(217, 181, 114, 0.36); color: var(--ivory); font-size: 0.78rem; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.35); pointer-events: auto; }
+.salim-promo-pill__code { padding: 2px 7px; border-radius: 6px; background: rgba(217, 181, 114, 0.16); border: 1px solid rgba(217, 181, 114, 0.42); color: var(--gold-soft); font-family: ui-monospace, monospace; font-size: 0.74rem; letter-spacing: 0.04em; }
+.salim-promo-pill__cta { color: var(--gold-soft); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.salim-promo-pill__cta:hover { text-decoration: underline; }
+.salim-promo-pill__close { border: 0; background: transparent; color: var(--muted); font-size: 1rem; line-height: 1; padding: 2px 4px; cursor: pointer; }
+.salim-promo-pill__close:hover { color: var(--ivory); }
+.film-past .salim-promo-pill { opacity: 0; pointer-events: none; }
 .salim-garland-top { position: absolute; top: 0; left: 0; width: 100%; height: 42px; }
 .salim-garland-bulb { animation: salimBulbTwinkle 2.4s ease-in-out infinite; }
 .salim-garland-corner { position: absolute; top: 4px; width: 48px; height: 64px; opacity: 0.86; transform-origin: top center; animation: salimCornerSway 4.8s ease-in-out infinite; }
@@ -270,7 +304,8 @@ html[data-season='deepavali'] .scrim {
 .salim-garland-flame { transform-box: fill-box; transform-origin: bottom center; animation: salimDiyaFlicker 1.3s ease-in-out infinite; }
 @media (max-width: 760px) {
   .salim-garland-corner { width: 34px; height: 46px; }
-  .salim-garland-diya { width: 40px; height: 32px; }
+  .salim-garland-diya { width: 40px; height: 32px; bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+  .film-past .salim-garland-diya { opacity: 0; pointer-events: none; }
 }
 
 /* ---------------------------------------------------------------- chapter nav */
@@ -345,7 +380,7 @@ html[data-season='deepavali'] .scrim {
 }
 
 
-.site-footer { position: relative; z-index: 10; padding: 40px var(--gutter) 110px; color: var(--muted); font-size: 0.8rem; background: var(--ink); }
+.site-footer { position: relative; z-index: 10; padding: 40px var(--gutter) calc(110px + env(safe-area-inset-bottom, 0px)); color: var(--muted); font-size: 0.8rem; background: var(--ink); }
 .site-footer p { margin: 0 0 6px; }
 .footer-links { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 20px; }
 .footer-links a { color: var(--white); text-underline-offset: 4px; }
@@ -537,7 +572,7 @@ html[data-season='deepavali'] .scrim {
 }
 .bk-field input[type='date']::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 0; line-height: inherit; }
 .bk-field input[type='date']::-webkit-datetime-edit { padding: 0; }
-@media (max-width: 340px) {
+@media (max-width: 420px) {
   .bk-field:has(input[type='date']) { grid-column: 1 / -1; }
 }
 .bk-field [aria-invalid='true'] { border-color: #ff9d86; box-shadow: 0 0 0 1px #ff9d86; }
@@ -636,22 +671,21 @@ html[data-tier='low'][data-chapter='4'] .scrim::before { opacity: 0.4; }
 /* ---------------------------------------------------------------- mobile */
 @media (max-width: 760px) {
   /* Two rows, so every label stays whole: the brand with the account pill,
-     then the language picker with Play film (Book is the bottom bar).
-     9 + 46 + 6 + 38 + 9 px. */
-  :root { --topbar: 108px; }
-  .topbar { flex-direction: column; align-items: stretch; justify-content: center; gap: 6px; }
+     then the language picker with Play film (Book is the bottom bar). */
+  :root { --topbar: 116px; }
+  .topbar { flex-direction: column; align-items: stretch; justify-content: center; gap: 6px; padding-block: max(8px, env(safe-area-inset-top)) 8px; }
   .brand { align-self: flex-start; min-height: 46px; }
   .brand-logo { width: 150px; }
   .top-actions { min-width: 0; justify-content: space-between; }
-  .top-actions .pill { min-height: 38px; padding: 0 14px; font-size: 0.72rem; white-space: nowrap; flex: none; }
+  .top-actions .pill { min-height: 44px; padding: 0 14px; font-size: 0.72rem; white-space: nowrap; flex: none; }
   /* the account pill sits up in the brand's row, centred in its 46 px */
   .top-actions .sign-in { position: absolute; right: 0; bottom: calc(100% + 10px); }
   /* A select is as wide as its longest option ("Bahasa Melayu") whatever is
      chosen; field-sizing fits it to the chosen one where supported, and past
      that it is elided rather than pushing Play film off the screen. Native
-     names read best in their own case. */
+     names read best in their own case. 16px prevents iOS Safari zoom. */
   .top-actions .lang-picker {
-    flex: 0 1 auto; min-width: 0; text-transform: none; letter-spacing: 0; text-overflow: ellipsis; field-sizing: content;
+    flex: 0 1 auto; min-width: 0; font-size: 1rem; text-transform: none; letter-spacing: 0; text-overflow: ellipsis; field-sizing: content;
     -webkit-appearance: none; appearance: none; padding-right: 32px;
     background-image: var(--picker-chevron); background-repeat: no-repeat; background-position: right 14px center; background-size: 10px 6px;
   }
@@ -664,8 +698,10 @@ html[data-tier='low'][data-chapter='4'] .scrim::before { opacity: 0.4; }
   .top-actions #play[aria-pressed='true']::before { width: 8px; height: 10px; border-width: 0 3px; border-color: currentColor; }
   .top-actions .pill--gold { display: none; }
   .chapter-nav { right: 4px; }
-  .chapter-dot { width: 30px; height: 26px; }
+  html.is-booking .chapter-nav { opacity: 0; pointer-events: none; }
+  .chapter-dot { width: 44px; height: 36px; }
   .chapter-dot__label { display: none; }
+  .footer-links a { display: inline-flex; align-items: center; min-height: 44px; }
   .scrim {
     background: linear-gradient(180deg, rgba(6, 17, 14, 0.55) 0%, rgba(6, 17, 14, 0) 16%, rgba(6, 17, 14, 0) 30%, rgba(6, 17, 14, 0.84) 52%, rgba(6, 17, 14, 0.95) 72%, rgba(6, 17, 14, 0.97) 100%);
   }
@@ -691,7 +727,7 @@ html[data-tier='low'][data-chapter='4'] .scrim::before { opacity: 0.4; }
   .cfg-tab { scroll-snap-align: start; }
   /* more tabs beyond the edge (Configurator.ts): a fade says so */
   .cfg-tabs.has-more { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
-  .cfg-tab { flex: 0 0 auto; min-height: 40px; padding: 0 14px; font-size: 0.72rem; }
+  .cfg-tab { flex: 0 0 auto; min-height: 44px; padding: 0 14px; font-size: 0.72rem; }
   .cfg-panel { padding: 12px 14px; }
   .cfg-facts { gap: 8px 14px; }
   .cfg-facts dd { font-size: 0.84rem; }
@@ -706,7 +742,7 @@ html[data-tier='low'][data-chapter='4'] .scrim::before { opacity: 0.4; }
   .mobile-cta__rate strong { color: var(--white); font-family: var(--display); font-size: 1.3rem; font-weight: 600; font-variant-numeric: lining-nums; }
   .mobile-cta .pill { min-height: 46px; padding: 0 22px; }
   .nb { margin-top: 12px; gap: 10px; }
-  .nb-chip { min-height: 38px; padding: 0 14px; font-size: 0.76rem; }
+  .nb-chip { min-height: 44px; padding: 0 14px; font-size: 0.76rem; }
   .nb-marker__label, .nb-label { font-size: 0.72rem; }
   .nb-hotel__label { font-size: 0.95rem; }
   .reg-card { padding: 12px 16px 10px; }
@@ -714,11 +750,11 @@ html[data-tier='low'][data-chapter='4'] .scrim::before { opacity: 0.4; }
   .reg-card--compact { padding: 9px 12px; }
   .reg-card--compact .reg-card__facts { font-size: 0.8rem; }
   /* the booking panel scrolls inside itself when the phone is short */
-  .chapter--book .chapter__copy { justify-content: flex-start; overflow-y: auto; overscroll-behavior: contain; padding-top: calc(var(--topbar) + 8px); }
+  .chapter--book .chapter__copy { justify-content: flex-start; overflow-y: auto; overscroll-behavior: contain; padding-top: calc(var(--topbar) + 8px); padding-bottom: max(24px, env(safe-area-inset-bottom)); }
   .chapter--book h2 { font-size: clamp(1.7rem, 7.6vw, 2.2rem); }
   .booking { padding: 14px; }
   .bk-grid { gap: 8px 10px; }
-  .bk-field input, .bk-field select { padding: 0 8px; font-size: 0.88rem; }
+  .bk-field input, .bk-field select { padding: 0 10px; font-size: 1rem; }
   /* Book direct across the panel, the two quieter ways side by side under it
      (a third pill used to wrap onto a line of its own) */
   .bk-actions { display: grid; grid-template-columns: 1fr 1fr; }
@@ -801,6 +837,6 @@ html.is-fallback[data-atmosphere='auto'][data-sky='thunder'] .fb-poster img { fi
 html.is-fallback[data-atmosphere='auto'][data-sky='thunder'] .fb-poster::before { opacity: 1; background-color: rgba(16, 26, 26, 0.34); }
 
 /* calibration renders: canvas only */
-.no-ui .topbar, .no-ui .chapter-nav, .no-ui .scrim, .no-ui .mobile-cta, .no-ui .site-footer, .no-ui .skip-link, .no-ui .nb-layer, .no-ui .salim-season-garland { display: none !important; }
+.no-ui .topbar, .no-ui .chapter-nav, .no-ui .scrim, .no-ui .mobile-cta, .no-ui .site-footer, .no-ui .skip-link, .no-ui .nb-layer, .no-ui .salim-season-garland, .no-ui .salim-promo-pill { display: none !important; }
 /* the story keeps its height so the timeline still scrolls */
 .no-ui .story, .no-ui .story * { visibility: hidden !important; }

@@ -14,6 +14,7 @@ import {
 } from '@mui/material';
 import { Lock as LockIcon } from '@mui/icons-material';
 import { useStepUpMutation } from '../../hooks/useDataTransferQueries';
+import { useIsPhone } from '../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../i18n';
 import { useResetOnChange } from '../../../../hooks/useResetOnChange';
 
@@ -38,6 +39,7 @@ const errorMessage = (error: unknown, fallback: string) =>
  */
 const StepUpDialog: React.FC<StepUpDialogProps> = ({ open, reason, onClose, onVerified }) => {
   const theme = useTheme();
+  const isPhone = useIsPhone();
   const { t } = useTranslation('dataTransfer');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
@@ -73,7 +75,8 @@ const StepUpDialog: React.FC<StepUpDialogProps> = ({ open, reason, onClose, onVe
       onClose={onClose}
       maxWidth="xs"
       fullWidth
-      slotProps={{ paper: { sx: { borderRadius: 3 } } }}
+      fullScreen={isPhone}
+      slotProps={{ paper: { sx: { borderRadius: isPhone ? 0 : 3 } } }}
       aria-labelledby="step-up-title"
     >
       <DialogContent sx={{ p: 3 }}>
@@ -136,7 +139,16 @@ const StepUpDialog: React.FC<StepUpDialogProps> = ({ open, reason, onClose, onVe
           />
         </Box>
       </DialogContent>
-      <DialogActions sx={{ p: 3, pt: 0 }}>
+      <DialogActions
+        sx={{
+          p: 3,
+          pt: 0,
+          pb: 'calc(16px + var(--sab, 0px))',
+          flexDirection: { xs: 'column', sm: 'row' },
+          gap: 1,
+          '& > :not(style) ~ :not(style)': { ml: { xs: 0, sm: 1 } },
+        }}
+      >
         <Button onClick={onClose} color="inherit" fullWidth>
           {t('common:actions.cancel')}
         </Button>
