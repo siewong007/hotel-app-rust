@@ -89,7 +89,8 @@
     "colName": "Nama",
     "colVariables": "Pemboleh ubah",
     "colActive": "Aktif",
-    "colActions": "Tindakan"
+    "colActions": "Tindakan",
+    "testEmailPlaceholder": "staff@example.com"
   },
   "suppressions": {
     "title": "Senarai sekatan",

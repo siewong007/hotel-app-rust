@@ -19,7 +19,9 @@ use super::service;
 use super::validation;
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
-use crate::core::middleware::{require_auth, require_permission_helper};
+use crate::core::middleware::{
+    check_permission, extract_claims, extract_user_id, require_auth, require_permission_helper,
+};
 use crate::core::rate_limiter::RateLimiters;
 use crate::models::AuditEvent;
 use crate::services::audit::AuditLog;
@@ -55,6 +57,10 @@ pub fn routes() -> Router<DbPool> {
         .route(
             "/ekyc/admin/applications/{id}/reveal",
             post(reveal_sensitive),
+        )
+        .route(
+            "/ekyc/admin/applications/{id}/erase",
+            post(erase_application),
         )
         .route("/ekyc/admin/reason-codes", get(reason_codes))
         .route(
@@ -287,6 +293,30 @@ async fn reveal_sensitive(
     let actor_id = require_auth(&headers).await?;
     Ok(Json(
         service::reveal_sensitive_field(
+            &pool,
+            actor_id,
+            id,
+            input,
+            client_ip(&headers, peer_addr),
+            user_agent(&headers),
+        )
+        .await?,
+    ))
+}
+
+async fn erase_application(
+    State(pool): State<DbPool>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(input): Json<models::EkycEraseRequest>,
+) -> Result<Json<models::EkycApplicationDetail>, ApiError> {
+    let claims = extract_claims(&headers).await?;
+    let actor_id = extract_user_id(&claims)?;
+    check_permission(&pool, actor_id, "ekyc:manage").await?;
+    crate::modules::data_transfer::step_up::require_step_up(&headers, &claims)?;
+    Ok(Json(
+        service::erase_application(
             &pool,
             actor_id,
             id,

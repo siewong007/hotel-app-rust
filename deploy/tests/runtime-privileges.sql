@@ -177,5 +177,10 @@ DO $$ BEGIN
         RAISE EXCEPTION 'maintain_audit_partition failed to create UTC-aligned partition under Asia/Kuala_Lumpur';
     END IF;
     RESET app.allow_audit_mutation;
+    BEGIN
+        PERFORM public.prune_audit_logs_partitions(6);
+        RAISE EXCEPTION 'prune_audit_logs_partitions accepted keep_months below 12';
+    EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+    PERFORM public.prune_audit_logs_partitions(12);
 END $$;
 ROLLBACK;

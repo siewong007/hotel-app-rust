@@ -17,6 +17,7 @@ import {
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from '../../../i18n';
+import { LOCALES as APP_LOCALES, LOCALE_CODES } from '../../../i18n/locales';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import { TableScroll } from '../../../components/data-table/TableScroll';
@@ -24,12 +25,10 @@ import { CommunicationsApi } from '../api';
 import type { EmailTemplate, TemplateLocale, TransactionalTemplateCatalogEntry } from '../types';
 import { TemplateEditorDialog, type TemplateEditorState } from './TemplateEditorDialog';
 
-const LOCALES: { value: TemplateLocale; label: string }[] = [
-  { value: 'en', label: 'English (en)' },
-  { value: 'ms', label: 'Bahasa Melayu (ms)' },
-  { value: 'zh', label: '简体中文 (zh)' },
-  { value: 'zh-TW', label: '繁體中文 (zh-TW)' },
-];
+const LOCALES: { value: TemplateLocale; label: string }[] = LOCALE_CODES.map((code) => ({
+  value: code,
+  label: `${APP_LOCALES[code].nativeName} (${code})`,
+}));
 
 const EMPTY_CAMPAIGN_EDITOR: TemplateEditorState = {
   id: null,

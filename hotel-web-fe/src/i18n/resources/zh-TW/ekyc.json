@@ -108,7 +108,9 @@
     "hold": "暫停",
     "release_hold": "解除暫停",
     "mark_potential_duplicate": "標記重複",
-    "mark_fraud": "標記詐欺"
+    "mark_fraud": "標記詐欺",
+    "s42_erasure": "PDPA 第42條清除",
+    "retention_erasure": "保留期滿清除"
   },
   "riskLevels": {
     "low": "低",
@@ -153,7 +155,19 @@
     "export": "無法匯出 eKYC 紀錄",
     "create": "建立 eKYC 驗證失敗。",
     "submit": "提交 eKYC 驗證失敗",
-    "fetchStatus": "取得 eKYC 狀態失敗"
+    "fetchStatus": "取得 eKYC 狀態失敗",
+    "erase": "清除 eKYC 個人資料失敗"
+  },
+  "erasure": {
+    "button": "清除個人資料 (PDPA s.42)",
+    "dialogTitle": "清除 eKYC 個人資料 (PDPA 第42條)",
+    "dialogBody": "此操作將永久清除此驗證紀錄的個人身分資訊、OCR 擷取結果與已上傳證件影像，同時保留不含個人資料的合規稽核紀錄。",
+    "reasonLabel": "清除原因（PDPA 第42條請求編號）",
+    "reasonPlaceholder": "例如：櫃檯已核實的房客撤回同意請求 #42",
+    "continue": "繼續安全驗證",
+    "stepUpReason": "請驗證您的憑證，以依 PDPA 第42條永久清除 eKYC 個人資料。",
+    "success": "eKYC 個人資料已永久清除。",
+    "banner": "個人資料已於 {{date}} 清除。原因：{{reason}}"
   },
   "create": {
     "title": "建立 eKYC 驗證",

@@ -51,7 +51,7 @@ BEGIN
     END LOOP;
 END
 $$;
-GRANT EXECUTE ON FUNCTION public.transfer_import_ddl(text,text,text,text), public.maintain_audit_partition(date) TO hotel_app;
+GRANT EXECUTE ON FUNCTION public.transfer_import_ddl(text,text,text,text), public.maintain_audit_partition(date), public.prune_audit_logs_partitions(integer) TO hotel_app;
 -- These defaults belong to the executing migrator/schema-owner role.
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO hotel_app;

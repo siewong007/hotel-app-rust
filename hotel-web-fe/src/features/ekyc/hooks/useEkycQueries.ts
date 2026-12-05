@@ -82,6 +82,25 @@ export function useRevealEkycField() {
   });
 }
 
+export function useEraseEkycApplication() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      applicationId,
+      reason,
+      stepUpToken,
+    }: {
+      applicationId: number;
+      reason: string;
+      stepUpToken: string;
+    }) => EkycService.eraseApplication(applicationId, reason, stepUpToken),
+    onSuccess: (_data, variables) => {
+      qc.invalidateQueries({ queryKey: queryKeys.ekyc.all });
+      qc.invalidateQueries({ queryKey: queryKeys.ekyc.application(variables.applicationId) });
+    },
+  });
+}
+
 export function useApproveEkyc() {
   const qc = useQueryClient();
   return useMutation({

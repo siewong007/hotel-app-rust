@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   hasPermission: vi.fn<(perm: string) => boolean>(() => true),
   reviewAction: { mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false },
   reveal: { mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false },
+  erase: { mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false },
 }));
 
 const emptyMutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false };
@@ -48,9 +49,31 @@ vi.mock('../hooks/useEkycQueries', () => ({
   },
   useRevealEkycField: () => mocks.reveal,
   useReviewEkycAction: () => mocks.reviewAction,
+  useEraseEkycApplication: () => mocks.erase,
   useApproveEkyc: () => emptyMutation,
   useRejectEkyc: () => emptyMutation,
 }));
+
+vi.mock('../../../components/StepUpDialog', async () => {
+  const { Dialog, DialogContent } = await import('@mui/material');
+  return {
+    StepUpDialog: ({
+      open,
+      onVerified,
+    }: {
+      open: boolean;
+      onVerified: (token: string) => void;
+    }) => (
+      <Dialog open={open}>
+        <DialogContent>
+          <button type="button" onClick={() => onVerified('step-up-token-test')}>
+            Confirm step-up
+          </button>
+        </DialogContent>
+      </Dialog>
+    ),
+  };
+});
 
 vi.mock('../../../api/ekyc.service', () => ({
   EkycService: {
@@ -332,5 +355,46 @@ describe('EkycManagementPage', () => {
     const detailDialog = await openDetailDialog();
     expect((within(detailDialog).getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(detailDialog).getByRole('button', { name: 'Reject' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('performs PDPA s.42 step-up erasure with a reason and hides the button once erased', async () => {
+    mocks.erase.mutateAsync.mockResolvedValueOnce({
+      ...(mocks.detail.data as EkycApplicationDetail),
+      summary: summaryFixture({ status: 'erased' }),
+      erased_at: '2026-12-05T10:00:00Z',
+      erasure_reason: 'Guest withdrawal request #42',
+    });
+
+    const { rerender } = render(<EkycManagementPage />);
+    const detailDialog = await openDetailDialog();
+
+    fireEvent.click(within(detailDialog).getByRole('button', { name: /Erase personal data/i }));
+    const reasonDialog = await lastDialog();
+    fireEvent.change(within(reasonDialog).getByLabelText(/Erasure reason/i), {
+      target: { value: 'Guest withdrawal request #42' },
+    });
+    fireEvent.click(within(reasonDialog).getByRole('button', { name: /Continue to verification/i }));
+
+    const stepUpButton = await screen.findByRole('button', { name: 'Confirm step-up' });
+    fireEvent.click(stepUpButton);
+
+    await waitFor(() =>
+      expect(mocks.erase.mutateAsync).toHaveBeenCalledWith({
+        applicationId: 7,
+        reason: 'Guest withdrawal request #42',
+        stepUpToken: 'step-up-token-test',
+      }),
+    );
+
+    mocks.detail.data = {
+      ...(mocks.detail.data as EkycApplicationDetail),
+      summary: summaryFixture({ status: 'erased' }),
+      erased_at: '2026-12-05T10:00:00Z',
+      erasure_reason: 'Guest withdrawal request #42',
+    };
+    rerender(<EkycManagementPage />);
+    const updatedDialog = await screen.findByRole('dialog');
+    expect(within(updatedDialog).queryByRole('button', { name: /Erase personal data/i })).toBeNull();
+    expect(await within(updatedDialog).findByText(/Guest withdrawal request #42/)).toBeTruthy();
   });
 });

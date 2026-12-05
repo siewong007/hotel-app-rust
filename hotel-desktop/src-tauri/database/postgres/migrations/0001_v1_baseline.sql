@@ -2163,6 +2163,7 @@ CREATE TABLE public.guests (
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     updated_by bigint,
     deleted_at timestamp with time zone,
+    anonymized_at timestamp with time zone,
     CONSTRAINT guests_discount_percentage_check CHECK (((discount_percentage >= 0) AND (discount_percentage <= 100))),
     CONSTRAINT valid_email_format CHECK (((email IS NULL) OR ((email)::text ~ '^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'::text)))
 );
@@ -3035,8 +3036,11 @@ CREATE TABLE public.ekyc_verifications (
     version integer DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    erased_at timestamp with time zone,
+    erased_by bigint,
+    erasure_reason text,
     CONSTRAINT valid_ekyc_risk_level CHECK (((risk_level IS NULL) OR ((risk_level)::text = ANY ((ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying, 'critical'::character varying])::text[])))),
-    CONSTRAINT valid_ekyc_status CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'submitted'::character varying, 'automated_review'::character varying, 'pending_manual_review'::character varying, 'in_review'::character varying, 'additional_information_required'::character varying, 'approved'::character varying, 'rejected'::character varying, 'escalated'::character varying, 'expired'::character varying, 'void'::character varying, 'on_hold'::character varying, 'pending'::character varying, 'under_review'::character varying, 'verified'::character varying])::text[])))
+    CONSTRAINT valid_ekyc_status CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'submitted'::character varying, 'automated_review'::character varying, 'pending_manual_review'::character varying, 'in_review'::character varying, 'additional_information_required'::character varying, 'approved'::character varying, 'rejected'::character varying, 'escalated'::character varying, 'expired'::character varying, 'void'::character varying, 'on_hold'::character varying, 'pending'::character varying, 'under_review'::character varying, 'verified'::character varying, 'erased'::character varying])::text[])))
 );
 
 
@@ -10083,6 +10087,14 @@ ALTER TABLE ONLY public.ekyc_verifications
 --
 
 ALTER TABLE ONLY public.ekyc_verifications
+    ADD CONSTRAINT ekyc_verifications_erased_by_fkey FOREIGN KEY (erased_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ekyc_verifications ekyc_verifications_verified_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ekyc_verifications
     ADD CONSTRAINT ekyc_verifications_verified_by_fkey FOREIGN KEY (verified_by) REFERENCES public.users(id) ON DELETE SET NULL;
 
 
@@ -11745,5 +11757,48 @@ BEGIN
 END
 $function$;
 REVOKE ALL ON FUNCTION public.maintain_audit_partition(date) FROM PUBLIC;
+
+-- PDPA audit-log partition pruning with an enforced 12-month floor.
+CREATE OR REPLACE FUNCTION public.prune_audit_logs_partitions(p_keep_months integer)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+SET TimeZone = 'UTC'
+AS $function$
+DECLARE
+    cutoff_month date;
+    partition_row record;
+    part_year integer;
+    part_month integer;
+    part_start date;
+    dropped_count integer := 0;
+BEGIN
+    IF p_keep_months IS NULL OR p_keep_months < 12 THEN
+        RAISE EXCEPTION 'audit log retention floor is 12 months' USING ERRCODE = '22023';
+    END IF;
+    cutoff_month := (date_trunc('month', now() AT TIME ZONE 'UTC') - make_interval(months => p_keep_months))::date;
+    FOR partition_row IN
+        SELECT ns.nspname AS schema_name,
+               cls.relname AS table_name
+        FROM pg_inherits inh
+        JOIN pg_class cls ON cls.oid = inh.inhrelid
+        JOIN pg_namespace ns ON ns.oid = cls.relnamespace
+        WHERE inh.inhparent = 'public.audit_logs'::regclass
+          AND cls.relname ~ '^audit_logs_[0-9]{4}_[0-9]{2}$'
+        ORDER BY cls.relname
+    LOOP
+        part_year := substring(partition_row.table_name FROM '^audit_logs_([0-9]{4})_[0-9]{2}$')::integer;
+        part_month := substring(partition_row.table_name FROM '^audit_logs_[0-9]{4}_([0-9]{2})$')::integer;
+        IF part_month BETWEEN 1 AND 12 THEN
+            part_start := make_date(part_year, part_month, 1);
+            IF part_start < cutoff_month THEN
+                EXECUTE format('DROP TABLE %I.%I', partition_row.schema_name, partition_row.table_name);
+                dropped_count := dropped_count + 1;
+            END IF;
+        END IF;
+    END LOOP;
+    RETURN dropped_count;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.prune_audit_logs_partitions(integer) FROM PUBLIC;
 
 COMMIT;

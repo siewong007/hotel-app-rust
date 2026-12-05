@@ -411,6 +411,12 @@ async fn main() {
                 }
             },
         ),
+        // Daily PDPA retention sweep (default OFF unless retention_* settings are > 0).
+        core::leader::LeaderTask::new(
+            "pdpa_data_retention",
+            core::leader::LOCK_DATA_RETENTION,
+            |p| async move { modules::system::retention::run(p).await },
+        ),
     ];
     if modules::communications::transport::SmtpConfig::from_env().is_some() {
         // Start the durable email delivery worker only when SMTP_* env vars

@@ -101,6 +101,59 @@ pub fn validate_existing_ekyc_path(path: &str, user_id: i64) -> Result<String, A
     Ok(path.to_string())
 }
 
+pub fn sanitize_erasure_reason(raw: &str) -> Result<String, ApiError> {
+    let cleaned = sanitize_text(raw, 1000);
+    if cleaned.is_empty() {
+        return Err(ApiError::BadRequest(
+            "Erasure reason is required".to_string(),
+        ));
+    }
+    Ok(cleaned)
+}
+
+/// Removes stored eKYC upload files strictly within [`EKYC_UPLOAD_DIR`].
+/// Canonicalizes both the upload root and target path before deleting so
+/// traversal or symlink escapes cannot escape the eKYC storage directory.
+pub fn unlink_ekyc_files(paths: &[String]) -> usize {
+    let Ok(root) = PathBuf::from(EKYC_UPLOAD_DIR).canonicalize() else {
+        return 0;
+    };
+    let prefix = format!("{EKYC_UPLOAD_DIR}/");
+    let mut removed = 0usize;
+    for path in paths {
+        let Some(filename) = path.strip_prefix(&prefix) else {
+            continue;
+        };
+        if filename.is_empty()
+            || filename == "."
+            || filename == ".."
+            || filename.contains('/')
+            || filename.contains('\\')
+        {
+            continue;
+        }
+        let candidate = PathBuf::from(EKYC_UPLOAD_DIR).join(filename);
+        let canon = match candidate.canonicalize() {
+            Ok(p) => p,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => {
+                log::warn!("Skipping eKYC file unlink for {path}: {err}");
+                continue;
+            }
+        };
+        if !canon.starts_with(&root) {
+            log::warn!("Refusing to unlink path outside eKYC root: {path}");
+            continue;
+        }
+        match fs::remove_file(&canon) {
+            Ok(()) => removed += 1,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => log::warn!("Failed unlinking eKYC file {path}: {err}"),
+        }
+    }
+    removed
+}
+
 pub fn prepare_ekyc_image_reference(
     value: &str,
     user_id: i64,
@@ -345,9 +398,9 @@ pub fn validate_transition(from: &str, to: &str, action: &str) -> Result<(), Api
     let from = normalize_status(from);
     let to = normalize_status(to);
 
-    if matches!(from.as_str(), "expired" | "void") {
+    if matches!(from.as_str(), "expired" | "void" | "erased") {
         return Err(ApiError::Conflict(
-            "Expired or void eKYC applications cannot be changed".to_string(),
+            "Expired, void, or erased eKYC applications cannot be changed".to_string(),
         ));
     }
 

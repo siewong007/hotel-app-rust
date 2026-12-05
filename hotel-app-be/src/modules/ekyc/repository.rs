@@ -493,6 +493,138 @@ impl EkycRepository {
             .map_err(|e| ApiError::Database(e.to_string()))
     }
 
+    pub async fn has_active_or_upcoming_booking(
+        pool: &DbPool,
+        guest_id: i64,
+    ) -> Result<bool, ApiError> {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(\
+                SELECT 1 FROM bookings \
+                WHERE guest_id = $1 \
+                  AND status IN ('pending', 'confirmed', 'checked_in')\
+             )",
+        )
+        .bind(guest_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn erase_application_tx(
+        tx: &mut crate::core::db::DbTransaction<'_>,
+        id: i64,
+        actor_id: Option<i64>,
+        action: &str,
+        from_status: &str,
+        reason: &str,
+        document_version: &str,
+        ip_address: Option<&str>,
+        user_agent: Option<&str>,
+    ) -> Result<Option<EkycVerification>, ApiError> {
+        let updated = sqlx::query_as::<_, EkycVerification>(
+            r#"
+            UPDATE ekyc_verifications
+            SET status = 'erased',
+                full_name = NULL,
+                date_of_birth = NULL,
+                nationality = NULL,
+                phone = NULL,
+                email = NULL,
+                current_address = NULL,
+                id_type = NULL,
+                id_number = NULL,
+                id_issuing_country = NULL,
+                id_issue_date = NULL,
+                id_expiry_date = NULL,
+                id_front_image_path = NULL,
+                id_back_image_path = NULL,
+                selfie_image_path = NULL,
+                proof_of_address_path = NULL,
+                provider_raw_response = NULL,
+                ocr_data = NULL,
+                user_entered_data = NULL,
+                ip_address = NULL,
+                device_fingerprint = NULL,
+                geolocation = NULL,
+                submission_metadata = NULL,
+                verification_notes = NULL,
+                customer_message = NULL,
+                self_checkin_enabled = false,
+                erased_at = CURRENT_TIMESTAMP,
+                erased_by = $2,
+                erasure_reason = $3,
+                version = version + 1,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = $1
+              AND status <> 'erased'
+              AND erased_at IS NULL
+            RETURNING *
+            "#,
+        )
+        .bind(id)
+        .bind(actor_id)
+        .bind(reason)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+
+        let Some(record) = updated else {
+            return Ok(None);
+        };
+
+        sqlx::query(
+            r#"
+            INSERT INTO ekyc_decision_history (
+                application_id, actor_id, action, from_status, to_status,
+                reason_code, reason, details, created_at
+            )
+            VALUES ($1, $2, $3, $4, 'erased', NULL, $5, $6, CURRENT_TIMESTAMP)
+            "#,
+        )
+        .bind(id)
+        .bind(actor_id)
+        .bind(action)
+        .bind(from_status)
+        .bind(reason)
+        .bind(serde_json::json!({ "erasure": action }))
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+
+        let subject_type = if record.guest_id.is_some() {
+            "guest"
+        } else {
+            "user"
+        };
+        let valid_ip = ip_address
+            .and_then(|s| s.parse::<std::net::IpAddr>().ok())
+            .map(|ip| ip.to_string());
+        sqlx::query(
+            r#"
+            INSERT INTO consent_records (
+                subject_type, user_id, guest_id, document_type, document_version,
+                locale, granted, source, ip_address, user_agent, withdrawn_at
+            )
+            VALUES (
+                $1, $2, $3, 'ekyc_biometric', $4,
+                'en', false, 'front_desk', CAST($5 AS inet), $6, CURRENT_TIMESTAMP
+            )
+            "#,
+        )
+        .bind(subject_type)
+        .bind(record.user_id)
+        .bind(record.guest_id)
+        .bind(document_version)
+        .bind(valid_ip)
+        .bind(user_agent)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+
+        Ok(Some(record))
+    }
+
     /// The id of an existing guest-type portal user linked to this guest, if any.
     pub async fn find_guest_user(pool: &DbPool, guest_id: i64) -> Result<Option<i64>, ApiError> {
         let query =
@@ -550,7 +682,7 @@ impl EkycRepository {
                 potential_duplicate, fraud_suspected, verification_notes, customer_message,
                 decision_reason_code, decision_reason, verified_by, verified_at,
                 self_checkin_enabled, self_checkin_activated_at, submitted_at, version,
-                created_at, updated_at
+                created_at, updated_at, erased_at, erased_by, erasure_reason
             FROM ekyc_verifications
             WHERE guest_id = $1
             ORDER BY submitted_at DESC, id DESC
@@ -580,7 +712,7 @@ impl EkycRepository {
                 potential_duplicate, fraud_suspected, verification_notes, customer_message,
                 decision_reason_code, decision_reason, verified_by, verified_at,
                 self_checkin_enabled, self_checkin_activated_at, submitted_at, version,
-                created_at, updated_at
+                created_at, updated_at, erased_at, erased_by, erasure_reason
             FROM ekyc_verifications WHERE id = $1
             "#,
         )

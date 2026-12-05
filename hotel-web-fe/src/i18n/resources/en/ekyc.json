@@ -108,7 +108,9 @@
     "hold": "Hold",
     "release_hold": "Release",
     "mark_potential_duplicate": "Mark Duplicate",
-    "mark_fraud": "Mark Fraud"
+    "mark_fraud": "Mark Fraud",
+    "s42_erasure": "PDPA s.42 Erasure",
+    "retention_erasure": "Retention Erasure"
   },
   "riskLevels": {
     "low": "Low",
@@ -153,7 +155,19 @@
     "export": "Unable to export eKYC records",
     "create": "Failed to create eKYC verification.",
     "submit": "Failed to submit eKYC verification",
-    "fetchStatus": "Failed to fetch eKYC status"
+    "fetchStatus": "Failed to fetch eKYC status",
+    "erase": "Failed to erase eKYC personal data"
+  },
+  "erasure": {
+    "button": "Erase personal data (PDPA s.42)",
+    "dialogTitle": "Erase eKYC Personal Data (PDPA s.42)",
+    "dialogBody": "This permanently scrubs personal identifiers, OCR extracts, and uploaded document images for this verification while retaining the non-PII compliance audit log.",
+    "reasonLabel": "Erasure reason (PDPA s.42 request reference)",
+    "reasonPlaceholder": "e.g., Guest withdrawal request #42 verified by Front Desk",
+    "continue": "Continue to verification",
+    "stepUpReason": "Confirm your credentials to permanently erase eKYC personal data under PDPA s.42.",
+    "success": "eKYC personal data erased permanently.",
+    "banner": "Personal data erased on {{date}}. Reason: {{reason}}"
   },
   "create": {
     "title": "Create eKYC verification",

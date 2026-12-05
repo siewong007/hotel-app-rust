@@ -89,7 +89,8 @@
     "colName": "名称",
     "colVariables": "变量",
     "colActive": "启用",
-    "colActions": "操作"
+    "colActions": "操作",
+    "testEmailPlaceholder": "staff@example.com"
   },
   "suppressions": {
     "title": "屏蔽名单",

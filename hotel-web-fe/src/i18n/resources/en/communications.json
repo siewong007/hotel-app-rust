@@ -89,7 +89,8 @@
     "colName": "Name",
     "colVariables": "Variables",
     "colActive": "Active",
-    "colActions": "Actions"
+    "colActions": "Actions",
+    "testEmailPlaceholder": "staff@example.com"
   },
   "suppressions": {
     "title": "Suppression list",

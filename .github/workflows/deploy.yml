@@ -171,6 +171,8 @@ jobs:
             "$bundle_dir/database/patches/0003_security_hardening.sql"
           cp hotel-app-be/database/postgres/patches/0004_notifications_v2_email_templates.sql \
             "$bundle_dir/database/patches/0004_notifications_v2_email_templates.sql"
+          cp hotel-app-be/database/postgres/patches/0005_pdpa_retention_and_ekyc_erasure.sql \
+            "$bundle_dir/database/patches/0005_pdpa_retention_and_ekyc_erasure.sql"
           cp deploy/db-least-privilege.sql "$bundle_dir/database/db-least-privilege.sql"
           (
             cd "$bundle_dir"
@@ -190,6 +192,7 @@ jobs:
               database/patches/0002_seasonal_theme.sql \
               database/patches/0003_security_hardening.sql \
               database/patches/0004_notifications_v2_email_templates.sql \
+              database/patches/0005_pdpa_retention_and_ekyc_erasure.sql \
               database/db-least-privilege.sql \
               > SHA256SUMS
           )

@@ -47,6 +47,15 @@ export interface SystemHealthResponse {
   alert_webhook_configured?: boolean;
 }
 
+export interface RetentionPreviewResponse {
+  ekyc_retention_days: number;
+  inactive_guest_retention_days: number;
+  audit_log_retention_months: number;
+  ekyc_eligible_count: number;
+  inactive_guests_eligible_count: number;
+  audit_partitions_eligible_count: number;
+}
+
 export type StaffNotificationPriority = 'urgent' | 'high' | 'normal';
 
 export type StaffNotificationCategory =

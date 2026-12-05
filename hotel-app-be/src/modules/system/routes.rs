@@ -23,6 +23,7 @@ pub fn routes() -> Router<DbPool> {
     Router::new()
         .route("/system/health", get(get_system_health))
         .route("/system/alerts/test", post(send_test_alert))
+        .route("/system/retention/preview", get(get_retention_preview))
         .route("/system/jobs/failures", get(get_job_failures))
         .route("/system/notifications", get(get_my_notifications))
         .route(
@@ -63,6 +64,14 @@ async fn get_job_failures(
 ) -> Result<Json<Vec<models::JobRunRow>>, ApiError> {
     require_permission_helper(&pool, &headers, "settings:manage").await?;
     handlers::get_job_failures_handler(State(pool)).await
+}
+
+async fn get_retention_preview(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+) -> Result<Json<super::retention::RetentionPreviewResponse>, ApiError> {
+    require_permission_helper(&pool, &headers, "settings:manage").await?;
+    handlers::get_retention_preview_handler(State(pool)).await
 }
 
 // Notifications are self-scoped: authentication is enough, the audience

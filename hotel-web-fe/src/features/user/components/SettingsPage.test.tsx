@@ -13,6 +13,11 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   onThemeModeChange: vi.fn(),
   listBookingChannels: vi.fn(),
+  getRetentionPreview: vi.fn(),
+}));
+
+vi.mock('../../admin/system/api', () => ({
+  getRetentionPreview: (...args: unknown[]) => mocks.getRetentionPreview(...args),
 }));
 
 vi.mock('../../../auth/AuthContext', () => ({
@@ -96,6 +101,9 @@ const baseSettings = (): HotelSettings =>
     max_login_attempts: 5,
     totp_issuer_name: '',
     passkey_relying_party_name: '',
+    retention_ekyc_days: 0,
+    retention_inactive_guest_days: 0,
+    retention_audit_log_months: 0,
     support_enabled: true,
     guest_booking_cancellation_enabled: false,
     support_categories: ['booking', 'stay'],
@@ -129,6 +137,14 @@ describe('SettingsPage', () => {
     // Default: the channels table is unreadable for this viewer, so the page
     // falls back to the legacy settings list.
     mocks.listBookingChannels.mockReset().mockRejectedValue(new Error('Forbidden'));
+    mocks.getRetentionPreview.mockReset().mockResolvedValue({
+      ekyc_retention_days: 0,
+      inactive_guest_retention_days: 0,
+      audit_log_retention_months: 0,
+      ekyc_eligible_count: 2,
+      inactive_guests_eligible_count: 5,
+      audit_partitions_eligible_count: 1,
+    });
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
@@ -275,5 +291,24 @@ describe('SettingsPage', () => {
 
     expect(await screen.findByText('Hotel Settings')).toBeTruthy();
     await expectNoAxeViolations(container);
+  });
+
+  it('edits PDPA retention settings and triggers dry-run preview on the Security tab', async () => {
+    render(<SettingsPage />);
+    await screen.findByText('Hotel Settings');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Security' }));
+    fireEvent.change(await screen.findByLabelText('eKYC Retention (Days)'), {
+      target: { value: '365' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Preview eligible records/i }));
+
+    await waitFor(() => expect(mocks.getRetentionPreview).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/2 eKYC.*5 inactive guest.*1 audit partition/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Settings/ }));
+    await waitFor(() => expect(mocks.saveSettings).toHaveBeenCalledTimes(1));
+    const payload = mocks.saveSettings.mock.calls[0][0] as HotelSettings;
+    expect(payload.retention_ekyc_days).toBe(365);
   });
 });

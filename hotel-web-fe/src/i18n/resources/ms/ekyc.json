@@ -108,7 +108,9 @@
     "hold": "Tahan",
     "release_hold": "Keluarkan",
     "mark_potential_duplicate": "Tanda Pendua",
-    "mark_fraud": "Tanda Penipuan"
+    "mark_fraud": "Tanda Penipuan",
+    "s42_erasure": "Pemadaman PDPA s.42",
+    "retention_erasure": "Pemadaman Pengekalan"
   },
   "riskLevels": {
     "low": "Rendah",
@@ -153,7 +155,19 @@
     "export": "Tidak dapat mengeksport rekod eKYC",
     "create": "Gagal mencipta pengesahan eKYC.",
     "submit": "Gagal menghantar pengesahan eKYC",
-    "fetchStatus": "Gagal mendapatkan status eKYC"
+    "fetchStatus": "Gagal mendapatkan status eKYC",
+    "erase": "Gagal memadam data peribadi eKYC"
+  },
+  "erasure": {
+    "button": "Padam data peribadi (PDPA s.42)",
+    "dialogTitle": "Padam Data Peribadi eKYC (PDPA s.42)",
+    "dialogBody": "Tindakan ini memadam pengecam peribadi, hasil OCR, dan imej dokumen yang dimuat naik secara kekal sambil mengekalkan log audit pematuhan tanpa PII.",
+    "reasonLabel": "Sebab pemadaman (rujukan permintaan PDPA s.42)",
+    "reasonPlaceholder": "cth. Permintaan penarikan balik tetamu #42 disahkan di kaunter hadapan",
+    "continue": "Teruskan ke pengesahan",
+    "stepUpReason": "Sahkan kelayakan anda untuk memadam data peribadi eKYC secara kekal di bawah PDPA s.42.",
+    "success": "Data peribadi eKYC telah dipadamkan secara kekal.",
+    "banner": "Data peribadi dipadam pada {{date}}. Sebab: {{reason}}"
   },
   "create": {
     "title": "Cipta pengesahan eKYC",

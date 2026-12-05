@@ -88,7 +88,8 @@
     "colName": "名稱",
     "colVariables": "變數",
     "colActive": "啟用",
-    "colActions": "操作"
+    "colActions": "操作",
+    "testEmailPlaceholder": "staff@example.com"
   },
   "suppressions": {
     "title": "拒收名單",

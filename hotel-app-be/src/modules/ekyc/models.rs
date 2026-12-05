@@ -119,6 +119,9 @@ pub struct EkycVerification {
     pub version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub erased_at: Option<DateTime<Utc>>,
+    pub erased_by: Option<i64>,
+    pub erasure_reason: Option<String>,
 }
 
 /// Guest-facing status response. Sensitive data and internal notes are omitted.
@@ -350,6 +353,13 @@ pub struct EkycApplicationDetail {
     pub differences: Vec<EkycFieldComparison>,
     pub history: Vec<EkycDecisionHistory>,
     pub notes: Vec<EkycNote>,
+    pub erased_at: Option<DateTime<Utc>>,
+    pub erasure_reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EkycEraseRequest {
+    pub reason: String,
 }
 
 #[derive(Debug, Deserialize)]

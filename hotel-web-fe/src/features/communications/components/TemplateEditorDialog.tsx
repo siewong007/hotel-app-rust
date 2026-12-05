@@ -304,7 +304,7 @@ export function TemplateEditorDialog({
                       label={t('campaigns.recipientEmail')}
                       value={testEmail}
                       onChange={(e) => setTestEmail(e.target.value)}
-                      placeholder="staff@example.com"
+                      placeholder={t('templates.testEmailPlaceholder')}
                     />
                     <Button
                       variant="outlined"

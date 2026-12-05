@@ -523,6 +523,9 @@
     "/api/ekyc/admin/applications/{id}/documents/{kind}": {
       "GET": {}
     },
+    "/api/ekyc/admin/applications/{id}/erase": {
+      "POST": {}
+    },
     "/api/ekyc/admin/applications/{id}/reveal": {
       "POST": {}
     },
@@ -1224,6 +1227,9 @@
     },
     "/api/system/process-checkins": {
       "POST": {}
+    },
+    "/api/system/retention/preview": {
+      "GET": {}
     },
     "/api/teams": {
       "GET": {},

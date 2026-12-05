@@ -85,6 +85,9 @@ fn validate_setting_value(
                     | "pre_arrival_reminder_hours_before"
                     | "unpaid_hold_release_hours"
                     | "default_payment_terms_days"
+                    | "retention_ekyc_days"
+                    | "retention_inactive_guest_days"
+                    | "retention_audit_log_months"
             ) || value_type.is_some_and(|vt| vt.eq_ignore_ascii_case("integer"));
             if integer_only && !num.fract().is_zero() {
                 return Err(ApiError::BadRequest(format!(
@@ -110,6 +113,33 @@ fn validate_setting_value(
                 | "require_two_factor_grace_days" => max_i64(0, 3650)?,
                 "pre_arrival_reminder_hours_before" => max_i64(2, 168)?,
                 "unpaid_hold_release_hours" => max_i64(1, 720)?,
+                "retention_ekyc_days" => {
+                    let val = i64::try_from(num).unwrap_or(i64::MAX);
+                    if val != 0 && !(30..=3650).contains(&val) {
+                        return Err(ApiError::BadRequest(
+                            "Setting 'retention_ekyc_days' must be 0 (disabled) or between 30 and 3650"
+                                .to_string(),
+                        ));
+                    }
+                }
+                "retention_inactive_guest_days" => {
+                    let val = i64::try_from(num).unwrap_or(i64::MAX);
+                    if val != 0 && !(90..=3650).contains(&val) {
+                        return Err(ApiError::BadRequest(
+                            "Setting 'retention_inactive_guest_days' must be 0 (disabled) or between 90 and 3650"
+                                .to_string(),
+                        ));
+                    }
+                }
+                "retention_audit_log_months" => {
+                    let val = i64::try_from(num).unwrap_or(i64::MAX);
+                    if val != 0 && !(12..=120).contains(&val) {
+                        return Err(ApiError::BadRequest(
+                            "Setting 'retention_audit_log_months' must be 0 (disabled) or between 12 and 120"
+                                .to_string(),
+                        ));
+                    }
+                }
                 "service_tax_rate" if num > rust_decimal::Decimal::from(100) => {
                     return Err(ApiError::BadRequest(
                         "Setting 'service_tax_rate' must be between 0 and 100".to_string(),

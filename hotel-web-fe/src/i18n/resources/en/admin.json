@@ -124,6 +124,19 @@
     "totpIssuerHint": "Name shown in TOTP authenticator apps. Leave empty to use the hotel name.",
     "passkeyDisplayName": "Passkey Display Name",
     "passkeyDisplayNameHint": "Name shown during passkey registration. Leave empty to use the hotel name.",
+    "retention": {
+      "title": "PDPA Data Retention & Purging",
+      "subtitle": "Configure automated retention windows executed daily by the background retention worker. Set to 0 to disable a rule.",
+      "ekycDays": "eKYC Retention (Days)",
+      "ekycDaysHint": "0 = disabled; minimum 30 days when enabled.",
+      "inactiveGuestDays": "Inactive Guest Anonymization (Days)",
+      "inactiveGuestDaysHint": "0 = disabled; minimum 90 days when enabled.",
+      "auditLogMonths": "Audit Log Partition Retention (Months)",
+      "auditLogMonthsHint": "0 = disabled; minimum 12 months when enabled.",
+      "previewButton": "Preview eligible records (Dry run)",
+      "previewError": "Could not load retention preview.",
+      "previewSummary": "Dry run: {{ekyc}} eKYC verification(s), {{guests}} inactive guest profile(s), and {{partitions}} audit partition(s) currently qualify."
+    },
     "themeMode": "Theme Mode",
     "themeModeHint": "Choose how the interface looks on this device. This preference is saved locally and applies immediately.",
     "theme": {
@@ -631,7 +644,8 @@
       "email_campaigns": "Email Campaigns",
       "birthday_vouchers": "Birthday Vouchers",
       "pre_arrival_reminders": "Pre-arrival Reminders",
-      "session_retention": "Session Cleanup"
+      "session_retention": "Session Cleanup",
+      "pdpa_data_retention": "PDPA Data Retention"
     },
     "col": {
       "job": "Job",
@@ -1053,7 +1067,8 @@
         "email_campaigns": "Email Campaigns",
         "birthday_vouchers": "Birthday Vouchers",
         "pre_arrival_reminders": "Pre-arrival Reminders",
-        "session_retention": "Session Cleanup"
+        "session_retention": "Session Cleanup",
+        "pdpa_data_retention": "PDPA Data Retention"
       }
     },
     "health": {

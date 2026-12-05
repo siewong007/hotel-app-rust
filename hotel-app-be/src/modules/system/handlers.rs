@@ -26,6 +26,12 @@ pub async fn send_test_alert_handler(
     Ok(Json(serde_json::json!({ "sent": true })))
 }
 
+pub async fn get_retention_preview_handler(
+    State(pool): State<DbPool>,
+) -> Result<Json<super::retention::RetentionPreviewResponse>, ApiError> {
+    Ok(Json(super::retention::preview_retention(&pool).await?))
+}
+
 pub async fn get_job_failures_handler(
     State(pool): State<DbPool>,
 ) -> Result<Json<Vec<JobRunRow>>, ApiError> {
