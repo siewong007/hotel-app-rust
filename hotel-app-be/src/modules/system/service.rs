@@ -193,6 +193,7 @@ mod tests {
             },
             jobs: Vec::new(),
             job_runs_enabled: false,
+            alert_webhook_configured: false,
         };
         let json = serde_json::to_value(&response).expect("SystemHealthResponse serializes");
         assert_eq!(json["version"], env!("CARGO_PKG_VERSION"));

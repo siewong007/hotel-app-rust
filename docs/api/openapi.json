@@ -1185,6 +1185,17 @@
     "/api/settings/public": {
       "GET": {}
     },
+    "/api/settings/seasonal-schedules": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/settings/seasonal-schedules/apply-presets": {
+      "POST": {}
+    },
+    "/api/settings/seasonal-schedules/{id}": {
+      "DELETE": {},
+      "PATCH": {}
+    },
     "/api/settings/{key}": {
       "PATCH": {}
     },
