@@ -125,6 +125,8 @@ export class InvoicesService {
     transaction_reference?: string;
     notes?: string;
     payment_date?: string;
+    /** Required by the API when a posted bill payment's amount changes. */
+    amount_change_reason?: string;
   }): Promise<any> {
     try {
       const payload: Record<string, any> = {};
@@ -135,6 +137,10 @@ export class InvoicesService {
       if (data.transaction_reference !== undefined) payload.transaction_reference = data.transaction_reference;
       if (data.notes !== undefined) payload.notes = data.notes;
       if (data.payment_date !== undefined) payload.payment_date = data.payment_date;
+      if (data.amount_change_reason !== undefined) {
+        const trimmed = data.amount_change_reason.trim();
+        if (trimmed) payload.amount_change_reason = trimmed;
+      }
 
       return await api.patch(`payments/${paymentId}`, { json: payload }).json<any>();
     } catch (error) {

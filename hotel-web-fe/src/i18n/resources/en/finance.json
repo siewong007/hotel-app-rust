@@ -43,7 +43,11 @@
     "duration": "Duration",
     "early": "Early",
     "earlyCheckoutTag": " (Early Checkout)",
+    "editPayment": "Edit payment",
     "editRates": "Edit Rates",
+    "amountChangeReason": "Reason for amount change",
+    "postedAmountReasonHelp": "Required. The old amount, new amount, reason and your name are kept in the audit log.",
+    "postedMethodDateLocked": "Method and date stay as recorded. Void this payment and record a new one to correct those.",
     "errors": {
       "voidPayment": "Failed to void payment",
       "processCheckout": "Failed to process checkout",

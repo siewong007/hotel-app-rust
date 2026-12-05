@@ -1276,14 +1276,13 @@ async fn concurrent_legacy_payment_approvals_complete_at_most_one_payment() {
     );
 }
 
-/// A completed payment is an immutable financial record: amount, payment
-/// method and payment date can never be rewritten after posting — corrections
-/// must void the row and record a new payment, so both sides stay on the
-/// books. Notes and transaction_reference remain editable (they carry no
-/// money and reference edits keep the idempotency-dedup machinery consistent).
-/// A rejected mutation must leave the stored row untouched.
+/// Method and payment date on a completed payment stay immutable — those
+/// corrections still void the row and record a new one. A posted amount is
+/// correctable, but only with a staff reason (covered by the test below);
+/// sending a new amount with no reason is rejected and leaves the row
+/// untouched. Notes and transaction_reference remain editable.
 #[tokio::test]
-async fn completed_payment_amount_method_and_date_are_immutable() {
+async fn completed_payment_method_and_date_stay_immutable_amount_needs_a_reason() {
     let Some((pool, _serial_guard)) = setup_pg_pool().await else {
         return;
     };
@@ -1310,6 +1309,7 @@ async fn completed_payment_amount_method_and_date_are_immutable() {
             transaction_reference: None,
             notes: None,
             payment_date: None,
+            amount_change_reason: None,
         },
     )
     .await;
@@ -1323,6 +1323,7 @@ async fn completed_payment_amount_method_and_date_are_immutable() {
             transaction_reference: None,
             notes: None,
             payment_date: None,
+            amount_change_reason: None,
         },
     )
     .await;
@@ -1336,6 +1337,7 @@ async fn completed_payment_amount_method_and_date_are_immutable() {
             transaction_reference: None,
             notes: None,
             payment_date: Some("2030-01-01".to_string()),
+            amount_change_reason: None,
         },
     )
     .await;
@@ -1349,6 +1351,7 @@ async fn completed_payment_amount_method_and_date_are_immutable() {
             transaction_reference: None,
             notes: Some("corrected reference note".to_string()),
             payment_date: None,
+            amount_change_reason: None,
         },
     )
     .await;
@@ -1369,7 +1372,7 @@ async fn completed_payment_amount_method_and_date_are_immutable() {
 
     assert!(
         matches!(update_amount, Err(ApiError::BadRequest(_))),
-        "amount on a posted payment must be immutable: {update_amount:?}"
+        "a posted amount change without a reason must be rejected: {update_amount:?}"
     );
     assert!(
         matches!(update_method, Err(ApiError::BadRequest(_))),
@@ -1392,9 +1395,9 @@ async fn completed_payment_amount_method_and_date_are_immutable() {
 /// A posted deposit's method is a descriptive attribute (which till the cash
 /// went into), not money movement — and with in-house deposit voids guarded
 /// it is the only honest correction path. Method edits stay allowed on
-/// completed `deposit`/`deposit_forfeited` rows; amount and date remain
-/// immutable on every posted type, and bill-settling rows keep full
-/// immutability (covered by the test above).
+/// completed `deposit`/`deposit_forfeited` rows. Deposit amounts stay
+/// immutable even when a staff reason is supplied — collateral is not a bill
+/// payment. Date stays immutable on every posted type.
 #[tokio::test]
 async fn completed_deposit_method_is_correctable_amount_is_not() {
     let Some((pool, _serial_guard)) = setup_pg_pool().await else {
@@ -1417,6 +1420,7 @@ async fn completed_deposit_method_is_correctable_amount_is_not() {
             transaction_reference: None,
             notes: None,
             payment_date: None,
+            amount_change_reason: None,
         },
     )
     .await;
@@ -1437,6 +1441,7 @@ async fn completed_deposit_method_is_correctable_amount_is_not() {
             transaction_reference: None,
             notes: None,
             payment_date: None,
+            amount_change_reason: Some("keyed the wrong deposit amount".to_string()),
         },
     )
     .await;
@@ -1450,6 +1455,7 @@ async fn completed_deposit_method_is_correctable_amount_is_not() {
             transaction_reference: None,
             notes: None,
             payment_date: Some("2030-01-01".to_string()),
+            amount_change_reason: None,
         },
     )
     .await;
@@ -1465,6 +1471,7 @@ async fn completed_deposit_method_is_correctable_amount_is_not() {
             transaction_reference: None,
             notes: None,
             payment_date: None,
+            amount_change_reason: None,
         },
     )
     .await;
@@ -1483,6 +1490,7 @@ async fn completed_deposit_method_is_correctable_amount_is_not() {
             transaction_reference: None,
             notes: None,
             payment_date: None,
+            amount_change_reason: None,
         },
     )
     .await;
@@ -1491,10 +1499,255 @@ async fn completed_deposit_method_is_correctable_amount_is_not() {
 
     update_method.expect("method edit on a completed deposit should succeed");
     assert_eq!(stored, "Cash");
-    assert!(matches!(update_amount, Err(ApiError::BadRequest(_))));
+    assert!(
+        matches!(update_amount, Err(ApiError::BadRequest(_))),
+        "a reason must not unlock a deposit amount: {update_amount:?}"
+    );
     assert!(matches!(update_date, Err(ApiError::BadRequest(_))));
     assert!(matches!(update_blank_method, Err(ApiError::BadRequest(_))));
     update_forfeit_method.expect("method edit on a completed forfeiture should succeed");
+}
+
+/// A mis-keyed folio payment (the desk recorded RM145 for a RM105 collection)
+/// is corrected on the existing row. The reason, the old amount and the new
+/// amount land on the audit row; the booking balance and the invoice
+/// settlement follow the new amount; a closed night-audit day reports the
+/// corrected figure because the journal reads `payments.amount` live.
+/// Zero, a missing reason, and an amount above the bill are rejected.
+#[tokio::test]
+async fn completed_bill_payment_amount_can_be_corrected_with_a_reason() {
+    let Some((pool, _serial_guard)) = setup_pg_pool().await else {
+        return;
+    };
+
+    let (actor_id, room_type_id, room_id, guest_id, booking_id) =
+        (941_810, 941_811, 941_812, 941_813, 941_814);
+    seed_idempotency_booking(&pool, actor_id, room_type_id, room_id, guest_id, booking_id).await;
+    sqlx::query(
+        "UPDATE bookings SET total_amount = 145, subtotal = 145, room_rate = 145 WHERE id = $1",
+    )
+    .bind(booking_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let payment_id =
+        insert_completed_payment(&pool, booking_id, "booking", d("145.00"), actor_id).await;
+    sqlx::query(
+        "UPDATE payments SET created_at = '2019-12-04 12:00:00+00', notes = 'EXTEND 4/12' \
+         WHERE id = $1",
+    )
+    .bind(payment_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO invoices (\
+            invoice_number, booking_id, billing_name, subtotal, total_amount, paid_amount, \
+            currency, line_items, status, paid_at\
+         ) VALUES ($1, $2, 'Seman Ak unggong', 145, 145, 145, 'MYR', '[]'::jsonb, 'paid', \
+                   CURRENT_TIMESTAMP)",
+    )
+    .bind(format!("INV-TEST-{booking_id}"))
+    .bind(booking_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let closed_day = chrono::NaiveDate::from_ymd_opt(2019, 12, 4).unwrap();
+    let run_id = close_night_audit_day(&pool, "2019-12-04").await;
+    let journal_before = booking_journal_lines(&pool, closed_day, booking_id).await;
+
+    let missing_reason = payments::update_payment(
+        &pool,
+        actor_id,
+        payment_id,
+        UpdatePaymentRequest {
+            amount: Some(105.0),
+            payment_method: None,
+            transaction_reference: None,
+            notes: None,
+            payment_date: None,
+            amount_change_reason: None,
+        },
+    )
+    .await;
+    let zero = payments::update_payment(
+        &pool,
+        actor_id,
+        payment_id,
+        UpdatePaymentRequest {
+            amount: Some(0.0),
+            payment_method: None,
+            transaction_reference: None,
+            notes: None,
+            payment_date: None,
+            amount_change_reason: Some("zero is not a collection".to_string()),
+        },
+    )
+    .await;
+    let over_bill = payments::update_payment(
+        &pool,
+        actor_id,
+        payment_id,
+        UpdatePaymentRequest {
+            amount: Some(200.0),
+            payment_method: None,
+            transaction_reference: None,
+            notes: None,
+            payment_date: None,
+            amount_change_reason: Some("above the bill".to_string()),
+        },
+    )
+    .await;
+    let corrected = payments::update_payment(
+        &pool,
+        actor_id,
+        payment_id,
+        UpdatePaymentRequest {
+            amount: Some(105.0),
+            payment_method: None,
+            transaction_reference: None,
+            notes: None,
+            payment_date: None,
+            amount_change_reason: Some("  keyed 145, collected 105  ".to_string()),
+        },
+    )
+    .await;
+
+    let stored: (Decimal, String, Option<String>) =
+        sqlx::query_as("SELECT amount, status, notes FROM payments WHERE id = $1")
+            .bind(payment_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let booking_payment_status: String =
+        sqlx::query_scalar("SELECT payment_status FROM bookings WHERE id = $1")
+            .bind(booking_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let invoice: (Decimal, String, Decimal) = sqlx::query_as(
+        "SELECT paid_amount, status, balance_due FROM invoices WHERE booking_id = $1",
+    )
+    .bind(booking_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let audit: Option<(i64, serde_json::Value)> = sqlx::query_as(
+        "SELECT user_id, details FROM audit_logs \
+         WHERE action = 'payment_updated' AND resource_type = 'payment' AND resource_id = $1 \
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(payment_id)
+    .fetch_optional(&pool)
+    .await
+    .unwrap();
+    let journal_after = booking_journal_lines(&pool, closed_day, booking_id).await;
+
+    let gateway_id =
+        insert_completed_payment(&pool, booking_id, "service", d("20.00"), actor_id).await;
+    sqlx::query("UPDATE payments SET gateway_payment_intent_id = 'pi_test_941814' WHERE id = $1")
+        .bind(gateway_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let gateway_edit = payments::update_payment(
+        &pool,
+        actor_id,
+        gateway_id,
+        UpdatePaymentRequest {
+            amount: Some(15.0),
+            payment_method: None,
+            transaction_reference: None,
+            notes: None,
+            payment_date: None,
+            amount_change_reason: Some("gateway amount was wrong".to_string()),
+        },
+    )
+    .await;
+    sqlx::query("UPDATE payments SET status = 'void' WHERE id = $1")
+        .bind(gateway_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let voided_edit = payments::update_payment(
+        &pool,
+        actor_id,
+        gateway_id,
+        UpdatePaymentRequest {
+            amount: Some(15.0),
+            payment_method: None,
+            transaction_reference: None,
+            notes: None,
+            payment_date: None,
+            amount_change_reason: Some("voided row".to_string()),
+        },
+    )
+    .await;
+
+    reopen_night_audit_day(&pool, run_id).await;
+    cleanup_idempotency_booking(&pool, actor_id, room_type_id, room_id, guest_id, booking_id).await;
+
+    let payment_debit = |lines: Vec<(String, Decimal, Decimal, Option<String>)>| {
+        lines
+            .into_iter()
+            .filter(|(kind, _, _, _)| kind.starts_with("payment_"))
+            .fold(Decimal::ZERO, |acc, (_, debit, _, _)| acc + debit)
+    };
+    assert_eq!(
+        payment_debit(journal_before),
+        d("145.00"),
+        "the closed day reports the amount as keyed"
+    );
+
+    match missing_reason {
+        Err(ApiError::BadRequest(message)) => assert!(
+            message.contains("amount-change reason"),
+            "missing reason must say so: {message}"
+        ),
+        other => panic!("missing reason must be rejected: {other:?}"),
+    }
+    assert!(
+        matches!(zero, Err(ApiError::BadRequest(_))),
+        "a zero amount must be rejected: {zero:?}"
+    );
+    assert!(
+        matches!(over_bill, Err(ApiError::BadRequest(_))),
+        "an amount above the bill must be rejected: {over_bill:?}"
+    );
+    corrected.expect("145 corrected to 105 with a reason should succeed");
+    assert_eq!(stored.0, d("105.00"));
+    assert_eq!(stored.1, "completed");
+    assert_eq!(stored.2.as_deref(), Some("EXTEND 4/12"));
+    assert_eq!(booking_payment_status, "partial");
+    assert_eq!(invoice.0, d("105.00"));
+    assert_eq!(invoice.1, "issued");
+    assert_eq!(invoice.2, d("40.00"));
+    assert_eq!(
+        payment_debit(journal_after),
+        d("105.00"),
+        "the closed day's journal follows the corrected amount"
+    );
+
+    let (audit_user, audit_details) = audit.expect("the correction must write an audit row");
+    assert_eq!(audit_user, actor_id);
+    assert_eq!(
+        audit_details["amount_change_reason"].as_str(),
+        Some("keyed 145, collected 105")
+    );
+    assert_eq!(audit_details["previous_amount"].as_str(), Some("145.00"));
+    assert_eq!(audit_details["new_amount"].as_str(), Some("105.00"));
+    assert_eq!(audit_details["before"]["amount"].as_str(), Some("145.00"));
+    assert_eq!(audit_details["after"]["amount"].as_str(), Some("105.00"));
+
+    assert!(
+        matches!(gateway_edit, Err(ApiError::BadRequest(_))),
+        "a gateway capture amount must stay immutable: {gateway_edit:?}"
+    );
+    assert!(
+        matches!(voided_edit, Err(ApiError::BadRequest(_))),
+        "a voided payment must stay immutable: {voided_edit:?}"
+    );
 }
 
 /// A pending (unposted) payment remains fully editable, but the amount must
@@ -1530,6 +1783,7 @@ async fn pending_payment_amount_edits_stay_positive_and_within_balance() {
             transaction_reference: None,
             notes: None,
             payment_date: None,
+            amount_change_reason: None,
         },
     )
     .await;
@@ -1543,6 +1797,7 @@ async fn pending_payment_amount_edits_stay_positive_and_within_balance() {
             transaction_reference: None,
             notes: None,
             payment_date: None,
+            amount_change_reason: None,
         },
     )
     .await;
@@ -1556,6 +1811,7 @@ async fn pending_payment_amount_edits_stay_positive_and_within_balance() {
             transaction_reference: None,
             notes: None,
             payment_date: Some("2031-06-20".to_string()),
+            amount_change_reason: None,
         },
     )
     .await;
@@ -2157,6 +2413,7 @@ async fn concurrent_update_and_create_cannot_claim_the_same_transaction_referenc
                 transaction_reference: Some("PAY-UPDATE-CREATE-940780".to_string()),
                 notes: None,
                 payment_date: None,
+                amount_change_reason: None,
             },
         )
         .await
@@ -2278,6 +2535,7 @@ async fn concurrent_updates_cannot_claim_the_same_transaction_reference() {
                 transaction_reference: Some("PAY-UPDATE-UPDATE-940790".to_string()),
                 notes: None,
                 payment_date: None,
+                amount_change_reason: None,
             },
         )
         .await
@@ -2296,6 +2554,7 @@ async fn concurrent_updates_cannot_claim_the_same_transaction_reference() {
                 transaction_reference: Some("PAY-UPDATE-UPDATE-940790".to_string()),
                 notes: None,
                 payment_date: None,
+                amount_change_reason: None,
             },
         )
         .await
@@ -5438,6 +5697,7 @@ async fn update_payment_reference_ignores_legacy_rows_but_still_guards_keyed_own
             transaction_reference: Some("003590".to_string()),
             notes: None,
             payment_date: None,
+            amount_change_reason: None,
         },
     )
     .await;
@@ -5452,6 +5712,7 @@ async fn update_payment_reference_ignores_legacy_rows_but_still_guards_keyed_own
             transaction_reference: Some("PAY-KEYED-940930".to_string()),
             notes: None,
             payment_date: None,
+            amount_change_reason: None,
         },
     )
     .await;

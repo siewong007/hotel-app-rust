@@ -43,7 +43,11 @@
     "duration": "时长",
     "early": "提前",
     "earlyCheckoutTag": "（提前退房）",
+    "editPayment": "编辑付款",
     "editRates": "编辑房价",
+    "amountChangeReason": "金额更正原因",
+    "postedAmountReasonHelp": "必填。原金额、新金额、原因和操作人会写入审计日志。",
+    "postedMethodDateLocked": "已入账的付款不能更改方式和日期。如需更正，请作废后重新登记。",
     "errors": {
       "voidPayment": "作废付款失败",
       "processCheckout": "办理退房失败",

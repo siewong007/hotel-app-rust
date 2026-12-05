@@ -43,7 +43,11 @@
     "duration": "Tempoh",
     "early": "Awal",
     "earlyCheckoutTag": " (Daftar Keluar Awal)",
+    "editPayment": "Edit bayaran",
     "editRates": "Edit Kadar",
+    "amountChangeReason": "Sebab ubah jumlah",
+    "postedAmountReasonHelp": "Wajib. Jumlah lama, jumlah baharu, sebab dan nama anda disimpan dalam log audit.",
+    "postedMethodDateLocked": "Kaedah dan tarikh kekal seperti direkod. Batalkan bayaran ini dan rekod semula untuk membetulkannya.",
     "errors": {
       "voidPayment": "Gagal membatalkan bayaran",
       "processCheckout": "Gagal memproses daftar keluar",
