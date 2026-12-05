@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Canonical architecture reference for the Hotel Property Management System (`2026-11-25`). It consolidates system layers, request/database/reservation/payment/realtime flows, the gRPC-Web transport, and the Guest Relations CRM boundary into one document. Architectural rationale lives in [decision-records.md](decision-records.md); setup commands live in [../development.md](../development.md).
+Canonical architecture reference for the Hotel Property Management System (`2026-12-05`). It consolidates system layers, request/database/reservation/payment/realtime flows, the gRPC-Web transport, and the Guest Relations CRM boundary into one document. Architectural rationale lives in [decision-records.md](decision-records.md); setup commands live in [../development.md](../development.md).
 
 ## System overview
 
@@ -29,7 +29,7 @@ Browser (React / MUI / TanStack Router and Query)
                               └─ PostgreSQL
 ```
 
-In production the edge has two hops: **Caddy** terminates TLS and applies security headers, then splits by path — `/api/*`, `/uploads/*`, `/health`, `/ws*` go to `backend:3030` (and `deploy/Caddyfile` also includes `/hotel.*`), and everything else goes to `frontend:80`, an **nginx:1.31-alpine** container serving three built documents (`hotel-web-fe/Dockerfile`, `hotel-web-fe/nginx.conf`): the staff SPA (`index.html`), the guest portal (`guest.html`), and the public landing page (`salim-inn/index.html`). nginx answers a cookie-less request for `/` with a 302 redirect to `/salim-inn/` (what crawlers and link previewers see). Caddy's `@backend` matcher is meant to stay aligned with `PROXY_PREFIXES` in `hotel-web-fe/vite.config.ts` (`/api`, `/uploads`, `/health`, `/ws`, `/hotel.`); `deploy/Caddyfile` already routes `/hotel.*`, whereas the generated host site matchers in `deploy/deploy.sh` and `deploy/deploy-staging.sh` do not yet include `/hotel.*`, so gRPC flags stay off outside development until those scripts match.
+In production the edge has two hops: **Caddy** terminates TLS and applies security headers, then splits by path — `/api/*`, `/uploads/*`, `/health`, `/ws*`, and `/hotel.*` go to `backend:3030`, and everything else goes to `frontend:80`, an **nginx:1.31-alpine** container serving three built documents (`hotel-web-fe/Dockerfile`, `hotel-web-fe/nginx.conf`): the staff SPA (`index.html`), the guest portal (`guest.html`), and the public landing page (`salim-inn/index.html`). nginx answers a cookie-less request for `/` with a 302 redirect to `/salim-inn/` (what crawlers and link previewers see). Caddy's `@backend` matcher across `deploy/Caddyfile`, `deploy/deploy.sh`, and `deploy/deploy-staging.sh` aligns with `PROXY_PREFIXES` in `hotel-web-fe/vite.config.ts` (`/api`, `/uploads`, `/health`, `/ws`, `/hotel.`).
 
 Three transports share the single Axum process:
 
@@ -150,9 +150,9 @@ app/src/main/java/com/hotelapp/staff/
   MainActivity.kt     Single-activity Compose host, SplashScreen, BiometricPrompt lock, deep-link routing
   core/               auth, config (DataStore), design (M3 theme/tokens), format, network (OkHttp/Retrofit/WS),
                       notifications (NotificationManager), print (PrintManager), storage (SQLite), sync (WorkManager), ui
-  data/               api/ (13 Retrofit interfaces), dto/ (kotlinx.serialization), repository/ (12 repositories)
-  feature/            13 screens/flows: auth, bookings, dashboard, ekyc, guests, housekeeping, maintenance,
-                      more, notifications, payments, rooms, search, server
+  data/               api/ (14 Retrofit interfaces), dto/ (kotlinx.serialization), repository/ (13 repositories)
+  feature/            15 screens/flows: auth, bookings, dashboard, ekyc, guests, housekeeping, maintenance,
+                      more, nightaudit, notifications, payments, rooms, search, server, support
   navigation/         AppDestination routes, HotelNavHost (strict RBAC + deep-link validation)
   widget/             Glance home-screen operational summary widget + WidgetRefreshWorker
 ```
@@ -366,7 +366,7 @@ Tonic gRPC + `tonic_web::GrpcWebLayer` services run inside the same Axum server 
 - **Locations**: `proto/` (buf v2 contract), `hotel-app-be/proto/hotel/` (mirror verified by `make proto-mirror-check`), `hotel-app-be/src/grpc/{rooms,housekeeping,guests,auth,convert,error,idempotency,server}.rs` (plus `tonic-health` and `tonic-reflection`), `hotel-web-fe/src/gen/` (`buf generate`), and `hotel-web-fe/src/api/grpc/{flags.ts,convert.ts,*.ts}`.
 - **Contract rules (`src/grpc/convert.rs`)**: `hotel.common.v1.Money { int64 amount_minor; string currency_code }` (×100 over major `numeric(…,2)`), `google.type.Decimal` for ratings/percentages/hours, `google.type.Date` + UTC `Timestamp`, AIP-122 `{collection}/{id}` names, `request_id` idempotency, `FieldMask` + explicit clear booleans, `_UNSPECIFIED = 0` enums, unique response wrappers, and `ToApiError` status mapping.
 - **Browser selection**: `grpcEnabled(ctx)` checks localStorage `grpcContexts` override first, then `VITE_GRPC_CONTEXTS` build default, otherwise defaults to REST.
-- **Rollout status**: Off by default (`VITE_GRPC_CONTEXTS` unset). `deploy/Caddyfile` routes `/hotel.*`, while the host deploy scripts (`deploy/deploy.sh`, `deploy/deploy-staging.sh`) do not yet match `/hotel.*`; keep flags off outside development and desktop until those host scripts route `/hotel.*`. WebSockets, multipart uploads, webhooks, auth/sessions, and `/health` stay REST permanently. Benchmark with `scripts/bench-rest-vs-grpc.sh`.
+- **Rollout status**: Staging builds enable `VITE_GRPC_CONTEXTS=rooms,housekeeping` alongside matching `@backend /hotel.*` routes in `deploy/Caddyfile`, `deploy/deploy.sh`, and `deploy/deploy-staging.sh`; production builds keep `VITE_GRPC_CONTEXTS` unset while preserving REST default/fallback. WebSockets, multipart uploads, webhooks, auth/sessions, and `/health` stay REST permanently. Benchmark with `scripts/bench-rest-vs-grpc.sh`.
 
 ## Guest Relations CRM boundary
 

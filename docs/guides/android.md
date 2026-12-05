@@ -7,7 +7,7 @@ Canonical guide for the native Android staff application (`com.hotelapp.staff`),
 | Layer | Technology |
 |---|---|
 | Language & Build | Kotlin `2.4.21`, AGP `9.5.3`, Gradle `9.6.0`, Java 17 toolchain |
-| Android SDK | `minSdk 26`, `targetSdk 36`, `compileSdk 37.1`, version `0.3.0` |
+| Android SDK | `minSdk 26`, `targetSdk 36`, `compileSdk 37.1`, version `0.4.0` (env-overridable via `ANDROID_VERSION_{CODE,NAME}`) |
 | UI | Jetpack Compose (`composeBom 2025.10.00`), Material 3 + `material3-window-size-class` (adaptive `NavigationBar` / `NavigationRail`), Core SplashScreen, edge-to-edge display |
 | Networking & Serialization | OkHttp `4.12.0`, Retrofit `2.11.0`, `kotlinx-serialization-json` `1.9.0`, OkHttp WebSocket client |
 | Security & Auth | Android Keystore (`EncryptedCookieJar` / `AndroidKeystoreCipher`), AndroidX Biometric (`1.1.0`), Credential Manager + Play Services Auth (`1.5.0`) |
@@ -35,10 +35,10 @@ hotel-android/app/src/main/java/com/hotelapp/staff/
     sync/               OfflineOpsCoordinator, SyncPendingMutationsWorker (WorkManager)
     ui/                 Shared Compose UI scaffolding & offline/error banners
   data/
-    api/                13 Retrofit interfaces (Auth, Passkey, Settings, Bookings, Rooms, Housekeeping, Maintenance, Guests, Notifications, Search, Payments, Ekyc, Operations)
+    api/                14 Retrofit interfaces (Auth, Passkey, Settings, Bookings, Rooms, Housekeeping, Maintenance, Guests, Notifications, Search, Payments, Ekyc, Operations, Support)
     dto/                kotlinx.serialization DTOs matching backend JSON contracts
-    repository/         12 Repository interfaces & Default implementations
-  feature/              13 feature modules (auth, bookings, dashboard, ekyc, guests, housekeeping, maintenance, more, notifications, payments, rooms, search, server)
+    repository/         13 Repository interfaces & Default implementations
+  feature/              15 feature modules (auth, bookings, dashboard, ekyc, guests, housekeeping, maintenance, more, nightaudit, notifications, payments, rooms, search, server, support)
   navigation/           AppDestination, DeepLinkRouter, HotelNavHost
   widget/               HotelOpsWidget, HotelOpsWidgetReceiver, OpsWidgetSnapshot, WidgetRefreshWorker
 ```
@@ -52,7 +52,7 @@ hotel-android/app/src/main/java/com/hotelapp/staff/
 - **Biometrics, 2FA & Passkeys**:
   - Cold-launch `BiometricPrompt` lock only engages during `Checking -> Authenticated` session restoration (never re-locking immediately after fresh sign-in or toggling the setting) and defers deep links until unlocked.
   - Supports TOTP 2FA verification, backup-code submission, and Android Credential Manager password save/autofill + WebAuthn passkeys (`PasskeyApi`).
-- **Transport security**: `debug` enables cleartext (`http://10.0.2.2:3030` emulator default + configurable server URL); `release` sets `ALLOW_CLEARTEXT=false`, points to `https://saliminn.my`, and enables R8 minification & resource shrinking.
+- **Transport security & release signing**: `debug` enables cleartext (`http://10.0.2.2:3030` emulator default + configurable server URL); `release` sets `ALLOW_CLEARTEXT=false`, points to `https://saliminn.my`, enables R8 minification & resource shrinking, and attaches `signingConfigs.release` when `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` are set (`versionCode`/`versionName` via `ANDROID_VERSION_CODE`/`ANDROID_VERSION_NAME`).
 - **RBAC parity across all surfaces**:
   - `StaffSession` mirrors backend `<resource>:<action>` (`:manage` implies all actions).
   - Top-level tabs, `More` destinations, TopAppBar Search button, OS notifications, deep links (`DeepLinkRouter.canAccess`), search scopes (`SearchViewModel`), cross-screen links (Rooms → Bookings, Guests → Bookings, Payments → Bookings), eKYC `reasonCodes()` (`ekyc:review`), and check-in payment collection (`payments:create`) are strictly gated.
@@ -62,7 +62,9 @@ hotel-android/app/src/main/java/com/hotelapp/staff/
 ## 4. Operational Features & Native Capabilities
 
 - **Dashboard**: Arrival/departure/in-house operational overview, permission-gated urgent pending payment banner, and Night Audit preview (`GET /api/night-audit/preview?date=YYYY-MM-DD`).
-- **Bookings**: Paged booking list/filters, walk-in/staff booking creation, folio/extra-bed/payment recording (`duitnow`, `online_banking`, card, cash), check-in/out/void flows, and native folio printing via Android `PrintManager`.
+- **Bookings & Group Bookings**: Paged booking list/filters, walk-in/staff single & multi-room (2–5 room) group booking creation (`POST /api/bookings/group`), Group Booking detail card with room-to-room navigation and permission-gated bulk Check In All / Check Out All / Cancel All, folio/extra-bed/payment recording (`duitnow`, `online_banking`, card, cash), check-in/out/void flows, and native folio printing via Android `PrintManager`.
+- **Support Inbox**: Queue & status filters, KPI metrics strip, message/event thread modal sheet (`SupportConversationSheet`), agent assignment (`support:assign`), resolve/escalate/close/reopen workflows, `expected_version` optimistic concurrency with automatic HTTP `409` reload + conflict banner, and `hotelstaff://support` notification deep links.
+- **Night Audit**: Daily audit preview card with date navigation, `night_audit:execute`-gated Run Night Audit dialog, audit run history, and detail modal showing journal debit/credit sections and posted bookings (`NightAuditRoute`, `hotelstaff://night-audit`).
 - **Rooms, Housekeeping & Maintenance**: Live occupancy board, room status transitions with offline cache banners when disconnected, task creation with inline error surfacing, and maintenance ticket management.
 - **eKYC & Payment Approvals**: Filterable eKYC review queue (`pending_manual_review`, `submitted`, `in_review`, `additional_information_required`, `escalated`, `approved`, `rejected`) with claim/approve/reject/resubmit/escalate reason validation, plus bank-transfer claim approval/rejection (`pending`, `pending_payment`, `pending_confirmation`).
 - **Guests & Global Search**: Guest directory & profile lookup, plus multi-scope global search with local history (`SearchRepository`).
@@ -78,11 +80,11 @@ hotel-android/app/src/main/java/com/hotelapp/staff/
 ```bash
 cd hotel-android
 
-# Unit tests (MockWebServer & ViewModel/Auth/Formatter/Router unit suite; 65 offline tests, 2 live-backend E2E skip without env)
+# Unit tests (MockWebServer & ViewModel/Auth/Formatter/Router unit suite; 118 offline tests across 35 suites, 2 live-backend E2E skip without env)
 ./gradlew testDebugUnitTest --console=plain
 
-# Android Lint + Debug & R8-minified Release APK builds
-./gradlew lintDebug assembleDebug assembleRelease --console=plain
+# Android Lint + Debug & R8-minified Release APK + Play Store AAB builds
+./gradlew lintDebug assembleDebug assembleRelease bundleRelease --console=plain
 ```
 
 ### Live Backend E2E Suite
@@ -96,4 +98,4 @@ HOTEL_E2E_BASE_URL=http://127.0.0.1:13039 \
 
 ### GitHub Actions CI
 
-[`.github/workflows/android-ci.yml`](../../.github/workflows/android-ci.yml) triggers on `master` pushes/PRs touching `hotel-android/**` or the workflow itself and runs JDK 17 + Gradle `./gradlew testDebugUnitTest lintDebug assembleDebug`.
+[`.github/workflows/android-ci.yml`](../../.github/workflows/android-ci.yml) triggers on `main`/`master` pushes & PRs touching `hotel-android/**` or the workflow itself and runs JDK 17 + Gradle `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease --no-daemon --console=plain`.
