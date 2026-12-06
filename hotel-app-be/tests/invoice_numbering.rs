@@ -2,16 +2,9 @@
 //! (`services::invoice_numbers::next_invoice_number` /
 //! `backfill_missing_booking_invoices`).
 //!
-//! Format: `INV-YYYYMM-XXXX` (4-digit zero-padded sequence), the sequence is
-//! shared across the `invoices` and `customer_ledgers` tables and scoped to
-//! the current month — see src/services/invoice_numbers.rs and
-//! src/repositories/invoice_numbers.rs. `next_invoke_number` is a bare
-//! `SELECT MAX(seq)+1` with no row lock/advisory lock, so the only thing
-//! that actually prevents two concurrent callers from committing the same
-//! number is the `UNIQUE (invoice_number)` constraint on both tables — the
-//! concurrency test below asserts that invariant rather than assuming the
-//! generator itself serializes.
-//!
+//! Format: `INV-YYYYMM-XXXX` (4-digit zero-padded sequence), allocated via
+//! the atomic, rollback-safe `public.next_document_number('INVOICE', ...)`
+//! allocator (`number_sequences` / `number_sequence_counters`).
 //! Requires `DATABASE_URL` (PostgreSQL); tests skip gracefully without it,
 //! same as `tests/booking_service.rs`.
 //!
@@ -37,7 +30,7 @@ use hotel_app_be::modules::guests::models::display_guest_name;
 use hotel_app_be::modules::payments::service as payments;
 use hotel_app_be::repositories::invoice_numbers as invoice_repo;
 use hotel_app_be::services::invoice_numbers::{
-    backfill_missing_booking_invoices, next_invoice_number,
+    backfill_missing_booking_invoices, next_invoice_number, next_invoice_number_tx,
 };
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
@@ -287,11 +280,9 @@ async fn next_invoice_number_matches_current_month_format() {
     );
 }
 
-/// (2) Sequence behavior across consecutive generations. `next_invoice_number`
-/// is a pure `MAX(seq)+1` read — calling it twice with nothing persisted in
-/// between returns the SAME number both times (it does not reserve/advance
-/// anything on its own); only after a number is actually committed does the
-/// next call advance by exactly one.
+/// (2) Atomic allocator behavior & rollback safety: calling `next_invoice_number_tx`
+/// inside a rolled-back transaction must NOT advance the sequence counter, whereas
+/// committed generations advance monotonically by one per allocation.
 #[tokio::test]
 async fn sequence_increments_only_after_a_number_is_persisted() {
     let Some((pool, _serial_guard)) = setup_pg_pool().await else {
@@ -316,11 +307,14 @@ async fn sequence_increments_only_after_a_number_is_persisted() {
     ensure_admin_actor(&pool, actor_id).await;
     seed_booking(&pool, room_type_id, room_id, guest_id, booking_id, actor_id).await;
 
+    let mut rolled_back_tx = pool.begin().await.unwrap();
+    let rolled_back_num = next_invoice_number_tx(&mut rolled_back_tx).await.unwrap();
+    rolled_back_tx.rollback().await.unwrap();
+
     let first = next_invoice_number(&pool).await.unwrap();
-    let repeat = next_invoice_number(&pool).await.unwrap();
     assert_eq!(
-        first, repeat,
-        "calling next_invoice_number twice with nothing persisted must return the same number"
+        first, rolled_back_num,
+        "rolled-back allocation must not leak a gap before the next committed number"
     );
 
     invoice_repo::insert_booking_invoice(&pool, booking_id, &first)
@@ -330,7 +324,7 @@ async fn sequence_increments_only_after_a_number_is_persisted() {
     let second = next_invoice_number(&pool).await.unwrap();
     assert_ne!(
         first, second,
-        "after persisting a number, the next generation must advance"
+        "after allocating a number, the next generation must advance"
     );
 
     let first_prefix = &first[..first.len() - 4];
@@ -345,7 +339,7 @@ async fn sequence_increments_only_after_a_number_is_persisted() {
     assert_eq!(
         second_seq,
         first_seq + 1,
-        "sequence must increment by exactly one after a single persisted invoice: {first} -> {second}"
+        "sequence must increment by exactly one per allocation: {first} -> {second}"
     );
 
     cleanup(
@@ -359,16 +353,8 @@ async fn sequence_increments_only_after_a_number_is_persisted() {
     .await;
 }
 
-/// (3) Concurrency: two concurrent invoice generations (for two different
-/// bookings, via `generate_and_persist` — the same `next_invoice_number` +
-/// `insert_booking_invoice` pairing `backfill_missing_booking_invoices` uses
-/// in production) must never result in two committed rows sharing an
-/// invoice_number. `next_invoice_number` itself has no locking, so if both
-/// callers' `SELECT MAX` race and see the same value, one INSERT is expected
-/// to fail against the `UNIQUE (invoice_number)` constraint rather than
-/// silently duplicate — this test tolerates either outcome (both succeed
-/// with distinct numbers, or one succeeds and one is rejected) but never
-/// tolerates a duplicate.
+/// (3) Concurrency: two concurrent invoice generations must serialize cleanly
+/// via `number_sequence_counters` so BOTH succeed with distinct numbers.
 #[tokio::test]
 async fn concurrent_generation_never_commits_duplicate_numbers() {
     let Some((pool, _serial_guard)) = setup_pg_pool().await else {
@@ -403,18 +389,12 @@ async fn concurrent_generation_never_commits_duplicate_numbers() {
     let second = generate_and_persist(&pool_b, booking_b);
     let (result_a, result_b) = tokio::join!(first, second);
 
-    let successes = [&result_a, &result_b].iter().filter(|r| r.is_ok()).count();
-    assert!(
-        successes >= 1,
-        "at least one of the two concurrent invoice generations should succeed: {result_a:?} / {result_b:?}"
+    let number_a = result_a.expect("concurrent generation A must succeed");
+    let number_b = result_b.expect("concurrent generation B must succeed");
+    assert_ne!(
+        number_a, number_b,
+        "two concurrently committed invoice numbers must not collide"
     );
-
-    if let (Ok(number_a), Ok(number_b)) = (&result_a, &result_b) {
-        assert_ne!(
-            number_a, number_b,
-            "two concurrently committed invoice numbers must not collide"
-        );
-    }
 
     // Belt-and-suspenders on the actual committed rows, independent of what
     // the two `Result`s above looked like.

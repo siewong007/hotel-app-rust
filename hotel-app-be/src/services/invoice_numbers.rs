@@ -1,41 +1,34 @@
 //! Invoice number generation
 //!
-//! Generates monotonically-increasing invoice numbers in the format
-//! `INV-YYYYMM-XXXX` (4-digit zero-padded sequence, scoped to the current
-//! month). The sequence is shared across the `invoices` and `customer_ledgers`
-//! tables so a number issued for a checkout invoice never collides with one
-//! issued for a city-ledger entry in the same month.
+//! Generates monotonically-increasing invoice numbers via the atomic,
+//! rollback-safe PostgreSQL `public.next_document_number('INVOICE', ...)`
+//! allocator (`number_sequences` / `number_sequence_counters`).
 
 use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
 
 use crate::core::db::{DbPool, DbTransaction};
 use crate::core::error::ApiError;
 use crate::repositories::invoice_numbers as repo;
 
-/// Allocate the next invoice number inside an active transaction, holding a
-/// per-month PostgreSQL advisory xact lock so concurrent invoice generations
-/// or city-ledger posts cannot collide on `MAX + 1`.
+/// Allocate the next invoice number inside an active transaction via
+/// `public.next_document_number('INVOICE', CURRENT_DATE)`. Row locking on
+/// `number_sequence_counters` serializes concurrent callers per period and
+/// automatically rolls back on transaction abort.
 pub async fn next_invoice_number_tx(tx: &mut DbTransaction<'_>) -> Result<String, ApiError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('invoice_number:' || TO_CHAR(CURRENT_DATE, 'YYYYMM'), 0))")
-        .execute(&mut **tx)
-        .await
-        .map_err(ApiError::from)?;
     next_invoice_number(&mut **tx).await
 }
 
-/// Compute the next invoice number for the current month.
-///
-/// Format: `INV-YYYYMM-XXXX` (e.g. `INV-202604-0001`). `YYYYMM` is the hotel
-/// business month — `CURRENT_DATE` under the per-connection session timezone —
-/// computed in the same SQL statement as the sequence scan so the single-use
-/// executor is consumed exactly once.
+/// Allocate the next invoice number for the current hotel business date.
 pub async fn next_invoice_number<'e, E>(executor: E) -> Result<String, ApiError>
 where
     E: sqlx::Executor<'e, Database = crate::core::db::DbDatabase>,
 {
-    let (yyyymm, max_seq) = repo::current_month_max_invoice_sequence(executor).await?;
-    let next = max_seq.unwrap_or(0) + 1;
-    Ok(format!("INV-{}-{:04}", yyyymm, next))
+    sqlx::query_scalar("SELECT public.next_document_number('INVOICE', CURRENT_DATE)")
+        .fetch_one(executor)
+        .await
+        .map_err(ApiError::from)
 }
 
 /// Backfill invoice rows for any eligible booking that doesn't yet have one.
@@ -63,35 +56,23 @@ pub async fn backfill_missing_booking_invoices(pool: &DbPool) -> Result<usize, A
 
     let mut inserted = 0usize;
     for (yyyymm, booking_ids) in by_month {
-        let prefix = format!("INV-{}-", yyyymm);
-        let pattern = format!("{}%", prefix);
-        let lock_key = format!("invoice_number:{yyyymm}");
+        let business_date =
+            parse_yyyymm_date(&yyyymm).unwrap_or_else(|| chrono::Utc::now().date_naive());
 
         let result: Result<u64, ApiError> = async {
             let mut tx = pool.begin().await.map_err(ApiError::from)?;
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-                .bind(&lock_key)
-                .execute(&mut *tx)
-                .await
-                .map_err(ApiError::from)?;
-            let max_seq = repo::max_invoice_sequence(&mut *tx, &pattern)
-                .await?
-                .unwrap_or(0);
             let res = sqlx::query(
                 r#"
-                WITH target AS (
+                WITH target AS MATERIALIZED (
                     SELECT u.booking_id, u.ord
                     FROM UNNEST($1::bigint[]) WITH ORDINALITY AS u(booking_id, ord)
                     INNER JOIN bookings b ON b.id = u.booking_id
                     WHERE NOT EXISTS (SELECT 1 FROM invoices i WHERE i.booking_id = b.id)
+                    ORDER BY u.ord
                 ),
                 numbered AS (
                     SELECT t.booking_id,
-                           $2 || CASE
-                               WHEN ($3 + ROW_NUMBER() OVER (ORDER BY t.ord)) < 10000
-                               THEN LPAD(($3 + ROW_NUMBER() OVER (ORDER BY t.ord))::text, 4, '0')
-                               ELSE ($3 + ROW_NUMBER() OVER (ORDER BY t.ord))::text
-                           END AS invoice_number
+                           public.next_document_number('INVOICE', $2) AS invoice_number
                     FROM target t
                 ),
                 booking_paid AS (
@@ -164,8 +145,7 @@ pub async fn backfill_missing_booking_invoices(pool: &DbPool) -> Result<usize, A
                 "#,
             )
             .bind(&booking_ids)
-            .bind(&prefix)
-            .bind(max_seq)
+            .bind(business_date)
             .execute(&mut *tx)
             .await
             .map_err(ApiError::from)?;
@@ -193,4 +173,13 @@ pub async fn backfill_missing_booking_invoices(pool: &DbPool) -> Result<usize, A
 /// Idempotent — only touches rows where `due_date IS NULL`.
 pub async fn backfill_missing_ledger_due_dates(pool: &DbPool) -> Result<usize, ApiError> {
     repo::backfill_ledger_due_dates(pool).await
+}
+
+fn parse_yyyymm_date(yyyymm: &str) -> Option<NaiveDate> {
+    if yyyymm.len() != 6 {
+        return None;
+    }
+    let year: i32 = yyyymm[..4].parse().ok()?;
+    let month: u32 = yyyymm[4..6].parse().ok()?;
+    NaiveDate::from_ymd_opt(year, month, 1)
 }

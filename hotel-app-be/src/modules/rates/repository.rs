@@ -437,7 +437,7 @@ impl RateRepository {
             .fetch_one(pool)
             .await
             .map(|row| row_mappers::row_to_room_rate(&row))
-            .map_err(map_not_found)
+            .map_err(map_rate_write_error)
     }
 
     pub async fn delete_room_rate(pool: &DbPool, rate_id: i64) -> Result<RoomRate, ApiError> {
@@ -600,8 +600,9 @@ fn map_rate_write_error(error: sqlx::Error) -> ApiError {
                 return ApiError::Conflict("Rate record already exists".to_string());
             }
             Some("23P01") => {
-                return ApiError::BadRequest(
-                    "Rate dates conflict with an existing rate band".to_string(),
+                return ApiError::Conflict(
+                    "Rate dates overlap with an existing rate band for this plan and room type"
+                        .to_string(),
                 );
             }
             _ => {}

@@ -8,6 +8,18 @@ import { grpcEnabled, setGrpcContexts } from './flags';
 import { roomFromPb } from './rooms';
 import { taskFromPb } from './housekeeping';
 import { guestFromPb } from './guests';
+import { ledgerFromPb, ledgerSummaryFromPb } from './ledgers';
+import {
+  paymentEntryFromPb,
+  paymentWorkflowSummaryFromPb,
+  pendingPaymentEntryFromPb,
+} from './payments';
+import {
+  bookingBoardSummaryFromPb,
+  bookingFromPb,
+  bookingWithDetailsFromPb,
+  checkInAdvisoryFromPb,
+} from './bookings';
 import { enumToRest, restToEnum, nameId, moneyToMajor } from './convert';
 import { setAccessToken, clearAccessToken } from '../../auth/tokenStore';
 import { queryClient } from '../queryClient';
@@ -22,6 +34,24 @@ import {
   GuestType as PbGuestType,
   TourismType as PbTourismType,
 } from '../../gen/hotel/guests/v1/guest_pb';
+import {
+  CustomerLedgerSchema,
+  CustomerLedgerSummarySchema,
+  FolioType as PbFolioType,
+  LedgerStatus as PbLedgerStatus,
+  TransactionType as PbTransactionType,
+} from '../../gen/hotel/ledgers/v1/ledger_pb';
+import {
+  PaymentEntrySchema,
+  PaymentWorkflowSummarySchema,
+  PendingPaymentEntrySchema,
+} from '../../gen/hotel/payments/v1/payment_pb';
+import {
+  BookingBoardSummarySchema,
+  BookingSchema,
+  BookingWithDetailsSchema,
+  CheckInAdvisorySchema,
+} from '../../gen/hotel/bookings/v1/booking_pb';
 
 // refreshAccessToken is the single seam the interceptor shares with the REST
 // client; the mock keeps the real HttpOnly-cookie request out of tests.
@@ -72,6 +102,9 @@ describe('grpcEnabled', () => {
     expect(grpcEnabled('housekeeping')).toBe(false);
     expect(grpcEnabled('maintenance')).toBe(false);
     expect(grpcEnabled('guests')).toBe(false);
+    expect(grpcEnabled('bookings')).toBe(false);
+    expect(grpcEnabled('payments')).toBe(false);
+    expect(grpcEnabled('ledgers')).toBe(false);
   });
 
   it('honors the storage override, including an empty list forcing all off', () => {
@@ -174,8 +207,57 @@ describe('grpcInterceptor', () => {
     const next = vi.fn(async () => unaryResponse);
 
     await grpcInterceptor(next)(unaryRequest({ method: { name: 'ListRooms' } }));
+    await grpcInterceptor(next)(
+      unaryRequest({
+        service: { typeName: 'hotel.ledgers.v1.LedgerService' },
+        method: { name: 'GetLedgerPaymentsBatch' },
+      }),
+    );
+    await grpcInterceptor(next)(
+      unaryRequest({
+        service: { typeName: 'hotel.payments.v1.PaymentService' },
+        method: { name: 'GetPaymentCalculation' },
+      }),
+    );
+    await grpcInterceptor(next)(
+      unaryRequest({
+        service: { typeName: 'hotel.bookings.v1.BookingService' },
+        method: { name: 'GetBookingBoardSummary' },
+      }),
+    );
 
     expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it('invalidates ledgers and bookings domains on mutating RPCs', async () => {
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const next = vi.fn(async () => unaryResponse);
+
+    await grpcInterceptor(next)(
+      unaryRequest({
+        service: { typeName: 'hotel.ledgers.v1.LedgerService' },
+        method: { name: 'CreateLedger' },
+      }),
+    );
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['ledgers'] });
+
+    invalidate.mockClear();
+    await grpcInterceptor(next)(
+      unaryRequest({
+        service: { typeName: 'hotel.payments.v1.PaymentService' },
+        method: { name: 'ApprovePayment' },
+      }),
+    );
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['bookings'] });
+
+    invalidate.mockClear();
+    await grpcInterceptor(next)(
+      unaryRequest({
+        service: { typeName: 'hotel.bookings.v1.BookingService' },
+        method: { name: 'CreateBooking' },
+      }),
+    );
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['bookings'] });
   });
 });
 
@@ -301,5 +383,162 @@ describe('pb → REST converters', () => {
     expect('bookings_count' in guest).toBe(false);
     expect('ekyc_summary' in guest).toBe(false);
     expect(guest.first_name).toBeNull();
+  });
+
+  it('maps CustomerLedger and CustomerLedgerSummary to REST shapes', () => {
+    const pbLedger = create(CustomerLedgerSchema, {
+      name: 'ledgers/44',
+      companyName: 'Acme Corp',
+      description: 'Corporate stay',
+      expenseType: 'corporate_billing',
+      amount: { $typeName: 'hotel.common.v1.Money', amountMinor: 50000n, currencyCode: 'MYR' },
+      paidAmount: { $typeName: 'hotel.common.v1.Money', amountMinor: 20000n, currencyCode: 'MYR' },
+      balanceDue: { $typeName: 'hotel.common.v1.Money', amountMinor: 30000n, currencyCode: 'MYR' },
+      status: PbLedgerStatus.PARTIAL,
+      folioType: PbFolioType.CITY_LEDGER,
+      transactionType: PbTransactionType.DEBIT,
+      booking: 'bookings/101',
+      guest: 'guests/7',
+    });
+
+    const ledger = ledgerFromPb(pbLedger);
+    expect(ledger.id).toBe(44);
+    expect(ledger.amount).toBe(500);
+    expect(ledger.paid_amount).toBe(200);
+    expect(ledger.balance_due).toBe(300);
+    expect(ledger.status).toBe('partial');
+    expect(ledger.folio_type).toBe('city_ledger');
+    expect(ledger.transaction_type).toBe('debit');
+    expect(ledger.booking_id).toBe(101);
+    expect(ledger.guest_id).toBe(7);
+
+    const pbSummary = create(CustomerLedgerSummarySchema, {
+      totalEntries: 3n,
+      totalAmount: { $typeName: 'hotel.common.v1.Money', amountMinor: 90000n, currencyCode: 'MYR' },
+      totalPaid: { $typeName: 'hotel.common.v1.Money', amountMinor: 40000n, currencyCode: 'MYR' },
+      totalOutstanding: { $typeName: 'hotel.common.v1.Money', amountMinor: 50000n, currencyCode: 'MYR' },
+      pendingCount: 1n,
+      partialCount: 1n,
+      overdueCount: 0n,
+    });
+    const summary = ledgerSummaryFromPb(pbSummary);
+    expect(summary.total_entries).toBe(3);
+    expect(summary.total_amount).toBe(900);
+    expect(summary.total_outstanding).toBe(500);
+  });
+
+  it('maps PaymentEntry, PaymentWorkflowSummary, and PendingPaymentEntry to REST shapes', () => {
+    const pbEntry = create(PaymentEntrySchema, {
+      name: 'payments/19',
+      booking: 'bookings/101',
+      totalAmount: { $typeName: 'hotel.common.v1.Money', amountMinor: 12550n, currencyCode: 'MYR' },
+      paymentMethod: 'cash',
+      paymentType: 'booking',
+      paymentStatus: 'completed',
+    });
+    const entry = paymentEntryFromPb(pbEntry);
+    expect(entry.id).toBe(19);
+    expect(entry.booking_id).toBe(101);
+    expect(entry.total_amount).toBe('125.50');
+
+    const pbWorkflow = create(PaymentWorkflowSummarySchema, {
+      booking: 'bookings/101',
+      bookingStatus: 'confirmed',
+      paymentStatus: 'partial',
+      totalAmount: { $typeName: 'hotel.common.v1.Money', amountMinor: 30000n, currencyCode: 'MYR' },
+      balanceDue: { $typeName: 'hotel.common.v1.Money', amountMinor: 17450n, currencyCode: 'MYR' },
+      nextAction: 'collect_balance',
+      warnings: ['Outstanding balance: 174.50'],
+    });
+    const wf = paymentWorkflowSummaryFromPb(pbWorkflow);
+    expect(wf.booking_id).toBe(101);
+    expect(wf.balance_due).toBe(174.5);
+    expect(wf.warnings).toEqual(['Outstanding balance: 174.50']);
+
+    const pbPending = create(PendingPaymentEntrySchema, {
+      name: 'payments/88',
+      booking: 'bookings/101',
+      guest: 'guests/7',
+      guestName: 'Riley',
+      amount: { $typeName: 'hotel.common.v1.Money', amountMinor: 10000n, currencyCode: 'MYR' },
+      paymentMethod: 'bank_transfer',
+      status: 'pending',
+      checkInDate: { $typeName: 'google.type.Date', year: 2026, month: 12, day: 10 },
+      checkOutDate: { $typeName: 'google.type.Date', year: 2026, month: 12, day: 12 },
+      bookingStatus: 'pending_confirmation',
+    });
+    const pending = pendingPaymentEntryFromPb(pbPending);
+    expect(pending.id).toBe(88);
+    expect(pending.amount).toBe('100.00');
+    expect(pending.check_in_date).toBe('2026-12-10');
+  });
+
+  it('maps Booking, BookingWithDetails, BookingBoardSummary, and CheckInAdvisory to REST shapes', () => {
+    const pbBooking = create(BookingSchema, {
+      name: 'bookings/101',
+      bookingNumber: 'BK-101',
+      guest: 'guests/7',
+      room: 'rooms/3',
+      checkInDate: { $typeName: 'google.type.Date', year: 2026, month: 12, day: 10 },
+      checkOutDate: { $typeName: 'google.type.Date', year: 2026, month: 12, day: 12 },
+      roomRate: { $typeName: 'hotel.common.v1.Money', amountMinor: 15000n, currencyCode: 'MYR' },
+      totalAmount: { $typeName: 'hotel.common.v1.Money', amountMinor: 30000n, currencyCode: 'MYR' },
+      status: 'confirmed',
+      dailyRates: fromJson(ValueSchema, { '2026-12-10': 150, '2026-12-11': 150 }),
+    });
+    const booking = bookingFromPb(pbBooking);
+    expect(booking.id).toBe('101');
+    expect(booking.guest_id).toBe('7');
+    expect(booking.room_id).toBe('3');
+    expect(booking.total_amount).toBe(300);
+    expect(booking.daily_rates).toEqual({ '2026-12-10': 150, '2026-12-11': 150 });
+
+    const pbDetails = create(BookingWithDetailsSchema, {
+      name: 'bookings/101',
+      bookingNumber: 'BK-101',
+      guest: 'guests/7',
+      guestName: 'Riley',
+      room: 'rooms/3',
+      roomNumber: '201',
+      roomType: 'Deluxe',
+      checkInDate: { $typeName: 'google.type.Date', year: 2026, month: 12, day: 10 },
+      checkOutDate: { $typeName: 'google.type.Date', year: 2026, month: 12, day: 12 },
+      pricePerNight: { $typeName: 'hotel.common.v1.Money', amountMinor: 15000n, currencyCode: 'MYR' },
+      totalAmount: { $typeName: 'hotel.common.v1.Money', amountMinor: 30000n, currencyCode: 'MYR' },
+      status: 'confirmed',
+      hasBookingChannelSettlementMethods: true,
+      bookingChannelSettlementMethods: ['ota_payout'],
+    });
+    const details = bookingWithDetailsFromPb(pbDetails);
+    expect(details.booking_channel_settlement_methods).toEqual(['ota_payout']);
+
+    const pbBoard = create(BookingBoardSummarySchema, {
+      arriving: 4n,
+      readyToCheckIn: 2n,
+      inHouse: 10n,
+      guestsInHouse: 18n,
+      departing: 3n,
+      upcoming: 12n,
+      normalDue: 1n,
+      normalDueAmount: { $typeName: 'hotel.common.v1.Money', amountMinor: 15000n, currencyCode: 'MYR' },
+      companyDue: 2n,
+      companyDueAmount: { $typeName: 'hotel.common.v1.Money', amountMinor: 80000n, currencyCode: 'MYR' },
+      companyOutstandingMonths: 2,
+    });
+    const board = bookingBoardSummaryFromPb(pbBoard);
+    expect(board.arriving).toBe(4);
+    expect(board.company_due_amount).toBe(800);
+
+    const pbAdv = create(CheckInAdvisorySchema, {
+      needsAttention: true,
+      reason: 'confirm_company_checkin',
+      priorTotalBookings: 5n,
+      priorCompanyBookings: 3n,
+      suggestedCompany: 'companies/9',
+      suggestedCompanyName: 'Acme Corp',
+    });
+    const adv = checkInAdvisoryFromPb(pbAdv);
+    expect(adv.needs_attention).toBe(true);
+    expect(adv.suggested_company_id).toBe(9);
   });
 });

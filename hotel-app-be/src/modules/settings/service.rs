@@ -7,12 +7,16 @@ use super::models::{
 };
 use super::repository::SettingsRepository;
 use crate::core::code_setup_cache;
-use crate::core::db::DbPool;
+use crate::core::db::{DbPool, hotel_today};
 use crate::core::error::ApiError;
 use crate::core::settings_cache;
+use crate::core::tax_schedule_cache;
 use crate::models::AuditEvent;
 use crate::modules::code_setup::repository::CodeSetupRepository;
+use crate::modules::tax_schedules::repository::TaxScheduleRepository;
+use crate::modules::tax_schedules::validation::{TAX_CODE_SERVICE, TAX_CODE_TOURISM};
 use crate::services::audit::AuditLog;
+use rust_decimal::Decimal;
 
 const LEGACY_CODE_SETTINGS: &[(&str, &str)] = &[
     ("rate_codes", "RATE_CODE"),
@@ -27,6 +31,14 @@ fn legacy_group_for_key(key: &str) -> Option<&'static str> {
         .iter()
         .find(|(setting_key, _)| *setting_key == key)
         .map(|(_, group_code)| *group_code)
+}
+
+fn legacy_tax_code_for_key(key: &str) -> Option<&'static str> {
+    match key {
+        "service_tax_rate" => Some(TAX_CODE_SERVICE),
+        "tourism_tax_rate" => Some(TAX_CODE_TOURISM),
+        _ => None,
+    }
 }
 
 fn parse_legacy_code_array(key: &str, raw: &str) -> Result<Vec<String>, ApiError> {
@@ -630,6 +642,40 @@ pub async fn update_system_setting(
         settings_cache::invalidate_key(pool, key).await;
         code_setup_cache::invalidate_group(pool, group_code).await;
         return Ok(updated);
+    } else if let Some(tax_code) = legacy_tax_code_for_key(key) {
+        let rate = input.value.trim().parse::<Decimal>().map_err(|_| {
+            ApiError::BadRequest(format!("Setting '{key}' must contain a valid number"))
+        })?;
+        let mut tx = pool.begin().await.map_err(ApiError::from)?;
+        let today = hotel_today(&mut *tx).await.map_err(ApiError::from)?;
+        let updated =
+            SettingsRepository::update_value_by_user_tx(&mut tx, key, &input.value, user_id)
+                .await?
+                .ok_or_else(|| ApiError::NotFound(format!("Setting '{}' not found", key)))?;
+        TaxScheduleRepository::sync_rate_from_legacy_setting_tx(
+            &mut tx, tax_code, rate, today, user_id,
+        )
+        .await?;
+        AuditLog::log_event_tx(
+            &mut tx,
+            AuditEvent {
+                user_id: Some(user_id),
+                action: "settings_changed",
+                resource_type: "system_setting",
+                resource_id: Some(updated.id),
+                details: Some(serde_json::json!({
+                    "key": key,
+                    "old_value": old_value,
+                    "new_value": updated.value
+                })),
+                ..Default::default()
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(ApiError::from)?;
+        settings_cache::invalidate_key(pool, key).await;
+        tax_schedule_cache::invalidate_all(pool).await;
+        return Ok(updated);
     } else {
         SettingsRepository::update_value_by_user(pool, key, &input.value, user_id)
             .await?
@@ -705,6 +751,40 @@ pub async fn reset_system_setting(
         tx.commit().await.map_err(ApiError::from)?;
         settings_cache::invalidate_key(pool, key).await;
         code_setup_cache::invalidate_group(pool, group_code).await;
+        return Ok(setting);
+    }
+
+    if let Some(tax_code) = legacy_tax_code_for_key(key) {
+        let mut tx = pool.begin().await.map_err(ApiError::from)?;
+        let today = hotel_today(&mut *tx).await.map_err(ApiError::from)?;
+        let setting = SettingsRepository::reset_to_default_tx(&mut tx, key, user_id)
+            .await?
+            .ok_or_else(|| ApiError::NotFound(format!("Setting '{}' not found", key)))?;
+        if let Ok(rate) = setting.value.trim().parse::<Decimal>() {
+            TaxScheduleRepository::sync_rate_from_legacy_setting_tx(
+                &mut tx, tax_code, rate, today, user_id,
+            )
+            .await?;
+        }
+        AuditLog::log_event_tx(
+            &mut tx,
+            AuditEvent {
+                user_id: Some(user_id),
+                action: "settings_reset",
+                resource_type: "system_setting",
+                resource_id: Some(setting.id),
+                details: Some(serde_json::json!({
+                    "key": key,
+                    "old_value": existing.value,
+                    "new_value": setting.value
+                })),
+                ..Default::default()
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(ApiError::from)?;
+        settings_cache::invalidate_key(pool, key).await;
+        tax_schedule_cache::invalidate_all(pool).await;
         return Ok(setting);
     }
 

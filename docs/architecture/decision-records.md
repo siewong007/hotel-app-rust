@@ -147,7 +147,7 @@ Cross-cutting globals stay in `core/`, `routes/mod.rs`, `services/{audit,account
 
 ## ADR 014: gRPC-Web for Selected Domains (Strangler Migration)
 
-**Status:** Accepted (2026-09); partial rollout (5 services / 47 RPCs live; staging canary `rooms,housekeeping`)
+**Status:** Accepted (2026-09); expanded 2026-12 (8 services / 96 RPCs live; staging canary `rooms,housekeeping`)
 
 **Decision:** Serve tonic gRPC + `tonic_web::GrpcWebLayer` adapters (`src/grpc/`) inside the same Axum process at `/hotel.<package>.<Service>/<Method>`, delegating directly to the domain service/repository layer so auth, RBAC, audit, and realtime logic stay single-sourced. Browser Connect-ES clients in `hotel-web-fe/src/gen/` are opted in per bounded context via `src/api/grpc/flags.ts` (`VITE_GRPC_CONTEXTS` or `grpcContexts` override), with REST as default/fallback. `deploy/Caddyfile` and `deploy/deploy{,-staging}.sh` all route `/hotel.*`, server hardening adds per-IP/user rate limits, a `2 MiB` decode limit, session-bound auth, and dev-only reflection (`GRPC_REFLECTION_ENABLED`), and staging enables `VITE_GRPC_CONTEXTS=rooms,housekeeping` canary traffic while production keeps flags off by default. See [overview.md#grpc-web-transport-partial-rollout](overview.md#grpc-web-transport-partial-rollout).
 
@@ -195,7 +195,7 @@ Cross-cutting globals stay in `core/`, `routes/mod.rs`, `services/{audit,account
 
 ## ADR 018: Master Code Setup, Document Number Sequences, and Effective-Dated Tax/Rate Schedules
 
-**Status:** Partially Accepted (2026-12-06) — Phase 1 Master Code Setup implemented (post-fold patch [`0002_code_setup.sql`](../../hotel-app-be/database/postgres/patches/0002_code_setup.sql), `/api/codes/*`, compatibility shim in `settings/service.rs`, and Settings Master Codes UI); Phase 2 pending — Full specification in [adr-018-db-phase1-2-spec.md](adr-018-db-phase1-2-spec.md)
+**Status:** Accepted (2026-12-06) — Phases 1 & 2 implemented (post-fold patches [`0002_code_setup.sql`](../../hotel-app-be/database/postgres/patches/0002_code_setup.sql) and [`0003_number_sequences_and_effective_schedules.sql`](../../hotel-app-be/database/postgres/patches/0003_number_sequences_and_effective_schedules.sql), `/api/codes/*`, `/api/number-sequences/*`, `/api/tax-schedules/*`, bidirectional `settings/service.rs` shims, `btree_gist` overlap guards, and Settings UI tabs) — Full specification in [adr-018-db-phase1-2-spec.md](adr-018-db-phase1-2-spec.md)
 
 ---
 

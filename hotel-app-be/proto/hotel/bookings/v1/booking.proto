@@ -1,0 +1,328 @@
+syntax = "proto3";
+
+// Bookings bounded context — core reservation, check-in, board summary,
+// timeline, and advisory types.
+// Ported from hotel-app-be/src/modules/bookings/models.rs.
+package hotel.bookings.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "google/type/date.proto";
+import "google/type/decimal.proto";
+import "hotel/common/v1/types.proto";
+import "hotel/guests/v1/guest.proto";
+
+// Core booking entity (REST Booking; omits skip_serializing capability tokens).
+message Booking {
+  // Format: "bookings/{booking}".
+  string name = 1;
+  string booking_number = 2;
+  // Format: "guests/{guest}".
+  string guest = 3;
+  // Format: "rooms/{room}".
+  string room = 4;
+  google.type.Date check_in_date = 5;
+  google.type.Date check_out_date = 6;
+  hotel.common.v1.Money room_rate = 7;
+  hotel.common.v1.Money subtotal = 8;
+  hotel.common.v1.Money tax_amount = 9;
+  hotel.common.v1.Money discount_amount = 10;
+  hotel.common.v1.Money total_amount = 11;
+  optional string currency = 12;
+  string status = 13;
+  optional string payment_status = 14;
+  optional string payment_method = 15;
+  optional int32 adults = 16;
+  optional int32 children = 17;
+  optional string special_requests = 18;
+  optional string remarks = 19;
+  optional string source = 20;
+  // "bookingChannels/{channel}".
+  optional string booking_channel = 21;
+  optional string ota_reference = 22;
+  optional string market_code = 23;
+  google.type.Decimal discount_percentage = 24;
+  hotel.common.v1.Money rate_override_weekday = 25;
+  hotel.common.v1.Money rate_override_weekend = 26;
+  optional bool pre_checkin_completed = 27;
+  google.protobuf.Timestamp pre_checkin_completed_at = 28;
+  // "users/{user}".
+  optional string created_by = 29 [(google.api.field_behavior) = OUTPUT_ONLY];
+  optional bool is_complimentary = 30;
+  optional string complimentary_reason = 31;
+  google.type.Date complimentary_start_date = 32;
+  google.type.Date complimentary_end_date = 33;
+  hotel.common.v1.Money original_total_amount = 34;
+  optional int32 complimentary_nights = 35;
+  optional bool deposit_paid = 36;
+  hotel.common.v1.Money deposit_amount = 37;
+  google.protobuf.Timestamp deposit_paid_at = 38;
+  // "companies/{company}".
+  optional string company = 39;
+  optional string company_name = 40;
+  optional string payment_note = 41;
+  google.protobuf.Value daily_rates = 42;
+  optional bool cleaning_preference = 43;
+  optional string smoking_preference = 44;
+  // "ratePlans/{rate_plan}".
+  optional string rate_plan = 45;
+  hotel.common.v1.Money commission_amount = 46;
+  hotel.common.v1.Money net_revenue = 47;
+  google.protobuf.Value channel_pricing_snapshot = 48;
+  google.protobuf.Timestamp created_at = 49 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp updated_at = 50 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Joined booking view (REST BookingWithDetails).
+message BookingWithDetails {
+  // Format: "bookings/{booking}".
+  string name = 1;
+  string booking_number = 2;
+  optional string folio_number = 3;
+  // Format: "guests/{guest}".
+  string guest = 4;
+  string guest_name = 5;
+  optional string guest_email = 6;
+  optional string guest_type = 7;
+  optional string guest_tourism_type = 8;
+  // Format: "rooms/{room}".
+  string room = 9;
+  string room_number = 10;
+  string room_type = 11;
+  optional string room_type_code = 12;
+  google.type.Date check_in_date = 13;
+  google.type.Date check_out_date = 14;
+  optional int32 adults = 15;
+  optional int32 children = 16;
+  hotel.common.v1.Money price_per_night = 17;
+  hotel.common.v1.Money discount_amount = 18;
+  hotel.common.v1.Money total_amount = 19;
+  string status = 20;
+  optional string payment_status = 21;
+  optional string payment_method = 22;
+  optional string source = 23;
+  // "bookingChannels/{channel}".
+  optional string booking_channel = 24;
+  optional string booking_channel_name = 25;
+  optional string booking_channel_type = 26;
+  repeated string booking_channel_settlement_methods = 27;
+  // Distinguishes REST `null` (false) from an explicit empty array (true).
+  bool has_booking_channel_settlement_methods = 28;
+  optional bool channel_payout_recorded = 29;
+  optional string ota_reference = 30;
+  optional string remarks = 31;
+  optional string special_requests = 32;
+  optional bool is_complimentary = 33;
+  optional string complimentary_reason = 34;
+  google.type.Date complimentary_start_date = 35;
+  google.type.Date complimentary_end_date = 36;
+  hotel.common.v1.Money original_total_amount = 37;
+  optional int32 complimentary_nights = 38;
+  optional bool deposit_paid = 39;
+  hotel.common.v1.Money deposit_amount = 40;
+  hotel.common.v1.Money room_card_deposit = 41;
+  hotel.common.v1.Money total_paid = 42;
+  hotel.common.v1.Money total_refunded = 43;
+  hotel.common.v1.Money balance_due = 44;
+  optional bool deposit_refunded = 45;
+  // "companies/{company}".
+  optional string company = 46;
+  optional string company_name = 47;
+  optional string payment_note = 48;
+  google.protobuf.Timestamp created_at = 49 [(google.api.field_behavior) = OUTPUT_ONLY];
+  optional bool is_posted = 50;
+  google.type.Date posted_date = 51;
+  optional bool is_tourist = 52;
+  hotel.common.v1.Money tourism_tax_amount = 53;
+  optional int32 extra_bed_count = 54;
+  hotel.common.v1.Money extra_bed_charge = 55;
+  hotel.common.v1.Money rate_override_weekday = 56;
+  hotel.common.v1.Money rate_override_weekend = 57;
+  google.protobuf.Timestamp actual_check_out = 58;
+  google.protobuf.Value daily_rates = 59;
+  optional string invoice_number = 60;
+  optional bool cleaning_preference = 61;
+  optional string smoking_preference = 62;
+  optional bool room_is_smoking = 63;
+  optional string created_by_name = 64;
+  optional string group_number = 65;
+  hotel.guests.v1.GuestEkycStatusSummary ekyc_summary = 66;
+}
+
+// Operational figures for the bookings board (REST BookingBoardSummary).
+message BookingBoardSummary {
+  int64 arriving = 1;
+  int64 ready_to_check_in = 2;
+  int64 in_house = 3;
+  int64 guests_in_house = 4;
+  int64 departing = 5;
+  int64 upcoming = 6;
+  int64 normal_due = 7;
+  hotel.common.v1.Money normal_due_amount = 8;
+  int64 company_due = 9;
+  hotel.common.v1.Money company_due_amount = 10;
+  int32 company_outstanding_months = 11;
+}
+
+message BookingRevenuePoint {
+  google.type.Date date = 1;
+  double revenue = 2;
+}
+
+message BookingStats {
+  int64 total = 1;
+  int64 checked_in = 2;
+  int64 confirmed = 3;
+  int64 today_check_ins = 4;
+  int64 today_check_outs = 5;
+  int64 pending = 6;
+  int64 active = 7;
+  double total_revenue = 8;
+  repeated BookingRevenuePoint revenue_last_7_days = 9;
+}
+
+message NewReservationItem {
+  // Format: "bookings/{booking}".
+  string booking = 1;
+  optional string booking_number = 2;
+  string guest_name = 3;
+  string room_number = 4;
+  google.type.Date check_in_date = 5;
+  google.type.Date check_out_date = 6;
+  string status = 7;
+}
+
+message BookingTimelineEntry {
+  string id = 1;
+  string source = 2;
+  string event_type = 3;
+  string title = 4;
+  optional string description = 5;
+  optional string status_from = 6;
+  optional string status_to = 7;
+  optional string amount = 8;
+  // "users/{user}".
+  optional string actor = 9;
+  optional string actor_username = 10;
+  google.protobuf.Value metadata = 11;
+  google.protobuf.Timestamp created_at = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message CheckInAdvisory {
+  bool needs_attention = 1;
+  optional string reason = 2;
+  optional string message = 3;
+  int64 prior_total_bookings = 4;
+  int64 prior_company_bookings = 5;
+  // "companies/{company}".
+  optional string suggested_company = 6;
+  optional string suggested_company_name = 7;
+}
+
+message AutoCheckInResult {
+  bool success = 1;
+  // Format: "bookings/{booking}".
+  string booking = 2;
+  string room_number = 3;
+  bool digital_key_sent = 4;
+  google.protobuf.Timestamp checked_in_at = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  hotel.guests.v1.GuestEkycStatusSummary ekyc_summary = 6;
+  string message = 7;
+}
+
+// Create payload (REST BookingInput).
+message BookingCreateInput {
+  // Format: "guests/{guest}".
+  string guest = 1;
+  // Format: "rooms/{room}".
+  string room = 2;
+  string check_in_date = 3;
+  string check_out_date = 4;
+  optional string post_type = 5;
+  optional string rate_code = 6;
+  optional string booking_remarks = 7;
+  optional bool is_tourist = 8;
+  optional hotel.common.v1.Money tourism_tax_amount = 9;
+  optional int32 extra_bed_count = 10;
+  optional hotel.common.v1.Money extra_bed_charge = 11;
+  optional hotel.common.v1.Money late_checkout_penalty = 12;
+  optional string payment_method = 13;
+  optional string payment_status = 14;
+  optional hotel.common.v1.Money amount_paid = 15;
+  optional string source = 16;
+  // "bookingChannels/{channel}".
+  optional string booking_channel = 17;
+  // "ratePlans/{rate_plan}".
+  optional string rate_plan = 18;
+  optional string commission_type_override = 19;
+  optional google.type.Decimal commission_value_override = 20;
+  optional string commission_scope_override = 21;
+  optional string ota_reference = 22;
+  optional string booking_number = 23;
+  optional bool deposit_paid = 24;
+  optional hotel.common.v1.Money deposit_amount = 25;
+  optional string deposit_payment_method = 26;
+  optional hotel.common.v1.Money room_rate_override = 27;
+  optional string special_requests = 28;
+  google.protobuf.Value daily_rates = 29;
+  optional bool cleaning_preference = 30;
+  // "companies/{company}".
+  optional string company = 31;
+  optional string company_name = 32;
+}
+
+// Partial update payload (REST BookingUpdateInput).
+message BookingUpdatePatch {
+  // Format: "rooms/{room}".
+  optional string room = 1;
+  optional string check_in_date = 2;
+  optional string check_out_date = 3;
+  optional string actual_check_out = 4;
+  optional hotel.common.v1.Money total_amount = 5;
+  optional string status = 6;
+  optional string payment_status = 7;
+  optional string post_type = 8;
+  optional string rate_code = 9;
+  optional bool is_tourist = 10;
+  optional hotel.common.v1.Money tourism_tax_amount = 11;
+  optional int32 extra_bed_count = 12;
+  optional hotel.common.v1.Money extra_bed_charge = 13;
+  optional hotel.common.v1.Money late_checkout_penalty = 14;
+  optional string payment_method = 15;
+  optional string market_code = 16;
+  optional google.type.Decimal discount_percentage = 17;
+  optional hotel.common.v1.Money rate_override_weekday = 18;
+  optional hotel.common.v1.Money rate_override_weekend = 19;
+  optional string check_in_time = 20;
+  optional string check_out_time = 21;
+  optional bool deposit_paid = 22;
+  optional hotel.common.v1.Money deposit_amount = 23;
+  optional string deposit_payment_method = 24;
+  // "companies/{company}".
+  optional string company = 25;
+  optional string company_name = 26;
+  optional bool clear_company = 27;
+  optional string payment_note = 28;
+  optional string remarks = 29;
+  optional string special_requests = 30;
+  optional string source = 31;
+  // "bookingChannels/{channel}".
+  optional string booking_channel = 32;
+  // "ratePlans/{rate_plan}".
+  optional string rate_plan = 33;
+  optional string commission_type_override = 34;
+  optional google.type.Decimal commission_value_override = 35;
+  optional string commission_scope_override = 36;
+  optional string ota_reference = 37;
+  optional hotel.common.v1.Money room_rate_override = 38;
+  google.protobuf.Value daily_rates = 39;
+  optional bool cleaning_preference = 40;
+}
+
+message CheckInPaymentRecord {
+  hotel.common.v1.Money amount = 1;
+  string payment_method = 2;
+  optional string payment_type = 3;
+  optional string notes = 4;
+}

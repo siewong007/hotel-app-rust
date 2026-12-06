@@ -24,9 +24,12 @@ import { clearStoredAuth, refreshAccessToken } from './client';
 import { queryClient } from './queryClient';
 import { invalidateDomain, type ApiDomain } from './queryInvalidation';
 
+import { BookingService } from '../gen/hotel/bookings/v1/booking_service_pb';
 import { GuestService } from '../gen/hotel/guests/v1/guest_service_pb';
 import { HousekeepingService } from '../gen/hotel/housekeeping/v1/housekeeping_service_pb';
 import { MaintenanceService } from '../gen/hotel/housekeeping/v1/maintenance_service_pb';
+import { LedgerService } from '../gen/hotel/ledgers/v1/ledger_service_pb';
+import { PaymentService } from '../gen/hotel/payments/v1/payment_service_pb';
 import { RoomService } from '../gen/hotel/rooms/v1/room_service_pb';
 import { RoomTypeService } from '../gen/hotel/rooms/v1/room_type_service_pb';
 
@@ -54,6 +57,11 @@ function domainForService(serviceTypeName: string): ApiDomain | null {
       return 'housekeeping';
     case 'hotel.guests.v1.GuestService':
       return 'guests';
+    case 'hotel.ledgers.v1.LedgerService':
+      return 'ledgers';
+    case 'hotel.payments.v1.PaymentService':
+    case 'hotel.bookings.v1.BookingService':
+      return 'bookings';
     default:
       return null;
   }
@@ -133,7 +141,7 @@ export function grpcTransport(): Transport {
       defaultTimeoutMs: 30_000,
       interceptors: [grpcInterceptor],
     });
-    room = roomType = housekeeping = maintenance = guest = null;
+    room = roomType = housekeeping = maintenance = guest = ledger = payment = booking = null;
   }
   return transport;
 }
@@ -144,7 +152,7 @@ export function grpcTransport(): Transport {
 export function resetGrpcTransportForTests(): void {
   transport = null;
   transportBaseUrl = null;
-  room = roomType = housekeeping = maintenance = guest = null;
+  room = roomType = housekeeping = maintenance = guest = ledger = payment = booking = null;
 }
 
 let room: ReturnType<typeof createClient<typeof RoomService>> | null = null;
@@ -152,6 +160,9 @@ let roomType: ReturnType<typeof createClient<typeof RoomTypeService>> | null = n
 let housekeeping: ReturnType<typeof createClient<typeof HousekeepingService>> | null = null;
 let maintenance: ReturnType<typeof createClient<typeof MaintenanceService>> | null = null;
 let guest: ReturnType<typeof createClient<typeof GuestService>> | null = null;
+let ledger: ReturnType<typeof createClient<typeof LedgerService>> | null = null;
+let payment: ReturnType<typeof createClient<typeof PaymentService>> | null = null;
+let booking: ReturnType<typeof createClient<typeof BookingService>> | null = null;
 
 export const roomClient = () => (room ??= createClient(RoomService, grpcTransport()));
 export const roomTypeClient = () =>
@@ -161,3 +172,6 @@ export const housekeepingClient = () =>
 export const maintenanceClient = () =>
   (maintenance ??= createClient(MaintenanceService, grpcTransport()));
 export const guestClient = () => (guest ??= createClient(GuestService, grpcTransport()));
+export const ledgerClient = () => (ledger ??= createClient(LedgerService, grpcTransport()));
+export const paymentClient = () => (payment ??= createClient(PaymentService, grpcTransport()));
+export const bookingClient = () => (booking ??= createClient(BookingService, grpcTransport()));

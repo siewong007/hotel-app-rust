@@ -8,9 +8,10 @@ use sqlx::Row;
 
 use crate::core::db::{DbPool, DbRow, hotel_today};
 use crate::core::error::ApiError;
-use crate::core::settings_cache;
+use crate::core::{settings_cache, tax_schedule_cache};
 use crate::models::{BookingChannel, ChannelCommissionRule, ReportQuery};
 use crate::modules::booking_channels::repository as booking_channels;
+use crate::modules::tax_schedules::models::TaxRateSchedule;
 use crate::utils::report_labels::booking_channel_label;
 
 #[derive(Debug, Clone)]
@@ -421,7 +422,18 @@ fn map_posted_row(row: &DbRow) -> RawRevenueRow {
     }
 }
 
-fn map_unposted_row(row: &DbRow, tax_rate: Decimal) -> RawRevenueRow {
+fn map_unposted_row(
+    row: &DbRow,
+    schedules: &[TaxRateSchedule],
+    fallback_rate_pct: Decimal,
+) -> RawRevenueRow {
+    let business_date = row_date(row, "business_date");
+    let tax_rate_pct = tax_schedule_cache::resolve_service_tax_rate_from_slice(
+        schedules,
+        business_date,
+        fallback_rate_pct,
+    );
+    let tax_rate = tax_rate_pct / Decimal::new(100, 0);
     let nightly_rate = crate::models::row_mappers::get_decimal(row, "nightly_rate");
     let extra_bed_charge_raw = crate::models::row_mappers::get_decimal(row, "extra_bed_charge");
     let divisor = Decimal::ONE + tax_rate;
@@ -441,7 +453,7 @@ fn map_unposted_row(row: &DbRow, tax_rate: Decimal) -> RawRevenueRow {
             .unwrap_or_else(|_| "Unknown".to_string()),
         check_in_date: row_date(row, "check_in_date"),
         check_out_date: row_date(row, "check_out_date"),
-        business_date: row_date(row, "business_date"),
+        business_date,
         booking_status: row
             .try_get("booking_status")
             .unwrap_or_else(|_| "unknown".to_string()),
@@ -526,7 +538,8 @@ async fn fetch_unposted_rows(
     pool: &DbPool,
     start_date: NaiveDate,
     end_date: NaiveDate,
-    tax_rate: Decimal,
+    schedules: &[TaxRateSchedule],
+    fallback_rate_pct: Decimal,
 ) -> Result<Vec<RawRevenueRow>, ApiError> {
     let rows = sqlx::query(
         r#"
@@ -608,7 +621,7 @@ async fn fetch_unposted_rows(
 
     Ok(rows
         .iter()
-        .map(|row| map_unposted_row(row, tax_rate))
+        .map(|row| map_unposted_row(row, schedules, fallback_rate_pct))
         .collect())
 }
 
@@ -743,7 +756,8 @@ async fn fetch_statement_unposted_rows(
     pool: &DbPool,
     start_date: NaiveDate,
     end_date: NaiveDate,
-    tax_rate: Decimal,
+    schedules: &[TaxRateSchedule],
+    fallback_rate_pct: Decimal,
 ) -> Result<Vec<RawRevenueRow>, ApiError> {
     let rows = sqlx::query(
         r#"
@@ -817,7 +831,7 @@ async fn fetch_statement_unposted_rows(
 
     Ok(rows
         .iter()
-        .map(|row| map_unposted_row(row, tax_rate))
+        .map(|row| map_unposted_row(row, schedules, fallback_rate_pct))
         .collect())
 }
 
@@ -836,9 +850,9 @@ pub async fn generate_monthly_statement(
     let include_posted = posted_status != "unposted";
     let include_unposted = posted_status != "posted";
 
-    let tax_rate_pct =
+    let fallback_rate_pct =
         settings_cache::get_positive_decimal(pool, "service_tax_rate", Decimal::new(8, 0)).await;
-    let tax_rate = tax_rate_pct / Decimal::new(100, 0);
+    let schedules = tax_schedule_cache::load_active_schedules(pool).await;
 
     let channels = booking_channels::list(pool).await?;
     let dated_rules = commission_rules_by_channel(pool).await?;
@@ -847,7 +861,16 @@ pub async fn generate_monthly_statement(
         raw_rows.extend(fetch_statement_posted_rows(pool, start_date, end_date).await?);
     }
     if include_unposted {
-        raw_rows.extend(fetch_statement_unposted_rows(pool, start_date, end_date, tax_rate).await?);
+        raw_rows.extend(
+            fetch_statement_unposted_rows(
+                pool,
+                start_date,
+                end_date,
+                &schedules,
+                fallback_rate_pct,
+            )
+            .await?,
+        );
     }
 
     let has_channel_filter = params.booking_channel_id.is_some()
@@ -1073,9 +1096,9 @@ pub async fn generate(
     let include_posted = posted_status != "unposted";
     let include_unposted = posted_status != "posted";
 
-    let tax_rate_pct =
+    let fallback_rate_pct =
         settings_cache::get_positive_decimal(pool, "service_tax_rate", Decimal::new(8, 0)).await;
-    let tax_rate = tax_rate_pct / Decimal::new(100, 0);
+    let schedules = tax_schedule_cache::load_active_schedules(pool).await;
 
     let channels = booking_channels::list(pool).await?;
     let dated_rules = commission_rules_by_channel(pool).await?;
@@ -1084,7 +1107,9 @@ pub async fn generate(
         raw_rows.extend(fetch_posted_rows(pool, start_date, end_date).await?);
     }
     if include_unposted {
-        raw_rows.extend(fetch_unposted_rows(pool, start_date, end_date, tax_rate).await?);
+        raw_rows.extend(
+            fetch_unposted_rows(pool, start_date, end_date, &schedules, fallback_rate_pct).await?,
+        );
     }
 
     let mut rows: Vec<ComputedRevenueRow> = raw_rows

@@ -27,6 +27,7 @@ pub mod rbac_cache;
 pub mod schema_catalog;
 pub mod settings_cache;
 pub mod sql_compat;
+pub mod tax_schedule_cache;
 
 // Re-export commonly used types. `main.rs` re-declares every module, so the bin
 // recompiles this crate without ever going through these re-exports; the lib

@@ -32,6 +32,8 @@ const paymentApprovals = ['payment-approvals'] as const;
 const system = ['system'] as const;
 const support = ['support'] as const;
 const codes = ['codes'] as const;
+const numberSequences = ['number-sequences'] as const;
+const taxSchedules = ['tax-schedules'] as const;
 
 const paramsOrEmpty = <T extends KeyParams | AuditLogQuery | undefined>(params: T) => params ?? {};
 
@@ -262,5 +264,16 @@ export const queryKeys = {
     groups: () => [...codes, 'groups'] as const,
     items: (groupCode: string, includeInactive = false, asOf?: string) =>
       [...codes, 'items', groupCode, includeInactive, asOf ?? null] as const,
+  },
+  numberSequences: {
+    all: numberSequences,
+    list: () => [...numberSequences, 'list'] as const,
+  },
+  taxSchedules: {
+    all: taxSchedules,
+    list: (taxCode?: string, activeOnly = false) =>
+      [...taxSchedules, 'list', taxCode ?? 'all', activeOnly] as const,
+    preview: (checkIn: string, checkOut: string) =>
+      [...taxSchedules, 'preview', checkIn, checkOut] as const,
   },
 } as const;

@@ -329,32 +329,30 @@ async fn reconcile_room_status_after_booking_release(
     Ok(())
 }
 
-fn billable_nights(check_in: NaiveDate, check_out: NaiveDate) -> i32 {
-    std::cmp::max((check_out - check_in).num_days() as i32, 1)
-}
-
 pub(super) async fn canonical_tourism_tax_for_guest_tx<'e, E>(
     executor: E,
     guest_id: i64,
     check_in: NaiveDate,
     check_out: NaiveDate,
-    tourism_tax_rate: Decimal,
 ) -> Result<(bool, Decimal), ApiError>
 where
     E: sqlx::PgExecutor<'e>,
 {
-    let tourism_type_query = "SELECT tourism_type::text FROM guests WHERE id = $1";
+    let row: Option<(Option<String>, Option<Decimal>)> = sqlx::query_as(
+        "SELECT g.tourism_type::text, public.calculate_tourism_tax_for_stay($2, $3) \
+         FROM guests g WHERE g.id = $1",
+    )
+    .bind(guest_id)
+    .bind(check_in)
+    .bind(check_out)
+    .fetch_optional(executor)
+    .await
+    .map_err(|e| ApiError::Database(e.to_string()))?;
 
-    let tourism_type: Option<String> = sqlx::query_scalar(tourism_type_query)
-        .bind(guest_id)
-        .fetch_optional(executor)
-        .await
-        .map_err(|e| ApiError::Database(e.to_string()))?
-        .flatten();
-
+    let (tourism_type, stay_tax) = row.unwrap_or((None, None));
     let is_tourist = tourism_type.as_deref() == Some("foreign");
     let tourism_tax_amount = if is_tourist {
-        tourism_tax_rate * Decimal::from(billable_nights(check_in, check_out))
+        stay_tax.unwrap_or(Decimal::ZERO)
     } else {
         Decimal::ZERO
     };
@@ -368,9 +366,7 @@ pub(super) async fn canonical_tourism_tax_for_guest(
     check_in: NaiveDate,
     check_out: NaiveDate,
 ) -> Result<(bool, Decimal), ApiError> {
-    let rate =
-        settings_cache::get_positive_decimal(pool, "tourism_tax_rate", Decimal::from(10)).await;
-    canonical_tourism_tax_for_guest_tx(pool, guest_id, check_in, check_out, rate).await
+    canonical_tourism_tax_for_guest_tx(pool, guest_id, check_in, check_out).await
 }
 
 pub async fn get_booking_timeline_handler(
@@ -756,36 +752,7 @@ async fn auto_post_company_ledger(
 
     let invoice_number = match existing_invoice {
         Some(n) => Some(n),
-        None => {
-            // F5: `next_invoice_number` is an unlocked `MAX(invoice_number)+1`
-            // scan (repositories/invoice_numbers.rs), and
-            // `customer_ledgers_invoice_number_key` is a UNIQUE constraint.
-            // Two concurrent checkouts in the same calendar month can both
-            // read the same MAX and then race the INSERT below, so the
-            // loser hits a 23505 unique-violation that (correctly, per F2)
-            // now propagates and rolls back its whole checkout instead of
-            // silently posting with a NULL invoice number. Rather than
-            // swallowing that error again (which would contradict the
-            // "checkout must not fail because invoice numbering hiccuped"
-            // intent this code documents elsewhere), close the race itself:
-            // take a transaction-scoped advisory lock keyed on this
-            // booking's `today`-derived YYYYMM before allocating. The lock
-            // is released automatically on commit/rollback, so a second
-            // concurrent checkout in the same month simply waits for the
-            // first to finish (commit or rollback) before it reads MAX(...),
-            // by which point it will observe the first's insert (if any) and
-            // compute a genuinely-next number. This does not touch
-            // invoice_numbers.rs (out of scope for this file) — it only
-            // serializes allocation at this call site.
-            let lock_key = format!("invoice_number:{}", today.format("%Y%m"));
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-                .bind(&lock_key)
-                .execute(&mut **tx)
-                .await
-                .map_err(|e| ApiError::Database(e.to_string()))?;
-
-            Some(crate::services::invoice_numbers::next_invoice_number(&mut **tx).await?)
-        }
+        None => Some(crate::services::invoice_numbers::next_invoice_number_tx(tx).await?),
     };
 
     let (tourism_tax, extra_bed): (Decimal, Decimal) = sqlx::query_as(
@@ -1167,13 +1134,11 @@ pub async fn create_booking_handler(
     Extension(user_id): Extension<i64>,
     Json(input): Json<BookingInput>,
 ) -> Result<Json<Booking>, ApiError> {
-    let tourism_tax_rate =
-        settings_cache::get_positive_decimal(&pool, "tourism_tax_rate", Decimal::from(10)).await;
     let mut tx = pool
         .begin()
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
-    let booking = create_booking_tx(&mut tx, user_id, &input, tourism_tax_rate).await?;
+    let booking = create_booking_tx(&mut tx, user_id, &input).await?;
     tx.commit()
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
@@ -1196,7 +1161,6 @@ pub(crate) async fn create_booking_tx(
     tx: &mut DbTransaction<'_>,
     user_id: i64,
     input: &BookingInput,
-    tourism_tax_rate: Decimal,
 ) -> Result<Booking, ApiError> {
     validate_non_negative_booking_charges(
         input.room_rate_override,
@@ -1308,14 +1272,8 @@ pub(crate) async fn create_booking_tx(
         ));
     }
 
-    let (is_tourist, tourism_tax_amount) = canonical_tourism_tax_for_guest_tx(
-        &mut **tx,
-        input.guest_id,
-        check_in,
-        check_out,
-        tourism_tax_rate,
-    )
-    .await?;
+    let (is_tourist, tourism_tax_amount) =
+        canonical_tourism_tax_for_guest_tx(&mut **tx, input.guest_id, check_in, check_out).await?;
 
     let nights = (check_out - check_in).num_days() as i32;
     let is_hourly = nights == 0; // Same-day check-in/check-out = hourly booking

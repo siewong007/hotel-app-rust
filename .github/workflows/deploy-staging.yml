@@ -278,6 +278,8 @@ jobs:
             "$bundle_dir/database/patches/_end.sql"
           cp hotel-app-be/database/postgres/patches/0002_code_setup.sql \
             "$bundle_dir/database/patches/0002_code_setup.sql"
+          cp hotel-app-be/database/postgres/patches/0003_number_sequences_and_effective_schedules.sql \
+            "$bundle_dir/database/patches/0003_number_sequences_and_effective_schedules.sql"
           cp deploy/db-least-privilege.sql "$bundle_dir/database/db-least-privilege.sql"
           (
             cd "$bundle_dir"
@@ -295,6 +297,7 @@ jobs:
               database/patches/_begin.sql \
               database/patches/_end.sql \
               database/patches/0002_code_setup.sql \
+              database/patches/0003_number_sequences_and_effective_schedules.sql \
               database/db-least-privilege.sql \
               > SHA256SUMS
           )

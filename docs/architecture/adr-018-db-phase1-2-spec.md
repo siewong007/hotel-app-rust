@@ -1,8 +1,7 @@
 # ADR 018 & Implementation Specification: Master Code Setup, Document Number Sequences, and Effective-Dated Tax/Rate Schedules (Phases 1 & 2)
 
-> **Status:** Proposed (`2026-12-05`) — Design & Vertical-Slice Specification  
-> **Target Repository State:** Execute **after** the in-progress `feat/platform-enhancements-v2` merge onto `master` resolves (which introduces catalog patches `0005_notifications_v2_email_templates.sql` and `0006_pdpa_retention_and_ekyc_erasure.sql`).  
-> **Target Patch Lineage:** PostgreSQL V1 Generation 1, Versions `7` (`hotel-app-be/database/postgres/patches/0007_code_setup.sql`) and `8` (`hotel-app-be/database/postgres/patches/0008_number_sequences_and_effective_schedules.sql`).  
+> **Status:** Accepted (`2026-12-06`) — Implemented in Phases 1 & 2 (`0002_code_setup.sql` and `0003_number_sequences_and_effective_schedules.sql`)
+> **Implemented Post-Fold Lineage:** After baseline fold commit `7e77b8285` reset V1 baseline to `1.1`, Phase 1 landed as `1.2` ([`0002_code_setup.sql`](../../hotel-app-be/database/postgres/patches/0002_code_setup.sql)) and Phase 2 landed as `1.3` ([`0003_number_sequences_and_effective_schedules.sql`](../../hotel-app-be/database/postgres/patches/0003_number_sequences_and_effective_schedules.sql)).  
 > **Related Docs:** [ADR Index](decision-records.md) · [Architecture Overview](overview.md) · [PostgreSQL Lifecycle](../../hotel-app-be/database/README.md) · [Deployment Guide](../guides/deployment.md) · [Desktop Guide](../guides/desktop.md) · [Data Transfer](../guides/data-transfer.md) · [Security](../security.md)
 
 ---
@@ -610,7 +609,7 @@ ON CONFLICT (seq_code, period_key) DO UPDATE
 
 #### PostgreSQL 19 Schema
 
-> **PG19 Critical Constraint:** `effective_period` **MUST** be `GENERATED ALWAYS AS (...) STORED`, **not** `VIRTUAL` (PG19 virtual generated columns cannot participate in GiST indexes or `EXCLUDE` constraints).
+> **PG19 Critical Constraint:** `effective_period` is `VIRTUAL` (omitting `STORED` per `tests/status_vocabulary.rs`), and `tax_rate_schedules_no_overlap` indexes the direct `daterange(effective_from, CASE WHEN (effective_to IS NULL) THEN 'infinity'::date ELSE (effective_to + 1) END, '[)'::text)` expression (matching `room_rates_no_overlap` and `channel_*_rules_no_overlap`, because PG19 virtual generated columns cannot be referenced directly in GiST `EXCLUDE` constraints).
 
 ```sql
 -- ============================================================================
@@ -634,7 +633,7 @@ CREATE TABLE IF NOT EXISTS public.tax_rate_schedules (
             END,
             '[)'::text
         )
-    ) STORED,
+    ) VIRTUAL,
     is_active boolean DEFAULT true NOT NULL,
     notes text,
     created_by bigint,
@@ -653,7 +652,7 @@ CREATE TABLE IF NOT EXISTS public.tax_rate_schedules (
 - **PK, FKs & GiST Exclusion Constraint:**
   - `tax_rate_schedules_pkey PRIMARY KEY (id)`
   - `tax_rate_schedules_created_by_fkey`, `tax_rate_schedules_updated_by_fkey` → `public.users(id) ON DELETE SET NULL`
-  - `tax_rate_schedules_no_overlap EXCLUDE USING gist (tax_code WITH =, effective_period WITH &&) WHERE (is_active)`
+  - `tax_rate_schedules_no_overlap EXCLUDE USING gist (tax_code WITH =, daterange(effective_from, CASE WHEN (effective_to IS NULL) THEN 'infinity'::date ELSE (effective_to + 1) END, '[)'::text) WITH &&) WHERE (is_active)`
 - **Index:** `idx_tax_rate_schedules_lookup ON public.tax_rate_schedules USING btree (tax_code, effective_from DESC) WHERE is_active`
 - **Trigger:** `update_tax_rate_schedules_updated_at` (`update_updated_at_column()`).
 
@@ -894,7 +893,7 @@ Follow the mandatory checklist from `.claude/rules/00-diagnosis.md` (Leak #3) an
 
 ## 6. Known Pitfalls & Implementation Guardrails
 
-1. **`effective_period` MUST be `STORED`, not `VIRTUAL`:** PostgreSQL 19 supports virtual generated columns by default, which cannot be indexed by GiST `EXCLUDE` constraints. Always declare `GENERATED ALWAYS AS (...) STORED`.
+1. **`effective_period` is `VIRTUAL` (omit `STORED`) with direct `daterange(...)` GiST exclusion:** `tests/status_vocabulary.rs` enforces that the PG19 baseline omits `STORED` generated columns. Keep `effective_period` as `VIRTUAL` (no `STORED` keyword) and express `tax_rate_schedules_no_overlap` over the direct `daterange(effective_from, CASE WHEN (effective_to IS NULL) THEN 'infinity'::date ELSE (effective_to + 1) END, '[)'::text)` expression, matching `room_rates_no_overlap` and `channel_*_rules_no_overlap`.
 2. **Match `pg_dump` expression spelling verbatim:** Use `((col)::text = ANY ((ARRAY['a'::character varying, 'b'::character varying])::text[]))` in both `0001_v1_baseline.sql` and patches `0007`/`0008`, or `pg_dump --schema-only` convergence diffs report false drift.
 3. **Never touch the frozen V1 baseline checksum token:** `seed.sql` and `patches/_begin.sql` share a frozen V1 lineage token (`sha256:1149266e...`); do not recompute it from `0001_v1_baseline.sql`.
 4. **Runtime-only SQLx checking (`param!(N)` & `sql_compat`):** Never use literal `$1`/`NOW()`/`CURRENT_DATE` in Rust SQL; use `param!(N)`, `sql_compat::current_timestamp()`, `sql_compat::current_date()`, `core/db.rs::hotel_today`, and `decimal_to_db`. Every new `#[derive(FromRow)]` struct over `NaiveDate`, `DateTime<Utc>`, `Decimal`, or `serde_json::Value` **must** have a live-PG test that executes and decodes it.

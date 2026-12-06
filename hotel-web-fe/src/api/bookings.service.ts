@@ -18,6 +18,8 @@ import { withRetry, batchWithRetry } from '../utils/retry';
 import { validateBookingRequest, enhanceBookingDetails } from '../utils/bookingUtils';
 import { addLocalDays, formatLocalDate, toHotelDateString } from '../utils/date';
 import { IN_HOUSE_BOOKING_STATUSES, ROOM_HOLDING_RESERVATION_STATUSES } from '../constants/booking.constants';
+import { grpcEnabled } from './grpc/flags';
+import * as grpcBookings from './grpc/bookings';
 
 // The backend pool is five connections. Two page fetches in flight keeps a
 // single screen refresh from occupying it, and the per-status fan-out below is
@@ -110,6 +112,9 @@ export interface NewReservationsResponse {
 export class BookingsService {
   static async getAllBookings(filters?: BookingListFilters): Promise<BookingWithDetails[]> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.getAllBookings(filters);
+      }
       const pageSize = 500;
       const baseParams: Record<string, any> = { page: 1, page_size: pageSize };
       if (filters?.room_number) baseParams.room_number = filters.room_number;
@@ -193,6 +198,9 @@ export class BookingsService {
     }
 
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.createBooking(bookingData);
+      }
       const backendData = {
         ...bookingData,
         guest_id: bookingData.guest_id,
@@ -238,6 +246,9 @@ export class BookingsService {
 
   static async updateBooking(bookingId: string, updateData: BookingUpdateRequest): Promise<Booking> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.updateBooking(bookingId, updateData);
+      }
       return await api
         .patch(`bookings/${bookingId}`, { json: updateData })
         .json<Booking>();
@@ -248,6 +259,9 @@ export class BookingsService {
 
   static async checkInGuest(bookingId: string, checkinData?: CheckInRequest): Promise<Booking> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.checkInGuest(bookingId, checkinData);
+      }
       return await api
         .post(`bookings/${bookingId}/checkin`, { json: checkinData || {} })
         .json<Booking>();
@@ -263,6 +277,9 @@ export class BookingsService {
    */
   static async getCheckInAdvisory(bookingId: string): Promise<CheckInAdvisory> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.getCheckInAdvisory(bookingId);
+      }
       return await api
         .get(`bookings/${bookingId}/checkin-advisory`)
         .json<CheckInAdvisory>();
@@ -277,6 +294,9 @@ export class BookingsService {
    */
   static async getGuestCheckInAdvisory(guestId: number | string): Promise<CheckInAdvisory> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.getGuestCheckInAdvisory(guestId);
+      }
       return await api
         .get('bookings/checkin-advisory', { searchParams: { guest_id: String(guestId) } })
         .json<CheckInAdvisory>();
@@ -287,6 +307,9 @@ export class BookingsService {
 
   static async voidBooking(cancellationData: BookingCancellationRequest): Promise<BookingVoidResponse> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.voidBooking(cancellationData);
+      }
       return await api
         .post('bookings/void', { json: cancellationData })
         .json<BookingVoidResponse>();
@@ -307,6 +330,9 @@ export class BookingsService {
     reason: string,
   ): Promise<BookingReleaseResponse> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.releaseBooking(bookingId, reason);
+      }
       return await api
         .post(`bookings/${bookingId}/release`, { json: { reason } })
         .json<BookingReleaseResponse>();
@@ -321,6 +347,9 @@ export class BookingsService {
       throw new APIError('Invalid booking ID', 400);
     }
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.getBookingById(normalizedId);
+      }
       // GET /bookings/{id} already returns the joined detail row
       // (row_to_booking_with_details) — the previous `Booking` annotation was
       // under-typed. enhanceBookingDetails adds the same computed fields the
@@ -340,6 +369,9 @@ export class BookingsService {
       throw new APIError('Invalid booking ID', 400);
     }
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.getBookingTimeline(normalizedId);
+      }
       return await api
         .get(`bookings/${encodeURIComponent(normalizedId)}/timeline`)
         .json<BookingTimelineEntry[]>();
@@ -366,6 +398,9 @@ export class BookingsService {
     sort_order?: string;
   } = {}): Promise<{ data: BookingWithDetails[]; total: number; page: number; page_size: number }> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.getBookingsPage(params);
+      }
       const searchParams: Record<string, any> = {
         page: params.page ?? 1,
         page_size: params.page_size ?? 50,
@@ -413,6 +448,9 @@ export class BookingsService {
    */
   static async getBookingBoardSummary(): Promise<BookingBoardSummary> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.getBookingBoardSummary();
+      }
       return await api.get('bookings/summary').json<BookingBoardSummary>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
@@ -421,6 +459,9 @@ export class BookingsService {
 
   static async getBookingStats(): Promise<BookingStatsResponse> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.getBookingStats();
+      }
       return await withRetry(
         () => api.get('bookings/stats').json<BookingStatsResponse>(),
         { maxAttempts: 3, initialDelay: 1000 }
@@ -675,6 +716,9 @@ export class BookingsService {
   /** Today's new reservations that have reached the hotel's appearance time. */
   static async getNewReservations(): Promise<NewReservationsResponse> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.getNewReservations();
+      }
       return await api.get('bookings/new-reservations').json<NewReservationsResponse>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
@@ -683,6 +727,9 @@ export class BookingsService {
 
   static async reactivateBooking(bookingId: string): Promise<Booking> {
     try {
+      if (grpcEnabled('bookings')) {
+        return await grpcBookings.reactivateBooking(bookingId);
+      }
       return await api
         .post(`bookings/${bookingId}/reactivate`)
         .json<Booking>();

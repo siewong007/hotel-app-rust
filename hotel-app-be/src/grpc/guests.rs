@@ -82,9 +82,63 @@ fn segment_rest(s: pb::GuestSegment) -> Option<String> {
     }
 }
 
+pub(super) fn guest_update_from_mask(
+    g: &pb::Guest,
+    mask: Option<&prost_types::FieldMask>,
+) -> Result<GuestUpdateInput, Status> {
+    let mut input = GuestUpdateInput::default();
+    for path in &mask.map(|m| m.paths.clone()).unwrap_or_default() {
+        match path.as_str() {
+            "first_name" => input.first_name = g.first_name.clone(),
+            "last_name" => input.last_name = g.last_name.clone(),
+            "email" => input.email = g.email.clone(),
+            "phone" => input.phone = g.phone.clone(),
+            "title" => input.title = g.title.clone(),
+            "alt_phone" => input.alt_phone = g.alt_phone.clone(),
+            "ic_number" => input.ic_number = g.ic_number.clone(),
+            "nationality" => input.nationality = g.nationality.clone(),
+            "address_line1" => input.address_line1 = g.address_line1.clone(),
+            "city" => input.city = g.city.clone(),
+            "state_province" => input.state_province = g.state_province.clone(),
+            "postal_code" => input.postal_code = g.postal_code.clone(),
+            "country" => input.country = g.country.clone(),
+            // Accepted-but-ignored in REST — passed through so the
+            // service's own ignore/apply rules stay authoritative.
+            "is_active" => input.is_active = Some(g.is_active),
+            "guest_type" => input.guest_type = guest_type_model(g.guest_type()),
+            "tourism_type" => input.tourism_type = tourism_type_model(g.tourism_type()),
+            "discount_percentage" => input.discount_percentage = g.discount_percentage,
+            "company_name" => input.company_name = g.company_name.clone(),
+            "vip_status" => input.vip_status = g.vip_status.clone(),
+            "tags" => input.tags = Some(g.tags.clone()),
+            "job_title" => input.job_title = g.job_title.clone(),
+            "notes" => input.notes = g.notes.clone(),
+            "special_requests" => input.special_requests = g.special_requests.clone(),
+            "marketing_opt_in" => input.marketing_opt_in = g.marketing_opt_in,
+            "communication_preference" => {
+                input.communication_preference = g.communication_preference.clone()
+            }
+            "language_preference" => input.language_preference = g.language_preference.clone(),
+            "is_blacklisted" => input.is_blacklisted = g.is_blacklisted,
+            "blacklist_reason" => input.blacklist_reason = g.blacklist_reason.clone(),
+            "date_of_birth" => input.date_of_birth = c::date_from_pb(g.date_of_birth.as_ref())?,
+            "id_type" => input.id_type = g.id_type.clone(),
+            "id_number" => input.id_number = g.id_number.clone(),
+            "id_expiry" => input.id_expiry = c::date_from_pb(g.id_expiry.as_ref())?,
+            "id_country" => input.id_country = g.id_country.clone(),
+            other => {
+                return Err(Status::invalid_argument(format!(
+                    "update_mask contains unsupported field '{other}'"
+                )));
+            }
+        }
+    }
+    Ok(input)
+}
+
 // ── Model → proto converters ─────────────────────────────────────────────
 
-fn ekyc_pb(e: &gm::GuestEkycStatusSummary) -> pb::GuestEkycStatusSummary {
+pub(super) fn ekyc_pb(e: &gm::GuestEkycStatusSummary) -> pb::GuestEkycStatusSummary {
     pb::GuestEkycStatusSummary {
         guest: c::guest_name(e.guest_id),
         ekyc_verification_id: e.ekyc_verification_id,
@@ -524,70 +578,7 @@ impl GuestService for GuestGrpc {
                 || async {
                     let g = req.guest.clone().unwrap_or_default();
                     let guest_id = c::require_name(&g.name, "guests")?;
-                    let mut input = GuestUpdateInput::default();
-                    for path in &req
-                        .update_mask
-                        .as_ref()
-                        .map(|m| m.paths.clone())
-                        .unwrap_or_default()
-                    {
-                        match path.as_str() {
-                            "first_name" => input.first_name = g.first_name.clone(),
-                            "last_name" => input.last_name = g.last_name.clone(),
-                            "email" => input.email = g.email.clone(),
-                            "phone" => input.phone = g.phone.clone(),
-                            "title" => input.title = g.title.clone(),
-                            "alt_phone" => input.alt_phone = g.alt_phone.clone(),
-                            "ic_number" => input.ic_number = g.ic_number.clone(),
-                            "nationality" => input.nationality = g.nationality.clone(),
-                            "address_line1" => input.address_line1 = g.address_line1.clone(),
-                            "city" => input.city = g.city.clone(),
-                            "state_province" => input.state_province = g.state_province.clone(),
-                            "postal_code" => input.postal_code = g.postal_code.clone(),
-                            "country" => input.country = g.country.clone(),
-                            // Accepted-but-ignored in REST — passed through so the
-                            // service's own ignore/apply rules stay authoritative.
-                            "is_active" => input.is_active = Some(g.is_active),
-                            "guest_type" => input.guest_type = guest_type_model(g.guest_type()),
-                            "tourism_type" => {
-                                input.tourism_type = tourism_type_model(g.tourism_type())
-                            }
-                            "discount_percentage" => {
-                                input.discount_percentage = g.discount_percentage
-                            }
-                            "company_name" => input.company_name = g.company_name.clone(),
-                            "vip_status" => input.vip_status = g.vip_status.clone(),
-                            "tags" => input.tags = Some(g.tags.clone()),
-                            "job_title" => input.job_title = g.job_title.clone(),
-                            "notes" => input.notes = g.notes.clone(),
-                            "special_requests" => {
-                                input.special_requests = g.special_requests.clone()
-                            }
-                            "marketing_opt_in" => input.marketing_opt_in = g.marketing_opt_in,
-                            "communication_preference" => {
-                                input.communication_preference = g.communication_preference.clone()
-                            }
-                            "language_preference" => {
-                                input.language_preference = g.language_preference.clone()
-                            }
-                            "is_blacklisted" => input.is_blacklisted = g.is_blacklisted,
-                            "blacklist_reason" => {
-                                input.blacklist_reason = g.blacklist_reason.clone()
-                            }
-                            "date_of_birth" => {
-                                input.date_of_birth = c::date_from_pb(g.date_of_birth.as_ref())?
-                            }
-                            "id_type" => input.id_type = g.id_type.clone(),
-                            "id_number" => input.id_number = g.id_number.clone(),
-                            "id_expiry" => input.id_expiry = c::date_from_pb(g.id_expiry.as_ref())?,
-                            "id_country" => input.id_country = g.id_country.clone(),
-                            other => {
-                                return Err(Status::invalid_argument(format!(
-                                    "update_mask contains unsupported field '{other}'"
-                                )));
-                            }
-                        }
-                    }
+                    let input = guest_update_from_mask(&g, req.update_mask.as_ref())?;
                     let guest = svc::update_guest(&self.pool, auth.user_id, guest_id, input)
                         .await
                         .map_err(to_status)?;

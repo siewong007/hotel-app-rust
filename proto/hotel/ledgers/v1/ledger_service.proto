@@ -1,0 +1,243 @@
+syntax = "proto3";
+
+// LedgerService — unary RPCs covering the full Customer Ledgers & AR REST surface.
+package hotel.ledgers.v1;
+
+import "google/protobuf/field_mask.proto";
+import "hotel/common/v1/types.proto";
+import "hotel/ledgers/v1/ledger.proto";
+
+service LedgerService {
+  // GET /ledgers?... (ledgers:read)
+  rpc ListLedgers(ListLedgersRequest) returns (ListLedgersResponse);
+
+  // GET /ledgers/{id} (ledgers:read)
+  rpc GetLedger(GetLedgerRequest) returns (GetLedgerResponse);
+
+  // GET /ledgers/{id}/with-payments (ledgers:read)
+  rpc GetLedgerWithPayments(GetLedgerWithPaymentsRequest) returns (GetLedgerWithPaymentsResponse);
+
+  // GET /ledgers/summary (ledgers:read)
+  rpc GetLedgerSummary(GetLedgerSummaryRequest) returns (GetLedgerSummaryResponse);
+
+  // POST /ledgers (ledgers:create)
+  rpc CreateLedger(CreateLedgerRequest) returns (CreateLedgerResponse);
+
+  // PATCH /ledgers/{id} (ledgers:update)
+  rpc UpdateLedger(UpdateLedgerRequest) returns (UpdateLedgerResponse);
+
+  // DELETE /ledgers/{id} (ledgers:manage)
+  rpc DeleteLedger(DeleteLedgerRequest) returns (DeleteLedgerResponse);
+
+  // POST /ledgers/{id}/void (ledgers:void)
+  rpc VoidLedger(VoidLedgerRequest) returns (VoidLedgerResponse);
+
+  // POST /ledgers/{id}/reverse (ledgers:void)
+  rpc ReverseLedger(ReverseLedgerRequest) returns (ReverseLedgerResponse);
+
+  // GET /ledgers/{id}/payments (ledgers:read)
+  rpc ListLedgerPayments(ListLedgerPaymentsRequest) returns (ListLedgerPaymentsResponse);
+
+  // GET /ledgers/payments?ledger_ids=... (ledgers:read)
+  rpc GetLedgerPaymentsBatch(GetLedgerPaymentsBatchRequest) returns (GetLedgerPaymentsBatchResponse);
+
+  // POST /ledgers/{id}/payments (ledgers:create)
+  rpc CreateLedgerPayment(CreateLedgerPaymentRequest) returns (CreateLedgerPaymentResponse);
+
+  // POST /ledgers/company-payments (ledgers:create)
+  rpc CreateCompanyLedgerPayment(CreateCompanyLedgerPaymentRequest) returns (CreateCompanyLedgerPaymentResponse);
+
+  // PATCH /ledgers/{id}/payments/{payment_id} (ledgers:update)
+  rpc UpdateLedgerPayment(UpdateLedgerPaymentRequest) returns (UpdateLedgerPaymentResponse);
+
+  // DELETE /ledgers/{id}/payments/{payment_id} (ledgers:manage)
+  rpc DeleteLedgerPayment(DeleteLedgerPaymentRequest) returns (DeleteLedgerPaymentResponse);
+}
+
+message ListLedgersRequest {
+  optional LedgerStatus status = 1;
+  optional string company_name = 2;
+  optional string expense_type = 3;
+  optional FolioType folio_type = 4;
+  optional string post_type = 5;
+  optional string department_code = 6;
+  optional string room_number = 7;
+  optional string invoice_state = 8;
+  optional string balance_state = 9;
+  optional string ui_status = 10;
+  optional int32 limit = 11;
+  optional int32 offset = 12;
+  optional int64 page = 13;
+  optional int64 page_size = 14;
+  optional string search = 15;
+  optional string sort_by = 16;
+  optional string sort_order = 17;
+}
+
+message ListLedgersResponse {
+  repeated CustomerLedger ledgers = 1;
+  int64 total = 2;
+  int64 page = 3;
+  int64 page_size = 4;
+}
+
+message GetLedgerRequest {
+  // "ledgers/{ledger}".
+  string name = 1;
+}
+
+message GetLedgerResponse {
+  CustomerLedger ledger = 1;
+}
+
+message GetLedgerWithPaymentsRequest {
+  // "ledgers/{ledger}".
+  string name = 1;
+}
+
+message GetLedgerWithPaymentsResponse {
+  CustomerLedger ledger = 1;
+  repeated CustomerLedgerPayment payments = 2;
+}
+
+message GetLedgerSummaryRequest {}
+
+message GetLedgerSummaryResponse {
+  CustomerLedgerSummary summary = 1;
+}
+
+message CreateLedgerRequest {
+  CustomerLedger ledger = 1;
+  string request_id = 2;
+}
+
+message CreateLedgerResponse {
+  CustomerLedger ledger = 1;
+}
+
+message UpdateLedgerRequest {
+  CustomerLedger ledger = 1;
+  google.protobuf.FieldMask update_mask = 2;
+  string request_id = 3;
+}
+
+message UpdateLedgerResponse {
+  CustomerLedger ledger = 1;
+}
+
+message DeleteLedgerRequest {
+  // "ledgers/{ledger}".
+  string name = 1;
+  string request_id = 2;
+}
+
+message DeleteLedgerResponse {
+  string message = 1;
+  // "ledgers/{ledger}".
+  string ledger = 2;
+}
+
+message VoidLedgerRequest {
+  // "ledgers/{ledger}".
+  string name = 1;
+  string reason = 2;
+  string request_id = 3;
+}
+
+message VoidLedgerResponse {
+  CustomerLedger ledger = 1;
+}
+
+message ReverseLedgerRequest {
+  // "ledgers/{ledger}".
+  string name = 1;
+  string reason = 2;
+  optional string notes = 3;
+  string request_id = 4;
+}
+
+message ReverseLedgerResponse {
+  CustomerLedger ledger = 1;
+}
+
+message ListLedgerPaymentsRequest {
+  // "ledgers/{ledger}".
+  string name = 1;
+}
+
+message ListLedgerPaymentsResponse {
+  repeated CustomerLedgerPayment payments = 1;
+}
+
+message GetLedgerPaymentsBatchRequest {
+  // Resource names in "ledgers/{ledger}" format.
+  repeated string ledgers = 1;
+}
+
+message GetLedgerPaymentsBatchResponse {
+  repeated LedgerPaymentsGroup groups = 1;
+}
+
+message CreateLedgerPaymentRequest {
+  // "ledgers/{ledger}".
+  string ledger = 1;
+  hotel.common.v1.Money payment_amount = 2;
+  string payment_method = 3;
+  optional string payment_reference = 4;
+  optional string receipt_number = 5;
+  optional string receipt_file_url = 6;
+  optional string notes = 7;
+  // Optional YYYY-MM-DD date string override.
+  optional string payment_date = 8;
+  string idempotency_key = 9;
+}
+
+message CreateLedgerPaymentResponse {
+  CustomerLedgerPayment payment = 1;
+}
+
+message CreateCompanyLedgerPaymentRequest {
+  // Resource names in "ledgers/{ledger}" format.
+  repeated string ledgers = 1;
+  hotel.common.v1.Money payment_amount = 2;
+  string payment_method = 3;
+  optional string payment_reference = 4;
+  optional string receipt_number = 5;
+  optional string notes = 6;
+  // Optional YYYY-MM-DD date string override.
+  optional string payment_date = 7;
+  string idempotency_key = 8;
+}
+
+message CreateCompanyLedgerPaymentResponse {
+  repeated CustomerLedgerPayment payments = 1;
+  hotel.common.v1.Money payment_amount = 2;
+}
+
+message UpdateLedgerPaymentRequest {
+  // "ledgers/{ledger}".
+  string ledger = 1;
+  // "ledgerPayments/{payment}".
+  string name = 2;
+  // YYYY-MM-DD payment date (required by backend).
+  string payment_date = 3;
+  optional hotel.common.v1.Money payment_amount = 4;
+  optional string payment_method = 5;
+  optional string payment_reference = 6;
+  optional string notes = 7;
+  string request_id = 8;
+}
+
+message UpdateLedgerPaymentResponse {
+  CustomerLedgerPayment payment = 1;
+}
+
+message DeleteLedgerPaymentRequest {
+  // "ledgers/{ledger}".
+  string ledger = 1;
+  // "ledgerPayments/{payment}".
+  string name = 2;
+  string request_id = 3;
+}
+
+message DeleteLedgerPaymentResponse {}

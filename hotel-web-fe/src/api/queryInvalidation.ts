@@ -143,6 +143,9 @@ export function domainForApiPath(path: string): ApiDomain | null {
     case 'maintenance':
       return 'maintenance';
     case 'settings':
+    case 'codes':
+    case 'number-sequences':
+    case 'tax-schedules':
       return 'settings';
     default:
       return null;
@@ -186,6 +189,9 @@ export function invalidateDomain(queryClient: QueryClient, domain: ApiDomain) {
       return;
     case 'settings':
       invalidate(queryClient, queryKeys.settings.all);
+      invalidate(queryClient, queryKeys.codes.all);
+      invalidate(queryClient, queryKeys.numberSequences.all);
+      invalidate(queryClient, queryKeys.taxSchedules.all);
       return;
   }
 }

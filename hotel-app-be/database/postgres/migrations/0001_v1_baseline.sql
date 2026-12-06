@@ -196,6 +196,26 @@ $$;
 
 
 --
+-- Name: calculate_tourism_tax_for_stay(date, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.calculate_tourism_tax_for_stay(p_check_in date, p_check_out date) RETURNS numeric
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+    SELECT COALESCE(
+        SUM(public.resolve_tax_rate('TOURISM_TAX', stay_night::date)),
+        0
+    )::numeric(10,2)
+    FROM generate_series(
+        p_check_in,
+        GREATEST(p_check_out - 1, p_check_in),
+        interval '1 day'
+    ) AS stay_night;
+$$;
+
+
+--
 -- Name: cleanup_expired_challenges(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -238,34 +258,15 @@ CREATE FUNCTION public.enforce_booking_tourism_tax() RETURNS trigger
     AS $_$
 DECLARE
     v_is_tourist BOOLEAN := false;
-    v_tourism_tax_rate NUMERIC := 10;
-    v_billable_nights INTEGER := 1;
 BEGIN
-    SELECT COALESCE(
-        (
-            SELECT CASE
-                WHEN trim(value) ~ '^[0-9]+(\.[0-9]+)?$' AND trim(value)::numeric >= 0
-                    THEN trim(value)::numeric
-                ELSE NULL
-            END
-            FROM system_settings
-            WHERE key = 'tourism_tax_rate'
-            LIMIT 1
-        ),
-        10
-    )
-    INTO v_tourism_tax_rate;
-
     SELECT COALESCE(g.tourism_type::text = 'foreign', false)
-    INTO v_is_tourist
-    FROM guests g
-    WHERE g.id = NEW.guest_id;
-
-    v_billable_nights := GREATEST((NEW.check_out_date - NEW.check_in_date), 1);
+      INTO v_is_tourist
+      FROM public.guests g
+     WHERE g.id = NEW.guest_id;
 
     NEW.is_tourist := COALESCE(v_is_tourist, false);
     NEW.tourism_tax_amount := CASE
-        WHEN NEW.is_tourist THEN v_tourism_tax_rate * v_billable_nights
+        WHEN NEW.is_tourist THEN public.calculate_tourism_tax_for_stay(NEW.check_in_date, NEW.check_out_date)
         ELSE 0
     END;
 
@@ -555,32 +556,9 @@ CREATE FUNCTION public.generate_invoice_number() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'public', 'pg_temp'
     AS $$
-DECLARE
-    v_prefix TEXT;
-    v_next_seq BIGINT;
-    v_seq_text TEXT;
 BEGIN
     IF NEW.invoice_number IS NULL THEN
-        v_prefix := 'INV-' || TO_CHAR(CURRENT_DATE, 'YYYYMM') || '-';
-
-        PERFORM pg_advisory_xact_lock(
-            hashtextextended('invoice_number:' || TO_CHAR(CURRENT_DATE, 'YYYYMM'), 0)
-        );
-
-        SELECT COALESCE(MAX(CAST(SUBSTRING(invoice_number FROM 12) AS BIGINT)), 0)
-          INTO v_next_seq
-          FROM (
-              SELECT invoice_number FROM invoices
-               WHERE invoice_number LIKE v_prefix || '%'
-                 AND SUBSTRING(invoice_number FROM 12) ~ '^[0-9]+$'
-              UNION ALL
-              SELECT invoice_number FROM customer_ledgers
-               WHERE invoice_number LIKE v_prefix || '%'
-                 AND SUBSTRING(invoice_number FROM 12) ~ '^[0-9]+$'
-          ) combined;
-
-        v_seq_text := (v_next_seq + 1)::TEXT;
-        NEW.invoice_number := v_prefix || LPAD(v_seq_text, GREATEST(LENGTH(v_seq_text), 4), '0');
+        NEW.invoice_number := public.next_document_number('INVOICE', CURRENT_DATE);
     END IF;
     RETURN NEW;
 END;
@@ -646,6 +624,66 @@ BEGIN
             ELSE NULL
         END
     WHERE email = user_email;
+END;
+$$;
+
+
+--
+-- Name: next_document_number(text, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.next_document_number(p_seq_code text, p_business_date date DEFAULT CURRENT_DATE) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_seq public.number_sequences%ROWTYPE;
+    v_effective_date date := COALESCE(p_business_date, CURRENT_DATE);
+    v_period_key text;
+    v_date_segment text;
+    v_next_val bigint;
+    v_num_text text;
+    v_result text;
+BEGIN
+    SELECT * INTO v_seq
+    FROM public.number_sequences
+    WHERE seq_code = p_seq_code AND is_active;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Document number sequence % is missing or inactive', p_seq_code;
+    END IF;
+
+    v_period_key := CASE v_seq.reset_period
+        WHEN 'never' THEN 'ALL'
+        WHEN 'yearly' THEN to_char(v_effective_date, 'YYYY')
+        WHEN 'monthly' THEN to_char(v_effective_date, 'YYYYMM')
+        WHEN 'daily' THEN to_char(v_effective_date, 'YYYYMMDD')
+    END;
+
+    v_date_segment := CASE v_seq.date_format
+        WHEN '' THEN ''
+        ELSE to_char(v_effective_date, v_seq.date_format)
+    END;
+
+    INSERT INTO public.number_sequence_counters (seq_code, period_key, last_value, updated_at)
+    VALUES (p_seq_code, v_period_key, v_seq.next_start_value, CURRENT_TIMESTAMP)
+    ON CONFLICT (seq_code, period_key) DO UPDATE
+        SET last_value = GREATEST(
+                public.number_sequence_counters.last_value + 1,
+                v_seq.next_start_value
+            ),
+            updated_at = CURRENT_TIMESTAMP
+    RETURNING last_value INTO v_next_val;
+
+    v_num_text := lpad(v_next_val::text, GREATEST(length(v_next_val::text), v_seq.pad_length), '0');
+
+    v_result := v_seq.prefix;
+    IF v_date_segment <> '' THEN
+        v_result := v_result || v_seq.separator || v_date_segment;
+    END IF;
+    v_result := v_result || v_seq.separator || v_num_text;
+
+    RETURN v_result;
 END;
 $$;
 
@@ -764,6 +802,65 @@ $$;
 
 
 --
+-- Name: resolve_tax_rate(text, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.resolve_tax_rate(p_tax_code text, p_date date DEFAULT CURRENT_DATE) RETURNS numeric
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_rate numeric;
+    v_setting_key text;
+    v_fallback numeric;
+BEGIN
+    SELECT trs.rate
+      INTO v_rate
+      FROM public.tax_rate_schedules trs
+     WHERE trs.tax_code = p_tax_code
+       AND trs.is_active
+       AND trs.effective_period @> COALESCE(p_date, CURRENT_DATE)
+     LIMIT 1;
+
+    IF v_rate IS NOT NULL THEN
+        RETURN v_rate;
+    END IF;
+
+    v_setting_key := CASE p_tax_code
+        WHEN 'SERVICE_TAX' THEN 'service_tax_rate'
+        WHEN 'TOURISM_TAX' THEN 'tourism_tax_rate'
+        ELSE NULL
+    END;
+    v_fallback := CASE p_tax_code
+        WHEN 'SERVICE_TAX' THEN 8
+        WHEN 'TOURISM_TAX' THEN 10
+        ELSE 0
+    END;
+
+    IF v_setting_key IS NULL THEN
+        RETURN 0;
+    END IF;
+
+    SELECT COALESCE(
+        (
+            SELECT CASE
+                WHEN trim(value) ~ '^[0-9]+(\.[0-9]+)?$' AND trim(value)::numeric >= 0
+                    THEN trim(value)::numeric
+                ELSE NULL
+            END
+            FROM public.system_settings
+            WHERE key = v_setting_key
+            LIMIT 1
+        ),
+        v_fallback
+    ) INTO v_rate;
+
+    RETURN COALESCE(v_rate, v_fallback);
+END;
+$$;
+
+
+--
 -- Name: run_night_audit(date, bigint); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -804,13 +901,7 @@ BEGIN
         RAISE EXCEPTION 'Night audit already completed for date %', p_audit_date;
     END IF;
 
-    BEGIN
-        SELECT CAST(value AS DECIMAL) / 100.0 INTO v_tax_rate
-        FROM system_settings WHERE key = 'service_tax_rate';
-    EXCEPTION WHEN OTHERS THEN
-        v_tax_rate := 0.08;
-    END;
-    v_tax_rate := COALESCE(v_tax_rate, 0.08);
+    v_tax_rate := COALESCE(public.resolve_tax_rate('SERVICE_TAX', p_audit_date), 8) / 100.0;
 
     INSERT INTO night_audit_runs (audit_date, run_by, status)
     VALUES (p_audit_date, p_user_id, 'in_progress')
@@ -4419,6 +4510,41 @@ ALTER TABLE public.notification_subscriptions ALTER COLUMN id ADD GENERATED ALWA
 );
 
 
+CREATE TABLE public.number_sequence_counters (
+    seq_code character varying(40) NOT NULL,
+    period_key character varying(16) NOT NULL,
+    last_value bigint DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT number_sequence_counters_last_value_check CHECK ((last_value >= 0))
+);
+
+
+--
+-- Name: number_sequences; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.number_sequences (
+    seq_code character varying(40) NOT NULL,
+    name character varying(120) NOT NULL,
+    prefix character varying(24) NOT NULL,
+    separator character varying(4) DEFAULT '-'::character varying NOT NULL,
+    date_format character varying(16) DEFAULT 'YYYYMM'::character varying NOT NULL,
+    reset_period character varying(16) DEFAULT 'monthly'::character varying NOT NULL,
+    pad_length smallint DEFAULT 4 NOT NULL,
+    next_start_value bigint DEFAULT 1 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    updated_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT number_sequences_date_format_check CHECK (((date_format)::text = ANY ((ARRAY[''::character varying, 'YYYY'::character varying, 'YYYYMM'::character varying, 'YYYYMMDD'::character varying])::text[]))),
+    CONSTRAINT number_sequences_next_start_value_check CHECK ((next_start_value >= 1)),
+    CONSTRAINT number_sequences_pad_length_check CHECK (((pad_length >= 1) AND (pad_length <= 12))),
+    CONSTRAINT number_sequences_prefix_check CHECK ((length(btrim((prefix)::text)) > 0)),
+    CONSTRAINT number_sequences_reset_period_check CHECK (((reset_period)::text = ANY ((ARRAY['never'::character varying, 'yearly'::character varying, 'monthly'::character varying, 'daily'::character varying])::text[]))),
+    CONSTRAINT number_sequences_seq_code_check CHECK (((seq_code)::text ~ '^[A-Z][A-Z0-9_]{1,39}$'::text))
+);
+
+
 --
 -- Name: occupancy_by_room_type; Type: VIEW; Schema: public; Owner: -
 --
@@ -5733,6 +5859,52 @@ ALTER TABLE public.system_settings ALTER COLUMN id ADD GENERATED ALWAYS AS IDENT
 
 
 --
+-- Name: tax_rate_schedules; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.tax_rate_schedules (
+    id bigint NOT NULL,
+    tax_code character varying(40) NOT NULL,
+    name character varying(120) NOT NULL,
+    rate numeric(10,4) NOT NULL,
+    rate_type character varying(20) NOT NULL,
+    effective_from date NOT NULL,
+    effective_to date,
+    effective_period daterange GENERATED ALWAYS AS (daterange(effective_from,
+        CASE
+            WHEN (effective_to IS NULL) THEN 'infinity'::date
+            ELSE (effective_to + 1)
+        END, '[)'::text)),
+    is_active boolean DEFAULT true NOT NULL,
+    notes text,
+    created_by bigint,
+    updated_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT tax_rate_schedules_per_night_max_check CHECK ((((rate_type)::text <> 'fixed_per_night'::text) OR (rate <= (1000)::numeric))),
+    CONSTRAINT tax_rate_schedules_percentage_max_check CHECK ((((rate_type)::text <> 'percentage'::text) OR (rate <= (100)::numeric))),
+    CONSTRAINT tax_rate_schedules_rate_non_negative_check CHECK ((rate >= (0)::numeric)),
+    CONSTRAINT tax_rate_schedules_rate_type_check CHECK (((rate_type)::text = ANY ((ARRAY['percentage'::character varying, 'fixed_per_night'::character varying])::text[]))),
+    CONSTRAINT tax_rate_schedules_tax_code_check CHECK (((tax_code)::text = ANY ((ARRAY['SERVICE_TAX'::character varying, 'TOURISM_TAX'::character varying])::text[]))),
+    CONSTRAINT tax_rate_schedules_window_check CHECK (((effective_to IS NULL) OR (effective_to >= effective_from)))
+);
+
+
+--
+-- Name: tax_rate_schedules_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.tax_rate_schedules ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.tax_rate_schedules_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: team_members; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6204,11 +6376,35 @@ ALTER TABLE ONLY public.bookings
 
 
 --
+-- Name: channel_commission_rules channel_commission_rules_no_overlap; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_commission_rules
+    ADD CONSTRAINT channel_commission_rules_no_overlap EXCLUDE USING gist (channel_id WITH =, priority WITH =, daterange(effective_from,
+        CASE
+            WHEN (effective_to IS NULL) THEN 'infinity'::date
+            ELSE (effective_to + 1)
+        END, '[)'::text) WITH &&) WHERE (is_active);
+
+
+--
 -- Name: channel_commission_rules channel_commission_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.channel_commission_rules
     ADD CONSTRAINT channel_commission_rules_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: channel_pricing_rules channel_pricing_rules_no_overlap; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.channel_pricing_rules
+    ADD CONSTRAINT channel_pricing_rules_no_overlap EXCLUDE USING gist (channel_id WITH =, COALESCE(room_type_id, (0)::bigint) WITH =, COALESCE(rate_plan_id, (0)::bigint) WITH =, priority WITH =, daterange(effective_from,
+        CASE
+            WHEN (effective_to IS NULL) THEN 'infinity'::date
+            ELSE (effective_to + 1)
+        END, '[)'::text) WITH &&) WHERE (is_active);
 
 
 --
@@ -6788,6 +6984,22 @@ ALTER TABLE ONLY public.notification_subscriptions
 
 
 --
+-- Name: number_sequence_counters number_sequence_counters_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.number_sequence_counters
+    ADD CONSTRAINT number_sequence_counters_pkey PRIMARY KEY (seq_code, period_key);
+
+
+--
+-- Name: number_sequences number_sequences_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.number_sequences
+    ADD CONSTRAINT number_sequences_pkey PRIMARY KEY (seq_code);
+
+
+--
 -- Name: online_inventory_allocations online_inventory_allocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7044,6 +7256,18 @@ ALTER TABLE ONLY public.room_history
 
 
 --
+-- Name: room_rates room_rates_no_overlap; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.room_rates
+    ADD CONSTRAINT room_rates_no_overlap EXCLUDE USING gist (rate_plan_id WITH =, room_type_id WITH =, daterange(effective_from,
+        CASE
+            WHEN (effective_to IS NULL) THEN 'infinity'::date
+            ELSE (effective_to + 1)
+        END, '[)'::text) WITH &&);
+
+
+--
 -- Name: room_rates room_rates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7225,6 +7449,26 @@ ALTER TABLE ONLY public.system_settings
 
 ALTER TABLE ONLY public.system_settings
     ADD CONSTRAINT system_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: tax_rate_schedules tax_rate_schedules_no_overlap; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tax_rate_schedules
+    ADD CONSTRAINT tax_rate_schedules_no_overlap EXCLUDE USING gist (tax_code WITH =, daterange(effective_from,
+        CASE
+            WHEN (effective_to IS NULL) THEN 'infinity'::date
+            ELSE (effective_to + 1)
+        END, '[)'::text) WITH &&) WHERE (is_active);
+
+
+--
+-- Name: tax_rate_schedules tax_rate_schedules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tax_rate_schedules
+    ADD CONSTRAINT tax_rate_schedules_pkey PRIMARY KEY (id);
 
 
 --
@@ -9265,6 +9509,13 @@ CREATE INDEX idx_support_guest_req_idempotency_created ON public.support_guest_r
 
 
 --
+-- Name: idx_tax_rate_schedules_lookup; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_tax_rate_schedules_lookup ON public.tax_rate_schedules USING btree (tax_code, effective_from DESC) WHERE is_active;
+
+
+--
 -- Name: idx_two_factor_challenges_expires_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9708,6 +9959,13 @@ CREATE TRIGGER update_notification_subscriptions_updated_at BEFORE UPDATE ON pub
 
 
 --
+-- Name: number_sequences update_number_sequences_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_number_sequences_updated_at BEFORE UPDATE ON public.number_sequences FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
 -- Name: promotions update_promotions_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -9782,6 +10040,13 @@ CREATE TRIGGER update_support_conversations_updated_at BEFORE UPDATE ON public.s
 --
 
 CREATE TRIGGER update_system_settings_updated_at BEFORE UPDATE ON public.system_settings FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: tax_rate_schedules update_tax_rate_schedules_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_tax_rate_schedules_updated_at BEFORE UPDATE ON public.tax_rate_schedules FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 
 
 --
@@ -10861,6 +11126,22 @@ ALTER TABLE ONLY public.notification_subscriptions
 
 
 --
+-- Name: number_sequence_counters number_sequence_counters_seq_code_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.number_sequence_counters
+    ADD CONSTRAINT number_sequence_counters_seq_code_fkey FOREIGN KEY (seq_code) REFERENCES public.number_sequences(seq_code) ON DELETE RESTRICT;
+
+
+--
+-- Name: number_sequences number_sequences_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.number_sequences
+    ADD CONSTRAINT number_sequences_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: online_inventory_allocations online_inventory_allocations_room_type_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11397,6 +11678,22 @@ ALTER TABLE ONLY public.system_settings
 
 
 --
+-- Name: tax_rate_schedules tax_rate_schedules_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tax_rate_schedules
+    ADD CONSTRAINT tax_rate_schedules_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: tax_rate_schedules tax_rate_schedules_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tax_rate_schedules
+    ADD CONSTRAINT tax_rate_schedules_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: team_members team_members_added_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11853,6 +12150,8 @@ BEGIN
         'public.night_audit_runs',
         'public.notification_consent_events',
         'public.notification_subscriptions',
+        'public.number_sequence_counters',
+        'public.number_sequences',
         'public.online_inventory_allocations',
         'public.passkey_challenges',
         'public.passkeys',
@@ -11893,6 +12192,7 @@ BEGIN
         'public.support_guest_request_idempotency_keys',
         'public.support_messages',
         'public.system_settings',
+        'public.tax_rate_schedules',
         'public.team_members',
         'public.team_roles',
         'public.teams',

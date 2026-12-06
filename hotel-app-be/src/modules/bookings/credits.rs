@@ -104,12 +104,6 @@ pub async fn book_with_credits_handler(
     }
 
     let complimentary_nights = complimentary_dates.len() as i32;
-    let tourism_tax_rate = crate::core::settings_cache::get_positive_decimal(
-        &pool,
-        "tourism_tax_rate",
-        Decimal::from(10),
-    )
-    .await;
 
     // Everything below runs in one transaction. The FOR UPDATE lock on the
     // room row serializes concurrent bookings for that room, so the overlap
@@ -244,7 +238,6 @@ pub async fn book_with_credits_handler(
         input.guest_id,
         check_in,
         check_out,
-        tourism_tax_rate,
     )
     .await?;
 

@@ -42,8 +42,8 @@ mod postgres_tests {
                 sqlx::query(
                     "INSERT INTO users (id, username, email, full_name, user_type, is_active, is_verified) \
                      OVERRIDING SYSTEM VALUE VALUES \
-                       (991001, 'tst991_admin', 'tst991-admin@example.invalid', 'Test 991 Admin', 'staff', true, true), \
-                       (991002, 'tst991_editor', 'tst991-editor@example.invalid', 'Test 991 Editor', 'staff', true, true) \
+                       (998101, 'tst998_admin', 'tst998-admin@example.invalid', 'Test 998 Admin', 'staff', true, true), \
+                       (998102, 'tst998_editor', 'tst998-editor@example.invalid', 'Test 998 Editor', 'staff', true, true) \
                      ON CONFLICT DO NOTHING",
                 )
                 .execute(pool)
@@ -71,7 +71,7 @@ mod postgres_tests {
 
                 sqlx::query(
                     "INSERT INTO user_roles (user_id, role_id, assigned_by) \
-                     SELECT 991001, r.id, 991001 FROM roles r WHERE r.name = 'admin' \
+                     SELECT 998101, r.id, 998101 FROM roles r WHERE r.name = 'admin' \
                      ON CONFLICT DO NOTHING",
                 )
                 .execute(pool)
@@ -80,7 +80,7 @@ mod postgres_tests {
 
                 sqlx::query(
                     "INSERT INTO user_roles (user_id, role_id, assigned_by) \
-                     SELECT 991002, r.id, 991001 FROM roles r WHERE r.name = 'tst991_code_editor' \
+                     SELECT 998102, r.id, 998101 FROM roles r WHERE r.name = 'tst991_code_editor' \
                      ON CONFLICT DO NOTHING",
                 )
                 .execute(pool)
@@ -116,6 +116,11 @@ mod postgres_tests {
         let _ = sqlx::query("DELETE FROM code_groups WHERE group_code = 'TST991_GROUP'")
             .execute(pool)
             .await;
+        let _ = sqlx::query(
+            "UPDATE system_settings SET updated_by = NULL WHERE updated_by IN (991001, 998101, 998102)",
+        )
+        .execute(pool)
+        .await;
     }
 
     #[tokio::test]
@@ -126,8 +131,8 @@ mod postgres_tests {
         ensure_staff_users(&pool).await;
         cleanup(&pool).await;
 
-        let admin_id = 991001;
-        let editor_id = 991002;
+        let admin_id = 998101;
+        let editor_id = 998102;
 
         // Public codes endpoint filters to is_public groups & active effective window + resolves locale
         let public = code_service::get_public_codes(&pool, Some("en"))
@@ -311,7 +316,7 @@ mod postgres_tests {
         };
         ensure_staff_users(&pool).await;
         cleanup(&pool).await;
-        let admin_id = 991001;
+        let admin_id = 998101;
 
         // Add custom SUPPORT_CATEGORY item and confirm support_conversations trigger allows it
         let custom_cat = code_service::create_item(

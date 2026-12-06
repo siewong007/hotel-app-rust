@@ -2,6 +2,7 @@ import React from "react";
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardContent,
   Divider,
@@ -26,6 +27,7 @@ interface ChargesCardProps {
   onUnpaidHoldReleaseHoursChange: React.Dispatch<React.SetStateAction<number>>;
   defaultPaymentTermsDays: number;
   onDefaultPaymentTermsDaysChange: React.Dispatch<React.SetStateAction<number>>;
+  onManageTaxSchedules?: () => void;
 }
 
 /**
@@ -46,15 +48,23 @@ export function ChargesCard({
   onUnpaidHoldReleaseHoursChange,
   defaultPaymentTermsDays,
   onDefaultPaymentTermsDaysChange,
+  onManageTaxSchedules,
 }: ChargesCardProps) {
   const { t } = useTranslation('admin');
 
   return (
     <Card sx={{ mb: 3 }}>
       <CardContent>
-        <Box sx={{ display: "flex", alignItems: "center", mb: 2 }}>
-          <MoneyIcon sx={{ mr: 1, color: "primary.main" }} />
-          <Typography variant="h6" component="h2">{t('settings.chargesTitle')}</Typography>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1, mb: 2 }}>
+          <Box sx={{ display: "flex", alignItems: "center" }}>
+            <MoneyIcon sx={{ mr: 1, color: "primary.main" }} />
+            <Typography variant="h6" component="h2">{t('settings.chargesTitle')}</Typography>
+          </Box>
+          {onManageTaxSchedules && (
+            <Button size="small" variant="outlined" onClick={onManageTaxSchedules}>
+              {t('settings.taxes.manageLink')}
+            </Button>
+          )}
         </Box>
         <Divider sx={{ mb: 3 }} />
 

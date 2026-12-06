@@ -191,4 +191,23 @@ VALUES ('RUNTIME_PRIV_TEST', 'TEST_ITEM', 'Test Item', 10, false, true);
 UPDATE public.code_items SET label = 'Test Item Updated' WHERE group_code = 'RUNTIME_PRIV_TEST' AND code = 'TEST_ITEM';
 DELETE FROM public.code_items WHERE group_code = 'RUNTIME_PRIV_TEST';
 DELETE FROM public.code_groups WHERE group_code = 'RUNTIME_PRIV_TEST';
+DO $$ BEGIN
+    IF public.next_document_number('INVOICE', DATE '2099-01-15') NOT LIKE 'INV-209901-%' THEN
+        RAISE EXCEPTION 'next_document_number returned unexpected format';
+    END IF;
+    IF public.resolve_tax_rate('SERVICE_TAX', DATE '2099-01-15') < 0 THEN
+        RAISE EXCEPTION 'resolve_tax_rate returned negative rate';
+    END IF;
+    IF public.calculate_tourism_tax_for_stay(DATE '2099-01-15', DATE '2099-01-17') < 0 THEN
+        RAISE EXCEPTION 'calculate_tourism_tax_for_stay returned negative amount';
+    END IF;
+END $$;
+INSERT INTO public.number_sequences (seq_code, name, prefix, separator, date_format, reset_period, pad_length, next_start_value, is_active)
+VALUES ('RUNTIME_PRIV_SEQ', 'Runtime Privilege Seq', 'RPS', '-', 'YYYYMM', 'monthly', 4, 1, true);
+UPDATE public.number_sequences SET prefix = 'RPX' WHERE seq_code = 'RUNTIME_PRIV_SEQ';
+DELETE FROM public.number_sequences WHERE seq_code = 'RUNTIME_PRIV_SEQ';
+INSERT INTO public.tax_rate_schedules (tax_code, name, rate, rate_type, effective_from, effective_to, is_active)
+VALUES ('SERVICE_TAX', 'Runtime Privilege Tax', 9.0000, 'percentage', DATE '2099-06-01', DATE '2099-06-30', false);
+UPDATE public.tax_rate_schedules SET notes = 'updated' WHERE name = 'Runtime Privilege Tax' AND effective_from = DATE '2099-06-01';
+DELETE FROM public.tax_rate_schedules WHERE name = 'Runtime Privilege Tax' AND effective_from = DATE '2099-06-01';
 ROLLBACK;
