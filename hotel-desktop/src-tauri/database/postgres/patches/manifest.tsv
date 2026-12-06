@@ -1,2 +1,3 @@
 # generation	version	name	checksum	file
 1	2	code-setup	sha256:afed087b749f0688bee462f2162a218a16f538f1046494c6bd7c4e59501d89e8	0002_code_setup.sql
+1	3	number-sequences-and-effective-schedules	sha256:5c528cde2952764765dc85ddd6ec1954d761459337996b93e70dff6208f52825	0003_number_sequences_and_effective_schedules.sql

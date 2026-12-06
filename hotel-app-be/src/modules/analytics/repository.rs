@@ -4,7 +4,7 @@
 
 use crate::core::db::{DbPool, DbRow, hotel_today};
 use crate::core::error::ApiError;
-use crate::core::settings_cache;
+use crate::core::tax_schedule_cache;
 use crate::models::ReportQuery;
 use crate::models::row_mappers;
 use crate::utils::date::parse_date_flexible;
@@ -647,8 +647,7 @@ async fn generate_balance_sheet(
     .map_err(|e| ApiError::Database(e.to_string()))?;
     let deposits = row_mappers::get_decimal(&deposits_row, "deposits");
 
-    let tax_rate_pct =
-        settings_cache::get_positive_decimal(pool, "service_tax_rate", Decimal::new(8, 0)).await;
+    let tax_rate_pct = tax_schedule_cache::resolve_service_tax_rate_for_date(pool, end_date).await;
     let tax_rate = tax_rate_pct / Decimal::new(100, 0);
     let service_tax = room_revenue * tax_rate;
 
@@ -697,10 +696,6 @@ async fn generate_journal_by_type(
     start_date: NaiveDate,
     end_date: NaiveDate,
 ) -> Result<serde_json::Value, ApiError> {
-    let tax_rate_pct =
-        settings_cache::get_positive_decimal(pool, "service_tax_rate", Decimal::new(8, 0)).await;
-    let tax_rate = tax_rate_pct / Decimal::new(100, 0);
-
     let rows = sqlx::query(
         "SELECT
             b.id,
@@ -751,6 +746,8 @@ async fn generate_journal_by_type(
         total_debit += amount;
 
         // Credit entry (Service Tax)
+        let tax_rate = tax_schedule_cache::resolve_service_tax_rate_for_date(pool, date).await
+            / Decimal::new(100, 0);
         let service_tax = amount * tax_rate;
         transactions.push(serde_json::json!({
             "date": date_rfc3339,

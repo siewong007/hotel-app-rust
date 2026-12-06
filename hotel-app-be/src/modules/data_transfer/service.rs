@@ -25,6 +25,9 @@ pub const TABLE_INSERT_ORDER: &[&str] = &[
     "booking_channels",
     "code_groups",
     "code_items",
+    "number_sequences",
+    "number_sequence_counters",
+    "tax_rate_schedules",
     "companies",
     "corporate_accounts",
     "corporate_account_contacts",
@@ -1022,9 +1025,9 @@ mod tests {
             TABLE_INSERT_ORDER.len(),
             "TABLE_INSERT_ORDER must not contain duplicates"
         );
-        // The business-data set the API exports/imports — 79 tables outside the
+        // The business-data set the API exports/imports — 82 tables outside the
         // RBAC/credential/identity protected set (see `PROTECTED_TABLE_ORDER`).
-        assert_eq!(TABLE_INSERT_ORDER.len(), 79);
+        assert_eq!(TABLE_INSERT_ORDER.len(), 82);
         // Introspection list and the canonical order must stay in lock-step.
         assert_eq!(ALL_IMPORT_TABLES, TABLE_INSERT_ORDER);
     }

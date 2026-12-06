@@ -132,6 +132,8 @@ fn dispatch(channel: &str, payload: &str) {
                 crate::core::code_setup_cache::clear_all();
             } else if let Some(group) = payload.strip_prefix("codes:") {
                 crate::core::code_setup_cache::clear_group(group);
+            } else if payload == "tax_schedules" {
+                crate::core::tax_schedule_cache::clear_all();
             }
         }
         DATA_CHANNEL => {

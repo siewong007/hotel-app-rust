@@ -23,7 +23,7 @@ use super::validation::{
 };
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
-use crate::core::settings_cache;
+use crate::core::tax_schedule_cache;
 use crate::models::AuditEvent;
 use crate::modules::communications::email_layout::{self, Cta, GuestEmail};
 use crate::modules::communications::repository::{CommunicationsRepository, DeliveryValues};
@@ -65,6 +65,7 @@ const VERIFY_REISSUE_WINDOW_DAYS: i64 = 7;
 /// (and anything that is not `foreign`) is not charged, and a same-day stay
 /// still bills one night. Room rates stay tax-inclusive; this is the extra
 /// per-night levy stored on `bookings.tourism_tax_amount`.
+#[cfg(test)]
 fn tourism_tax_for_type(tourism_type: &str, nights: i64, rate: Decimal) -> Decimal {
     if !tourism_type.eq_ignore_ascii_case("foreign") {
         return Decimal::ZERO;
@@ -433,13 +434,14 @@ async fn quote_for_inventory(
     // Room prices are tax-inclusive. `tax_amount` here is tourism tax for a
     // foreign guest, billed on top of the room total (same levy the front
     // desk stores on `bookings.tourism_tax_amount`).
-    let nights = (stay.check_out_date - stay.check_in_date).num_days();
     let tax_amount = match tourism_type {
         Some(tourism_type) if is_foreign_tourist(tourism_type) => {
-            let rate =
-                settings_cache::get_positive_decimal(pool, "tourism_tax_rate", Decimal::from(10))
-                    .await;
-            tourism_tax_for_type(tourism_type, nights, rate)
+            tax_schedule_cache::calculate_tourism_tax_for_stay(
+                pool,
+                stay.check_in_date,
+                stay.check_out_date,
+            )
+            .await
         }
         _ => Decimal::ZERO,
     };

@@ -498,7 +498,7 @@ pub async fn insert_pricing_rule(
     .bind(user_id)
     .fetch_one(pool)
     .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
+    .map_err(map_channel_rule_write_error)?;
     Ok(row_to_pricing_rule(&row))
 }
 
@@ -532,7 +532,7 @@ pub async fn update_pricing_rule(
     .bind(user_id)
     .fetch_optional(pool)
     .await
-    .map_err(|e| ApiError::Database(e.to_string()))?
+    .map_err(map_channel_rule_write_error)?
     .ok_or_else(|| ApiError::NotFound("Channel pricing rule not found".to_string()))?;
     Ok(row_to_pricing_rule(&row))
 }
@@ -683,7 +683,7 @@ pub async fn insert_commission_rule(
     .bind(user_id)
     .fetch_one(pool)
     .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
+    .map_err(map_channel_rule_write_error)?;
     Ok(row_to_commission_rule(&row))
 }
 
@@ -713,7 +713,7 @@ pub async fn update_commission_rule(
     .bind(user_id)
     .fetch_optional(pool)
     .await
-    .map_err(|e| ApiError::Database(e.to_string()))?
+    .map_err(map_channel_rule_write_error)?
     .ok_or_else(|| ApiError::NotFound("Channel commission rule not found".to_string()))?;
     Ok(row_to_commission_rule(&row))
 }
@@ -911,4 +911,22 @@ pub async fn delete_rate_plan_mapping(pool: &DbPool, mapping_id: i64) -> Result<
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
     Ok(())
+}
+
+fn map_channel_rule_write_error(err: sqlx::Error) -> ApiError {
+    if let sqlx::Error::Database(ref db_err) = err {
+        match db_err.code().as_deref() {
+            Some("23P01") => {
+                return ApiError::Conflict(
+                    "Effective date range overlaps an existing active rule with the same scope and priority"
+                        .to_string(),
+                );
+            }
+            Some("23505") => {
+                return ApiError::Conflict("Channel rule already exists".to_string());
+            }
+            _ => {}
+        }
+    }
+    ApiError::Database(err.to_string())
 }

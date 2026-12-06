@@ -195,7 +195,7 @@ Cross-cutting globals stay in `core/`, `routes/mod.rs`, `services/{audit,account
 
 ## ADR 018: Master Code Setup, Document Number Sequences, and Effective-Dated Tax/Rate Schedules
 
-**Status:** Partially Accepted (2026-12-06) — Phase 1 Master Code Setup implemented (post-fold patch [`0002_code_setup.sql`](../../hotel-app-be/database/postgres/patches/0002_code_setup.sql), `/api/codes/*`, compatibility shim in `settings/service.rs`, and Settings Master Codes UI); Phase 2 pending — Full specification in [adr-018-db-phase1-2-spec.md](adr-018-db-phase1-2-spec.md)
+**Status:** Accepted (2026-12-06) — Phases 1 & 2 implemented (post-fold patches [`0002_code_setup.sql`](../../hotel-app-be/database/postgres/patches/0002_code_setup.sql) and [`0003_number_sequences_and_effective_schedules.sql`](../../hotel-app-be/database/postgres/patches/0003_number_sequences_and_effective_schedules.sql), `/api/codes/*`, `/api/number-sequences/*`, `/api/tax-schedules/*`, bidirectional `settings/service.rs` shims, `btree_gist` overlap guards, and Settings UI tabs) — Full specification in [adr-018-db-phase1-2-spec.md](adr-018-db-phase1-2-spec.md)
 
 ---
 

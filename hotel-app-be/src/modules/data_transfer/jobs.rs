@@ -2556,6 +2556,7 @@ async fn import_structured_backup(
     crate::core::rbac_cache::invalidate_all(pool).await;
     crate::core::settings_cache::invalidate_all(pool).await;
     crate::core::code_setup_cache::invalidate_all(pool).await;
+    crate::core::tax_schedule_cache::invalidate_all(pool).await;
     crate::core::db::clear_timezone_cache();
     crate::core::auth::AuthService::invalidate_all_session_caches(pool).await;
     // Same for staff UI: the restore bypasses domain_for_path (no per-route

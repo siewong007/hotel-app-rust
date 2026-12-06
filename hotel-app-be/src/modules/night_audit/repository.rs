@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use crate::core::db::{DbPool, DbTransaction, decimal_to_db};
 use crate::core::error::ApiError;
-use crate::core::settings_cache;
+use crate::core::tax_schedule_cache;
 use crate::models::row_mappers;
 use crate::models::{
     AuditDetailsResponse, JournalEntry, JournalSection, NightAuditPreview, NightAuditRunWithUser,
@@ -453,10 +453,6 @@ pub async fn backfill_booking_posted_nights(
     booking_id: i64,
     posted_by: i64,
 ) -> Result<u32, ApiError> {
-    let tax_rate_pct =
-        settings_cache::get_positive_decimal(pool, "service_tax_rate", Decimal::new(8, 0)).await;
-    let divisor = Decimal::ONE + tax_rate_pct / Decimal::new(100, 0);
-
     let mut tx = pool
         .begin()
         .await
@@ -568,6 +564,9 @@ pub async fn backfill_booking_posted_nights(
         .map_err(|e| ApiError::Database(e.to_string()))?;
 
         if let Some(run_id) = audit_run_id {
+            let tax_rate_pct =
+                tax_schedule_cache::resolve_service_tax_rate_for_date(pool, date).await;
+            let divisor = Decimal::ONE + tax_rate_pct / Decimal::new(100, 0);
             let night_rate = if is_complimentary
                 && (complimentary_start_date
                     .zip(complimentary_end_date)
@@ -924,7 +923,7 @@ pub async fn generate_journal_sections(
     let mut entries: Vec<JournalEntry> = Vec::new();
 
     let tax_rate_pct =
-        settings_cache::get_positive_decimal(pool, "service_tax_rate", Decimal::new(8, 0)).await;
+        tax_schedule_cache::resolve_service_tax_rate_for_date(pool, audit_date).await;
     let divisor = Decimal::ONE + tax_rate_pct / Decimal::new(100, 0);
 
     let hotel_timezone: String =

@@ -21,6 +21,8 @@ import SecurityCard from "./settings/SecurityCard";
 import DataRetentionCard from "./settings/DataRetentionCard";
 import AppearanceCard from "./settings/AppearanceCard";
 import CodeSetupCard from "./settings/CodeSetupCard";
+import NumberSequencesCard from "./settings/NumberSequencesCard";
+import TaxSchedulesCard from "./settings/TaxSchedulesCard";
 import { useAuth } from "../../../auth/AuthContext";
 import { useThemeMode } from "../../../router/ThemeModeContext";
 import { useOptionalSeasonalTheme } from "../../../router/SeasonalThemeContext";
@@ -167,7 +169,7 @@ const SettingsPage: React.FC = () => {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [activeTab, setActiveTab] = useState<
-    keyof typeof SECTION_KEYS | "appearance" | "codes"
+    keyof typeof SECTION_KEYS | "appearance" | "codes" | "sequences" | "taxes"
   >("hotel");
   const confirm = useConfirm();
   const resetSettingsMutation = useResetSystemSettingsMutation();
@@ -594,11 +596,15 @@ const SettingsPage: React.FC = () => {
         <ResponsiveTabs
           value={activeTab}
           onChange={(value) =>
-            setActiveTab(value as keyof typeof SECTION_KEYS | "appearance" | "codes")
+            setActiveTab(
+              value as keyof typeof SECTION_KEYS | "appearance" | "codes" | "sequences" | "taxes",
+            )
           }
           tabs={[
             { value: 'hotel', label: t('settings.tabs.hotel') },
             { value: 'finance', label: t('settings.tabs.finance') },
+            { value: 'taxes', label: t('settings.tabs.taxes') },
+            { value: 'sequences', label: t('settings.tabs.sequences') },
             { value: 'reports', label: t('settings.tabs.reports') },
             { value: 'guest', label: t('settings.tabs.guest') },
             { value: 'security', label: t('settings.tabs.security') },
@@ -659,8 +665,18 @@ const SettingsPage: React.FC = () => {
             onUnpaidHoldReleaseHoursChange={setUnpaidHoldReleaseHours}
             defaultPaymentTermsDays={defaultPaymentTermsDays}
             onDefaultPaymentTermsDaysChange={setDefaultPaymentTermsDays}
+            onManageTaxSchedules={() => setActiveTab('taxes')}
           />
         </>
+      )}
+      {activeTab === "taxes" && (
+        <TaxSchedulesCard
+          canManage={hasPermission("settings:manage")}
+          currencySymbol={currencySymbol}
+        />
+      )}
+      {activeTab === "sequences" && (
+        <NumberSequencesCard canManage={hasPermission("settings:manage")} />
       )}
       {activeTab === "reports" && (
         <>
@@ -784,7 +800,7 @@ const SettingsPage: React.FC = () => {
       {/* Sticky save bar — on phone, show only when there are dirty changes
           to save outside the instant-apply Appearance and Master Codes tabs. */}
       {isPhone ? (
-        isDirty && activeTab !== 'appearance' && activeTab !== 'codes' ? (
+        isDirty && activeTab !== 'appearance' && activeTab !== 'codes' && activeTab !== 'sequences' && activeTab !== 'taxes' ? (
           <StickyActionBar
             summary={t('settings.unsaved')}
             secondary={
@@ -804,7 +820,7 @@ const SettingsPage: React.FC = () => {
             }
           />
         ) : null
-      ) : activeTab !== 'codes' ? (
+      ) : activeTab !== 'codes' && activeTab !== 'sequences' && activeTab !== 'taxes' ? (
       <Paper
         {...mobileActionBarProps}
         elevation={8}

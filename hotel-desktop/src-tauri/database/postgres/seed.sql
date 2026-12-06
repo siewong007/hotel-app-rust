@@ -1937,6 +1937,54 @@ JOIN public.code_items dept
  AND dept.code = v.dept_code
 ON CONFLICT (group_code, code) DO NOTHING;
 
+-- ============================================================================
+-- NUMBER SEQUENCES & TAX RATE SCHEDULES (ADR 018 Phase 2)
+-- ============================================================================
+INSERT INTO public.number_sequences (
+    seq_code, name, prefix, separator, date_format, reset_period, pad_length, next_start_value, is_active
+) VALUES
+    ('INVOICE', 'Invoices & City Ledger', 'INV', '-', 'YYYYMM', 'monthly', 4, 1, true),
+    ('FOLIO_GF', 'Guest Folio', 'GF', '-', 'YYYYMMDD', 'daily', 6, 1, true),
+    ('FOLIO_MF', 'Master Folio', 'MF', '-', 'YYYYMMDD', 'daily', 6, 1, true),
+    ('FOLIO_CL', 'City Ledger Folio', 'CL', '-', 'YYYYMMDD', 'daily', 6, 1, true),
+    ('FOLIO_GP', 'Group Folio', 'GP', '-', 'YYYYMMDD', 'daily', 6, 1, true),
+    ('FOLIO_AR', 'AR Ledger Folio', 'AR', '-', 'YYYYMMDD', 'daily', 6, 1, true),
+    ('BOOKING', 'Reservations', 'BK', '-', 'YYYYMMDD', 'daily', 6, 1, true),
+    ('VOUCHER', 'Promo Vouchers', 'VCH', '-', 'YYYYMM', 'monthly', 5, 1, true)
+ON CONFLICT (seq_code) DO NOTHING;
+
+INSERT INTO public.tax_rate_schedules (
+    tax_code, name, rate, rate_type, effective_from, effective_to, is_active, notes
+)
+SELECT
+    'SERVICE_TAX',
+    'Standard Service Tax',
+    8.0000,
+    'percentage',
+    DATE '2000-01-01',
+    NULL,
+    true,
+    'Baseline rate migrated from system_settings.service_tax_rate'
+WHERE NOT EXISTS (
+    SELECT 1 FROM public.tax_rate_schedules WHERE tax_code = 'SERVICE_TAX'
+);
+
+INSERT INTO public.tax_rate_schedules (
+    tax_code, name, rate, rate_type, effective_from, effective_to, is_active, notes
+)
+SELECT
+    'TOURISM_TAX',
+    'Standard Tourism Tax',
+    10.0000,
+    'fixed_per_night',
+    DATE '2000-01-01',
+    NULL,
+    true,
+    'Baseline rate migrated from system_settings.tourism_tax_rate'
+WHERE NOT EXISTS (
+    SELECT 1 FROM public.tax_rate_schedules WHERE tax_code = 'TOURISM_TAX'
+);
+
 -- The revision row is deliberately the last persistent action: it certifies
 -- that schema, required data, and fresh bootstrap data all succeeded.
 INSERT INTO public.hotel_schema_revisions (

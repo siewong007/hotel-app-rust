@@ -947,6 +947,12 @@
     "/api/night-audit/{id}/details": {
       "GET": {}
     },
+    "/api/number-sequences": {
+      "GET": {}
+    },
+    "/api/number-sequences/{seq_code}": {
+      "PATCH": {}
+    },
     "/api/payments": {
       "POST": {}
     },
@@ -1263,6 +1269,16 @@
     "/api/system/retention/preview": {
       "GET": {}
     },
+    "/api/tax-schedules": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/tax-schedules/preview": {
+      "GET": {}
+    },
+    "/api/tax-schedules/{id}": {
+      "PATCH": {}
+    },
     "/api/teams": {
       "GET": {},
       "POST": {}
@@ -1432,6 +1448,9 @@
       "name": "night-audit"
     },
     {
+      "name": "number-sequences"
+    },
+    {
       "name": "payments"
     },
     {
@@ -1481,6 +1500,9 @@
     },
     {
       "name": "system"
+    },
+    {
+      "name": "tax-schedules"
     },
     {
       "name": "teams"
