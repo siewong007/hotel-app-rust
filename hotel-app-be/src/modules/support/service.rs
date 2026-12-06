@@ -16,6 +16,7 @@ use super::repository::{
     SupportRepository,
 };
 use super::validation;
+use crate::core::code_setup_cache;
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
 use crate::core::middleware::check_permission;
@@ -87,6 +88,15 @@ async fn support_enabled(pool: &DbPool) -> bool {
 }
 
 async fn enabled_support_categories(pool: &DbPool) -> Vec<String> {
+    if let Ok(items) = code_setup_cache::get_active_codes(pool, "SUPPORT_CATEGORY").await
+        && !items.is_empty()
+    {
+        let mut codes: Vec<String> = items.into_iter().map(|item| item.code).collect();
+        codes.sort();
+        codes.dedup();
+        return codes;
+    }
+
     let raw = settings_cache::get_string(
         pool,
         "support_categories",
@@ -111,12 +121,27 @@ async fn enabled_support_categories(pool: &DbPool) -> Vec<String> {
 }
 
 async fn validate_enabled_support_category(pool: &DbPool, value: &str) -> Result<String, ApiError> {
-    let category = validation::validate_category(value)?;
-    if enabled_support_categories(pool)
-        .await
-        .iter()
-        .any(|enabled| enabled == &category)
+    let normalized = validation::normalized_choice(value);
+    let enabled = enabled_support_categories(pool).await;
+    if enabled.iter().any(|item| item == &normalized) {
+        return Ok(normalized);
+    }
+    if let Ok(items) = code_setup_cache::get_active_codes(pool, "SUPPORT_CATEGORY").await
+        && !items.is_empty()
     {
+        if let Some(exact) = items
+            .into_iter()
+            .find(|item| item.code == value.trim() || item.code == normalized)
+        {
+            return Ok(exact.code);
+        }
+        return Err(ApiError::BadRequest(
+            "This support category is currently unavailable".to_string(),
+        ));
+    }
+
+    let category = validation::validate_category(value)?;
+    if enabled.iter().any(|item| item == &category) {
         Ok(category)
     } else {
         Err(ApiError::BadRequest(

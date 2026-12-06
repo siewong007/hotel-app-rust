@@ -1385,6 +1385,34 @@ $$;
 
 
 --
+-- Name: validate_support_conversation_category(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.validate_support_conversation_category() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+BEGIN
+    IF TG_OP = 'INSERT' OR NEW.category IS DISTINCT FROM OLD.category THEN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM public.code_items ci
+            WHERE ci.group_code = 'SUPPORT_CATEGORY'
+              AND ci.code = NEW.category
+              AND ci.is_active
+              AND (ci.effective_from IS NULL OR ci.effective_from <= CURRENT_DATE)
+              AND (ci.effective_to IS NULL OR ci.effective_to >= CURRENT_DATE)
+        ) THEN
+            RAISE EXCEPTION 'Invalid or inactive support category: %', NEW.category
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: validate_room_status_transition(bigint, character varying, bigint); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2436,6 +2464,73 @@ CREATE VIEW public.booking_summary AS
      JOIN public.guests g ON ((b.guest_id = g.id)))
      JOIN public.rooms r ON ((b.room_id = r.id)))
      JOIN public.room_types rt ON ((r.room_type_id = rt.id)));
+
+
+--
+-- Name: code_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.code_groups (
+    group_code character varying(64) NOT NULL,
+    name character varying(120) NOT NULL,
+    description text,
+    parent_group_code character varying(64),
+    is_public boolean DEFAULT false NOT NULL,
+    is_system boolean DEFAULT false NOT NULL,
+    allow_custom_items boolean DEFAULT true NOT NULL,
+    metadata_schema jsonb DEFAULT '{}'::jsonb NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT code_groups_group_code_check CHECK (((group_code)::text ~ '^[A-Z][A-Z0-9_]{1,63}$'::text)),
+    CONSTRAINT code_groups_metadata_schema_check CHECK ((jsonb_typeof(metadata_schema) = 'object'::text)),
+    CONSTRAINT code_groups_version_check CHECK ((version >= 1))
+);
+
+
+--
+-- Name: code_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.code_items (
+    id bigint NOT NULL,
+    group_code character varying(64) NOT NULL,
+    code character varying(64) NOT NULL,
+    label character varying(160) NOT NULL,
+    labels jsonb DEFAULT '{}'::jsonb NOT NULL,
+    short_code character varying(16),
+    parent_item_id bigint,
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_system boolean DEFAULT false NOT NULL,
+    is_default boolean DEFAULT false NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    effective_from date,
+    effective_to date,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_by bigint,
+    updated_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT code_items_code_check CHECK ((length(btrim((code)::text)) > 0)),
+    CONSTRAINT code_items_effective_window_check CHECK (((effective_to IS NULL) OR (effective_from IS NULL) OR (effective_to >= effective_from))),
+    CONSTRAINT code_items_label_check CHECK ((length(btrim((label)::text)) > 0)),
+    CONSTRAINT code_items_labels_check CHECK ((jsonb_typeof(labels) = 'object'::text)),
+    CONSTRAINT code_items_metadata_check CHECK ((jsonb_typeof(metadata) = 'object'::text))
+);
+
+
+--
+-- Name: code_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.code_items ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.code_items_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 --
@@ -5498,7 +5593,6 @@ CREATE TABLE public.support_conversations (
     last_activity_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    CONSTRAINT support_conversations_category_check CHECK (category IN ('booking','stay','billing','loyalty','technical','other','service_request','complaint')),
     CONSTRAINT support_conversations_escalation_level_check CHECK (((escalation_level >= 0) AND (escalation_level <= 3))),
     CONSTRAINT support_conversations_priority_check CHECK (((priority)::text = ANY ((ARRAY['low'::character varying, 'normal'::character varying, 'high'::character varying, 'urgent'::character varying])::text[]))),
     CONSTRAINT support_conversations_reopen_count_check CHECK ((reopen_count >= 0)),
@@ -6155,6 +6249,30 @@ ALTER TABLE ONLY public.channel_room_type_mappings
 
 ALTER TABLE ONLY public.channel_room_type_mappings
     ADD CONSTRAINT channel_room_type_mappings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: code_groups code_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.code_groups
+    ADD CONSTRAINT code_groups_pkey PRIMARY KEY (group_code);
+
+
+--
+-- Name: code_items code_items_group_code_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.code_items
+    ADD CONSTRAINT code_items_group_code_code_key UNIQUE (group_code, code);
+
+
+--
+-- Name: code_items code_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.code_items
+    ADD CONSTRAINT code_items_pkey PRIMARY KEY (id);
 
 
 --
@@ -7618,6 +7736,20 @@ CREATE INDEX idx_channel_pricing_rules_window ON public.channel_pricing_rules US
 
 
 --
+-- Name: idx_code_items_group_active_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_code_items_group_active_order ON public.code_items USING btree (group_code, sort_order, code) WHERE is_active;
+
+
+--
+-- Name: idx_code_items_parent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_code_items_parent ON public.code_items USING btree (parent_item_id) WHERE (parent_item_id IS NOT NULL);
+
+
+--
 -- Name: idx_companies_active; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7636,6 +7768,13 @@ CREATE INDEX idx_companies_company_name_trgm ON public.companies USING gin (comp
 --
 
 CREATE UNIQUE INDEX idx_companies_name_unique ON public.companies USING btree (lower((company_name)::text));
+
+
+--
+-- Name: uq_code_items_one_default; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_code_items_one_default ON public.code_items USING btree (group_code) WHERE (is_default AND is_active);
 
 
 --
@@ -9415,6 +9554,13 @@ CREATE TRIGGER trigger_validate_booking_occupancy BEFORE INSERT OR UPDATE OF roo
 
 
 --
+-- Name: support_conversations trg_validate_support_conversation_category; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_validate_support_conversation_category BEFORE INSERT OR UPDATE OF category ON public.support_conversations FOR EACH ROW EXECUTE FUNCTION public.validate_support_conversation_category();
+
+
+--
 -- Name: booking_channels update_booking_channels_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -9426,6 +9572,20 @@ CREATE TRIGGER update_booking_channels_updated_at BEFORE UPDATE ON public.bookin
 --
 
 CREATE TRIGGER update_bookings_updated_at BEFORE UPDATE ON public.bookings FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: code_groups update_code_groups_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_code_groups_updated_at BEFORE UPDATE ON public.code_groups FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: code_items update_code_items_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_code_items_updated_at BEFORE UPDATE ON public.code_items FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 
 
 --
@@ -9914,6 +10074,46 @@ ALTER TABLE ONLY public.channel_room_type_mappings
 
 ALTER TABLE ONLY public.channel_room_type_mappings
     ADD CONSTRAINT channel_room_type_mappings_room_type_id_fkey FOREIGN KEY (room_type_id) REFERENCES public.room_types(id) ON DELETE CASCADE;
+
+
+--
+-- Name: code_groups code_groups_parent_group_code_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.code_groups
+    ADD CONSTRAINT code_groups_parent_group_code_fkey FOREIGN KEY (parent_group_code) REFERENCES public.code_groups(group_code) ON DELETE RESTRICT;
+
+
+--
+-- Name: code_items code_items_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.code_items
+    ADD CONSTRAINT code_items_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: code_items code_items_group_code_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.code_items
+    ADD CONSTRAINT code_items_group_code_fkey FOREIGN KEY (group_code) REFERENCES public.code_groups(group_code) ON DELETE RESTRICT;
+
+
+--
+-- Name: code_items code_items_parent_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.code_items
+    ADD CONSTRAINT code_items_parent_item_id_fkey FOREIGN KEY (parent_item_id) REFERENCES public.code_items(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: code_items code_items_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.code_items
+    ADD CONSTRAINT code_items_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
 
 
 --
@@ -11608,6 +11808,8 @@ BEGIN
         'public.channel_pricing_rules',
         'public.channel_rate_plan_mappings',
         'public.channel_room_type_mappings',
+        'public.code_groups',
+        'public.code_items',
         'public.companies',
         'public.consent_records',
         'public.corporate_account_contacts',

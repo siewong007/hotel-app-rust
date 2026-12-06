@@ -93,6 +93,7 @@ required_payload=(
   database/patches/manifest.tsv
   database/patches/_begin.sql
   database/patches/_end.sql
+  database/patches/0002_code_setup.sql
   database/db-least-privilege.sql
 )
 for payload in "${required_payload[@]}"; do
@@ -330,6 +331,7 @@ install_release_files() {
   install -m 0644 "$RELEASE_DIR/database/patches/manifest.tsv" "$APP_DIR/database/patches/manifest.tsv"
   install -m 0644 "$RELEASE_DIR/database/patches/_begin.sql" "$APP_DIR/database/patches/_begin.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/_end.sql" "$APP_DIR/database/patches/_end.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0002_code_setup.sql" "$APP_DIR/database/patches/0002_code_setup.sql"
   install -m 0644 "$RELEASE_DIR/database/db-least-privilege.sql" "$APP_DIR/database/db-least-privilege.sql"
   # The backend image runs as uid/gid 1000. Bind-mounted application state must
   # stay writable by that non-root user across container replacements.

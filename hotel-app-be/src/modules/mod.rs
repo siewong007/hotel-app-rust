@@ -4,6 +4,7 @@ pub mod auth;
 pub mod booking_channels;
 pub mod booking_groups;
 pub mod bookings;
+pub mod code_setup;
 pub mod communications;
 pub mod companies;
 pub mod consent;

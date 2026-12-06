@@ -1739,6 +1739,204 @@ INSERT INTO public.ekyc_reason_codes (
     ('other_requires_details', 'Other reason (specify details)', 'other', true, 'Additional information is required to complete your identity verification. Please see reviewer notes.', true)
 ON CONFLICT (code) DO NOTHING;
 
+-- ============================================================================
+-- MASTER CODE SETUP (ADR 018 Phase 1)
+-- ============================================================================
+INSERT INTO public.code_groups (
+    group_code, name, description, parent_group_code, is_public, is_system, allow_custom_items
+) VALUES
+    ('RATE_CODE', 'Rate Codes', 'Rate plan classification codes', NULL, false, true, true),
+    ('MARKET_CODE', 'Market Codes', 'Booking market segment codes', NULL, false, true, true),
+    ('PAYMENT_METHOD', 'Payment Methods', 'Accepted tender and payment methods', NULL, true, true, true),
+    ('GUEST_TITLE', 'Guest Titles', 'Guest honorific titles', NULL, true, true, true),
+    ('SUPPORT_CATEGORY', 'Support Categories', 'Guest support conversation categories', NULL, true, true, true),
+    ('DEPARTMENT_CODE', 'Department Codes', 'Folio and POS posting departments', NULL, false, true, true),
+    ('TRANSACTION_CODE', 'Transaction Codes', 'Folio charge and settlement codes linked to a department', 'DEPARTMENT_CODE', false, true, true),
+    ('EXPENSE_TYPE', 'Expense Types', 'City ledger and folio expense categories', NULL, false, false, true),
+    ('CANCELLATION_REASON', 'Cancellation Reasons', 'Structured booking void and cancellation reasons', NULL, false, false, true),
+    ('COMPLIMENTARY_REASON', 'Complimentary Reasons', 'Complimentary stay authorization reasons', NULL, false, false, true),
+    ('VOID_REASON', 'Void Reasons', 'Ledger and invoice void reasons', NULL, false, false, true),
+    ('HOUSEKEEPING_TASK_TYPE', 'Housekeeping Task Types', 'Housekeeping board task classifications', NULL, false, true, true),
+    ('MAINTENANCE_CATEGORY', 'Maintenance Categories', 'Maintenance work order categories', NULL, false, false, true),
+    ('SERVICE_CATEGORY', 'Service Categories', 'Guest add-on service categories', NULL, true, false, true),
+    ('AMENITY_CATEGORY', 'Amenity Categories', 'Room and property amenity categories', NULL, true, false, true),
+    ('ROOM_VIEW_TYPE', 'Room View Types', 'Room view classifications', NULL, true, false, true),
+    ('BED_TYPE', 'Bed Types', 'Room bed configuration types', NULL, true, false, true),
+    ('VIP_LEVEL', 'VIP Levels', 'Guest VIP recognition tiers', NULL, false, false, true),
+    ('NATIONALITY', 'Nationalities', 'Guest country and nationality codes', NULL, true, false, true)
+ON CONFLICT (group_code) DO NOTHING;
+
+INSERT INTO public.code_items (
+    group_code, code, label, labels, sort_order, is_system, is_default, is_active, metadata
+) VALUES
+    -- RATE_CODE
+    ('RATE_CODE', 'RACK', 'Rack Rate', '{"en":"Rack Rate"}'::jsonb, 10, true, true, true, '{}'::jsonb),
+    ('RATE_CODE', 'OVR', 'Override Rate', '{"en":"Override Rate"}'::jsonb, 20, true, false, true, '{}'::jsonb),
+    ('RATE_CODE', 'CORP', 'Corporate Rate', '{"en":"Corporate Rate"}'::jsonb, 30, true, false, true, '{}'::jsonb),
+    ('RATE_CODE', 'GOVT', 'Government Rate', '{"en":"Government Rate"}'::jsonb, 40, true, false, true, '{}'::jsonb),
+    ('RATE_CODE', 'WKII', 'Walk-In Rate', '{"en":"Walk-In Rate"}'::jsonb, 50, true, false, true, '{}'::jsonb),
+    ('RATE_CODE', 'PKG', 'Package Rate', '{"en":"Package Rate"}'::jsonb, 60, true, false, true, '{}'::jsonb),
+    ('RATE_CODE', 'GRP', 'Group Rate', '{"en":"Group Rate"}'::jsonb, 70, true, false, true, '{}'::jsonb),
+    ('RATE_CODE', 'AAA', 'AAA / Member Rate', '{"en":"AAA / Member Rate"}'::jsonb, 80, true, false, true, '{}'::jsonb),
+    ('RATE_CODE', 'PROMO', 'Promotional Rate', '{"en":"Promotional Rate"}'::jsonb, 90, true, false, true, '{}'::jsonb),
+    -- MARKET_CODE
+    ('MARKET_CODE', 'WKII', 'Walk-In', '{"en":"Walk-In"}'::jsonb, 10, true, true, true, '{}'::jsonb),
+    ('MARKET_CODE', 'CORP', 'Corporate', '{"en":"Corporate"}'::jsonb, 20, true, false, true, '{}'::jsonb),
+    ('MARKET_CODE', 'GOVT', 'Government', '{"en":"Government"}'::jsonb, 30, true, false, true, '{}'::jsonb),
+    ('MARKET_CODE', 'OTA', 'Online Travel Agency', '{"en":"Online Travel Agency"}'::jsonb, 40, true, false, true, '{}'::jsonb),
+    ('MARKET_CODE', 'DIRECT', 'Direct Booking', '{"en":"Direct Booking"}'::jsonb, 50, true, false, true, '{}'::jsonb),
+    ('MARKET_CODE', 'GROUP', 'Group', '{"en":"Group"}'::jsonb, 60, true, false, true, '{}'::jsonb),
+    ('MARKET_CODE', 'EVENTS', 'Events & Conferences', '{"en":"Events & Conferences"}'::jsonb, 70, true, false, true, '{}'::jsonb),
+    ('MARKET_CODE', 'LEISURE', 'Leisure', '{"en":"Leisure"}'::jsonb, 80, true, false, true, '{}'::jsonb),
+    -- PAYMENT_METHOD
+    ('PAYMENT_METHOD', 'Cash', 'Cash', '{"en":"Cash"}'::jsonb, 10, true, true, true, '{}'::jsonb),
+    ('PAYMENT_METHOD', 'Visa Card', 'Visa Card', '{"en":"Visa Card"}'::jsonb, 20, true, false, true, '{}'::jsonb),
+    ('PAYMENT_METHOD', 'Master Card', 'Master Card', '{"en":"Master Card"}'::jsonb, 30, true, false, true, '{}'::jsonb),
+    ('PAYMENT_METHOD', 'Debit Card', 'Debit Card', '{"en":"Debit Card"}'::jsonb, 40, true, false, true, '{}'::jsonb),
+    ('PAYMENT_METHOD', 'Sarawak Pay', 'Sarawak Pay', '{"en":"Sarawak Pay"}'::jsonb, 50, true, false, true, '{}'::jsonb),
+    ('PAYMENT_METHOD', 'American Express', 'American Express', '{"en":"American Express"}'::jsonb, 60, true, false, true, '{}'::jsonb),
+    ('PAYMENT_METHOD', 'Bank Transfer', 'Bank Transfer', '{"en":"Bank Transfer"}'::jsonb, 70, true, false, true, '{}'::jsonb),
+    ('PAYMENT_METHOD', 'E-Wallet', 'E-Wallet', '{"en":"E-Wallet"}'::jsonb, 80, true, false, true, '{}'::jsonb),
+    ('PAYMENT_METHOD', 'Other', 'Other', '{"en":"Other"}'::jsonb, 90, true, false, true, '{}'::jsonb),
+    -- GUEST_TITLE
+    ('GUEST_TITLE', 'Mr', 'Mr', '{"en":"Mr"}'::jsonb, 10, true, true, true, '{}'::jsonb),
+    ('GUEST_TITLE', 'Mrs', 'Mrs', '{"en":"Mrs"}'::jsonb, 20, true, false, true, '{}'::jsonb),
+    ('GUEST_TITLE', 'Ms', 'Ms', '{"en":"Ms"}'::jsonb, 30, true, false, true, '{}'::jsonb),
+    ('GUEST_TITLE', 'Miss', 'Miss', '{"en":"Miss"}'::jsonb, 40, true, false, true, '{}'::jsonb),
+    ('GUEST_TITLE', 'Dr', 'Dr', '{"en":"Dr"}'::jsonb, 50, true, false, true, '{}'::jsonb),
+    ('GUEST_TITLE', 'Prof', 'Prof', '{"en":"Prof"}'::jsonb, 60, true, false, true, '{}'::jsonb),
+    ('GUEST_TITLE', 'Rev', 'Rev', '{"en":"Rev"}'::jsonb, 70, true, false, true, '{}'::jsonb),
+    -- SUPPORT_CATEGORY
+    ('SUPPORT_CATEGORY', 'booking', 'Booking', '{"en":"Booking"}'::jsonb, 10, true, false, true, '{}'::jsonb),
+    ('SUPPORT_CATEGORY', 'stay', 'Stay', '{"en":"Stay"}'::jsonb, 20, true, false, true, '{}'::jsonb),
+    ('SUPPORT_CATEGORY', 'billing', 'Billing', '{"en":"Billing"}'::jsonb, 30, true, false, true, '{}'::jsonb),
+    ('SUPPORT_CATEGORY', 'loyalty', 'Loyalty', '{"en":"Loyalty"}'::jsonb, 40, true, false, true, '{}'::jsonb),
+    ('SUPPORT_CATEGORY', 'technical', 'Technical', '{"en":"Technical"}'::jsonb, 50, true, false, true, '{}'::jsonb),
+    ('SUPPORT_CATEGORY', 'service_request', 'Service Request', '{"en":"Service Request"}'::jsonb, 60, true, false, true, '{}'::jsonb),
+    ('SUPPORT_CATEGORY', 'complaint', 'Complaint', '{"en":"Complaint"}'::jsonb, 70, true, false, true, '{}'::jsonb),
+    ('SUPPORT_CATEGORY', 'other', 'Other', '{"en":"Other"}'::jsonb, 80, true, true, true, '{}'::jsonb),
+    -- DEPARTMENT_CODE
+    ('DEPARTMENT_CODE', 'ROOM', 'Room Revenue', '{"en":"Room Revenue"}'::jsonb, 10, true, true, true, '{}'::jsonb),
+    ('DEPARTMENT_CODE', 'TAX', 'Taxes & Levies', '{"en":"Taxes & Levies"}'::jsonb, 20, true, false, true, '{}'::jsonb),
+    ('DEPARTMENT_CODE', 'FNB', 'Food & Beverage', '{"en":"Food & Beverage"}'::jsonb, 30, true, false, true, '{}'::jsonb),
+    ('DEPARTMENT_CODE', 'MISC', 'Miscellaneous Charges', '{"en":"Miscellaneous Charges"}'::jsonb, 40, true, false, true, '{}'::jsonb),
+    ('DEPARTMENT_CODE', 'PAY', 'Payments & Settlements', '{"en":"Payments & Settlements"}'::jsonb, 50, true, false, true, '{}'::jsonb),
+    -- EXPENSE_TYPE
+    ('EXPENSE_TYPE', 'accommodation', 'Accommodation', '{"en":"Accommodation"}'::jsonb, 10, false, true, true, '{}'::jsonb),
+    ('EXPENSE_TYPE', 'dining', 'Dining', '{"en":"Dining"}'::jsonb, 20, false, false, true, '{}'::jsonb),
+    ('EXPENSE_TYPE', 'laundry', 'Laundry', '{"en":"Laundry"}'::jsonb, 30, false, false, true, '{}'::jsonb),
+    ('EXPENSE_TYPE', 'transport', 'Transport', '{"en":"Transport"}'::jsonb, 40, false, false, true, '{}'::jsonb),
+    ('EXPENSE_TYPE', 'conference', 'Conference & Banquets', '{"en":"Conference & Banquets"}'::jsonb, 50, false, false, true, '{}'::jsonb),
+    ('EXPENSE_TYPE', 'incidentals', 'Incidentals', '{"en":"Incidentals"}'::jsonb, 60, false, false, true, '{}'::jsonb),
+    ('EXPENSE_TYPE', 'other', 'Other', '{"en":"Other"}'::jsonb, 70, false, false, true, '{}'::jsonb),
+    -- CANCELLATION_REASON
+    ('CANCELLATION_REASON', 'guest_request', 'Guest Request', '{"en":"Guest Request"}'::jsonb, 10, false, true, true, '{}'::jsonb),
+    ('CANCELLATION_REASON', 'change_of_plans', 'Change of Plans', '{"en":"Change of Plans"}'::jsonb, 20, false, false, true, '{}'::jsonb),
+    ('CANCELLATION_REASON', 'payment_expired', 'Payment Expired', '{"en":"Payment Expired"}'::jsonb, 30, false, false, true, '{}'::jsonb),
+    ('CANCELLATION_REASON', 'no_show', 'No-Show', '{"en":"No-Show"}'::jsonb, 40, false, false, true, '{}'::jsonb),
+    ('CANCELLATION_REASON', 'duplicate_booking', 'Duplicate Booking', '{"en":"Duplicate Booking"}'::jsonb, 50, false, false, true, '{}'::jsonb),
+    ('CANCELLATION_REASON', 'weather_disruption', 'Weather Disruption', '{"en":"Weather Disruption"}'::jsonb, 60, false, false, true, '{}'::jsonb),
+    ('CANCELLATION_REASON', 'other', 'Other', '{"en":"Other"}'::jsonb, 70, false, false, true, '{}'::jsonb),
+    -- COMPLIMENTARY_REASON
+    ('COMPLIMENTARY_REASON', 'vip_courtesy', 'VIP Courtesy', '{"en":"VIP Courtesy"}'::jsonb, 10, false, false, true, '{}'::jsonb),
+    ('COMPLIMENTARY_REASON', 'service_recovery', 'Service Recovery', '{"en":"Service Recovery"}'::jsonb, 20, false, false, true, '{}'::jsonb),
+    ('COMPLIMENTARY_REASON', 'management_approval', 'Management Approval', '{"en":"Management Approval"}'::jsonb, 30, false, true, true, '{}'::jsonb),
+    ('COMPLIMENTARY_REASON', 'loyalty_reward', 'Loyalty Reward', '{"en":"Loyalty Reward"}'::jsonb, 40, false, false, true, '{}'::jsonb),
+    ('COMPLIMENTARY_REASON', 'fam_trip', 'FAM / Trade Trip', '{"en":"FAM / Trade Trip"}'::jsonb, 50, false, false, true, '{}'::jsonb),
+    ('COMPLIMENTARY_REASON', 'other', 'Other', '{"en":"Other"}'::jsonb, 60, false, false, true, '{}'::jsonb),
+    -- VOID_REASON
+    ('VOID_REASON', 'data_entry_error', 'Data Entry Error', '{"en":"Data Entry Error"}'::jsonb, 10, false, true, true, '{}'::jsonb),
+    ('VOID_REASON', 'duplicate_posting', 'Duplicate Posting', '{"en":"Duplicate Posting"}'::jsonb, 20, false, false, true, '{}'::jsonb),
+    ('VOID_REASON', 'guest_dispute', 'Guest Dispute', '{"en":"Guest Dispute"}'::jsonb, 30, false, false, true, '{}'::jsonb),
+    ('VOID_REASON', 'adjustment', 'Billing Adjustment', '{"en":"Billing Adjustment"}'::jsonb, 40, false, false, true, '{}'::jsonb),
+    ('VOID_REASON', 'other', 'Other', '{"en":"Other"}'::jsonb, 50, false, false, true, '{}'::jsonb),
+    -- HOUSEKEEPING_TASK_TYPE
+    ('HOUSEKEEPING_TASK_TYPE', 'cleaning', 'Standard Cleaning', '{"en":"Standard Cleaning"}'::jsonb, 10, true, true, true, '{}'::jsonb),
+    ('HOUSEKEEPING_TASK_TYPE', 'turndown', 'Turndown Service', '{"en":"Turndown Service"}'::jsonb, 20, true, false, true, '{}'::jsonb),
+    ('HOUSEKEEPING_TASK_TYPE', 'deep_clean', 'Deep Clean', '{"en":"Deep Clean"}'::jsonb, 30, true, false, true, '{}'::jsonb),
+    ('HOUSEKEEPING_TASK_TYPE', 'inspection', 'Room Inspection', '{"en":"Room Inspection"}'::jsonb, 40, true, false, true, '{}'::jsonb),
+    -- MAINTENANCE_CATEGORY
+    ('MAINTENANCE_CATEGORY', 'plumbing', 'Plumbing', '{"en":"Plumbing"}'::jsonb, 10, false, false, true, '{}'::jsonb),
+    ('MAINTENANCE_CATEGORY', 'electrical', 'Electrical', '{"en":"Electrical"}'::jsonb, 20, false, false, true, '{}'::jsonb),
+    ('MAINTENANCE_CATEGORY', 'hvac', 'HVAC & Cooling', '{"en":"HVAC & Cooling"}'::jsonb, 30, false, false, true, '{}'::jsonb),
+    ('MAINTENANCE_CATEGORY', 'carpentry', 'Carpentry & Fixtures', '{"en":"Carpentry & Fixtures"}'::jsonb, 40, false, false, true, '{}'::jsonb),
+    ('MAINTENANCE_CATEGORY', 'it', 'IT & Connectivity', '{"en":"IT & Connectivity"}'::jsonb, 50, false, false, true, '{}'::jsonb),
+    ('MAINTENANCE_CATEGORY', 'general', 'General Repair', '{"en":"General Repair"}'::jsonb, 60, false, true, true, '{}'::jsonb),
+    -- SERVICE_CATEGORY
+    ('SERVICE_CATEGORY', 'dining', 'Dining', '{"en":"Dining"}'::jsonb, 10, false, false, true, '{}'::jsonb),
+    ('SERVICE_CATEGORY', 'spa', 'Spa & Wellness', '{"en":"Spa & Wellness"}'::jsonb, 20, false, false, true, '{}'::jsonb),
+    ('SERVICE_CATEGORY', 'transport', 'Transport & Transfers', '{"en":"Transport & Transfers"}'::jsonb, 30, false, false, true, '{}'::jsonb),
+    ('SERVICE_CATEGORY', 'laundry', 'Laundry', '{"en":"Laundry"}'::jsonb, 40, false, false, true, '{}'::jsonb),
+    ('SERVICE_CATEGORY', 'extra_bed', 'Extra Bed', '{"en":"Extra Bed"}'::jsonb, 50, false, false, true, '{}'::jsonb),
+    ('SERVICE_CATEGORY', 'other', 'Other', '{"en":"Other"}'::jsonb, 60, false, true, true, '{}'::jsonb),
+    -- AMENITY_CATEGORY
+    ('AMENITY_CATEGORY', 'room', 'Room Furnishings', '{"en":"Room Furnishings"}'::jsonb, 10, false, true, true, '{}'::jsonb),
+    ('AMENITY_CATEGORY', 'bathroom', 'Bathroom', '{"en":"Bathroom"}'::jsonb, 20, false, false, true, '{}'::jsonb),
+    ('AMENITY_CATEGORY', 'entertainment', 'Entertainment', '{"en":"Entertainment"}'::jsonb, 30, false, false, true, '{}'::jsonb),
+    ('AMENITY_CATEGORY', 'connectivity', 'Connectivity', '{"en":"Connectivity"}'::jsonb, 40, false, false, true, '{}'::jsonb),
+    ('AMENITY_CATEGORY', 'accessibility', 'Accessibility', '{"en":"Accessibility"}'::jsonb, 50, false, false, true, '{}'::jsonb),
+    -- ROOM_VIEW_TYPE
+    ('ROOM_VIEW_TYPE', 'city', 'City View', '{"en":"City View"}'::jsonb, 10, false, true, true, '{}'::jsonb),
+    ('ROOM_VIEW_TYPE', 'sea', 'Sea View', '{"en":"Sea View"}'::jsonb, 20, false, false, true, '{}'::jsonb),
+    ('ROOM_VIEW_TYPE', 'garden', 'Garden View', '{"en":"Garden View"}'::jsonb, 30, false, false, true, '{}'::jsonb),
+    ('ROOM_VIEW_TYPE', 'pool', 'Pool View', '{"en":"Pool View"}'::jsonb, 40, false, false, true, '{}'::jsonb),
+    ('ROOM_VIEW_TYPE', 'courtyard', 'Courtyard View', '{"en":"Courtyard View"}'::jsonb, 50, false, false, true, '{}'::jsonb),
+    -- BED_TYPE
+    ('BED_TYPE', 'single', 'Single', '{"en":"Single"}'::jsonb, 10, false, false, true, '{}'::jsonb),
+    ('BED_TYPE', 'twin', 'Twin', '{"en":"Twin"}'::jsonb, 20, false, false, true, '{}'::jsonb),
+    ('BED_TYPE', 'queen', 'Queen', '{"en":"Queen"}'::jsonb, 30, false, true, true, '{}'::jsonb),
+    ('BED_TYPE', 'king', 'King', '{"en":"King"}'::jsonb, 40, false, false, true, '{}'::jsonb),
+    ('BED_TYPE', 'suite', 'Suite Configuration', '{"en":"Suite Configuration"}'::jsonb, 50, false, false, true, '{}'::jsonb),
+    -- VIP_LEVEL
+    ('VIP_LEVEL', 'none', 'Regular', '{"en":"Regular"}'::jsonb, 10, false, true, true, '{}'::jsonb),
+    ('VIP_LEVEL', 'silver', 'Silver VIP', '{"en":"Silver VIP"}'::jsonb, 20, false, false, true, '{}'::jsonb),
+    ('VIP_LEVEL', 'gold', 'Gold VIP', '{"en":"Gold VIP"}'::jsonb, 30, false, false, true, '{}'::jsonb),
+    ('VIP_LEVEL', 'platinum', 'Platinum VIP', '{"en":"Platinum VIP"}'::jsonb, 40, false, false, true, '{}'::jsonb),
+    ('VIP_LEVEL', 'vvip', 'VVIP', '{"en":"VVIP"}'::jsonb, 50, false, false, true, '{}'::jsonb),
+    -- NATIONALITY
+    ('NATIONALITY', 'MY', 'Malaysia', '{"en":"Malaysia"}'::jsonb, 10, false, true, true, '{"alpha2":"MY","alpha3":"MYS"}'::jsonb),
+    ('NATIONALITY', 'SG', 'Singapore', '{"en":"Singapore"}'::jsonb, 20, false, false, true, '{"alpha2":"SG","alpha3":"SGP"}'::jsonb),
+    ('NATIONALITY', 'ID', 'Indonesia', '{"en":"Indonesia"}'::jsonb, 30, false, false, true, '{"alpha2":"ID","alpha3":"IDN"}'::jsonb),
+    ('NATIONALITY', 'BN', 'Brunei', '{"en":"Brunei"}'::jsonb, 40, false, false, true, '{"alpha2":"BN","alpha3":"BRN"}'::jsonb),
+    ('NATIONALITY', 'TH', 'Thailand', '{"en":"Thailand"}'::jsonb, 50, false, false, true, '{"alpha2":"TH","alpha3":"THA"}'::jsonb),
+    ('NATIONALITY', 'CN', 'China', '{"en":"China"}'::jsonb, 60, false, false, true, '{"alpha2":"CN","alpha3":"CHN"}'::jsonb),
+    ('NATIONALITY', 'GB', 'United Kingdom', '{"en":"United Kingdom"}'::jsonb, 70, false, false, true, '{"alpha2":"GB","alpha3":"GBR"}'::jsonb),
+    ('NATIONALITY', 'US', 'United States', '{"en":"United States"}'::jsonb, 80, false, false, true, '{"alpha2":"US","alpha3":"USA"}'::jsonb),
+    ('NATIONALITY', 'AU', 'Australia', '{"en":"Australia"}'::jsonb, 90, false, false, true, '{"alpha2":"AU","alpha3":"AUS"}'::jsonb),
+    ('NATIONALITY', 'JP', 'Japan', '{"en":"Japan"}'::jsonb, 100, false, false, true, '{"alpha2":"JP","alpha3":"JPN"}'::jsonb)
+ON CONFLICT (group_code, code) DO NOTHING;
+
+INSERT INTO public.code_items (
+    group_code, code, label, labels, parent_item_id, sort_order, is_system, is_default, is_active, metadata
+)
+SELECT
+    'TRANSACTION_CODE',
+    v.code,
+    v.label,
+    jsonb_build_object('en', v.label),
+    dept.id,
+    v.sort_order,
+    true,
+    v.is_default,
+    true,
+    v.metadata
+FROM (VALUES
+    ('ROOM', 'RM_CHG', 'Room Charge', 10, true, '{"gl_account":"4000","taxable":true,"posting_side":"debit"}'::jsonb),
+    ('ROOM', 'RM_LATE', 'Late Checkout Fee', 20, false, '{"gl_account":"4010","taxable":true,"posting_side":"debit"}'::jsonb),
+    ('TAX', 'SVC_TAX', 'Service Tax', 30, false, '{"gl_account":"2100","taxable":false,"posting_side":"debit"}'::jsonb),
+    ('TAX', 'TRM_TAX', 'Tourism Tax', 40, false, '{"gl_account":"2110","taxable":false,"posting_side":"debit"}'::jsonb),
+    ('FNB', 'FB_DINING', 'Dining & Room Service', 50, false, '{"gl_account":"4200","taxable":true,"posting_side":"debit"}'::jsonb),
+    ('MISC', 'MISC_LAUNDRY', 'Laundry & Dry Cleaning', 60, false, '{"gl_account":"4300","taxable":true,"posting_side":"debit"}'::jsonb),
+    ('MISC', 'MISC_SPA', 'Spa & Wellness', 70, false, '{"gl_account":"4310","taxable":true,"posting_side":"debit"}'::jsonb),
+    ('PAY', 'PAY_CASH', 'Cash Receipt', 80, false, '{"gl_account":"1000","taxable":false,"posting_side":"credit"}'::jsonb),
+    ('PAY', 'PAY_CARD', 'Card Settlement', 90, false, '{"gl_account":"1010","taxable":false,"posting_side":"credit"}'::jsonb),
+    ('PAY', 'PAY_BANK', 'Bank Transfer Receipt', 100, false, '{"gl_account":"1020","taxable":false,"posting_side":"credit"}'::jsonb)
+) AS v(dept_code, code, label, sort_order, is_default, metadata)
+JOIN public.code_items dept
+  ON dept.group_code = 'DEPARTMENT_CODE'
+ AND dept.code = v.dept_code
+ON CONFLICT (group_code, code) DO NOTHING;
+
 -- The revision row is deliberately the last persistent action: it certifies
 -- that schema, required data, and fresh bootstrap data all succeeded.
 INSERT INTO public.hotel_schema_revisions (

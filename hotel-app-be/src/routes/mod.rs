@@ -628,6 +628,7 @@ pub fn create_router(pool: DbPool) -> Router {
         .merge(crate::modules::profile::routes::routes())
         .merge(crate::modules::analytics::routes::routes())
         .merge(crate::modules::settings::routes::routes())
+        .merge(crate::modules::code_setup::routes::routes())
         .merge(crate::modules::system::routes::routes())
         .merge(crate::modules::insights::routes::routes())
         .merge(crate::modules::ekyc::routes::routes())

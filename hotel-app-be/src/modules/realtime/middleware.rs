@@ -21,7 +21,7 @@ fn domain_for_path(path: &str) -> Option<&'static str> {
         "ledgers" | "companies" => Some("ledgers"),
         "housekeeping" => Some("housekeeping"),
         "night-audit" => Some("night-audit"),
-        "settings" => Some("settings"),
+        "settings" | "codes" => Some("settings"),
         _ => None,
     }
 }
@@ -80,6 +80,10 @@ mod tests {
         assert_eq!(domain_for_path("/night-audit/run"), Some("night-audit"));
         assert_eq!(
             domain_for_path("/settings/seasonal_theme"),
+            Some("settings")
+        );
+        assert_eq!(
+            domain_for_path("/codes/groups/RATE_CODE/items"),
             Some("settings")
         );
     }

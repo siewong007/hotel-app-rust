@@ -2555,6 +2555,7 @@ async fn import_structured_backup(
     // every replica's caches now rather than leaving them stale for the TTL.
     crate::core::rbac_cache::invalidate_all(pool).await;
     crate::core::settings_cache::invalidate_all(pool).await;
+    crate::core::code_setup_cache::invalidate_all(pool).await;
     crate::core::db::clear_timezone_cache();
     crate::core::auth::AuthService::invalidate_all_session_caches(pool).await;
     // Same for staff UI: the restore bypasses domain_for_path (no per-route

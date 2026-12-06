@@ -183,4 +183,12 @@ DO $$ BEGIN
     EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
     PERFORM public.prune_audit_logs_partitions(12);
 END $$;
+INSERT INTO public.code_groups (group_code, name, is_public, is_system, allow_custom_items)
+VALUES ('RUNTIME_PRIV_TEST', 'Runtime Privilege Test', false, false, true);
+UPDATE public.code_groups SET name = 'Runtime Privilege Test Updated' WHERE group_code = 'RUNTIME_PRIV_TEST';
+INSERT INTO public.code_items (group_code, code, label, sort_order, is_system, is_active)
+VALUES ('RUNTIME_PRIV_TEST', 'TEST_ITEM', 'Test Item', 10, false, true);
+UPDATE public.code_items SET label = 'Test Item Updated' WHERE group_code = 'RUNTIME_PRIV_TEST' AND code = 'TEST_ITEM';
+DELETE FROM public.code_items WHERE group_code = 'RUNTIME_PRIV_TEST';
+DELETE FROM public.code_groups WHERE group_code = 'RUNTIME_PRIV_TEST';
 ROLLBACK;

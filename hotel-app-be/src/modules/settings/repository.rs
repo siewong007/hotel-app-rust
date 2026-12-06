@@ -99,6 +99,26 @@ impl SettingsRepository {
         .map_err(|e| ApiError::Database(e.to_string()))
     }
 
+    pub async fn update_value_by_user_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        key: &str,
+        value: &str,
+        user_id: i64,
+    ) -> Result<Option<SystemSetting>, ApiError> {
+        sqlx::query_as::<_, SystemSetting>(sqlx::AssertSqlSafe(format!(
+            "UPDATE system_settings \
+             SET value = $1, updated_at = CURRENT_TIMESTAMP, updated_by = $2 \
+             WHERE key = $3 \
+             RETURNING {SETTING_COLUMNS}"
+        )))
+        .bind(value)
+        .bind(user_id)
+        .bind(key)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    }
+
     /// Restore a setting to its recorded default. Returns `None` when the key
     /// does not exist or has no `default_value` — the service distinguishes
     /// the two cases via `find_by_key` first.
@@ -118,6 +138,26 @@ impl SettingsRepository {
         .bind(key)
         .bind(user_id)
         .fetch_optional(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    }
+
+    pub async fn reset_to_default_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        key: &str,
+        user_id: i64,
+    ) -> Result<Option<SystemSetting>, ApiError> {
+        sqlx::query_as::<_, SystemSetting>(sqlx::AssertSqlSafe(format!(
+            "UPDATE system_settings \
+             SET value = to_jsonb(system_settings)->>'default_value', \
+                 updated_at = CURRENT_TIMESTAMP, updated_by = $2 \
+             WHERE key = $1 \
+               AND to_jsonb(system_settings)->>'default_value' IS NOT NULL \
+             RETURNING {SETTING_COLUMNS}"
+        )))
+        .bind(key)
+        .bind(user_id)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(|e| ApiError::Database(e.to_string()))
     }

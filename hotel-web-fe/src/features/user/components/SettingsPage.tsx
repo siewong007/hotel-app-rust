@@ -20,6 +20,7 @@ import SupportWorkflowCard, {
 import SecurityCard from "./settings/SecurityCard";
 import DataRetentionCard from "./settings/DataRetentionCard";
 import AppearanceCard from "./settings/AppearanceCard";
+import CodeSetupCard from "./settings/CodeSetupCard";
 import { useAuth } from "../../../auth/AuthContext";
 import { useThemeMode } from "../../../router/ThemeModeContext";
 import { useOptionalSeasonalTheme } from "../../../router/SeasonalThemeContext";
@@ -165,7 +166,9 @@ const SettingsPage: React.FC = () => {
   const saving = saveSettingsMutation.isPending;
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [activeTab, setActiveTab] = useState<keyof typeof SECTION_KEYS | "appearance">("hotel");
+  const [activeTab, setActiveTab] = useState<
+    keyof typeof SECTION_KEYS | "appearance" | "codes"
+  >("hotel");
   const confirm = useConfirm();
   const resetSettingsMutation = useResetSystemSettingsMutation();
 
@@ -590,7 +593,9 @@ const SettingsPage: React.FC = () => {
       <Box sx={{ mb: 3 }}>
         <ResponsiveTabs
           value={activeTab}
-          onChange={(value) => setActiveTab(value as keyof typeof SECTION_KEYS | "appearance")}
+          onChange={(value) =>
+            setActiveTab(value as keyof typeof SECTION_KEYS | "appearance" | "codes")
+          }
           tabs={[
             { value: 'hotel', label: t('settings.tabs.hotel') },
             { value: 'finance', label: t('settings.tabs.finance') },
@@ -599,6 +604,7 @@ const SettingsPage: React.FC = () => {
             { value: 'security', label: t('settings.tabs.security') },
             { value: 'appearance', label: t('settings.tabs.appearance') },
             { value: 'system', label: t('settings.tabs.system') },
+            { value: 'codes', label: t('settings.tabs.codes') },
           ]}
         />
       </Box>
@@ -770,12 +776,15 @@ const SettingsPage: React.FC = () => {
       />
         </>
       )}
+      {activeTab === "codes" && (
+        <CodeSetupCard canEdit={isAdmin} canManage={hasPermission("settings:manage")} />
+      )}
       {/* Sticky save bar — the dirty state was previously invisible anywhere
           but this bottom row, which a long form scrolls far away from. */}
       {/* Sticky save bar — on phone, show only when there are dirty changes
-          to save outside the instant-apply Appearance tab. */}
+          to save outside the instant-apply Appearance and Master Codes tabs. */}
       {isPhone ? (
-        isDirty && activeTab !== 'appearance' ? (
+        isDirty && activeTab !== 'appearance' && activeTab !== 'codes' ? (
           <StickyActionBar
             summary={t('settings.unsaved')}
             secondary={
@@ -795,7 +804,7 @@ const SettingsPage: React.FC = () => {
             }
           />
         ) : null
-      ) : (
+      ) : activeTab !== 'codes' ? (
       <Paper
         {...mobileActionBarProps}
         elevation={8}
@@ -843,7 +852,7 @@ const SettingsPage: React.FC = () => {
           </Button>
         </Box>
       </Paper>
-      )}
+      ) : null}
     </Box>
   );
 };

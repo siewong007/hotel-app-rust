@@ -31,6 +31,7 @@ const adminPromotionLists = [...promotions, 'admin', 'list'] as const;
 const paymentApprovals = ['payment-approvals'] as const;
 const system = ['system'] as const;
 const support = ['support'] as const;
+const codes = ['codes'] as const;
 
 const paramsOrEmpty = <T extends KeyParams | AuditLogQuery | undefined>(params: T) => params ?? {};
 
@@ -254,5 +255,12 @@ export const queryKeys = {
   },
   support: {
     all: support,
+  },
+  codes: {
+    all: codes,
+    public: (locale?: string) => [...codes, 'public', locale ?? 'default'] as const,
+    groups: () => [...codes, 'groups'] as const,
+    items: (groupCode: string, includeInactive = false, asOf?: string) =>
+      [...codes, 'items', groupCode, includeInactive, asOf ?? null] as const,
   },
 } as const;

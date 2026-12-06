@@ -6,11 +6,66 @@ use super::models::{
     UpdateSeasonalScheduleInput,
 };
 use super::repository::SettingsRepository;
+use crate::core::code_setup_cache;
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
 use crate::core::settings_cache;
 use crate::models::AuditEvent;
+use crate::modules::code_setup::repository::CodeSetupRepository;
 use crate::services::audit::AuditLog;
+
+const LEGACY_CODE_SETTINGS: &[(&str, &str)] = &[
+    ("rate_codes", "RATE_CODE"),
+    ("market_codes", "MARKET_CODE"),
+    ("payment_methods", "PAYMENT_METHOD"),
+    ("guest_titles", "GUEST_TITLE"),
+    ("support_categories", "SUPPORT_CATEGORY"),
+];
+
+fn legacy_group_for_key(key: &str) -> Option<&'static str> {
+    LEGACY_CODE_SETTINGS
+        .iter()
+        .find(|(setting_key, _)| *setting_key == key)
+        .map(|(_, group_code)| *group_code)
+}
+
+fn parse_legacy_code_array(key: &str, raw: &str) -> Result<Vec<String>, ApiError> {
+    let items: Vec<String> = serde_json::from_str(raw.trim()).map_err(|_| {
+        ApiError::BadRequest(format!(
+            "Setting '{key}' must be a JSON array of code strings"
+        ))
+    })?;
+    let mut cleaned = Vec::with_capacity(items.len());
+    for entry in items {
+        let trimmed = crate::utils::sanitization::Sanitizer::sanitize_text(&entry)
+            .trim()
+            .to_string();
+        if trimmed.is_empty() || trimmed.chars().count() > 64 {
+            return Err(ApiError::BadRequest(format!(
+                "Entries in '{key}' must be non-empty strings (max 64 chars)"
+            )));
+        }
+        if !cleaned.contains(&trimmed) {
+            cleaned.push(trimmed);
+        }
+    }
+    Ok(cleaned)
+}
+
+async fn project_code_setting_value(pool: &DbPool, key: &str, current: String) -> String {
+    let Some(group_code) = legacy_group_for_key(key) else {
+        return current;
+    };
+    if let Ok(items) = code_setup_cache::get_active_codes(pool, group_code).await
+        && !items.is_empty()
+    {
+        let codes: Vec<&str> = items.iter().map(|i| i.code.as_str()).collect();
+        if let Ok(json) = serde_json::to_string(&codes) {
+            return json;
+        }
+    }
+    current
+}
 
 /// Categories and individual keys whose edits alter authentication, eKYC gates,
 /// or financial/tax calculations. Both require elevated `settings:manage`.
@@ -170,7 +225,13 @@ pub async fn list_system_settings(
     pool: &DbPool,
     category: Option<&str>,
 ) -> Result<Vec<SystemSetting>, ApiError> {
-    let settings = SettingsRepository::find_all(pool).await?;
+    let mut settings = SettingsRepository::find_all(pool).await?;
+    for setting in &mut settings {
+        if legacy_group_for_key(&setting.key).is_some() {
+            setting.value =
+                project_code_setting_value(pool, &setting.key, setting.value.clone()).await;
+        }
+    }
     Ok(match category {
         Some(category) => settings
             .into_iter()
@@ -181,7 +242,14 @@ pub async fn list_system_settings(
 }
 
 pub async fn list_public_settings(pool: &DbPool) -> Result<Vec<PublicSetting>, ApiError> {
-    SettingsRepository::find_public(pool).await
+    let mut settings = SettingsRepository::find_public(pool).await?;
+    for setting in &mut settings {
+        if legacy_group_for_key(&setting.key).is_some() {
+            setting.value =
+                project_code_setting_value(pool, &setting.key, setting.value.clone()).await;
+        }
+    }
+    Ok(settings)
 }
 
 /// Hotel-local clock when today's new reservations appear on the strip.
@@ -532,9 +600,41 @@ pub async fn update_system_setting(
     input.value = validate_setting_value(key, existing.value_type.as_deref(), &input.value)?;
     let old_value = Some(existing.value);
 
-    let setting = SettingsRepository::update_value_by_user(pool, key, &input.value, user_id)
-        .await?
-        .ok_or_else(|| ApiError::NotFound(format!("Setting '{}' not found", key)))?;
+    let setting = if let Some(group_code) = legacy_group_for_key(key) {
+        let codes = parse_legacy_code_array(key, &input.value)?;
+        let normalized_json = serde_json::to_string(&codes)
+            .map_err(|e| ApiError::Internal(format!("Failed to serialize code array: {e}")))?;
+        let mut tx = pool.begin().await.map_err(ApiError::from)?;
+        let updated =
+            SettingsRepository::update_value_by_user_tx(&mut tx, key, &normalized_json, user_id)
+                .await?
+                .ok_or_else(|| ApiError::NotFound(format!("Setting '{}' not found", key)))?;
+        CodeSetupRepository::sync_legacy_codes_tx(&mut tx, group_code, &codes, user_id).await?;
+        AuditLog::log_event_tx(
+            &mut tx,
+            AuditEvent {
+                user_id: Some(user_id),
+                action: "settings_changed",
+                resource_type: "system_setting",
+                resource_id: Some(updated.id),
+                details: Some(serde_json::json!({
+                    "key": key,
+                    "old_value": old_value,
+                    "new_value": updated.value
+                })),
+                ..Default::default()
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(ApiError::from)?;
+        settings_cache::invalidate_key(pool, key).await;
+        code_setup_cache::invalidate_group(pool, group_code).await;
+        return Ok(updated);
+    } else {
+        SettingsRepository::update_value_by_user(pool, key, &input.value, user_id)
+            .await?
+            .ok_or_else(|| ApiError::NotFound(format!("Setting '{}' not found", key)))?
+    };
     settings_cache::invalidate_key(pool, key).await;
     if key == "timezone" {
         crate::core::db::clear_timezone_cache();
@@ -578,6 +678,36 @@ pub async fn reset_system_setting(
         )));
     }
 
+    if let Some(group_code) = legacy_group_for_key(key) {
+        let mut tx = pool.begin().await.map_err(ApiError::from)?;
+        let setting = SettingsRepository::reset_to_default_tx(&mut tx, key, user_id)
+            .await?
+            .ok_or_else(|| ApiError::NotFound(format!("Setting '{}' not found", key)))?;
+        if let Ok(codes) = parse_legacy_code_array(key, &setting.value) {
+            CodeSetupRepository::sync_legacy_codes_tx(&mut tx, group_code, &codes, user_id).await?;
+        }
+        AuditLog::log_event_tx(
+            &mut tx,
+            AuditEvent {
+                user_id: Some(user_id),
+                action: "settings_reset",
+                resource_type: "system_setting",
+                resource_id: Some(setting.id),
+                details: Some(serde_json::json!({
+                    "key": key,
+                    "old_value": existing.value,
+                    "new_value": setting.value
+                })),
+                ..Default::default()
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(ApiError::from)?;
+        settings_cache::invalidate_key(pool, key).await;
+        code_setup_cache::invalidate_group(pool, group_code).await;
+        return Ok(setting);
+    }
+
     let setting = SettingsRepository::reset_to_default(pool, key, user_id)
         .await?
         .ok_or_else(|| ApiError::NotFound(format!("Setting '{}' not found", key)))?;
@@ -607,6 +737,13 @@ pub async fn reset_system_setting(
 }
 
 pub async fn get_rate_codes(pool: &DbPool) -> Result<RateCodesResponse, ApiError> {
+    if let Ok(items) = code_setup_cache::get_active_codes(pool, "RATE_CODE").await
+        && !items.is_empty()
+    {
+        return Ok(RateCodesResponse {
+            rate_codes: items.into_iter().map(|i| i.code).collect(),
+        });
+    }
     let value = get_setting_value(pool, "rate_codes").await?;
     let rate_codes: Vec<String> = serde_json::from_str(&value)
         .unwrap_or_else(|_| vec!["RACK".to_string(), "OVR".to_string()]);
@@ -615,6 +752,13 @@ pub async fn get_rate_codes(pool: &DbPool) -> Result<RateCodesResponse, ApiError
 }
 
 pub async fn get_market_codes(pool: &DbPool) -> Result<MarketCodesResponse, ApiError> {
+    if let Ok(items) = code_setup_cache::get_active_codes(pool, "MARKET_CODE").await
+        && !items.is_empty()
+    {
+        return Ok(MarketCodesResponse {
+            market_codes: items.into_iter().map(|i| i.code).collect(),
+        });
+    }
     let value = get_setting_value(pool, "market_codes").await?;
     let market_codes: Vec<String> = serde_json::from_str(&value)
         .unwrap_or_else(|_| vec!["WKII".to_string(), "CORP".to_string()]);

@@ -464,6 +464,27 @@
     "/api/channel-room-type-mappings/{id}": {
       "DELETE": {}
     },
+    "/api/codes/groups": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/codes/groups/{group_code}": {
+      "PATCH": {}
+    },
+    "/api/codes/groups/{group_code}/items": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/codes/groups/{group_code}/items/reorder": {
+      "POST": {}
+    },
+    "/api/codes/groups/{group_code}/items/{id}": {
+      "DELETE": {},
+      "PATCH": {}
+    },
+    "/api/codes/public": {
+      "GET": {}
+    },
     "/api/communications/unsubscribe/{token}": {
       "GET": {},
       "POST": {}
@@ -1355,6 +1376,9 @@
     },
     {
       "name": "channel-room-type-mappings"
+    },
+    {
+      "name": "codes"
     },
     {
       "name": "communications"

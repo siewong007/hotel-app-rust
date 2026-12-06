@@ -13,6 +13,7 @@
 pub mod alerting;
 pub mod auth;
 pub mod cache_bus;
+pub mod code_setup_cache;
 pub mod config;
 pub mod db;
 pub mod error;

@@ -128,6 +128,10 @@ fn dispatch(channel: &str, payload: &str) {
                 }
             } else if let Some(sid) = payload.strip_prefix("sessions:s:") {
                 crate::core::auth::AuthService::clear_session_cache_for_session(sid);
+            } else if payload == "codes:*" {
+                crate::core::code_setup_cache::clear_all();
+            } else if let Some(group) = payload.strip_prefix("codes:") {
+                crate::core::code_setup_cache::clear_group(group);
             }
         }
         DATA_CHANNEL => {
