@@ -66,7 +66,7 @@ test.describe('Auth guards, RBAC 403 boundaries, self-registration & 2FA TOTP lo
     const guard = attachErrorGuards(page);
 
     // 1. Unknown user lookup error (with 429 retry-after support)
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       await page.goto('/login');
       await page.locator('input[name="username"]').fill('nonexistent_e2e_user_999');
       await page.locator('input[name="password"]').fill(STAFF_PASSWORD);
@@ -78,7 +78,7 @@ test.describe('Auth guards, RBAC 403 boundaries, self-registration & 2FA TOTP lo
       );
       await page.getByRole('button', { name: 'Login', exact: true }).click();
       const lookupRes = await lookupPromise;
-      if (lookupRes.status() === 429 && attempt === 0) {
+      if (lookupRes.status() === 429 && attempt < 2) {
         const retryAfter = Number(lookupRes.headers()['retry-after'] || '15');
         await page.waitForTimeout(Math.min(retryAfter + 1, 65) * 1000);
         continue;
@@ -181,7 +181,12 @@ test.describe('Auth guards, RBAC 403 boundaries, self-registration & 2FA TOTP lo
     const setupBody = (await setupRes.json()) as { secret: string; challenge_code: string };
     expect(setupBody.secret).toBeTruthy();
 
-    const enableCode = generateTotp(setupBody.secret);
+    const enableRemainingMs = 30_000 - (Date.now() % 30_000);
+    if (enableRemainingMs < 5_000) {
+      await page.waitForTimeout(enableRemainingMs + 250);
+    }
+    const enableNowMs = Date.now();
+    const enableCode = generateTotp(setupBody.secret, enableNowMs - 30_000);
     const enableRes = await page.request.post('/api/profile/2fa/enable', {
       headers: { Authorization: `Bearer ${accessToken}` },
       data: {
@@ -226,7 +231,10 @@ test.describe('Auth guards, RBAC 403 boundaries, self-registration & 2FA TOTP lo
       }
 
       await expect(page.getByRole('heading', { level: 1, name: 'Two-factor authentication' })).toBeVisible();
-      const totpCode = await generateSafeTotp(page, setupBody.secret);
+      let totpCode = await generateSafeTotp(page, setupBody.secret);
+      if (totpCode === enableCode) {
+        totpCode = generateTotp(setupBody.secret, Date.now() + 30_000);
+      }
       const totpLoginPromise = page.waitForResponse(
         (res) =>
           new URL(res.url()).pathname === '/api/auth/login' &&

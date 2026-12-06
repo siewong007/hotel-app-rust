@@ -450,6 +450,8 @@ jobs:
           psql postgres://postgres:postgres@localhost:5432/postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS hotel_workflow_test WITH (FORCE)"
           psql postgres://postgres:postgres@localhost:5432/postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE hotel_workflow_test"
           psql postgres://postgres:postgres@localhost:5432/hotel_workflow_test -v ON_ERROR_STOP=1 -f database/postgres/migrations/0001_v1_baseline.sql
+          psql postgres://postgres:postgres@localhost:5432/hotel_workflow_test -v ON_ERROR_STOP=1 -f database/postgres/seed.sql
+          DATABASE_URL=postgres://postgres:postgres@localhost:5432/hotel_workflow_test ./database/postgres/apply-patches.sh
 
       - name: PostgreSQL booking workflow tests
         env:

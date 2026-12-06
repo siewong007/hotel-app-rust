@@ -2588,13 +2588,6 @@ impl PaymentRepository {
                 ));
             }
             if amount_changed && bill_amount_correctable {
-                let days = Self::payment_business_days_tx(tx, payment_id).await?;
-                if days.is_closed(days.payment_day) {
-                    return Err(ApiError::BadRequest(format!(
-                        "Night audit has already closed {}; cannot modify payment amount on a closed business day",
-                        days.payment_day
-                    )));
-                }
                 let status = Self::booking_status_for_payment_tx(tx, booking_id).await?;
                 if matches!(status.as_str(), "voided" | "comp_void" | "no_show") {
                     return Err(ApiError::BadRequest(format!(
