@@ -1041,10 +1041,12 @@ pub(crate) async fn checkin_booking_in_tx(
     if let Some(room_status) = booking_repo::fetch_room_status_tx(&mut *tx, booking.room_id).await?
         && matches!(
             room_status.as_str(),
-            "maintenance" | "out_of_order" | "dirty" | "cleaning" | "reserved_dirty"
+            "occupied" | "maintenance" | "out_of_order" | "dirty" | "cleaning" | "reserved_dirty"
         )
     {
-        let reason = if matches!(
+        let reason = if room_status == "occupied" {
+            "room is currently occupied by another guest".to_string()
+        } else if matches!(
             room_status.as_str(),
             "dirty" | "cleaning" | "reserved_dirty"
         ) {

@@ -449,44 +449,50 @@ impl PaymentRepository {
         .map_err(ApiError::from)
     }
 
+    const RECOMPUTE_BOOKING_PAYMENT_STATUS_SQL: &str = r#"
+    UPDATE bookings AS b
+    SET payment_status = CASE
+        WHEN b.status IN ('voided', 'comp_void') THEN 'void'
+        WHEN (b.total_amount + COALESCE(b.tourism_tax_amount, 0)
+                + COALESCE(b.extra_bed_charge, 0)) <= 0 THEN 'paid'
+        WHEN pay.net_paid
+             >= (b.total_amount + COALESCE(b.tourism_tax_amount, 0)
+                + COALESCE(b.extra_bed_charge, 0)) THEN 'paid'
+        WHEN pay.net_paid > 0 THEN 'partial'
+        ELSE 'unpaid'
+    END,
+    updated_at = CURRENT_TIMESTAMP
+    FROM (
+        SELECT GREATEST(
+            COALESCE(SUM(p.amount - COALESCE(p.refund_amount, 0)) FILTER (
+                WHERE p.status = 'completed'
+                  AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+            ), 0)
+            - GREATEST(
+                COALESCE(SUM(p.amount) FILTER (
+                    WHERE p.status <> 'void'
+                      AND COALESCE(p.payment_type, 'booking') = 'refund'
+                      AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'
+                ), 0)
+                - COALESCE(SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FILTER (
+                    WHERE p.status = 'refunded'
+                      AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+                ), 0),
+                0
+            ),
+            0
+        ) AS net_paid
+        FROM payments p
+        WHERE p.booking_id = $1
+    ) AS pay
+    WHERE b.id = $1
+"#;
+
     pub async fn recompute_booking_payment_status(
         pool: &DbPool,
         booking_id: i64,
     ) -> Result<(), ApiError> {
-        let sql = r#"
-            UPDATE bookings AS b
-            SET payment_status = CASE
-                WHEN b.status = 'voided' THEN 'void'
-                WHEN (b.total_amount + COALESCE(b.tourism_tax_amount, 0)
-                        + COALESCE(b.extra_bed_charge, 0)) <= 0 THEN 'paid'
-                WHEN (COALESCE((SELECT SUM(p.amount) FROM payments p
-                        WHERE p.booking_id = b.id
-                          AND p.status = 'completed'
-                          AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0)
-                      - COALESCE((SELECT SUM(p.amount) FROM payments p
-                        WHERE p.booking_id = b.id
-                          AND p.status <> 'void'
-                          AND COALESCE(p.payment_type, 'booking') = 'refund'
-                          AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'), 0))
-                     >= (b.total_amount + COALESCE(b.tourism_tax_amount, 0)
-                        + COALESCE(b.extra_bed_charge, 0)) THEN 'paid'
-                WHEN (COALESCE((SELECT SUM(p.amount) FROM payments p
-                        WHERE p.booking_id = b.id
-                          AND p.status = 'completed'
-                          AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0)
-                      - COALESCE((SELECT SUM(p.amount) FROM payments p
-                        WHERE p.booking_id = b.id
-                          AND p.status <> 'void'
-                          AND COALESCE(p.payment_type, 'booking') = 'refund'
-                          AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'), 0)) > 0
-                    THEN 'partial'
-                ELSE 'unpaid'
-            END,
-            updated_at = CURRENT_TIMESTAMP
-            WHERE b.id = $1
-        "#;
-
-        sqlx::query(sql)
+        sqlx::query(Self::RECOMPUTE_BOOKING_PAYMENT_STATUS_SQL)
             .bind(booking_id)
             .execute(pool)
             .await
@@ -499,40 +505,7 @@ impl PaymentRepository {
         tx: &mut DbTransaction<'_>,
         booking_id: i64,
     ) -> Result<(), ApiError> {
-        let sql = r#"
-            UPDATE bookings AS b
-            SET payment_status = CASE
-                WHEN b.status = 'voided' THEN 'void'
-                WHEN (b.total_amount + COALESCE(b.tourism_tax_amount, 0)
-                        + COALESCE(b.extra_bed_charge, 0)) <= 0 THEN 'paid'
-                WHEN (COALESCE((SELECT SUM(p.amount) FROM payments p
-                        WHERE p.booking_id = b.id
-                          AND p.status = 'completed'
-                          AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0)
-                      - COALESCE((SELECT SUM(p.amount) FROM payments p
-                        WHERE p.booking_id = b.id
-                          AND p.status <> 'void'
-                          AND COALESCE(p.payment_type, 'booking') = 'refund'
-                          AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'), 0))
-                     >= (b.total_amount + COALESCE(b.tourism_tax_amount, 0)
-                        + COALESCE(b.extra_bed_charge, 0)) THEN 'paid'
-                WHEN (COALESCE((SELECT SUM(p.amount) FROM payments p
-                        WHERE p.booking_id = b.id
-                          AND p.status = 'completed'
-                          AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0)
-                      - COALESCE((SELECT SUM(p.amount) FROM payments p
-                        WHERE p.booking_id = b.id
-                          AND p.status <> 'void'
-                          AND COALESCE(p.payment_type, 'booking') = 'refund'
-                          AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'), 0)) > 0
-                    THEN 'partial'
-                ELSE 'unpaid'
-            END,
-            updated_at = CURRENT_TIMESTAMP
-            WHERE b.id = $1
-        "#;
-
-        sqlx::query(sql)
+        sqlx::query(Self::RECOMPUTE_BOOKING_PAYMENT_STATUS_SQL)
             .bind(booking_id)
             .execute(&mut **tx)
             .await
@@ -1100,21 +1073,6 @@ impl PaymentRepository {
             .fetch_optional(&mut **tx)
             .await
             .map_err(ApiError::from)
-    }
-
-    /// Claim a pending PayPal attempt before sending the capture request to the
-    /// gateway. Once claimed it cannot be released by the stale-attempt sweep.
-    pub async fn mark_payment_processing(pool: &DbPool, payment_id: i64) -> Result<bool, ApiError> {
-        let sql = format!(
-            "UPDATE payments SET status = 'processing' WHERE id = {} AND status = 'pending'",
-            crate::param!(1)
-        );
-        let result = sqlx::query(sqlx::AssertSqlSafe(&*sql))
-            .bind(payment_id)
-            .execute(pool)
-            .await
-            .map_err(ApiError::from)?;
-        Ok(result.rows_affected() == 1)
     }
 
     /// The active payment that prevents a guest from starting another booking
@@ -2337,13 +2295,6 @@ impl PaymentRepository {
         Ok(row.as_ref().map(row_mappers::row_to_invoice))
     }
 
-    pub async fn find_invoice_by_booking_id(
-        pool: &DbPool,
-        booking_id: i64,
-    ) -> Result<Option<Invoice>, ApiError> {
-        Self::enriched_invoice_by_booking_id(pool, booking_id).await
-    }
-
     pub async fn find_user_invoices(pool: &DbPool, user_id: i64) -> Result<Vec<Invoice>, ApiError> {
         // Ownership is tracked via `created_by` (no `user_id` column). Stay/room
         // detail is joined at read time (LEFT JOIN — absent joins degrade to NULL).
@@ -2637,6 +2588,13 @@ impl PaymentRepository {
                 ));
             }
             if amount_changed && bill_amount_correctable {
+                let days = Self::payment_business_days_tx(tx, payment_id).await?;
+                if days.is_closed(days.payment_day) {
+                    return Err(ApiError::BadRequest(format!(
+                        "Night audit has already closed {}; cannot modify payment amount on a closed business day",
+                        days.payment_day
+                    )));
+                }
                 let status = Self::booking_status_for_payment_tx(tx, booking_id).await?;
                 if matches!(status.as_str(), "voided" | "comp_void" | "no_show") {
                     return Err(ApiError::BadRequest(format!(
@@ -3064,20 +3022,30 @@ impl PaymentRepository {
                         ),
                         GREATEST(
                             COALESCE((
-                                SELECT SUM(p.amount)
+                                SELECT SUM(p.amount - COALESCE(p.refund_amount, 0))
                                 FROM payments p
                                 WHERE p.booking_id = b.id
                                   AND p.status = 'completed'
                                   AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
                             ), 0)
-                            - COALESCE((
-                                SELECT SUM(p.amount)
-                                FROM payments p
-                                WHERE p.booking_id = b.id
-                                  AND p.status <> 'void'
-                                  AND COALESCE(p.payment_type, 'booking') = 'refund'
-                                  AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'
-                            ), 0),
+                            - GREATEST(
+                                COALESCE((
+                                    SELECT SUM(p.amount)
+                                    FROM payments p
+                                    WHERE p.booking_id = b.id
+                                      AND p.status <> 'void'
+                                      AND COALESCE(p.payment_type, 'booking') = 'refund'
+                                      AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'
+                                ), 0)
+                                - COALESCE((
+                                    SELECT SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0))
+                                    FROM payments p
+                                    WHERE p.booking_id = b.id
+                                      AND p.status = 'refunded'
+                                      AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+                                ), 0),
+                                0
+                            ),
                             0
                         )
                     ) AS paid
@@ -3164,5 +3132,240 @@ mod business_day_tests {
         assert!(p.day_closed);
         assert_eq!(p.reversal_date, Some(day("2026-10-19")));
         assert_eq!(p.reversal_date, b.reversal_date(), "same rule as the void");
+    }
+}
+
+#[cfg(test)]
+mod refund_algebra_tests {
+    use proptest::prelude::*;
+    use rust_decimal::Decimal;
+
+    #[derive(Clone, Debug)]
+    struct Row {
+        status: &'static str,
+        payment_type: &'static str,
+        amount: Decimal,
+        refund_amount: Option<Decimal>,
+        is_room_refund_note: bool,
+    }
+
+    fn net_room_charge_paid(rows: &[Row]) -> Decimal {
+        let is_room_charge = |r: &&Row| {
+            !matches!(
+                r.payment_type,
+                "refund" | "deposit" | "deposit_forfeited" | "service" | "damage"
+            )
+        };
+        let completed_net: Decimal = rows
+            .iter()
+            .filter(|r| is_room_charge(r) && r.status == "completed")
+            .map(|r| r.amount - r.refund_amount.unwrap_or(Decimal::ZERO))
+            .sum();
+        let refund_rows: Decimal = rows
+            .iter()
+            .filter(|r| r.status != "void" && r.payment_type == "refund" && r.is_room_refund_note)
+            .map(|r| r.amount)
+            .sum();
+        let refunded_originals_unrecorded_offset: Decimal = rows
+            .iter()
+            .filter(|r| is_room_charge(r) && r.status == "refunded")
+            .map(|r| (r.amount - r.refund_amount.unwrap_or(Decimal::ZERO)).max(Decimal::ZERO))
+            .sum();
+        let excess_refund_rows =
+            (refund_rows - refunded_originals_unrecorded_offset).max(Decimal::ZERO);
+        (completed_net - excess_refund_rows).max(Decimal::ZERO)
+    }
+
+    proptest! {
+        #[test]
+        fn prop_two_row_group_cancel_and_inplace_refund_yield_same_net_paid(
+            paid_cents in 1i64..=100_000,
+        ) {
+            let amt = Decimal::new(paid_cents, 2);
+            let two_row = vec![
+                Row {
+                    status: "refunded",
+                    payment_type: "booking",
+                    amount: amt,
+                    refund_amount: None,
+                    is_room_refund_note: false,
+                },
+                Row {
+                    status: "refunded",
+                    payment_type: "refund",
+                    amount: amt,
+                    refund_amount: None,
+                    is_room_refund_note: true,
+                },
+            ];
+            let legacy_inplace = vec![Row {
+                status: "refunded",
+                payment_type: "booking",
+                amount: amt,
+                refund_amount: Some(amt),
+                is_room_refund_note: false,
+            }];
+            let single_refunded_no_row = vec![Row {
+                status: "refunded",
+                payment_type: "booking",
+                amount: amt,
+                refund_amount: None,
+                is_room_refund_note: false,
+            }];
+            prop_assert_eq!(net_room_charge_paid(&two_row), Decimal::ZERO);
+            prop_assert_eq!(net_room_charge_paid(&legacy_inplace), Decimal::ZERO);
+            prop_assert_eq!(net_room_charge_paid(&single_refunded_no_row), Decimal::ZERO);
+        }
+
+        #[test]
+        fn prop_two_row_group_cancel_plus_repayment_yields_repayment_only(
+            orig_cents in 1i64..=100_000,
+            repay_cents in 1i64..=100_000,
+        ) {
+            let orig = Decimal::new(orig_cents, 2);
+            let repay = Decimal::new(repay_cents, 2);
+            let rows = vec![
+                Row {
+                    status: "refunded",
+                    payment_type: "booking",
+                    amount: orig,
+                    refund_amount: None,
+                    is_room_refund_note: false,
+                },
+                Row {
+                    status: "refunded",
+                    payment_type: "refund",
+                    amount: orig,
+                    refund_amount: None,
+                    is_room_refund_note: true,
+                },
+                Row {
+                    status: "completed",
+                    payment_type: "booking",
+                    amount: repay,
+                    refund_amount: None,
+                    is_room_refund_note: false,
+                },
+            ];
+            prop_assert_eq!(net_room_charge_paid(&rows), repay);
+        }
+
+        #[test]
+        fn prop_partial_refund_reduces_net_monotonically_and_stays_non_negative(
+            paid_cents in 1i64..=100_000,
+            refund_cents in 0i64..=120_000,
+        ) {
+            let amt = Decimal::new(paid_cents, 2);
+            let ref_amt = Decimal::new(refund_cents, 2);
+            let rows = vec![
+                Row {
+                    status: "completed",
+                    payment_type: "booking",
+                    amount: amt,
+                    refund_amount: None,
+                    is_room_refund_note: false,
+                },
+                Row {
+                    status: "refunded",
+                    payment_type: "refund",
+                    amount: ref_amt,
+                    refund_amount: None,
+                    is_room_refund_note: true,
+                },
+            ];
+            let net = net_room_charge_paid(&rows);
+            prop_assert!(net >= Decimal::ZERO);
+            prop_assert!(net <= amt);
+            prop_assert_eq!(net, (amt - ref_amt).max(Decimal::ZERO));
+
+            let inplace_only = vec![Row {
+                status: "completed",
+                payment_type: "booking",
+                amount: amt,
+                refund_amount: Some(ref_amt),
+                is_room_refund_note: false,
+            }];
+            prop_assert_eq!(
+                net_room_charge_paid(&inplace_only),
+                (amt - ref_amt).max(Decimal::ZERO)
+            );
+        }
+
+        #[test]
+        fn prop_canonical_fingerprint_is_scale_invariant_and_frame_safe(
+            booking_id in 1i64..=1_000_000,
+            cents in 0i64..=1_000_000,
+            method in "[A-Za-z0-9 _-]{1,20}",
+            ptype in "[a-z_]{1,16}",
+            part_a in "[A-Za-z0-9|:-]{1,12}",
+            part_b in "[A-Za-z0-9|:-]{1,12}",
+        ) {
+            let d2 = Decimal::new(cents, 2);
+            let d3 = Decimal::new(cents * 10, 3);
+            let f1 = crate::modules::payments::repository::PaymentRepository::canonical_payment_fingerprint(
+                booking_id,
+                Some(d2),
+                &method,
+                &ptype,
+                Some(&part_a),
+                Some(&part_b),
+                Some("2026-12-06"),
+            );
+            let f2 = crate::modules::payments::repository::PaymentRepository::canonical_payment_fingerprint(
+                booking_id,
+                Some(d3),
+                &method,
+                &ptype,
+                Some(&part_a),
+                Some(&part_b),
+                Some("2026-12-06"),
+            );
+            prop_assert_eq!(f1.len(), 64);
+            prop_assert_eq!(&f1, &f2);
+
+            let diff_booking = crate::modules::payments::repository::PaymentRepository::canonical_payment_fingerprint(
+                booking_id + 1,
+                Some(d2),
+                &method,
+                &ptype,
+                Some(&part_a),
+                Some(&part_b),
+                Some("2026-12-06"),
+            );
+            prop_assert_ne!(&f1, &diff_booking);
+
+            let diff_amt = crate::modules::payments::repository::PaymentRepository::canonical_payment_fingerprint(
+                booking_id,
+                Some(Decimal::new(cents + 1, 2)),
+                &method,
+                &ptype,
+                Some(&part_a),
+                Some(&part_b),
+                Some("2026-12-06"),
+            );
+            prop_assert_ne!(&f1, &diff_amt);
+
+            let smuggled_left = format!("{part_a}|x");
+            let smuggled_right = format!("x|{part_b}");
+            let normal = crate::modules::payments::repository::PaymentRepository::canonical_payment_fingerprint(
+                booking_id,
+                Some(d2),
+                &method,
+                &ptype,
+                Some(&smuggled_left),
+                Some(&part_b),
+                None,
+            );
+            let shifted = crate::modules::payments::repository::PaymentRepository::canonical_payment_fingerprint(
+                booking_id,
+                Some(d2),
+                &method,
+                &ptype,
+                Some(&part_a),
+                Some(&smuggled_right),
+                None,
+            );
+            prop_assert_ne!(normal, shifted);
+        }
     }
 }

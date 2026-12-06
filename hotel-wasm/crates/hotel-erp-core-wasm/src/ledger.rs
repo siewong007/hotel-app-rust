@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::pricing::{de_decimal_flexible, round_cents, to_f64};
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LedgerEntryInput {
     pub id: i64,
@@ -63,7 +63,7 @@ pub struct LedgerAggregateOutput {
     pub company_aggregates: Vec<CompanyAggregateOutput>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenInvoiceInput {
     pub id: i64,
@@ -393,5 +393,114 @@ mod tests {
         assert!(!res.items[1].fully_settled);
         assert_eq!(res.total_allocated, 120.0);
         assert_eq!(res.unallocated_excess, 0.0);
+    }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(96))]
+
+            #[test]
+            fn prop_fifo_allocation_conserves_payment_and_orders_strictly(
+                payment_cents in 0i64..=10_000_000,
+                invoices_spec in prop::collection::vec(
+                    (1i64..=1000, 0i64..=500_000, prop::option::of("[0-9]{4}-[01][0-9]-[0-2][0-9]")),
+                    0..=25,
+                ),
+            ) {
+                let mut seen_ids = std::collections::HashSet::new();
+                let invoices: Vec<OpenInvoiceInput> = invoices_spec
+                    .into_iter()
+                    .filter(|(id, _, _)| seen_ids.insert(*id))
+                    .map(|(id, cents, sort_date)| OpenInvoiceInput {
+                        id,
+                        balance_due: Decimal::new(cents, 2),
+                        sort_date,
+                        transaction_type: None,
+                        is_reversal: false,
+                    })
+                    .collect();
+
+                let out = allocate_company_payment(&PaymentAllocationInput {
+                    payment_amount: Decimal::new(payment_cents, 2),
+                    invoices: invoices.clone(),
+                });
+
+                let payment_f64 = to_f64(Decimal::new(payment_cents, 2));
+                prop_assert!(((out.total_allocated + out.unallocated_excess) - payment_f64).abs() <= 0.011);
+
+                let due_by_id: std::collections::HashMap<i64, f64> = invoices
+                    .iter()
+                    .map(|inv| (inv.id, to_f64(inv.balance_due)))
+                    .collect();
+
+                let mut saw_partial = false;
+                for item in &out.items {
+                    let due = due_by_id.get(&item.id).copied().unwrap_or(0.0);
+                    prop_assert!(item.allocated >= 0.0);
+                    prop_assert!(item.allocated <= due + 0.001);
+                    if saw_partial {
+                        prop_assert_eq!(item.allocated, 0.0);
+                    }
+                    if !item.fully_settled {
+                        saw_partial = true;
+                    }
+                }
+            }
+
+            #[test]
+            fn prop_aggregate_ignores_voided_ledgers(
+                active_cents in prop::collection::vec(1i64..=500_000, 0..=15),
+                void_cents in prop::collection::vec(1i64..=500_000, 1..=10),
+            ) {
+                let base_entries: Vec<LedgerEntryInput> = active_entries(&active_cents);
+                let mut with_voids = base_entries.clone();
+                for (idx, c) in void_cents.into_iter().enumerate() {
+                    with_voids.push(LedgerEntryInput {
+                        id: 10_000 + idx as i64,
+                        company_name: "Acme".to_string(),
+                        amount: Decimal::new(c, 2),
+                        paid_amount: Decimal::ZERO,
+                        balance_due: Decimal::new(c, 2),
+                        status: "void".to_string(),
+                        due_date: Some("2026-12-01".to_string()),
+                        void_at: Some("2026-12-02".to_string()),
+                        transaction_type: None,
+                        is_reversal: false,
+                    });
+                }
+
+                let a = aggregate_customer_ledgers(&LedgerAggregateInput {
+                    today_ymd: "2026-12-06".to_string(),
+                    ledgers: base_entries,
+                });
+                let b = aggregate_customer_ledgers(&LedgerAggregateInput {
+                    today_ymd: "2026-12-06".to_string(),
+                    ledgers: with_voids,
+                });
+                prop_assert_eq!(a.summary, b.summary);
+            }
+        }
+
+        fn active_entries(cents: &[i64]) -> Vec<LedgerEntryInput> {
+            cents
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| LedgerEntryInput {
+                    id: i as i64 + 1,
+                    company_name: "Acme".to_string(),
+                    amount: Decimal::new(c, 2),
+                    paid_amount: Decimal::ZERO,
+                    balance_due: Decimal::new(c, 2),
+                    status: "pending".to_string(),
+                    due_date: Some("2026-12-01".to_string()),
+                    void_at: None,
+                    transaction_type: None,
+                    is_reversal: false,
+                })
+                .collect()
+        }
     }
 }

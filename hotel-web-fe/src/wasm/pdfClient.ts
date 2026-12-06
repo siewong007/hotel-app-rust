@@ -167,13 +167,8 @@ const getComputeWorker = (): Worker => {
 };
 
 const toTransferSlice = (view: Uint8Array | Uint8ClampedArray): ArrayBuffer => {
-  if (
-    view.byteOffset === 0 &&
-    view.byteLength === view.buffer.byteLength &&
-    !(typeof SharedArrayBuffer !== 'undefined' && view.buffer instanceof SharedArrayBuffer)
-  ) {
-    return view.buffer as ArrayBuffer;
-  }
+  // Always copy before transferring to a worker so callers (and sync fallback
+  // paths) never observe a 0-byte detached ArrayBuffer.
   return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer;
 };
 

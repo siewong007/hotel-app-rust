@@ -1547,18 +1547,25 @@ async fn load_checkout_receipt(
     // receipt still shows as outstanding.
     let paid = sqlx::query_scalar::<_, rust_decimal::Decimal>(
         r#"
-        SELECT COALESCE(SUM(amount) FILTER (
-            WHERE status = 'completed'
-              AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
-        ), 0)
-        - COALESCE((
-            SELECT SUM(amount)
-            FROM payments
-            WHERE booking_id = $1
-              AND status <> 'void'
-              AND COALESCE(payment_type, 'booking') = 'refund'
-              AND COALESCE(notes, '') LIKE 'Room charge refunded%'
-        ), 0)
+        SELECT GREATEST(
+            COALESCE(SUM(amount - COALESCE(refund_amount, 0)) FILTER (
+                WHERE status = 'completed'
+                  AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+            ), 0)
+            - GREATEST(
+                COALESCE(SUM(amount) FILTER (
+                    WHERE status <> 'void'
+                      AND COALESCE(payment_type, 'booking') = 'refund'
+                      AND COALESCE(notes, '') LIKE 'Room charge refunded%'
+                ), 0)
+                - COALESCE(SUM(GREATEST(amount - COALESCE(refund_amount, 0), 0)) FILTER (
+                    WHERE status = 'refunded'
+                      AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+                ), 0),
+                0
+            ),
+            0
+        )
         FROM payments
         WHERE booking_id = $1
         "#,
@@ -4340,14 +4347,21 @@ async fn unpaid_group_rooms_tx(
     let rooms: Vec<UnpaidGroupRoom> = sqlx::query_as(
         "SELECT b.id, b.booking_number, COALESCE(b.status, 'pending'), \
          (b.total_amount + COALESCE(b.tourism_tax_amount, 0) + COALESCE(b.extra_bed_charge, 0)) \
-         - (COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id \
-             AND p.status = 'completed' \
-             AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0) \
-           - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id \
-             AND p.status <> 'void' AND COALESCE(p.payment_type, 'booking') = 'refund' \
-             AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'), 0)), \
+         - GREATEST( \
+             COALESCE((SELECT SUM(p.amount - COALESCE(p.refund_amount, 0)) FROM payments p WHERE p.booking_id = b.id \
+                 AND p.status = 'completed' \
+                 AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0) \
+             - GREATEST( \
+                 COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id \
+                     AND p.status <> 'void' AND COALESCE(p.payment_type, 'booking') = 'refund' \
+                     AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'), 0) \
+                 - COALESCE((SELECT SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FROM payments p WHERE p.booking_id = b.id \
+                     AND p.status = 'refunded' \
+                     AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0), \
+                 0), \
+             0), \
          b.currency \
-         FROM bookings b WHERE b.booking_group_id = $1 AND b.status <> 'voided' \
+         FROM bookings b WHERE b.booking_group_id = $1 AND b.status NOT IN ('voided', 'comp_void') \
          AND COALESCE(b.payment_status, 'unpaid') IN ('unpaid', 'unpaid_deposit', 'partial') \
          ORDER BY b.id",
     )
@@ -5051,7 +5065,7 @@ pub async fn capture_group_paypal_payment(
     }
     let claimed = sqlx::query(
         "UPDATE payments SET status = 'processing' \
-         WHERE id = ANY($1) AND status = 'pending'",
+         WHERE id = ANY($1) AND status IN ('pending', 'processing')",
     )
     .bind(&claim_ids)
     .execute(&mut *proc_tx)

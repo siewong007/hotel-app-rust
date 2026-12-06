@@ -63,7 +63,7 @@ import com.hotelapp.staff.core.design.HotelTheme
 import com.hotelapp.staff.core.design.HotelTooltipIconButton
 import com.hotelapp.staff.core.design.InlineAlertBanner
 import com.hotelapp.staff.core.design.KeyValueRow
-import com.hotelapp.staff.core.design.ListCardSkeleton
+import com.hotelapp.staff.core.design.ListCardSkeletonItem
 import com.hotelapp.staff.core.design.StatusPill
 import com.hotelapp.staff.core.design.hotelTextFieldColors
 import com.hotelapp.staff.core.design.rememberPlatformHaptics
@@ -283,7 +283,7 @@ fun NightAuditScreen(
 
                 when {
                     state.isLoading && state.history.isEmpty() -> {
-                        items(3) { ListCardSkeleton() }
+                        items(3) { ListCardSkeletonItem() }
                     }
                     state.error != null && state.history.isEmpty() -> {
                         item {

@@ -12,7 +12,6 @@ export { RatesService } from './rates.service';
 export { InvoicesService } from './invoices.service';
 export { AdminService } from './admin.service';
 export { AuthService } from './auth.service';
-export { AnalyticsService } from './analytics.service';
 export { LoyaltyService } from './loyalty.service';
 export { EkycService } from './ekyc.service';
 export { LedgerService } from './ledger.service';

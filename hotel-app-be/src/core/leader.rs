@@ -44,6 +44,8 @@ pub const LOCK_MAINTENANCE: i64 = 820_006;
 pub const LOCK_SEASONAL_THEME: i64 = 820_007;
 /// Daily PDPA data retention sweep (`system::retention`).
 pub const LOCK_DATA_RETENTION: i64 = 820_008;
+/// Exclusive import slot for data-transfer restore jobs.
+pub const LOCK_DATA_TRANSFER_IMPORT: i64 = 820_009;
 
 /// Release every session-level advisory lock the connection holds before
 /// returning it to the pool. Returns `true` when unlocking completed within
@@ -305,4 +307,28 @@ pub fn spawn_exclusive_multiplexed(database_url: String, pool: DbPool, tasks: Ve
             sleep(RETRY_DELAY).await;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn leader_lock_keys_are_strictly_unique() {
+        let keys = [
+            LOCK_NIGHT_AUDIT,
+            LOCK_RECEIPTS,
+            LOCK_UNPAID_HOLD,
+            LOCK_COMMS_WORKER,
+            LOCK_COMMS_SCHED,
+            LOCK_MAINTENANCE,
+            LOCK_SEASONAL_THEME,
+            LOCK_DATA_RETENTION,
+            LOCK_DATA_TRANSFER_IMPORT,
+        ];
+        let unique: HashSet<i64> = keys.into_iter().collect();
+        assert_eq!(unique.len(), keys.len());
+    }
 }

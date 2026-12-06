@@ -51,7 +51,7 @@ import com.hotelapp.staff.core.design.HotelSearchBar
 import com.hotelapp.staff.core.design.HotelTheme
 import com.hotelapp.staff.core.design.HotelTooltipIconButton
 import com.hotelapp.staff.core.design.InlineAlertBanner
-import com.hotelapp.staff.core.design.ListCardSkeleton
+import com.hotelapp.staff.core.design.ListCardSkeletonItem
 import com.hotelapp.staff.core.design.StatusPill
 import com.hotelapp.staff.core.design.StatusTone
 import com.hotelapp.staff.core.design.rememberPlatformHaptics
@@ -192,7 +192,7 @@ fun SupportInboxScreen(
 
                 when {
                     state.isLoading && state.items.isEmpty() -> {
-                        items(4) { ListCardSkeleton() }
+                        items(4) { ListCardSkeletonItem() }
                     }
                     state.error != null && state.items.isEmpty() -> {
                         item {

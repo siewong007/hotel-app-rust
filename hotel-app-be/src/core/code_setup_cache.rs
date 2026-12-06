@@ -4,7 +4,7 @@
 //! `LISTEN`/`NOTIFY` with `"codes:<GROUP_CODE>"` and `"codes:*"`.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::NaiveDate;
@@ -21,7 +21,7 @@ static CACHE: LazyLock<CodeSetupCache> = LazyLock::new(CodeSetupCache::new);
 
 struct CachedGroup {
     loaded_at: Instant,
-    items: Vec<CodeItem>,
+    items: Arc<[CodeItem]>,
 }
 
 struct CodeSetupCache {
@@ -40,17 +40,17 @@ impl CodeSetupCache {
         }
     }
 
-    fn get(&self, group_code: &str) -> Option<Vec<CodeItem>> {
+    fn get(&self, group_code: &str) -> Option<Arc<[CodeItem]>> {
         let map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         let entry = map.get(group_code)?;
         if entry.loaded_at.elapsed() < self.ttl {
-            Some(entry.items.clone())
+            Some(Arc::clone(&entry.items))
         } else {
             None
         }
     }
 
-    fn store(&self, group_code: &str, items: Vec<CodeItem>) {
+    fn store(&self, group_code: &str, items: Arc<[CodeItem]>) {
         let mut map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         map.insert(
             group_code.to_string(),
@@ -66,12 +66,13 @@ fn is_effective_on(item: &CodeItem, as_of: NaiveDate) -> bool {
     item.effective_from.is_none_or(|d| d <= as_of) && item.effective_to.is_none_or(|d| d >= as_of)
 }
 
-async fn load_active_items(pool: &DbPool, group_code: &str) -> Result<Vec<CodeItem>, ApiError> {
+async fn load_active_items(pool: &DbPool, group_code: &str) -> Result<Arc<[CodeItem]>, ApiError> {
     if let Some(cached) = CACHE.get(group_code) {
         return Ok(cached);
     }
-    let items = CodeSetupRepository::list_active_unwindowed_for_cache(pool, group_code).await?;
-    CACHE.store(group_code, items.clone());
+    let items: Arc<[CodeItem]> =
+        Arc::from(CodeSetupRepository::list_active_unwindowed_for_cache(pool, group_code).await?);
+    CACHE.store(group_code, Arc::clone(&items));
     Ok(items)
 }
 
@@ -80,22 +81,10 @@ pub async fn get_active_codes(pool: &DbPool, group_code: &str) -> Result<Vec<Cod
     let items = load_active_items(pool, group_code).await?;
     let today = hotel_today(pool).await.map_err(ApiError::from)?;
     Ok(items
-        .into_iter()
-        .filter(|item| item.is_active && is_effective_on(item, today))
-        .collect())
-}
-
-/// True when `code` exists in `group_code`, is active, and is effective on `as_of`.
-pub async fn is_active_code(
-    pool: &DbPool,
-    group_code: &str,
-    code: &str,
-    as_of: NaiveDate,
-) -> Result<bool, ApiError> {
-    let items = load_active_items(pool, group_code).await?;
-    Ok(items
         .iter()
-        .any(|item| item.is_active && item.code == code && is_effective_on(item, as_of)))
+        .filter(|item| item.is_active && is_effective_on(item, today))
+        .cloned()
+        .collect())
 }
 
 /// Drop one cached group locally and notify peers.
@@ -116,6 +105,7 @@ pub fn clear_group(group_code: &str) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(group_code);
+    crate::core::settings_cache::clear_public_settings_cache();
 }
 
 pub fn clear_all() {
@@ -124,4 +114,20 @@ pub fn clear_all() {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clear();
+    crate::core::settings_cache::clear_public_settings_cache();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cached_group_shares_arc_slice_without_cloning_items() {
+        let cache = CodeSetupCache::new();
+        let items: Arc<[CodeItem]> = Arc::from(Vec::<CodeItem>::new());
+        cache.store("RATE_CODE", Arc::clone(&items));
+        let first = cache.get("RATE_CODE").expect("first hit");
+        let second = cache.get("RATE_CODE").expect("second hit");
+        assert!(Arc::ptr_eq(&first, &second));
+    }
 }

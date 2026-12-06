@@ -192,6 +192,34 @@ pub async fn create_ticket(
     user_id: i64,
     input: CreateMaintenanceTicketRequest,
 ) -> Result<MaintenanceTicket, ApiError> {
+    create_ticket_with_idempotency(pool, user_id, input, None).await
+}
+
+pub async fn create_ticket_with_idempotency(
+    pool: &DbPool,
+    user_id: i64,
+    input: CreateMaintenanceTicketRequest,
+    idempotency_key: Option<&str>,
+) -> Result<MaintenanceTicket, ApiError> {
+    let normalized_key = idempotency_key
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+
+    if let Some(key) = normalized_key
+        && key.len() > 128
+    {
+        return Err(ApiError::BadRequest(
+            "Idempotency-Key must not exceed 128 characters".to_string(),
+        ));
+    }
+
+    if let Some(key) = normalized_key
+        && let Some(existing) =
+            repository::find_ticket_by_idempotency_key(pool, user_id, key).await?
+    {
+        return Ok(existing);
+    }
+
     if let Some(room_id) = input.room_id
         && !housekeeping_repo::room_exists(pool, room_id).await?
     {
@@ -220,9 +248,19 @@ pub async fn create_ticket(
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
 
+    if let Some(key) = normalized_key
+        && let Some(existing) =
+            repository::find_ticket_by_idempotency_key_tx(&mut tx, user_id, key).await?
+    {
+        tx.rollback()
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?;
+        return Ok(existing);
+    }
+
     let ticket_number = repository::next_ticket_number(&mut *tx).await?;
 
-    let ticket = repository::insert_ticket_tx(
+    let inserted = repository::insert_ticket_tx(
         &mut tx,
         NewMaintenanceTicket {
             room_id: input.room_id,
@@ -237,9 +275,27 @@ pub async fn create_ticket(
             estimated_hours: input.estimated_hours,
             scheduled_date: input.scheduled_date,
             images,
+            idempotency_key: normalized_key,
         },
     )
-    .await?;
+    .await;
+
+    let ticket = match inserted {
+        Ok(ticket) => ticket,
+        Err(ApiError::Conflict(_)) if normalized_key.is_some() => {
+            let _ = tx.rollback().await;
+            if let Some(key) = normalized_key
+                && let Some(existing) =
+                    repository::find_ticket_by_idempotency_key(pool, user_id, key).await?
+            {
+                return Ok(existing);
+            }
+            return Err(ApiError::Conflict(
+                "Duplicate maintenance ticket idempotency key".to_string(),
+            ));
+        }
+        Err(error) => return Err(error),
+    };
 
     tx.commit()
         .await

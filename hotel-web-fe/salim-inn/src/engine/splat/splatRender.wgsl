@@ -11,9 +11,17 @@ struct ProjectedSplat {
   rgba: vec4<f32>,
 };
 
+struct DynamicSortStateRead {
+  visCount: u32,
+  numGroups: u32,
+  pad0: u32,
+  pad1: u32,
+};
+
 @group(0) @binding(0) var<uniform> uRen: SplatRenderUniforms;
 @group(0) @binding(1) var<storage, read> projSplats: array<ProjectedSplat>;
 @group(0) @binding(2) var<storage, read> sortedIdx: array<u32>;
+@group(0) @binding(3) var<storage, read> dynState: DynamicSortStateRead;
 
 struct SkyOut {
   @builtin(position) pos: vec4<f32>,
@@ -57,9 +65,15 @@ fn vsSplat(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     vec2<f32>(1.0, 1.0),
     vec2<f32>(-1.0, 1.0),
   );
+  var out: SplatOut;
+  if (iid >= dynState.visCount) {
+    out.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    out.local = vec2<f32>(0.0);
+    out.col = vec4<f32>(0.0);
+    return out;
+  }
   let idx = sortedIdx[iid];
   let sp = projSplats[idx];
-  var out: SplatOut;
   if (sp.rgba.a <= 0.004) {
     out.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     out.local = vec2<f32>(0.0);

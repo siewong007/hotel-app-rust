@@ -208,6 +208,17 @@ class HotelLocalDatabase(
         result
     }
 
+    override suspend fun countPendingMutations(): Int = withContext(Dispatchers.IO) {
+        val scope = scopeProvider()
+        if (scope.userId <= 0L) return@withContext 0
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM pending_mutations WHERE server_origin = ? AND user_id = ?",
+            arrayOf(scope.serverOrigin, scope.userId.toString()),
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else 0
+        }
+    }
+
     override suspend fun deleteMutation(id: String) {
         withContext(Dispatchers.IO) {
             writableDatabase.delete("pending_mutations", "id = ?", arrayOf(id))

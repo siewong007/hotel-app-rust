@@ -14,6 +14,9 @@ interface Ktx2ZstdWasmModule {
 let ktx2ModulePromise: Promise<Ktx2ZstdWasmModule> | null = null;
 let ktx2Ready = false;
 let ktx2Memory: WebAssembly.Memory | null = null;
+let ktx2ScratchBorrowed = false;
+
+export type SyncOnly<T> = T extends PromiseLike<unknown> ? never : T;
 
 async function loadKtx2ZstdWasm(): Promise<Ktx2ZstdWasmModule> {
   if (!ktx2ModulePromise) {
@@ -49,6 +52,7 @@ export function resetKtx2ZstdWasmForTests(): void {
   ktx2Ready = false;
   ktx2Memory = null;
   ktx2ModulePromise = null;
+  ktx2ScratchBorrowed = false;
 }
 
 /**
@@ -70,20 +74,36 @@ export async function decompressKtx2ZstdMip(
  */
 export async function withKtx2ScratchMips<T>(
   ktx2Bytes: Uint8Array,
-  onMips: (mips: Uint8Array[]) => T,
-): Promise<T> {
+  onMips: (mips: Uint8Array[]) => SyncOnly<T>,
+): Promise<SyncOnly<T>> {
   const mod = await loadKtx2ZstdWasm();
-  const layout = mod.decompress_ktx2_texture_mips_into_scratch(ktx2Bytes);
-  if (!ktx2Memory) {
-    throw new Error('KTX2 Zstd WASM linear memory is unavailable');
+  if (ktx2ScratchBorrowed) {
+    throw new Error('Nested KTX2 WASM scratch borrow is forbidden');
   }
-  const basePtr = mod.ktx2_scratch_ptr();
-  const buf = ktx2Memory.buffer;
-  const mips: Uint8Array[] = [];
-  for (let i = 0; i + 1 < layout.length; i += 2) {
-    mips.push(new Uint8Array(buf, basePtr + layout[i], layout[i + 1]));
+  ktx2ScratchBorrowed = true;
+  try {
+    const layout = mod.decompress_ktx2_texture_mips_into_scratch(ktx2Bytes);
+    if (!ktx2Memory) {
+      throw new Error('KTX2 Zstd WASM linear memory is unavailable');
+    }
+    const basePtr = mod.ktx2_scratch_ptr();
+    const buf = ktx2Memory.buffer;
+    const mips: Uint8Array[] = [];
+    for (let i = 0; i + 1 < layout.length; i += 2) {
+      mips.push(new Uint8Array(buf, basePtr + layout[i], layout[i + 1]));
+    }
+    const result = onMips(mips);
+    if (
+      result !== null &&
+      (typeof result === 'object' || typeof result === 'function') &&
+      typeof (result as { then?: unknown }).then === 'function'
+    ) {
+      throw new Error('Async callback return value is forbidden inside KTX2 WASM scratch borrow');
+    }
+    return result;
+  } finally {
+    ktx2ScratchBorrowed = false;
   }
-  return onMips(mips);
 }
 
 /**

@@ -169,6 +169,20 @@ const DEFAULT_SETTINGS: HotelSettings = {
 
 const STORAGE_KEY = 'hotelSettings';
 
+let cachedRaw: string | null | undefined = undefined;
+let cachedNormalized: HotelSettings | null = null;
+
+const cloneHotelSettings = (settings: HotelSettings): HotelSettings => ({
+  ...settings,
+  seasonal_theme_surfaces: { ...settings.seasonal_theme_surfaces },
+  seasonal_promo_banner: { ...settings.seasonal_promo_banner },
+  support_categories: [...settings.support_categories],
+  rate_codes: [...settings.rate_codes],
+  market_codes: [...settings.market_codes],
+  booking_channels: settings.booking_channels.map((channel) => ({ ...channel })),
+  payment_methods: [...settings.payment_methods],
+});
+
 export const normalizeStringList = (raw: unknown, fallback: string[]): string[] => {
   if (!Array.isArray(raw)) return fallback;
   const values = raw
@@ -249,136 +263,145 @@ export const normalizeClockTime = (raw: unknown): string => {
   return `${match[1]}:${match[2]}`;
 };
 
-// Get hotel settings from localStorage or return defaults
-export const getHotelSettings = (): HotelSettings => {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      // Merge with defaults to ensure all fields exist
-      const merged = { ...DEFAULT_SETTINGS, ...parsed };
-      const reportBaseFontSize = normalizeReportFontSize(merged.report_font_size);
-      // Ensure numeric fields are properly typed (localStorage may store them as strings)
-      return {
-        ...merged,
-        deposit_amount: toMoneyNumber(merged.deposit_amount) || DEFAULT_SETTINGS.deposit_amount,
-        service_tax_rate: Number(merged.service_tax_rate) || DEFAULT_SETTINGS.service_tax_rate,
-        tourism_tax_rate: toMoneyNumber(merged.tourism_tax_rate) || DEFAULT_SETTINGS.tourism_tax_rate,
-        default_payment_terms_days: Number(merged.default_payment_terms_days) || DEFAULT_SETTINGS.default_payment_terms_days,
-        // `|| DEFAULT` cannot be used here: 0 is the meaningful "disabled"
-        // value, and it is falsy, so it would be replaced by the default.
-        unpaid_hold_release_hours: Number.isFinite(Number(merged.unpaid_hold_release_hours))
-          ? Math.max(0, Math.trunc(Number(merged.unpaid_hold_release_hours)))
-          : DEFAULT_SETTINGS.unpaid_hold_release_hours,
-        report_font_size: reportBaseFontSize,
-        report_font_family: normalizeReportFontFamily(merged.report_font_family),
-        report_heading_font_size: normalizeReportFontSize(
-          merged.report_heading_font_size,
-          Math.max(reportBaseFontSize + 10, 20),
-          { min: REPORT_DISPLAY_FONT_SIZE_MIN, max: REPORT_DISPLAY_FONT_SIZE_MAX }
-        ),
-        report_section_heading_font_size: normalizeReportFontSize(
-          merged.report_section_heading_font_size,
-          Math.max(reportBaseFontSize + 4, 14),
-          { min: REPORT_FONT_SIZE_MIN, max: REPORT_DISPLAY_FONT_SIZE_MAX }
-        ),
-        report_table_font_size: normalizeReportFontSize(
-          merged.report_table_font_size,
-          reportBaseFontSize
-        ),
-        report_caption_font_size: normalizeReportFontSize(
-          merged.report_caption_font_size,
-          Math.max(reportBaseFontSize - 1, REPORT_FONT_SIZE_MIN)
-        ),
-        report_chip_font_size: normalizeReportFontSize(
-          merged.report_chip_font_size,
-          Math.max(reportBaseFontSize - 2, REPORT_FONT_SIZE_MIN)
-        ),
-        max_login_attempts: Number(merged.max_login_attempts) || DEFAULT_SETTINGS.max_login_attempts,
-        retention_ekyc_days: normalizeNonNegativeInteger(
-          merged.retention_ekyc_days,
-          DEFAULT_SETTINGS.retention_ekyc_days
-        ),
-        retention_inactive_guest_days: normalizeNonNegativeInteger(
-          merged.retention_inactive_guest_days,
-          DEFAULT_SETTINGS.retention_inactive_guest_days
-        ),
-        retention_audit_log_months: normalizeNonNegativeInteger(
-          merged.retention_audit_log_months,
-          DEFAULT_SETTINGS.retention_audit_log_months
-        ),
-        new_reservation_visible_time: normalizeClockTime(merged.new_reservation_visible_time),
-        default_locale: matchLocale(merged.default_locale) ?? DEFAULT_SETTINGS.default_locale,
-        seasonal_theme: normalizeSeasonalTheme(merged.seasonal_theme),
-        seasonal_theme_surfaces: normalizeSeasonalSurfaces(merged.seasonal_theme_surfaces),
-        seasonal_effects_intensity: normalizeSeasonalIntensity(merged.seasonal_effects_intensity),
-        seasonal_promo_banner: normalizeSeasonalPromoBanner(merged.seasonal_promo_banner),
-        support_enabled: normalizeBoolean(merged.support_enabled, DEFAULT_SETTINGS.support_enabled),
-        support_categories: normalizeStringList(
-          merged.support_categories,
-          DEFAULT_SETTINGS.support_categories
-        ),
-        support_first_response_low_minutes: normalizePositiveInteger(
-          merged.support_first_response_low_minutes,
-          DEFAULT_SETTINGS.support_first_response_low_minutes
-        ),
-        support_first_response_normal_minutes: normalizePositiveInteger(
-          merged.support_first_response_normal_minutes,
-          DEFAULT_SETTINGS.support_first_response_normal_minutes
-        ),
-        support_first_response_high_minutes: normalizePositiveInteger(
-          merged.support_first_response_high_minutes,
-          DEFAULT_SETTINGS.support_first_response_high_minutes
-        ),
-        support_first_response_urgent_minutes: normalizePositiveInteger(
-          merged.support_first_response_urgent_minutes,
-          DEFAULT_SETTINGS.support_first_response_urgent_minutes
-        ),
-        support_resolution_low_minutes: normalizePositiveInteger(
-          merged.support_resolution_low_minutes,
-          DEFAULT_SETTINGS.support_resolution_low_minutes
-        ),
-        support_resolution_normal_minutes: normalizePositiveInteger(
-          merged.support_resolution_normal_minutes,
-          DEFAULT_SETTINGS.support_resolution_normal_minutes
-        ),
-        support_resolution_high_minutes: normalizePositiveInteger(
-          merged.support_resolution_high_minutes,
-          DEFAULT_SETTINGS.support_resolution_high_minutes
-        ),
-        support_resolution_urgent_minutes: normalizePositiveInteger(
-          merged.support_resolution_urgent_minutes,
-          DEFAULT_SETTINGS.support_resolution_urgent_minutes
-        ),
-        support_reopen_window_days: normalizePositiveInteger(
-          merged.support_reopen_window_days,
-          DEFAULT_SETTINGS.support_reopen_window_days
-        ),
-        rate_codes: normalizeStringList(merged.rate_codes, DEFAULT_SETTINGS.rate_codes),
-        market_codes: normalizeStringList(merged.market_codes, DEFAULT_SETTINGS.market_codes),
-        booking_channels: normalizeBookingChannels(merged.booking_channels),
-        payment_methods: normalizeStringList(merged.payment_methods, DEFAULT_SETTINGS.payment_methods),
-      };
-    }
-  } catch (error) {
-    console.error('Failed to load hotel settings:', error);
-  }
+const normalizeStoredHotelSettings = (parsed: Record<string, unknown>): HotelSettings => {
+  // Merge with defaults to ensure all fields exist
+  const merged = { ...DEFAULT_SETTINGS, ...parsed };
+  const reportBaseFontSize = normalizeReportFontSize(merged.report_font_size);
+  // Ensure numeric fields are properly typed (localStorage may store them as strings)
   return {
-    ...DEFAULT_SETTINGS,
-    seasonal_theme_surfaces: { ...DEFAULT_SEASONAL_SURFACES },
-    seasonal_promo_banner: { ...DEFAULT_SEASONAL_PROMO_BANNER },
-    support_categories: [...DEFAULT_SETTINGS.support_categories],
-    rate_codes: [...DEFAULT_SETTINGS.rate_codes],
-    market_codes: [...DEFAULT_SETTINGS.market_codes],
-    booking_channels: DEFAULT_SETTINGS.booking_channels.map(c => ({ ...c })),
-    payment_methods: [...DEFAULT_SETTINGS.payment_methods],
+    ...merged,
+    deposit_amount: toMoneyNumber(merged.deposit_amount) || DEFAULT_SETTINGS.deposit_amount,
+    service_tax_rate: Number(merged.service_tax_rate) || DEFAULT_SETTINGS.service_tax_rate,
+    tourism_tax_rate: toMoneyNumber(merged.tourism_tax_rate) || DEFAULT_SETTINGS.tourism_tax_rate,
+    default_payment_terms_days: Number(merged.default_payment_terms_days) || DEFAULT_SETTINGS.default_payment_terms_days,
+    // `|| DEFAULT` cannot be used here: 0 is the meaningful "disabled"
+    // value, and it is falsy, so it would be replaced by the default.
+    unpaid_hold_release_hours: Number.isFinite(Number(merged.unpaid_hold_release_hours))
+      ? Math.max(0, Math.trunc(Number(merged.unpaid_hold_release_hours)))
+      : DEFAULT_SETTINGS.unpaid_hold_release_hours,
+    report_font_size: reportBaseFontSize,
+    report_font_family: normalizeReportFontFamily(merged.report_font_family),
+    report_heading_font_size: normalizeReportFontSize(
+      merged.report_heading_font_size,
+      Math.max(reportBaseFontSize + 10, 20),
+      { min: REPORT_DISPLAY_FONT_SIZE_MIN, max: REPORT_DISPLAY_FONT_SIZE_MAX }
+    ),
+    report_section_heading_font_size: normalizeReportFontSize(
+      merged.report_section_heading_font_size,
+      Math.max(reportBaseFontSize + 4, 14),
+      { min: REPORT_FONT_SIZE_MIN, max: REPORT_DISPLAY_FONT_SIZE_MAX }
+    ),
+    report_table_font_size: normalizeReportFontSize(
+      merged.report_table_font_size,
+      reportBaseFontSize
+    ),
+    report_caption_font_size: normalizeReportFontSize(
+      merged.report_caption_font_size,
+      Math.max(reportBaseFontSize - 1, REPORT_FONT_SIZE_MIN)
+    ),
+    report_chip_font_size: normalizeReportFontSize(
+      merged.report_chip_font_size,
+      Math.max(reportBaseFontSize - 2, REPORT_FONT_SIZE_MIN)
+    ),
+    max_login_attempts: Number(merged.max_login_attempts) || DEFAULT_SETTINGS.max_login_attempts,
+    retention_ekyc_days: normalizeNonNegativeInteger(
+      merged.retention_ekyc_days,
+      DEFAULT_SETTINGS.retention_ekyc_days
+    ),
+    retention_inactive_guest_days: normalizeNonNegativeInteger(
+      merged.retention_inactive_guest_days,
+      DEFAULT_SETTINGS.retention_inactive_guest_days
+    ),
+    retention_audit_log_months: normalizeNonNegativeInteger(
+      merged.retention_audit_log_months,
+      DEFAULT_SETTINGS.retention_audit_log_months
+    ),
+    new_reservation_visible_time: normalizeClockTime(merged.new_reservation_visible_time),
+    default_locale: matchLocale(merged.default_locale) ?? DEFAULT_SETTINGS.default_locale,
+    seasonal_theme: normalizeSeasonalTheme(merged.seasonal_theme),
+    seasonal_theme_surfaces: normalizeSeasonalSurfaces(merged.seasonal_theme_surfaces),
+    seasonal_effects_intensity: normalizeSeasonalIntensity(merged.seasonal_effects_intensity),
+    seasonal_promo_banner: normalizeSeasonalPromoBanner(merged.seasonal_promo_banner),
+    support_enabled: normalizeBoolean(merged.support_enabled, DEFAULT_SETTINGS.support_enabled),
+    support_categories: normalizeStringList(
+      merged.support_categories,
+      DEFAULT_SETTINGS.support_categories
+    ),
+    support_first_response_low_minutes: normalizePositiveInteger(
+      merged.support_first_response_low_minutes,
+      DEFAULT_SETTINGS.support_first_response_low_minutes
+    ),
+    support_first_response_normal_minutes: normalizePositiveInteger(
+      merged.support_first_response_normal_minutes,
+      DEFAULT_SETTINGS.support_first_response_normal_minutes
+    ),
+    support_first_response_high_minutes: normalizePositiveInteger(
+      merged.support_first_response_high_minutes,
+      DEFAULT_SETTINGS.support_first_response_high_minutes
+    ),
+    support_first_response_urgent_minutes: normalizePositiveInteger(
+      merged.support_first_response_urgent_minutes,
+      DEFAULT_SETTINGS.support_first_response_urgent_minutes
+    ),
+    support_resolution_low_minutes: normalizePositiveInteger(
+      merged.support_resolution_low_minutes,
+      DEFAULT_SETTINGS.support_resolution_low_minutes
+    ),
+    support_resolution_normal_minutes: normalizePositiveInteger(
+      merged.support_resolution_normal_minutes,
+      DEFAULT_SETTINGS.support_resolution_normal_minutes
+    ),
+    support_resolution_high_minutes: normalizePositiveInteger(
+      merged.support_resolution_high_minutes,
+      DEFAULT_SETTINGS.support_resolution_high_minutes
+    ),
+    support_resolution_urgent_minutes: normalizePositiveInteger(
+      merged.support_resolution_urgent_minutes,
+      DEFAULT_SETTINGS.support_resolution_urgent_minutes
+    ),
+    support_reopen_window_days: normalizePositiveInteger(
+      merged.support_reopen_window_days,
+      DEFAULT_SETTINGS.support_reopen_window_days
+    ),
+    rate_codes: normalizeStringList(merged.rate_codes, DEFAULT_SETTINGS.rate_codes),
+    market_codes: normalizeStringList(merged.market_codes, DEFAULT_SETTINGS.market_codes),
+    booking_channels: normalizeBookingChannels(merged.booking_channels),
+    payment_methods: normalizeStringList(merged.payment_methods, DEFAULT_SETTINGS.payment_methods),
   };
 };
+
+const getNormalizedHotelSettings = (): HotelSettings => {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === cachedRaw && cachedNormalized !== null) {
+      return cachedNormalized;
+    }
+    if (stored) {
+      const normalized = normalizeStoredHotelSettings(JSON.parse(stored));
+      cachedRaw = stored;
+      cachedNormalized = normalized;
+      return normalized;
+    }
+    cachedRaw = null;
+    cachedNormalized = DEFAULT_SETTINGS;
+    return DEFAULT_SETTINGS;
+  } catch (error) {
+    cachedRaw = undefined;
+    cachedNormalized = null;
+    console.error('Failed to load hotel settings:', error);
+    return cloneHotelSettings(DEFAULT_SETTINGS);
+  }
+};
+
+// Get hotel settings from localStorage or return defaults
+export const getHotelSettings = (): HotelSettings => cloneHotelSettings(getNormalizedHotelSettings());
 
 // Save hotel settings to localStorage
 export const saveHotelSettings = (settings: HotelSettings): void => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    cachedRaw = undefined;
+    cachedNormalized = null;
   } catch (error) {
     console.error('Failed to save hotel settings:', error);
   }
@@ -388,8 +411,17 @@ export const saveHotelSettings = (settings: HotelSettings): void => {
 export const getHotelSetting = <K extends keyof HotelSettings>(
   key: K
 ): HotelSettings[K] => {
-  const settings = getHotelSettings();
-  return settings[key];
+  const value = getNormalizedHotelSettings()[key];
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (key === 'booking_channels') {
+      return (value as BookingChannel[]).map((channel) => ({ ...channel })) as HotelSettings[K];
+    }
+    return [...value] as HotelSettings[K];
+  }
+  return { ...value } as HotelSettings[K];
 };
 
 // Update specific setting
@@ -397,9 +429,10 @@ export const updateHotelSetting = <K extends keyof HotelSettings>(
   key: K,
   value: HotelSettings[K]
 ): void => {
-  const settings = getHotelSettings();
-  settings[key] = value;
-  saveHotelSettings(settings);
+  saveHotelSettings({
+    ...getHotelSettings(),
+    [key]: value,
+  });
 };
 
 /**
@@ -412,12 +445,13 @@ export const updateHotelSetting = <K extends keyof HotelSettings>(
 export const syncBookingChannelsSetting = (
   channels: ReadonlyArray<{ name: string; abbreviation?: string | null }>,
 ): void => {
-  const settings = getHotelSettings();
-  settings.booking_channels = channels
-    .map((channel) => ({
-      name: channel.name,
-      abbreviation: channel.abbreviation ?? '',
-    }))
-    .filter((channel) => channel.name.trim().length > 0);
-  saveHotelSettings(settings);
+  saveHotelSettings({
+    ...getHotelSettings(),
+    booking_channels: channels
+      .map((channel) => ({
+        name: channel.name,
+        abbreviation: channel.abbreviation ?? '',
+      }))
+      .filter((channel) => channel.name.trim().length > 0),
+  });
 };

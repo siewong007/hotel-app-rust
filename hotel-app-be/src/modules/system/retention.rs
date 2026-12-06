@@ -104,7 +104,17 @@ async fn count_eligible_inactive_guests(
               SELECT 1 FROM bookings b
               WHERE b.guest_id = g.id
                 AND (
-                    b.status IN ('pending', 'confirmed', 'checked_in')
+                    b.status IN (
+                        'pending',
+                        'pending_payment',
+                        'pending_confirmation',
+                        'confirmed',
+                        'checked_in',
+                        'auto_checked_in',
+                        'late_checkout',
+                        'partial_complimentary',
+                        'fully_complimentary'
+                    )
                     OR COALESCE(b.updated_at, b.created_at)
                          >= CURRENT_TIMESTAMP - make_interval(days => $1)
                 )
@@ -273,7 +283,17 @@ async fn sweep_inactive_guests(pool: &DbPool, retention_days: i32) -> Result<usi
               SELECT 1 FROM bookings b
               WHERE b.guest_id = g.id
                 AND (
-                    b.status IN ('pending', 'confirmed', 'checked_in')
+                    b.status IN (
+                        'pending',
+                        'pending_payment',
+                        'pending_confirmation',
+                        'confirmed',
+                        'checked_in',
+                        'auto_checked_in',
+                        'late_checkout',
+                        'partial_complimentary',
+                        'fully_complimentary'
+                    )
                     OR COALESCE(b.updated_at, b.created_at)
                          >= CURRENT_TIMESTAMP - make_interval(days => $1)
                 )
@@ -339,19 +359,43 @@ async fn sweep_inactive_guests(pool: &DbPool, retention_days: i32) -> Result<usi
         .rows_affected();
 
         if affected > 0 {
-            sqlx::query(
+            let deactivated_user_ids: Vec<i64> = sqlx::query_scalar(
                 r#"
                 UPDATE users
                 SET is_active = false,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE guest_id = $1
                   AND user_type = 'guest'
+                RETURNING id
                 "#,
             )
             .bind(guest_id)
-            .execute(&mut *tx)
+            .fetch_all(&mut *tx)
             .await
             .map_err(ApiError::from)?;
+
+            if !deactivated_user_ids.is_empty() {
+                sqlx::query(
+                    r#"
+                    UPDATE refresh_tokens
+                    SET is_revoked = true,
+                        revoked_at = CURRENT_TIMESTAMP
+                    WHERE user_id = ANY($1)
+                      AND revoked_at IS NULL
+                      AND is_revoked = false
+                    "#,
+                )
+                .bind(&deactivated_user_ids)
+                .execute(&mut *tx)
+                .await
+                .map_err(ApiError::from)?;
+            }
+
+            sqlx::query("DELETE FROM guest_portal_sessions WHERE guest_id = $1")
+                .bind(guest_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(ApiError::from)?;
 
             AuditLog::log_event_tx(
                 &mut tx,
@@ -366,6 +410,13 @@ async fn sweep_inactive_guests(pool: &DbPool, retention_days: i32) -> Result<usi
             )
             .await?;
             tx.commit().await.map_err(ApiError::from)?;
+            if !deactivated_user_ids.is_empty() {
+                for uid in deactivated_user_ids {
+                    crate::core::auth::AuthService::invalidate_session_cache_for_user(pool, uid)
+                        .await;
+                }
+                crate::core::rbac_cache::invalidate_all(pool).await;
+            }
             anonymized += 1;
         }
     }

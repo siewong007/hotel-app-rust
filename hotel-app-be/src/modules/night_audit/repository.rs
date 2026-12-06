@@ -314,11 +314,14 @@ pub async fn list_audit_runs(
         ApiError::Database(e.to_string())
     })?;
 
-    let mut result: Vec<NightAuditRunWithUser> = Vec::new();
+    let audit_dates: Vec<NaiveDate> = rows.iter().map(|row| row.get("audit_date")).collect();
+    let mut breakdowns = fetch_breakdowns_for_dates(pool, &audit_dates).await;
+
+    let mut result: Vec<NightAuditRunWithUser> = Vec::with_capacity(rows.len());
     for row in rows.iter() {
         let audit_date: NaiveDate = row.get("audit_date");
         let (payment_method_breakdown, booking_channel_breakdown) =
-            fetch_breakdown_for_date(pool, audit_date).await;
+            breakdowns.remove(&audit_date).unwrap_or_default();
 
         result.push(NightAuditRunWithUser {
             id: row.get("id"),
@@ -851,64 +854,93 @@ pub async fn fetch_audit_run_by_id(
     })
 }
 
+/// Compute payment-method and booking-channel revenue breakdowns across multiple audit dates.
+pub async fn fetch_breakdowns_for_dates(
+    pool: &DbPool,
+    audit_dates: &[NaiveDate],
+) -> HashMap<NaiveDate, (Vec<RevenueBreakdownItem>, Vec<RevenueBreakdownItem>)> {
+    if audit_dates.is_empty() {
+        return HashMap::new();
+    }
+
+    let rows = sqlx::query(
+        r#"
+        SELECT
+            napn.audit_date,
+            COALESCE(b.payment_method, 'Unknown') as payment_method,
+            COALESCE(b.source, 'Unknown') as source,
+            COUNT(*)::int as row_count,
+            COALESCE(SUM(napn.total_posted), 0) as total_amount
+        FROM night_audit_posted_nights napn
+        JOIN bookings b ON napn.booking_id = b.id
+        WHERE napn.audit_date = ANY($1)
+          AND b.status != 'voided'
+        GROUP BY napn.audit_date, COALESCE(b.payment_method, 'Unknown'), COALESCE(b.source, 'Unknown')
+        "#,
+    )
+    .bind(audit_dates)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    type BreakdownCountMap = HashMap<String, (i32, Decimal)>;
+    type DateBreakdownMaps = HashMap<NaiveDate, (BreakdownCountMap, BreakdownCountMap)>;
+
+    let mut by_date: DateBreakdownMaps = HashMap::with_capacity(audit_dates.len());
+
+    for row in &rows {
+        let audit_date: NaiveDate = row.get("audit_date");
+        let pm: String = row.get("payment_method");
+        let src: String = row.get("source");
+        let row_count: i32 = row.get("row_count");
+        let amt = row_mappers::get_decimal(row, "total_amount");
+
+        let (pm_map, bc_map) = by_date.entry(audit_date).or_default();
+
+        let e = pm_map.entry(pm).or_insert((0, Decimal::ZERO));
+        e.0 += row_count;
+        e.1 += amt;
+
+        let e = bc_map.entry(src).or_insert((0, Decimal::ZERO));
+        e.0 += row_count;
+        e.1 += amt;
+    }
+
+    by_date
+        .into_iter()
+        .map(|(audit_date, (pm_map, bc_map))| {
+            let pm_breakdown = pm_map
+                .into_iter()
+                .map(|(category, (count, amount))| RevenueBreakdownItem {
+                    category,
+                    count,
+                    amount,
+                })
+                .collect();
+
+            let bc_breakdown = bc_map
+                .into_iter()
+                .map(|(category, (count, amount))| RevenueBreakdownItem {
+                    category,
+                    count,
+                    amount,
+                })
+                .collect();
+
+            (audit_date, (pm_breakdown, bc_breakdown))
+        })
+        .collect()
+}
+
 /// Compute payment-method and booking-channel revenue breakdowns from posted night records.
 pub async fn fetch_breakdown_for_date(
     pool: &DbPool,
     audit_date: NaiveDate,
 ) -> (Vec<RevenueBreakdownItem>, Vec<RevenueBreakdownItem>) {
-    let rows = sqlx::query(
-        r#"
-        SELECT
-            COALESCE(b.payment_method, 'Unknown') as payment_method,
-            COALESCE(b.source, 'Unknown') as source,
-            napn.total_posted as room_rate
-        FROM night_audit_posted_nights napn
-        JOIN bookings b ON napn.booking_id = b.id
-        WHERE napn.audit_date = $1
-          AND b.status != 'voided'
-        "#,
-    )
-    .bind(audit_date)
-    .fetch_all(pool)
-    .await
-    .unwrap_or_default();
-
-    let mut pm_map: HashMap<String, (i32, Decimal)> = HashMap::new();
-    let mut bc_map: HashMap<String, (i32, Decimal)> = HashMap::new();
-
-    for row in &rows {
-        let pm: String = row.get("payment_method");
-        let src: String = row.get("source");
-        let amt = row_mappers::get_decimal(row, "room_rate");
-
-        let e = pm_map.entry(pm).or_insert((0, Decimal::ZERO));
-        e.0 += 1;
-        e.1 += amt;
-
-        let e = bc_map.entry(src).or_insert((0, Decimal::ZERO));
-        e.0 += 1;
-        e.1 += amt;
-    }
-
-    let pm_breakdown = pm_map
-        .into_iter()
-        .map(|(category, (count, amount))| RevenueBreakdownItem {
-            category,
-            count,
-            amount,
-        })
-        .collect();
-
-    let bc_breakdown = bc_map
-        .into_iter()
-        .map(|(category, (count, amount))| RevenueBreakdownItem {
-            category,
-            count,
-            amount,
-        })
-        .collect();
-
-    (pm_breakdown, bc_breakdown)
+    fetch_breakdowns_for_dates(pool, &[audit_date])
+        .await
+        .remove(&audit_date)
+        .unwrap_or_default()
 }
 
 /// Build journal sections from bookings and payments for a given audit date.

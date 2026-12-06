@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * i18n-scan.mjs — hardcoded user-visible string sweep for the i18n rollout.
  *
@@ -158,11 +158,6 @@ const FILE_ALLOWLIST = [
     // Default void reason persisted verbatim on the booking record.
     pathRe: /features\/bookings\/components\/Bookings\/dialogs\/VoidDialog\.tsx$/,
     literals: new Set(['Voided by admin']),
-  },
-  {
-    // Default deposit-waive reason persisted verbatim in payment_note.
-    pathRe: /features\/bookings\/components\/EnhancedCheckInModal\.tsx$/,
-    literals: new Set(['No reason provided']),
   },
   {
     // Default for absent notes inside the room-status note stored on the room.

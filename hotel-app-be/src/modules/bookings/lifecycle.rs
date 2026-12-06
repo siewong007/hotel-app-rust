@@ -1245,7 +1245,7 @@ pub(crate) async fn create_booking_tx(
     let conflict_query = r#"
         SELECT EXISTS(
             SELECT 1 FROM bookings
-            WHERE room_id = $1 AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
+            WHERE room_id = $1 AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
             AND daterange(
                     check_in_date,
                     GREATEST(check_out_date, check_in_date + 1),
@@ -1734,37 +1734,10 @@ pub async fn update_booking_handler(
             existing_booking.status
         )));
     }
-    if new_status != existing_booking.status {
-        if matches!(
-            existing_booking.status.as_str(),
-            "checked_out" | "completed"
-        ) && !matches!(new_status.as_str(), "checked_out" | "completed")
-        {
-            return Err(ApiError::BadRequest(format!(
-                "Checked-out bookings in status '{}' cannot be reopened via update.",
-                existing_booking.status
-            )));
-        }
-        if matches!(new_status.as_str(), "checked_in" | "auto_checked_in")
-            && !matches!(
-                existing_booking.status.as_str(),
-                "checked_in" | "auto_checked_in"
-            )
-        {
-            return Err(ApiError::BadRequest(
-                "Check-in must be performed through the dedicated check-in endpoint.".to_string(),
-            ));
-        }
-        if matches!(
-            existing_booking.status.as_str(),
-            "pending" | "pending_payment" | "pending_confirmation"
-        ) && matches!(new_status.as_str(), "checked_out" | "completed")
-        {
-            return Err(ApiError::BadRequest(format!(
-                "Cannot move booking directly from '{}' to '{}'; confirm payment and check in first.",
-                existing_booking.status, new_status
-            )));
-        }
+    if new_status != existing_booking.status
+        && let Err(reason) = validate_patch_status_transition(&existing_booking.status, &new_status)
+    {
+        return Err(ApiError::BadRequest(reason));
     }
     if input.payment_status.as_deref() == Some("cancelled") {
         return Err(ApiError::BadRequest(
@@ -1827,7 +1800,7 @@ pub async fn update_booking_handler(
             SELECT EXISTS(
                 SELECT 1 FROM bookings
                 WHERE room_id = $1 AND id != $4
-                AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
+                AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
                 AND daterange(
                     check_in_date,
                     GREATEST(check_out_date, check_in_date + 1),
@@ -2218,7 +2191,7 @@ pub async fn update_booking_handler(
             SELECT EXISTS(
                 SELECT 1 FROM bookings
                 WHERE room_id = $1 AND id != $4
-                AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
+                AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
                 AND daterange(
                     check_in_date,
                     GREATEST(check_out_date, check_in_date + 1),
@@ -2465,9 +2438,39 @@ pub async fn update_booking_handler(
                     input.remarks.as_deref().unwrap_or("Booking voided"),
                 )
                 .await?;
-                nights_credited = restore_complimentary_credits_tx(&mut tx, &booking).await?;
+                nights_credited =
+                    restore_complimentary_credits_tx(&mut tx, &existing_booking).await?;
                 if nights_credited > 0 {
                     booking.status = "comp_void".to_string();
+                }
+                if matches!(
+                    old_status,
+                    "checked_in" | "auto_checked_in" | "late_checkout"
+                ) {
+                    let other_in_house: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM bookings WHERE room_id = $1 AND id <> $2 \
+                         AND status IN ('checked_in', 'auto_checked_in', 'late_checkout'))",
+                    )
+                    .bind(booking.room_id)
+                    .bind(booking_id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(|e| ApiError::Database(e.to_string()))?;
+                    if !other_in_house {
+                        sqlx::query(
+                            "UPDATE rooms SET status = 'available', updated_at = CURRENT_TIMESTAMP \
+                             WHERE id = $1 AND status = 'occupied'",
+                        )
+                        .bind(booking.room_id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| ApiError::Database(e.to_string()))?;
+                        crate::modules::rooms::queries::reconcile_room_holds(
+                            &mut *tx,
+                            Some(booking.room_id),
+                        )
+                        .await?;
+                    }
                 }
                 crate::modules::payments::service::recompute_payment_status_tx(&mut tx, booking_id)
                     .await?;
@@ -2765,7 +2768,7 @@ pub async fn update_booking_handler(
                 // Staff must clean the room before the next guest can check in.
                 let other_occupied: bool = sqlx::query_scalar(
                     "SELECT EXISTS(SELECT 1 FROM bookings WHERE room_id = $1 AND id <> $2 \
-                     AND status IN ('checked_in', 'auto_checked_in'))",
+                     AND status IN ('checked_in', 'auto_checked_in', 'late_checkout'))",
                 )
                 .bind(new_room_id)
                 .bind(booking_id)
@@ -2964,7 +2967,7 @@ pub async fn reactivate_booking_handler(
         SELECT EXISTS(
             SELECT 1 FROM bookings
             WHERE room_id = $1
-              AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation')
+              AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
               AND status != 'voided'
               AND id != $4
               AND daterange(
@@ -3394,7 +3397,16 @@ pub async fn restore_complimentary_credits_tx(
     tx: &mut DbTransaction<'_>,
     booking: &Booking,
 ) -> Result<i32, ApiError> {
-    if matches!(booking.status.as_str(), "checked_out" | "comp_void") {
+    if matches!(
+        booking.status.as_str(),
+        "checked_in"
+            | "auto_checked_in"
+            | "late_checkout"
+            | "checked_out"
+            | "completed"
+            | "no_show"
+            | "comp_void"
+    ) {
         return Ok(0);
     }
     let mut nights_credited = 0;
@@ -4391,7 +4403,7 @@ pub async fn has_reactivation_conflict(
         SELECT EXISTS(
             SELECT 1 FROM bookings
             WHERE room_id = $1
-              AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation')
+              AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
               AND status != 'voided'
               AND id != $4
               AND daterange(
@@ -4450,7 +4462,7 @@ pub async fn confirm_reactivated_booking_and_reserve_room(
         SELECT EXISTS(
             SELECT 1 FROM bookings
             WHERE room_id = $1
-              AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
+              AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
               AND id != $4
               AND daterange(
                   check_in_date,
@@ -4613,6 +4625,60 @@ pub async fn group_hold_is_engaged(pool: &DbPool, booking_id: i64) -> Result<boo
     .map_err(|e| ApiError::Database(e.to_string()))
 }
 
+/// Validate a status transition requested via `PATCH /api/bookings/{id}`.
+pub(crate) fn validate_patch_status_transition(current: &str, next: &str) -> Result<(), String> {
+    if current == next {
+        return Ok(());
+    }
+    if matches!(next, "checked_in" | "auto_checked_in") {
+        return Err(
+            "Check-in must be performed through the dedicated check-in endpoint.".to_string(),
+        );
+    }
+    if next == "comp_void" {
+        return Err(
+            "Use 'voided' to void a booking; complimentary credit restoration transitions to 'comp_void' automatically."
+                .to_string(),
+        );
+    }
+    if matches!(current, "voided" | "comp_void" | "no_show") {
+        return Err(format!(
+            "Bookings in status '{current}' cannot be modified or transitioned via update; use reactivate instead."
+        ));
+    }
+    if matches!(current, "checked_out" | "completed") {
+        if matches!(next, "checked_out" | "completed") {
+            return Ok(());
+        }
+        return Err(format!(
+            "Checked-out bookings in status '{current}' cannot be reopened via update."
+        ));
+    }
+    let allowed = match current {
+        "pending" | "pending_payment" | "pending_confirmation" => {
+            matches!(next, "confirmed" | "voided" | "no_show")
+        }
+        "confirmed" | "partial_complimentary" | "fully_complimentary" => {
+            matches!(next, "checked_out" | "completed" | "voided" | "no_show")
+        }
+        "checked_in" | "auto_checked_in" => {
+            matches!(
+                next,
+                "late_checkout" | "checked_out" | "completed" | "voided"
+            )
+        }
+        "late_checkout" => matches!(next, "checked_out" | "completed" | "voided"),
+        _ => false,
+    };
+    if allowed {
+        Ok(())
+    } else {
+        Err(format!(
+            "Cannot transition booking directly from '{current}' to '{next}'."
+        ))
+    }
+}
+
 /// The group a booking belongs to, if any.
 pub async fn booking_group_id<'e, E>(executor: E, booking_id: i64) -> Result<Option<i64>, ApiError>
 where
@@ -4624,4 +4690,80 @@ where
         .await
         .map(Option::flatten)
         .map_err(|e| ApiError::Database(e.to_string()))
+}
+
+#[cfg(test)]
+mod patch_fsm_tests {
+    use proptest::prelude::*;
+
+    use super::validate_patch_status_transition;
+
+    const ALL_STATUSES: &[&str] = &[
+        "pending",
+        "pending_payment",
+        "pending_confirmation",
+        "confirmed",
+        "partial_complimentary",
+        "fully_complimentary",
+        "checked_in",
+        "auto_checked_in",
+        "late_checkout",
+        "checked_out",
+        "completed",
+        "no_show",
+        "voided",
+        "comp_void",
+    ];
+
+    proptest! {
+        #[test]
+        fn prop_patch_fsm_preserves_terminal_and_checkin_invariants(
+            cur_idx in 0..ALL_STATUSES.len(),
+            next_idx in 0..ALL_STATUSES.len(),
+        ) {
+            let cur = ALL_STATUSES[cur_idx];
+            let next = ALL_STATUSES[next_idx];
+            let res = validate_patch_status_transition(cur, next);
+
+            if cur == next {
+                prop_assert!(res.is_ok());
+            } else {
+                // Terminal voided / comp_void / no_show cannot leave via PATCH.
+                if matches!(cur, "voided" | "comp_void" | "no_show") {
+                    prop_assert!(res.is_err());
+                }
+                // Direct check-in via PATCH is always rejected when status changes.
+                if matches!(next, "checked_in" | "auto_checked_in" | "comp_void") {
+                    prop_assert!(res.is_err());
+                }
+                // Pending pre-arrival states can never jump straight to late_checkout / checked_out / completed.
+                if matches!(
+                    cur,
+                    "pending" | "pending_payment" | "pending_confirmation"
+                ) && matches!(next, "late_checkout" | "checked_out" | "completed")
+                {
+                    prop_assert!(res.is_err());
+                }
+                // Confirmed pre-arrival states may transition to checked_out/completed or voided/no_show,
+                // never straight to late_checkout.
+                if matches!(
+                    cur,
+                    "confirmed" | "partial_complimentary" | "fully_complimentary"
+                ) {
+                    if next == "late_checkout" {
+                        prop_assert!(res.is_err());
+                    }
+                    if matches!(next, "checked_out" | "completed") {
+                        prop_assert!(res.is_ok());
+                    }
+                }
+                // In-house guests cannot be turned into no_show or pre-arrival states.
+                if matches!(cur, "checked_in" | "auto_checked_in" | "late_checkout")
+                    && matches!(next, "no_show" | "confirmed" | "pending" | "pending_payment")
+                {
+                    prop_assert!(res.is_err());
+                }
+            }
+        }
+    }
 }

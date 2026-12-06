@@ -1,5 +1,5 @@
 import type { GPUTextureFormat } from '../../types/webgpu';
-import { decompressKtx2TextureMips, withKtx2ScratchMips } from './ktx2ZstdWasm';
+import { decompressKtx2TextureMips, withKtx2ScratchMips, type SyncOnly } from './ktx2ZstdWasm';
 
 const KTX2_ID = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -69,8 +69,8 @@ export async function parseKtx2Async(input: ArrayBuffer | Uint8Array): Promise<P
  */
 export async function parseAndUploadKtx2Async<T>(
   input: ArrayBuffer | Uint8Array,
-  upload: (parsed: ParsedKtx2) => T,
-): Promise<T> {
+  upload: (parsed: ParsedKtx2) => SyncOnly<T>,
+): Promise<SyncOnly<T>> {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   const { width, height, fmt, supercompression, rawMips } = parseKtx2Container(bytes);
   if (supercompression !== 0 && supercompression !== 2) {
@@ -89,7 +89,7 @@ export async function parseAndUploadKtx2Async<T>(
     });
   }
 
-  return withKtx2ScratchMips(bytes, (mips) =>
+  return withKtx2ScratchMips<T>(bytes, (mips) =>
     upload({
       width,
       height,

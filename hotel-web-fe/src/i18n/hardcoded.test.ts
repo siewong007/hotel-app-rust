@@ -204,11 +204,6 @@ const ALLOWLIST: { path: RegExp; literals: Set<string> }[] = [
     literals: new Set(['Voided by admin']),
   },
   {
-    // Default deposit-waive reason persisted verbatim in payment_note.
-    path: /features\/bookings\/components\/EnhancedCheckInModal\.tsx$/,
-    literals: new Set(['No reason provided']),
-  },
-  {
     // Default for absent notes inside the room-status note stored on the room.
     path: /features\/invoices\/hooks\/useCheckoutFlow\.ts$/,
     literals: new Set(['None']),

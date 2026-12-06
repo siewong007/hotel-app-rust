@@ -68,7 +68,10 @@ if (params.get('ui') === '0') document.documentElement.classList.add('no-ui');
 function webglAvailable(): boolean {
   try {
     const c = document.createElement('canvas');
-    return !!c.getContext('webgl2');
+    const gl = c.getContext('webgl2');
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
   } catch {
     return false;
   }
@@ -313,19 +316,6 @@ async function boot(): Promise<void> {
   const ease = (t: number) => 1 - Math.pow(1 - t, 4);
   chapters.onJump = (p) => lenis.scrollTo(scrollForProgress(p), { duration: 2.4, easing: ease, immediate: REDUCED });
   const c8 = CHAPTERS[CHAPTERS.length - 1];
-  wireBookingCtas(
-    (room?: RoomCode) => {
-      panel.preselect(room ?? engine.getRoomCode() ?? 'DLX', !!room);
-      lenis.scrollTo(scrollForProgress(c8.settle), {
-        duration: 3.2,
-        easing: ease,
-        immediate: REDUCED,
-        onComplete: () => panel.focus(),
-      });
-      if (REDUCED) panel.focus();
-    },
-    () => engine.getRoomCode() ?? 'DLX',
-  );
 
   const playBtn = document.getElementById('play') as HTMLButtonElement;
   let playing = false;
@@ -780,16 +770,31 @@ async function boot(): Promise<void> {
   performance.mark('salim:first-frame');
   pre.done();
 
-  if (progressFromScroll() <= 0.15) {
+  if (progressFromScroll() <= 0.08) {
     await new Promise<void>((resolve) => {
       const events = ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+      let idleId: number | null = null;
+      let fallbackTimer: number | null = null;
       const go = () => {
-        window.clearTimeout(timer);
+        if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+          window.cancelIdleCallback(idleId);
+        }
+        if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
         for (const e of events) window.removeEventListener(e, go);
         resolve();
       };
-      const timer = window.setTimeout(go, 400);
       for (const e of events) window.addEventListener(e, go, { passive: true });
+      const conn = (navigator as unknown as {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }).connection;
+      const allowIdlePrefetch = !conn?.saveData && (!conn?.effectiveType || conn.effectiveType === '4g');
+      if (allowIdlePrefetch) {
+        if (typeof window.requestIdleCallback === 'function') {
+          idleId = window.requestIdleCallback(go, { timeout: 4000 });
+        } else {
+          fallbackTimer = window.setTimeout(go, 4000);
+        }
+      }
     });
   }
 

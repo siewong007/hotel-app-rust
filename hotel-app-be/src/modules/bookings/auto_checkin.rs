@@ -558,6 +558,10 @@ fn booking_status_block_reason(status: &str) -> Option<(&'static str, String)> {
 
 fn room_status_block_reason(status: &str) -> Option<(&'static str, String)> {
     match status {
+        "occupied" => Some((
+            "room_occupied",
+            "Cannot auto check-in - room is currently occupied.".to_string(),
+        )),
         "dirty" | "cleaning" | "reserved_dirty" => Some((
             "room_not_ready",
             "Cannot auto check-in - the room must be cleaned before check-in.".to_string(),
@@ -575,7 +579,7 @@ fn room_status_block_reason(status: &str) -> Option<(&'static str, String)> {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_ekyc_status;
+    use super::{normalize_ekyc_status, room_status_block_reason};
 
     #[test]
     fn normalizes_ekyc_status_for_guest_summary() {
@@ -584,5 +588,11 @@ mod tests {
         assert_eq!(normalize_ekyc_status("pending_manual_review"), "in_review");
         assert_eq!(normalize_ekyc_status("submitted"), "pending");
         assert_eq!(normalize_ekyc_status("void"), "void");
+    }
+
+    #[test]
+    fn occupied_room_blocks_auto_checkin() {
+        let blocked = room_status_block_reason("occupied");
+        assert!(matches!(blocked, Some(("room_occupied", _))));
     }
 }

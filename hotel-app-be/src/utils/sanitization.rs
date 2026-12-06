@@ -300,4 +300,81 @@ mod tests {
         assert_eq!(csv_cell("|calc"), "\"'|calc\"");
         assert_eq!(csv_cell("plain text"), "\"plain text\"");
     }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(96))]
+
+            #[test]
+            fn prop_sanitize_header_line_removes_controls_and_is_idempotent(
+                s in "\\PC{0,120}",
+            ) {
+                let out = Sanitizer::sanitize_header_line(&s);
+                prop_assert!(!out.chars().any(char::is_control));
+                prop_assert_eq!(Sanitizer::sanitize_header_line(&out), out);
+            }
+
+            #[test]
+            fn prop_sanitize_http_url_confines_scheme(
+                prefix in prop_oneof![
+                    Just(""),
+                    Just("http://"),
+                    Just("https://"),
+                    Just("javascript:"),
+                    Just("data:"),
+                    Just("vbscript:"),
+                    Just("mailto:"),
+                    Just("//"),
+                    Just("JaVaScRiPt:"),
+                ],
+                rest in "[A-Za-z0-9./?&=_%:@ <>\\r\\n-]{0,40}",
+            ) {
+                let candidate = format!("{prefix}{rest}");
+                if let Some(u) = Sanitizer::sanitize_http_url(&candidate) {
+                    let lower = u.to_ascii_lowercase();
+                    prop_assert!(lower.starts_with("http://") || lower.starts_with("https://"));
+                    prop_assert!(!u.chars().any(|c| c.is_whitespace() || c.is_control()));
+                }
+            }
+
+            #[test]
+            fn prop_csv_cell_neutralizes_all_formula_triggers(
+                s in prop_oneof![
+                    "\\PC{0,80}",
+                    "[ \\t\\r\\n=|+@-]{1,12}[A-Za-z0-9()\"']{0,32}",
+                ],
+            ) {
+                let out = csv_cell(&s);
+                prop_assert!(out.starts_with('"') && out.ends_with('"'));
+                let inner = &out[1..out.len() - 1];
+                if let Some(first) = inner.chars().next() {
+                    prop_assert!(!matches!(first, '=' | '+' | '-' | '@' | '|' | '\t' | '\r' | '\n'));
+                }
+                let trimmed = inner.trim_start_matches([' ', '\t', '\r', '\n']);
+                if let Some(first) = trimmed.chars().next() {
+                    prop_assert!(!matches!(first, '=' | '+' | '-' | '@' | '|'));
+                }
+            }
+
+            #[test]
+            fn prop_escape_like_pattern_caps_length_and_escapes_wildcards(
+                s in "[A-Za-z0-9%_\\\\*]{0,260}",
+            ) {
+                let escaped = Sanitizer::escape_like_pattern(&s);
+                prop_assert!(s.chars().count() <= 200 || escaped.len() >= 200);
+                let mut chars = escaped.chars().peekable();
+                while let Some(c) = chars.next() {
+                    if c == '\\' {
+                        let next = chars.next();
+                        prop_assert!(matches!(next, Some('\\' | '%' | '_')));
+                    } else {
+                        prop_assert!(!matches!(c, '%' | '_'));
+                    }
+                }
+            }
+        }
+    }
 }

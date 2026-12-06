@@ -175,11 +175,13 @@ export function SeasonalAmbientOverlay() {
     let lastTime = performance.now();
     let elapsed = 0;
 
-    void loadEffectRenderer(activeEffect).then((loaded) => {
-      if (cancelled) return;
-      renderer = loaded;
-      syncSize();
-    });
+    void loadEffectRenderer(activeEffect)
+      .then((loaded) => {
+        if (cancelled) return;
+        renderer = loaded;
+        syncSize();
+      })
+      .catch(() => {});
 
     const frame = (now: number) => {
       if (document.hidden) {

@@ -9,7 +9,7 @@
 //! room-night) and extra-bed charge, so a later single-room cancel or refund
 //! touches only that booking.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use rust_decimal::Decimal;
@@ -248,6 +248,39 @@ pub(super) struct ExtraBedPolicy {
     pub(super) allows: bool,
     pub(super) max: i32,
     pub(super) charge: Decimal,
+}
+
+pub(super) async fn extra_bed_policies_batch(
+    pool: &DbPool,
+    room_type_ids: &[i64],
+) -> Result<HashMap<i64, ExtraBedPolicy>, ApiError> {
+    if room_type_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = sqlx::query(
+        "SELECT id, COALESCE(allows_extra_bed, false) AS allows, \
+                COALESCE(max_extra_beds, 0) AS max_beds, \
+                COALESCE(extra_bed_charge, 0) AS charge \
+         FROM room_types WHERE id = ANY($1)",
+    )
+    .bind(room_type_ids)
+    .fetch_all(pool)
+    .await
+    .map_err(ApiError::from)?;
+
+    let mut map = HashMap::with_capacity(rows.len());
+    for row in rows {
+        let id: i64 = row.try_get("id").map_err(ApiError::from)?;
+        map.insert(
+            id,
+            ExtraBedPolicy {
+                allows: row.try_get("allows").map_err(ApiError::from)?,
+                max: row.try_get("max_beds").map_err(ApiError::from)?,
+                charge: row.try_get("charge").map_err(ApiError::from)?,
+            },
+        );
+    }
+    Ok(map)
 }
 
 pub(super) async fn extra_bed_policy(

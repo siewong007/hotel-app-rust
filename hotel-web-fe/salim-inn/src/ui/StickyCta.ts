@@ -7,15 +7,25 @@
 import type { RoomCode } from '../config/site';
 import { track } from './booking';
 
+let ctaAbortController: AbortController | null = null;
+
 export function wireBookingCtas(go: (room?: RoomCode) => void, current: () => RoomCode): void {
+  ctaAbortController?.abort();
+  ctaAbortController = new AbortController();
+  const { signal } = ctaAbortController;
+
   const bind = (el: Element | null, source: string, room?: RoomCode) => {
-    el?.addEventListener('click', (e) => {
-      const m = e as MouseEvent;
-      if (m.button !== 0 || m.metaKey || m.ctrlKey || m.shiftKey || m.altKey) return;
-      e.preventDefault();
-      track('booking_cta_click', { source, roomType: room ?? current() });
-      go(room);
-    });
+    el?.addEventListener(
+      'click',
+      (e) => {
+        const m = e as MouseEvent;
+        if (m.button !== 0 || m.metaKey || m.ctrlKey || m.shiftKey || m.altKey) return;
+        e.preventDefault();
+        track('booking_cta_click', { source, roomType: room ?? current() });
+        go(room);
+      },
+      { signal },
+    );
   };
   bind(document.getElementById('bookingAction'), 'header');
   bind(document.querySelector('#mobile-cta a'), 'mobile-bar');

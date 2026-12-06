@@ -40,22 +40,6 @@ pub async fn publish(pool: &DbPool, payload: &str) {
         .inspect_err(|e| log::warn!("cache notify failed: {e}"));
 }
 
-/// Spawn the reconnecting LISTEN loop that dispatches notifications on both
-/// channels to the local caches and the realtime hub.
-pub fn spawn_listener(pool: DbPool) {
-    tokio::spawn(async move {
-        loop {
-            match sqlx::postgres::PgListener::connect_with(&pool).await {
-                Ok(mut listener) => {
-                    run_listener_loop(&mut listener).await;
-                }
-                Err(e) => log::warn!("cache listener connect failed: {e}"),
-            }
-            sleep(Duration::from_secs(5)).await;
-        }
-    });
-}
-
 /// Spawn the reconnecting LISTEN loop over a dedicated non-pooled PostgreSQL
 /// connection so request-pool slots are never pinned for process lifetime.
 pub fn spawn_listener_url(database_url: String) {
@@ -150,6 +134,7 @@ fn dispatch(channel: &str, payload: &str) {
                     let _ = tx.send(crate::modules::realtime::hub::DataChangeEvent {
                         event_type: "data_changed",
                         domain: std::borrow::Cow::Owned(rest.to_string()),
+                        origin_client_id: None,
                     });
                 }
             }

@@ -250,7 +250,7 @@ impl DataTransferRepository {
             "SELECT pg_try_advisory_lock({})",
             crate::param!(1)
         )))
-        .bind(820_007_i64)
+        .bind(crate::core::leader::LOCK_DATA_TRANSFER_IMPORT)
         .fetch_one(&mut connection)
         .await?;
         if !acquired {

@@ -540,4 +540,50 @@ mod tests {
             RoomChargeTender::Open
         );
     }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(96))]
+
+            #[test]
+            fn prop_methods_match_is_equivalence_relation_on_non_empty_stems(
+                a in "[A-Za-z0-9._ -]{1,24}",
+                b in "[A-Za-z0-9._ -]{1,24}",
+                c in "[A-Za-z0-9._ -]{1,24}",
+            ) {
+                prop_assume!(!normalize_method(&a).is_empty());
+                prop_assert!(methods_match(&a, &a));
+                prop_assert_eq!(methods_match(&a, &b), methods_match(&b, &a));
+                if methods_match(&a, &b) && methods_match(&b, &c) {
+                    prop_assert!(methods_match(&a, &c));
+                }
+            }
+
+            #[test]
+            fn prop_locked_ota_blocks_foreign_and_other_channel_tenders(
+                method in "[A-Za-z0-9._ -]{1,24}",
+            ) {
+                let lock = row("online", Some("Agoda"), Some("ota"), Some(&["Agoda.com"])).decide();
+                prop_assume!(!normalize_method(&method).is_empty());
+                if methods_match("Agoda.com", &method) {
+                    prop_assert_eq!(
+                        lock.check_room_charge_after_payout(&method, false, false)
+                            .expect("channel tender allowed before payout"),
+                        RoomChargeTender::Channel
+                    );
+                } else {
+                    prop_assert!(lock.check_room_charge_after_payout(&method, false, false).is_err());
+                    prop_assert!(lock.check_room_charge_after_payout(&method, true, true).is_err());
+                    let is_desk_remainder = matches!(
+                        lock.check_room_charge_after_payout(&method, true, false),
+                        Ok(RoomChargeTender::DeskRemainder { .. })
+                    );
+                    prop_assert!(is_desk_remainder);
+                }
+            }
+        }
+    }
 }

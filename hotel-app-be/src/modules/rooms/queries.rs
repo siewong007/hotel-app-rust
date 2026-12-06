@@ -128,7 +128,7 @@ WITH current_bookings AS (
         check_in_date,
         check_out_date
     FROM bookings
-    WHERE status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation')
+    WHERE status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
       AND check_out_date >= CURRENT_DATE
     ORDER BY room_id,
         CASE
@@ -200,7 +200,7 @@ const SEARCH_ROOMS_WITH_DATES_QUERY: &str = r#"
 WITH conflicting_bookings AS (
     SELECT DISTINCT room_id
     FROM bookings
-    WHERE status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation')
+    WHERE status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
       AND daterange(
           check_in_date,
           GREATEST(check_out_date, check_in_date + 1),
@@ -271,7 +271,7 @@ WITH current_bookings AS (
         status as booking_status,
         check_in_date
     FROM bookings
-    WHERE status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation')
+    WHERE status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
       AND check_out_date >= CURRENT_DATE
     ORDER BY room_id,
         CASE

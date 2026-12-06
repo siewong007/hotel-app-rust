@@ -24,8 +24,16 @@ use std::time::{Duration, Instant};
 
 use super::{config, db::DbPool};
 
-/// A user's resolved permission-name and role-name sets, shared cheaply via `Arc`.
-type RbacSets = (Arc<HashSet<String>>, Arc<HashSet<String>>);
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AccountFlags {
+    pub exists: bool,
+    pub is_super_admin: bool,
+    pub is_guest_user_type: bool,
+    pub is_active: bool,
+}
+
+/// A user's resolved permission-name set, role-name set, and account status flags.
+type RbacEntry = (Arc<HashSet<String>>, Arc<HashSet<String>>, AccountFlags);
 
 static CACHE: LazyLock<RbacCache> = LazyLock::new(RbacCache::new);
 
@@ -77,8 +85,8 @@ pub(crate) const EFFECTIVE_ROLE_NAMES_SQL: &str = "\
     FROM roles r \
     INNER JOIN effective_roles er ON er.role_id = r.id";
 
-/// Single roundtrip resolving permissions, effective role names, and soonest
-/// grant expiry together.
+/// Single roundtrip resolving permissions, effective role names, soonest
+/// grant expiry, and account status flags together.
 const RESOLVE_RBAC_SQL: &str = "\
     WITH effective_roles AS ( \
         SELECT ur.role_id \
@@ -97,13 +105,13 @@ const RESOLVE_RBAC_SQL: &str = "\
     ) \
     SELECT \
         COALESCE(ARRAY( \
-            SELECT DISTINCT p.name \
+            SELECT DISTINCT p.name::text \
             FROM permissions p \
             INNER JOIN role_permissions rp ON p.id = rp.permission_id \
             INNER JOIN effective_roles er ON er.role_id = rp.role_id \
         ), ARRAY[]::text[]), \
         COALESCE(ARRAY( \
-            SELECT DISTINCT r.name \
+            SELECT DISTINCT r.name::text \
             FROM roles r \
             INNER JOIN effective_roles er ON er.role_id = r.id \
         ), ARRAY[]::text[]), \
@@ -112,7 +120,11 @@ const RESOLVE_RBAC_SQL: &str = "\
               WHERE ur.user_id = $1 AND ur.expires_at > CURRENT_TIMESTAMP), \
             (SELECT MIN(tm.expires_at) FROM team_members tm \
               WHERE tm.user_id = $1 AND tm.expires_at > CURRENT_TIMESTAMP) \
-        )";
+        ), \
+        EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL), \
+        COALESCE((SELECT u.is_super_admin FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL), false), \
+        COALESCE((SELECT (u.user_type::text = 'guest') FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL), false), \
+        COALESCE((SELECT u.is_active FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL), false)";
 
 const MAX_CACHE_ENTRIES: usize = 4_096;
 
@@ -124,6 +136,7 @@ struct CachedUser {
     ttl: Duration,
     permissions: Arc<HashSet<String>>,
     roles: Arc<HashSet<String>>,
+    account: AccountFlags,
 }
 
 struct RbacCache {
@@ -139,12 +152,16 @@ impl RbacCache {
         }
     }
 
-    /// Return the cached (permissions, roles) for a user if still fresh.
-    fn get(&self, user_id: i64) -> Option<RbacSets> {
+    /// Return the cached `(permissions, roles, account)` for a user if still fresh.
+    fn get(&self, user_id: i64) -> Option<RbacEntry> {
         let map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         let entry = map.get(&user_id)?;
         if entry.loaded_at.elapsed() < entry.ttl {
-            Some((entry.permissions.clone(), entry.roles.clone()))
+            Some((
+                entry.permissions.clone(),
+                entry.roles.clone(),
+                entry.account,
+            ))
         } else {
             None
         }
@@ -156,6 +173,7 @@ impl RbacCache {
         ttl: Duration,
         permissions: Arc<HashSet<String>>,
         roles: Arc<HashSet<String>>,
+        account: AccountFlags,
     ) {
         let mut map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if map.len() >= MAX_CACHE_ENTRIES && !map.contains_key(&user_id) {
@@ -171,30 +189,51 @@ impl RbacCache {
                 ttl,
                 permissions,
                 roles,
+                account,
             },
         );
     }
 }
 
-/// Resolve `(permissions, roles)` name sets for a user, loading from the
-/// database on a cache miss and caching both together. The DB load happens
+/// Resolve `(permissions, roles, account)` for a user, loading from the
+/// database on a cache miss and caching all three together. The DB load happens
 /// outside the cache lock, so concurrent misses simply each load once.
-async fn resolve(pool: &DbPool, user_id: i64) -> Result<RbacSets, sqlx::Error> {
+type RbacResolveRow = (
+    Vec<String>,
+    Vec<String>,
+    Option<chrono::DateTime<chrono::Utc>>,
+    bool,
+    bool,
+    bool,
+    bool,
+);
+
+async fn resolve(pool: &DbPool, user_id: i64) -> Result<RbacEntry, sqlx::Error> {
     if let Some(hit) = CACHE.get(user_id) {
         return Ok(hit);
     }
 
-    let (permissions_vec, roles_vec, next_expiry): (
-        Vec<String>,
-        Vec<String>,
-        Option<chrono::DateTime<chrono::Utc>>,
-    ) = sqlx::query_as(RESOLVE_RBAC_SQL)
+    let (
+        permissions_vec,
+        roles_vec,
+        next_expiry,
+        exists,
+        is_super_admin,
+        is_guest_user_type,
+        is_active,
+    ): RbacResolveRow = sqlx::query_as(RESOLVE_RBAC_SQL)
         .bind(user_id)
         .fetch_one(pool)
         .await?;
 
     let permissions: HashSet<String> = permissions_vec.into_iter().collect();
     let roles: HashSet<String> = roles_vec.into_iter().collect();
+    let account = AccountFlags {
+        exists,
+        is_super_admin,
+        is_guest_user_type,
+        is_active,
+    };
 
     // Cap the entry's lifetime at the next grant expiry. Without this a grant
     // that lapses at 09:00 would keep working until the TTL rolls over, which
@@ -209,8 +248,8 @@ async fn resolve(pool: &DbPool, user_id: i64) -> Result<RbacSets, sqlx::Error> {
 
     let permissions = Arc::new(permissions);
     let roles = Arc::new(roles);
-    CACHE.store(user_id, ttl, permissions.clone(), roles.clone());
-    Ok((permissions, roles))
+    CACHE.store(user_id, ttl, permissions.clone(), roles.clone(), account);
+    Ok((permissions, roles, account))
 }
 
 /// True if the user holds `permission` or the implied `<resource>:manage`.
@@ -222,13 +261,13 @@ pub async fn has_permission(
     let manage = permission
         .split_once(':')
         .map(|(resource, _)| format!("{resource}:manage"));
-    let (permissions, _roles) = resolve(pool, user_id).await?;
+    let (permissions, _roles, _account) = resolve(pool, user_id).await?;
     Ok(permissions.contains(permission) || manage.is_some_and(|m| permissions.contains(&m)))
 }
 
 /// True if the user holds `role_name`.
 pub async fn has_role(pool: &DbPool, user_id: i64, role_name: &str) -> Result<bool, sqlx::Error> {
-    let (_permissions, roles) = resolve(pool, user_id).await?;
+    let (_permissions, roles, _account) = resolve(pool, user_id).await?;
     Ok(roles.contains(role_name))
 }
 
@@ -238,8 +277,17 @@ pub async fn effective_roles(
     pool: &DbPool,
     user_id: i64,
 ) -> Result<Arc<HashSet<String>>, sqlx::Error> {
-    let (_permissions, roles) = resolve(pool, user_id).await?;
+    let (_permissions, roles, _account) = resolve(pool, user_id).await?;
     Ok(roles)
+}
+
+/// Return the cached effective role names and account status flags together.
+pub async fn effective_roles_and_account(
+    pool: &DbPool,
+    user_id: i64,
+) -> Result<(Arc<HashSet<String>>, AccountFlags), sqlx::Error> {
+    let (_permissions, roles, account) = resolve(pool, user_id).await?;
+    Ok((roles, account))
 }
 
 /// Return the cached effective permission names for `user_id`.
@@ -247,7 +295,7 @@ pub async fn effective_permissions(
     pool: &DbPool,
     user_id: i64,
 ) -> Result<Arc<HashSet<String>>, sqlx::Error> {
-    let (permissions, _roles) = resolve(pool, user_id).await?;
+    let (permissions, _roles, _account) = resolve(pool, user_id).await?;
     Ok(permissions)
 }
 

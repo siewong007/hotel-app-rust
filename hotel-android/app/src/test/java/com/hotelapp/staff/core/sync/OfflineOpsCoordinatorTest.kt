@@ -18,6 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import kotlin.random.Random
 
 private class MemoryHotelLocalStore : HotelLocalStore {
     val cache = mutableMapOf<String, StoredCacheEntry>()
@@ -229,5 +230,151 @@ class OfflineOpsCoordinatorTest {
         assertEquals(listOf("room5-first", "room5-second"), store.mutations.map { it.id })
         assertEquals(1, store.mutations[0].attempts)
         assertEquals(0, store.mutations[1].attempts)
+    }
+
+    @Test
+    fun `blocks subsequent cross-kind room mutations and preserves all sync conflict errors`() = runTest {
+        val store = MemoryHotelLocalStore()
+        val coordinator = OfflineOpsCoordinator(store)
+        coordinator.enqueueRoomStatusUpdate(5L, "dirty", "Note")
+        coordinator.enqueueRoomEndCleaning(5L)
+        coordinator.enqueueHousekeepingTaskUpdate(99L, UpdateHousekeepingTaskRequestDto(status = "completed"))
+
+        val hkRepo = FakeHousekeepingRepository().apply {
+            updateResult = Result.failure(GenericApiException("Task conflict", statusCode = 409))
+        }
+        val roomsRepo = FakeRoomsRepository().apply {
+            updateStatusResult = Result.failure(GenericApiException("Room temporarily locked", statusCode = 503))
+        }
+
+        val result = coordinator.replayPending(hkRepo, roomsRepo, FakeMaintenanceRepository())
+
+        assertTrue(result is SyncReplayResult.RetryNeeded)
+        assertTrue(roomsRepo.endCleaningCalls.isEmpty())
+        assertEquals(listOf("ROOM_STATUS_UPDATE", "ROOM_END_CLEANING"), store.mutations.map { it.kind })
+        val err = coordinator.lastSyncError.value.orEmpty()
+        assertTrue(err.contains("Room temporarily locked"))
+        assertTrue(err.contains("Task conflict"))
+    }
+
+    @Test
+    fun `seeded property test preserves cross-principal isolation, same-target FIFO, and permanent 4xx removal`() = runTest {
+        val rng = Random(20261206L)
+        val transientCodes = listOf(401, 408, 429, 500, 503)
+        val permanentCodes = listOf(400, 409, 422)
+
+        repeat(100) { trial ->
+            val store = MemoryHotelLocalStore()
+            val activeOrigin = "https://hotel-a.example.com"
+            val activeUserId = 10L
+            val coordinator = OfflineOpsCoordinator(
+                localStore = store,
+                principalProvider = { LocalDataScope(activeOrigin, activeUserId) },
+                generationProvider = { 1L },
+            )
+
+            val count = rng.nextInt(6, 21)
+            val kinds = PendingMutationKind.entries
+            for (idx in 0 until count) {
+                val kind = kinds[rng.nextInt(kinds.size)]
+                val targetId = rng.nextLong(1L, 4L)
+                val samePrincipal = rng.nextInt(5) != 0
+                val origin = if (samePrincipal) activeOrigin else "https://hotel-b.example.com"
+                val uid = if (samePrincipal) activeUserId else 99L
+                val id = "t${trial}_m$idx"
+                val payload = when (kind) {
+                    PendingMutationKind.HOUSEKEEPING_TASK_UPDATE -> """{"status":"completed"}"""
+                    PendingMutationKind.ROOM_STATUS_UPDATE -> """{"status":"dirty","notes":"sync"}"""
+                    PendingMutationKind.ROOM_END_CLEANING -> "{}"
+                    PendingMutationKind.ROOM_END_MAINTENANCE -> "{}"
+                    PendingMutationKind.MAINTENANCE_CREATE -> """{"room_id":$targetId,"title":"Leak $idx"}"""
+                }
+                store.enqueueMutation(
+                    StoredPendingMutation(
+                        id = id,
+                        kind = kind.name,
+                        targetId = targetId,
+                        payloadJson = payload,
+                        createdAtMs = idx.toLong() + 1L,
+                        attempts = rng.nextInt(0, 6),
+                        serverOrigin = origin,
+                        userId = uid,
+                        sessionGeneration = 1L,
+                    ),
+                )
+            }
+
+            val snapshot = store.listPendingMutations()
+            val transientCode = transientCodes[rng.nextInt(transientCodes.size)]
+            val permanentCode = permanentCodes[rng.nextInt(permanentCodes.size)]
+            val failRoomsTransient = rng.nextBoolean()
+            val failHkPermanent = rng.nextBoolean()
+            val failMaintTransient = rng.nextBoolean()
+
+            val hkRepo = FakeHousekeepingRepository().apply {
+                if (failHkPermanent) {
+                    updateResult = Result.failure(GenericApiException("Permanent $permanentCode", statusCode = permanentCode))
+                }
+            }
+            val roomsRepo = FakeRoomsRepository().apply {
+                if (failRoomsTransient) {
+                    val err = Result.failure<Unit>(GenericApiException("Transient $transientCode", statusCode = transientCode))
+                    updateStatusResult = err
+                    endCleaningResult = err
+                    endMaintenanceResult = err
+                }
+            }
+            val maintRepo = FakeMaintenanceRepository().apply {
+                if (failMaintTransient) {
+                    createResult = Result.failure(GenericApiException("Transient $transientCode", statusCode = transientCode))
+                }
+            }
+
+            coordinator.replayPending(hkRepo, roomsRepo, maintRepo)
+
+            // No cross-principal mutation may execute or survive
+            assertFalse(store.mutations.any { it.userId == 99L || it.serverOrigin == "https://hotel-b.example.com" })
+            assertEquals(store.mutations.size, coordinator.pendingCount.value)
+
+            // Permanent 400/409/422 deletes HOUSEKEEPING_TASK_UPDATE mutations instead of looping forever
+            if (failHkPermanent) {
+                assertFalse(store.mutations.any { it.kind == PendingMutationKind.HOUSEKEEPING_TASK_UPDATE.name })
+            }
+
+            // Transient failure on a room target blocks ALL later ROOM_* mutations for that room
+            if (failRoomsTransient) {
+                val activeRoomOps = snapshot.filter {
+                    it.userId == activeUserId &&
+                        it.serverOrigin == activeOrigin &&
+                        (it.kind == PendingMutationKind.ROOM_STATUS_UPDATE.name ||
+                            it.kind == PendingMutationKind.ROOM_END_CLEANING.name ||
+                            it.kind == PendingMutationKind.ROOM_END_MAINTENANCE.name)
+                }
+                val totalRoomInvocationsById = (
+                    roomsRepo.statusCalls.map { it.first } +
+                        roomsRepo.endCleaningCalls +
+                        roomsRepo.endMaintenanceCalls
+                    ).groupingBy { it }.eachCount()
+
+                activeRoomOps.groupBy { it.targetId }.forEach { (roomId, ops) ->
+                    var expectedInvocations = 0
+                    var blocked = false
+                    for (op in ops) {
+                        if (!blocked) {
+                            expectedInvocations++
+                            if (op.attempts + 1 >= OfflineOpsCoordinator.MAX_RETRY_ATTEMPTS) {
+                                assertFalse(store.mutations.any { it.id == op.id })
+                            } else {
+                                assertTrue(store.mutations.any { it.id == op.id && it.attempts == op.attempts + 1 })
+                                blocked = true
+                            }
+                        } else {
+                            assertTrue(store.mutations.any { it.id == op.id && it.attempts == op.attempts })
+                        }
+                    }
+                    assertEquals(expectedInvocations, totalRoomInvocationsById[roomId] ?: 0)
+                }
+            }
+        }
     }
 }

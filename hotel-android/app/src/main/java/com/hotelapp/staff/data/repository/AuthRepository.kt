@@ -202,9 +202,9 @@ class DefaultAuthRepository(
             withContext(NonCancellable) {
                 realtimeSocketClient.stop()
                 cancelInFlightRequests()
+                sessionManager.forceUnauthenticated()
                 cookieJar.clearAll()
                 runSuspendCatching { onLoggedOut() }
-                sessionManager.forceUnauthenticated()
             }
         }
     }

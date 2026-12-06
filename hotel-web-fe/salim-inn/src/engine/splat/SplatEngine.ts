@@ -1,7 +1,7 @@
 import splatRenderWgsl from './splatRender.wgsl?raw';
 import splatSortWgsl from './splatSort.wgsl?raw';
 import { decompressGzip } from './spzDecode';
-import { decodeAndPackSpzV2View, type SpzDecodeBackend } from './spzWasm';
+import { withSpzV2Scratch, type SpzDecodeBackend } from './spzWasm';
 import { GPU_BUFFER_USAGE, GPU_TEXTURE_USAGE, WebGpuDevice, type CanvasLike } from '../webgpu/WebGpuDevice';
 import type { WebGpuEngine } from '../webgpu/WebGpuEngine';
 import type {
@@ -157,14 +157,14 @@ export class SplatEngine implements FilmEngine {
 
     await onStep('Uploading splat buffers & indirect radix sort...', 0.65);
     const rawSpz = await decompressGzip(await spzRes.arrayBuffer());
-    const { numPoints, packed, backend, decodeMs } = await decodeAndPackSpzV2View(rawSpz);
-    this.numSplats = numPoints;
-    this.spzDecodeBackend = backend;
-    this.spzDecodeMs = decodeMs;
-    this.numGroups = Math.max(1, Math.ceil(this.numSplats / 256));
-
     const dev = this.gpu.device;
-    this.splatsBuf = this.gpu.createBuffer(packed, GPU_BUFFER_USAGE.STORAGE, 'splats-in');
+    this.splatsBuf = await withSpzV2Scratch(rawSpz, ({ numPoints, packed, backend, decodeMs }) => {
+      this.numSplats = numPoints;
+      this.spzDecodeBackend = backend;
+      this.spzDecodeMs = decodeMs;
+      this.numGroups = Math.max(1, Math.ceil(this.numSplats / 256));
+      return this.gpu.createBuffer(packed, GPU_BUFFER_USAGE.STORAGE, 'splats-in');
+    });
     this.projBuf = dev.createBuffer({
       size: Math.max(48, this.numSplats * 48),
       usage: GPU_BUFFER_USAGE.STORAGE,
@@ -361,6 +361,7 @@ export class SplatEngine implements FilmEngine {
         { binding: 0, resource: { buffer: this.renUniformBuf } },
         { binding: 1, resource: { buffer: this.projBuf } },
         { binding: 2, resource: { buffer: this.valsA } },
+        { binding: 3, resource: { buffer: this.dynStateBuf } },
       ],
     });
 

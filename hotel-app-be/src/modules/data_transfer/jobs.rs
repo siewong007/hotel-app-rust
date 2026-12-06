@@ -1882,47 +1882,63 @@ fn classify_backup_file(file: &BackupFile) -> BackupClassification {
     }
 }
 
-fn classify_staged_file_sync(path: &Path, passphrase: Option<&str>) -> BackupClassification {
-    let file = match parse_staged_file(path, passphrase) {
-        Ok(file) => file,
+fn classification_from_parse_result(
+    parse_result: &Result<BackupFile, String>,
+) -> BackupClassification {
+    match parse_result {
+        Ok(file) => classify_backup_file(file),
         // A plaintext retired-format file is rejected by the job itself and
         // never imports anything, so it only needs the business tier (it is
         // still gated as sensitive). Everything else unreadable fails closed.
-        Err(error) if error.starts_with(RETIRED_FORMAT_ERROR) => {
-            return BackupClassification {
-                sensitive: true,
-                tier: TransferTier::Business,
-                touches_system_settings: false,
-            };
-        }
-        Err(_) => {
-            return BackupClassification {
-                sensitive: true,
-                tier: TransferTier::System,
-                touches_system_settings: true,
-            };
-        }
-    };
-    classify_backup_file(&file)
+        Err(error) if error.starts_with(RETIRED_FORMAT_ERROR) => BackupClassification {
+            sensitive: true,
+            tier: TransferTier::Business,
+            touches_system_settings: false,
+        },
+        Err(_) => BackupClassification {
+            sensitive: true,
+            tier: TransferTier::System,
+            touches_system_settings: true,
+        },
+    }
 }
 
-async fn classify_staged_file(upload_id: Uuid, passphrase: Option<String>) -> BackupClassification {
+#[cfg(test)]
+fn classify_staged_file_sync(path: &Path, passphrase: Option<&str>) -> BackupClassification {
+    classification_from_parse_result(&parse_staged_file(path, passphrase))
+}
+
+async fn load_and_classify_staged_file(
+    upload_id: Uuid,
+    passphrase: Option<String>,
+) -> (BackupClassification, Option<BackupFile>) {
     let path = staged_upload_path(upload_id);
     if !path.exists() {
         // Missing uploads fail closed; execute reports NotFound separately.
-        return BackupClassification {
-            sensitive: true,
-            tier: TransferTier::System,
-            touches_system_settings: true,
-        };
+        return (
+            BackupClassification {
+                sensitive: true,
+                tier: TransferTier::System,
+                touches_system_settings: true,
+            },
+            None,
+        );
     }
-    tokio::task::spawn_blocking(move || classify_staged_file_sync(&path, passphrase.as_deref()))
-        .await
-        .unwrap_or(BackupClassification {
-            sensitive: true,
-            tier: TransferTier::System,
-            touches_system_settings: true,
-        })
+    match tokio::task::spawn_blocking(move || parse_staged_file(&path, passphrase.as_deref())).await
+    {
+        Ok(result) => {
+            let classification = classification_from_parse_result(&result);
+            (classification, result.ok())
+        }
+        Err(_) => (
+            BackupClassification {
+                sensitive: true,
+                tier: TransferTier::System,
+                touches_system_settings: true,
+            },
+            None,
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -1936,7 +1952,10 @@ fn staged_file_tier_sync(path: &Path, passphrase: Option<&str>) -> TransferTier 
 }
 
 async fn staged_file_tier(upload_id: Uuid, passphrase: Option<String>) -> TransferTier {
-    classify_staged_file(upload_id, passphrase).await.tier
+    load_and_classify_staged_file(upload_id, passphrase)
+        .await
+        .0
+        .tier
 }
 
 /// The permission checks that depend on the file and the requested mode —
@@ -1955,7 +1974,19 @@ pub async fn enforce_import_permissions(
     headers: &axum::http::HeaderMap,
     request: &ImportExecuteRequest,
 ) -> Result<TransferTier, ApiError> {
-    let classification = classify_staged_file(request.upload_id, request.passphrase.clone()).await;
+    enforce_import_permissions_and_load(pool, user_id, headers, request)
+        .await
+        .map(|(tier, _)| tier)
+}
+
+pub(super) async fn enforce_import_permissions_and_load(
+    pool: &DbPool,
+    user_id: i64,
+    headers: &axum::http::HeaderMap,
+    request: &ImportExecuteRequest,
+) -> Result<(TransferTier, Option<BackupFile>), ApiError> {
+    let (classification, parsed_file) =
+        load_and_classify_staged_file(request.upload_id, request.passphrase.clone()).await;
     if classification.sensitive {
         crate::core::middleware::check_permission(pool, user_id, "data_transfer:import_sensitive")
             .await?;
@@ -1986,68 +2017,57 @@ pub async fn enforce_import_permissions(
         // Restore expands selected tables to all dependent child tables and clears them before
         // inserting, so a caller whose staged file only lists a parent table (e.g. `public.rooms`)
         // would otherwise wipe sensitive child tables without holding the corresponding rights.
-        let path = staged_upload_path(request.upload_id);
-        let passphrase = request.passphrase.clone();
-        if path.exists() {
-            let file_keys = tokio::task::spawn_blocking(move || {
-                parse_staged_file(&path, passphrase.as_deref())
-                    .map(|file| file.tables.into_keys().collect::<HashSet<String>>())
-            })
-            .await
-            .ok()
-            .and_then(Result::ok);
-            if let Some(file_keys) = file_keys {
-                let mut selected: HashSet<String> = if request.tables.is_empty() {
-                    file_keys
-                        .into_iter()
-                        .filter(|key| {
-                            !is_never_imported_key(key)
-                                && is_transferable_key(key, classification.tier)
-                        })
-                        .collect()
-                } else {
-                    request
-                        .tables
+        let file_keys = parsed_file
+            .as_ref()
+            .map(|file| file.tables.keys().cloned().collect::<HashSet<String>>());
+        if let Some(file_keys) = file_keys {
+            let mut selected: HashSet<String> = if request.tables.is_empty() {
+                file_keys
+                    .into_iter()
+                    .filter(|key| {
+                        !is_never_imported_key(key) && is_transferable_key(key, classification.tier)
+                    })
+                    .collect()
+            } else {
+                request
+                    .tables
+                    .iter()
+                    .filter(|key| {
+                        file_keys.contains(key.as_str())
+                            && !is_never_imported_key(key)
+                            && is_transferable_key(key, classification.tier)
+                    })
+                    .cloned()
+                    .collect()
+            };
+            if !selected.is_empty() {
+                let descriptors = DataTransferRepository::transfer_tables(pool).await?;
+                let dependencies: HashMap<String, HashSet<String>> = descriptors
+                    .iter()
+                    .map(|descriptor| (descriptor.table.key(), descriptor.dependencies.clone()))
+                    .collect();
+                expand_full_overwrite_tables(&mut selected, &dependencies, classification.tier);
+                if !classification.sensitive && selected.iter().any(|key| table_is_sensitive(key)) {
+                    crate::core::middleware::check_permission(
+                        pool,
+                        user_id,
+                        "data_transfer:import_sensitive",
+                    )
+                    .await?;
+                }
+                if !classification.touches_system_settings
+                    && selected
                         .iter()
-                        .filter(|key| {
-                            file_keys.contains(key.as_str())
-                                && !is_never_imported_key(key)
-                                && is_transferable_key(key, classification.tier)
-                        })
-                        .cloned()
-                        .collect()
-                };
-                if !selected.is_empty() {
-                    let descriptors = DataTransferRepository::transfer_tables(pool).await?;
-                    let dependencies: HashMap<String, HashSet<String>> = descriptors
-                        .iter()
-                        .map(|descriptor| (descriptor.table.key(), descriptor.dependencies.clone()))
-                        .collect();
-                    expand_full_overwrite_tables(&mut selected, &dependencies, classification.tier);
-                    if !classification.sensitive
-                        && selected.iter().any(|key| table_is_sensitive(key))
-                    {
-                        crate::core::middleware::check_permission(
-                            pool,
-                            user_id,
-                            "data_transfer:import_sensitive",
-                        )
+                        .any(|key| key.rsplit('.').next() == Some("system_settings"))
+                    && !crate::core::middleware::is_super_admin(pool, user_id).await?
+                {
+                    crate::core::middleware::check_permission(pool, user_id, "settings:manage")
                         .await?;
-                    }
-                    if !classification.touches_system_settings
-                        && selected
-                            .iter()
-                            .any(|key| key.rsplit('.').next() == Some("system_settings"))
-                        && !crate::core::middleware::is_super_admin(pool, user_id).await?
-                    {
-                        crate::core::middleware::check_permission(pool, user_id, "settings:manage")
-                            .await?;
-                    }
                 }
             }
         }
     }
-    Ok(classification.tier)
+    Ok((classification.tier, parsed_file))
 }
 
 pub async fn start_import_job(
@@ -2056,7 +2076,7 @@ pub async fn start_import_job(
     request: ImportExecuteRequest,
 ) -> Result<ImportExecuteResponse, ApiError> {
     let connection = DataTransferRepository::try_import_connection(pool).await?;
-    start_import_job_with_connection(pool, import_user_id, request, connection, None).await
+    start_import_job_with_connection(pool, import_user_id, request, connection, None, None).await
 }
 
 pub(super) async fn start_import_job_with_connection(
@@ -2065,6 +2085,7 @@ pub(super) async fn start_import_job_with_connection(
     request: ImportExecuteRequest,
     connection: sqlx::PgConnection,
     precomputed_tier: Option<TransferTier>,
+    preloaded_file: Option<BackupFile>,
 ) -> Result<ImportExecuteResponse, ApiError> {
     if !request.confirm {
         return Err(ApiError::BadRequest(
@@ -2076,7 +2097,10 @@ pub(super) async fn start_import_job_with_connection(
     // classification, so the two cannot disagree.
     let tier = match precomputed_tier {
         Some(tier) => tier,
-        None => staged_file_tier(request.upload_id, request.passphrase.clone()).await,
+        None => match preloaded_file.as_ref() {
+            Some(file) => classify_backup_file(file).tier,
+            None => staged_file_tier(request.upload_id, request.passphrase.clone()).await,
+        },
     };
     for table in &request.tables {
         QualifiedTable::parse(table)?;
@@ -2119,6 +2143,7 @@ pub(super) async fn start_import_job_with_connection(
             job_request,
             import_user_id,
             tier,
+            preloaded_file,
         )
         .await;
     });
@@ -2129,6 +2154,7 @@ pub(super) async fn start_import_job_with_connection(
 /// Job body: parse the staged file, run the import, then delete the file
 /// regardless of outcome — the sweep only covers uploads that never reach a
 /// job.
+#[allow(clippy::too_many_arguments)]
 async fn run_import_job(
     pool: DbPool,
     mut connection: sqlx::PgConnection,
@@ -2137,6 +2163,7 @@ async fn run_import_job(
     request: ImportExecuteRequest,
     import_user_id: i64,
     tier: TransferTier,
+    preloaded_file: Option<BackupFile>,
 ) {
     let started = Instant::now();
     audit_import_event(&pool, import_user_id, job_id, &request, "start", None, None).await;
@@ -2149,6 +2176,7 @@ async fn run_import_job(
         &request,
         import_user_id,
         tier,
+        preloaded_file,
     )
     .await;
 
@@ -2274,6 +2302,7 @@ async fn audit_import_event(
 /// Parse the staged file inside the job, validate the `hotel-backup` header,
 /// then hand the raw row maps to the import engine with the execute-time
 /// mode and conflict policy.
+#[allow(clippy::too_many_arguments)]
 async fn execute_staged_import(
     pool: &DbPool,
     connection: &mut sqlx::PgConnection,
@@ -2282,14 +2311,21 @@ async fn execute_staged_import(
     request: &ImportExecuteRequest,
     import_user_id: i64,
     tier: TransferTier,
+    preloaded_file: Option<BackupFile>,
 ) -> Result<ImportJobResult, ApiError> {
-    let file_path = path.to_path_buf();
-    let passphrase = request.passphrase.clone();
-    let file =
-        tokio::task::spawn_blocking(move || parse_staged_file(&file_path, passphrase.as_deref()))
+    let file = match preloaded_file {
+        Some(file) => file,
+        None => {
+            let file_path = path.to_path_buf();
+            let passphrase = request.passphrase.clone();
+            tokio::task::spawn_blocking(move || {
+                parse_staged_file(&file_path, passphrase.as_deref())
+            })
             .await
             .map_err(|error| ApiError::Internal(format!("backup parse task failed: {error}")))?
-            .map_err(ApiError::BadRequest)?;
+            .map_err(ApiError::BadRequest)?
+        }
+    };
 
     if file.format != "hotel-backup" {
         return Err(ApiError::BadRequest(format!(

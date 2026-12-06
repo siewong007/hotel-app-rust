@@ -10,7 +10,12 @@ import {
   salim_scratch_ptr,
   split_sscn_color_ao_sun,
 } from '../wasm/pkg/salim_splat_wasm';
-import { getSalimWasmMemory, isSalimWasmReady } from '../engine/splat/spzWasm';
+import {
+  assertSyncScratchResult,
+  getSalimWasmMemory,
+  isSalimWasmReady,
+  type SyncOnly,
+} from '../engine/splat/spzWasm';
 import { dequantizeNormals, dequantizePositions, dequantizeUvs } from './decode';
 import type { CookedInstancedData, CookedMeshData } from './types';
 
@@ -111,58 +116,99 @@ export function packWebGpuInstancesFast(instData: CookedInstancedData): ArrayBuf
   return iraw;
 }
 
+let sscnScratchBorrowed = false;
+
 /**
- * Zero-copy WASM scratch packer for synchronous WebGPU staging copies (`gpu.createBuffer`).
- * Returned `Uint8Array` views WASM linear memory directly and MUST be consumed before
- * any subsequent call to `packWebGpu*View`.
+ * Borrow-scoped zero-copy WASM scratch packer for synchronous WebGPU staging copies.
+ * `raw` views WASM linear memory directly and MUST be consumed synchronously inside `onBytes`.
  */
-export function packWebGpuVerticesView(m: CookedMeshData): Uint8Array {
+export function withWebGpuVerticesScratch<T>(
+  m: CookedMeshData,
+  onBytes: (raw: Uint8Array) => SyncOnly<T>,
+): T {
+  if (sscnScratchBorrowed) {
+    throw new Error('Nested SSCN WASM scratch borrow is forbidden');
+  }
   if (isSalimWasmReady()) {
     const memory = getSalimWasmMemory();
     if (memory) {
+      sscnScratchBorrowed = true;
+      let view: Uint8Array | null = null;
       try {
-        const byteLen = pack_sscn_webgpu_vertices_into_scratch(
-          m.positions,
-          m.normals,
-          m.uvs ?? EMPTY_U16,
-          m.colorAo ?? EMPTY_U8,
-          m.sunVis ?? EMPTY_U8,
-          m.carKind ?? EMPTY_U8,
-          m.vertexCount,
-        );
-        const ptr = salim_scratch_ptr();
-        return new Uint8Array(memory.buffer, ptr, byteLen);
-      } catch {
-        // Fall back to JS below if scratch invocation fails
+        try {
+          const byteLen = pack_sscn_webgpu_vertices_into_scratch(
+            m.positions,
+            m.normals,
+            m.uvs ?? EMPTY_U16,
+            m.colorAo ?? EMPTY_U8,
+            m.sunVis ?? EMPTY_U8,
+            m.carKind ?? EMPTY_U8,
+            m.vertexCount,
+          );
+          const ptr = salim_scratch_ptr();
+          view = new Uint8Array(memory.buffer, ptr, byteLen);
+        } catch {
+          view = null;
+        }
+        if (view) {
+          return assertSyncScratchResult(onBytes(view));
+        }
+      } finally {
+        sscnScratchBorrowed = false;
       }
     }
   }
-  return new Uint8Array(packWebGpuVerticesFast(m));
+  sscnScratchBorrowed = true;
+  try {
+    return assertSyncScratchResult(onBytes(new Uint8Array(packWebGpuVerticesFast(m))));
+  } finally {
+    sscnScratchBorrowed = false;
+  }
 }
 
 /**
- * Zero-copy WASM scratch packer for instanced transforms (`72 B/instance`).
- * Returned `Uint8Array` views WASM linear memory directly and MUST be consumed synchronously.
+ * Borrow-scoped zero-copy WASM scratch packer for instanced transforms (`72 B/instance`).
+ * `raw` views WASM linear memory directly and MUST be consumed synchronously inside `onBytes`.
  */
-export function packWebGpuInstancesView(instData: CookedInstancedData): Uint8Array {
+export function withWebGpuInstancesScratch<T>(
+  instData: CookedInstancedData,
+  onBytes: (raw: Uint8Array) => SyncOnly<T>,
+): T {
+  if (sscnScratchBorrowed) {
+    throw new Error('Nested SSCN WASM scratch borrow is forbidden');
+  }
   if (isSalimWasmReady()) {
     const memory = getSalimWasmMemory();
     if (memory) {
+      sscnScratchBorrowed = true;
+      let view: Uint8Array | null = null;
       try {
-        const byteLen = pack_sscn_webgpu_instances_into_scratch(
-          instData.instanceMatrices,
-          instData.hasInstanceColors ? (instData.instanceColors ?? EMPTY_U8) : EMPTY_U8,
-          instData.instanceAoSun ?? EMPTY_U8,
-          instData.instanceCount,
-        );
-        const ptr = salim_scratch_ptr();
-        return new Uint8Array(memory.buffer, ptr, byteLen);
-      } catch {
-        // Fall back to JS below
+        try {
+          const byteLen = pack_sscn_webgpu_instances_into_scratch(
+            instData.instanceMatrices,
+            instData.hasInstanceColors ? (instData.instanceColors ?? EMPTY_U8) : EMPTY_U8,
+            instData.instanceAoSun ?? EMPTY_U8,
+            instData.instanceCount,
+          );
+          const ptr = salim_scratch_ptr();
+          view = new Uint8Array(memory.buffer, ptr, byteLen);
+        } catch {
+          view = null;
+        }
+        if (view) {
+          return assertSyncScratchResult(onBytes(view));
+        }
+      } finally {
+        sscnScratchBorrowed = false;
       }
     }
   }
-  return new Uint8Array(packWebGpuInstancesFast(instData));
+  sscnScratchBorrowed = true;
+  try {
+    return assertSyncScratchResult(onBytes(new Uint8Array(packWebGpuInstancesFast(instData))));
+  } finally {
+    sscnScratchBorrowed = false;
+  }
 }
 
 export function computeInstancedWorldSphereFast(

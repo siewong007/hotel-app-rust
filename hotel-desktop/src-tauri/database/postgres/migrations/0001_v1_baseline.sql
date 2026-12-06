@@ -4193,6 +4193,7 @@ CREATE TABLE public.maintenance_tickets (
     resolved_at timestamp with time zone,
     resolution_notes text,
     images jsonb,
+    idempotency_key character varying(128),
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT maintenance_tickets_priority_check CHECK (((priority)::text = ANY ((ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying, 'critical'::character varying])::text[]))),
@@ -8621,6 +8622,13 @@ CREATE INDEX idx_maintenance_room ON public.maintenance_tickets USING btree (roo
 --
 
 CREATE INDEX idx_maintenance_status ON public.maintenance_tickets USING btree (status);
+
+
+--
+-- Name: idx_maintenance_tickets_idempotency; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_maintenance_tickets_idempotency ON public.maintenance_tickets USING btree (reported_by, idempotency_key) WHERE (idempotency_key IS NOT NULL);
 
 
 --

@@ -249,46 +249,28 @@ fn pbrDirect(
   return outCol;
 }
 
-@fragment
-fn fsScene(in: VsOut, @builtin(front_facing) frontFace: bool) -> @location(0) vec4<f32> {
-  let kind = i32(drawU.emissive.w + 0.5);
-
-  // Special additive street lamp pool shader
-  if (kind == 4) {
-    let d = length(in.uv - vec2<f32>(0.5)) * 2.0;
-    let a = pow(max(1e-4, 1.0 - d), 2.2) * frame.scalars0.y * 0.55;
-    if (a <= 0.002) { discard; }
-    return vec4<f32>(vec3<f32>(1.0, 0.72, 0.4) * a, a);
-  }
-
-  var mapCol = vec4<f32>(1.0);
-  if (drawU.flags1.x > 0.5) {
-    mapCol = textureSample(mapTex, texSamp, in.uv);
-  }
-  var normSample = vec3<f32>(0.0, 0.0, 1.0);
-  if (drawU.flags1.y > 0.5) {
-    normSample = textureSample(normTex, texSamp, in.uv).xyz * 2.0 - 1.0;
-  }
-  var roughSample = 1.0;
-  if (drawU.flags1.z > 0.5) {
-    roughSample = textureSample(roughTex, texSamp, in.uv).g;
-  }
-
-  // Ground shadow map must be sampled cleanly in uniform control flow
+fn shadeSceneBody(
+  in: VsOut,
+  frontFace: bool,
+  kind: i32,
+  mapCol: vec4<f32>,
+  normSample: vec3<f32>,
+  roughSample: f32,
+  gSample: vec2<f32>,
+  fwW: vec3<f32>,
+  dp1W: vec3<f32>,
+  dp2W: vec3<f32>,
+  duv1: vec2<f32>,
+  duv2: vec2<f32>,
+  fwLocal: vec3<f32>,
+  alpha: f32,
+) -> vec4<f32> {
+  // Ground shadow mask derived from pre-sampled gSample (computed in uniform control flow)
   let gUv = (in.wPos.xz - frame.groundBounds.xy) * frame.groundBounds.zw;
-  let gSample = textureSample(groundShadowTex, clampSamp, clamp(gUv, vec2<f32>(0.001), vec2<f32>(0.999))).rg;
   let inG = step(0.0, gUv.x) * step(gUv.x, 1.0) * step(0.0, gUv.y) * step(gUv.y, 1.0);
   let gMask = smoothstep(0.26, 0.12, in.wPos.y) * inG;
   let gSun = mix(1.0, gSample.r, gMask);
   let gAo = mix(1.0, gSample.g, gMask);
-
-  // Compute all derivatives in uniform control flow BEFORE any non-uniform discard
-  let fwW = fwidth(in.wPos);
-  let dp1W = dpdx(in.wPos);
-  let dp2W = dpdy(in.wPos);
-  let duv1 = dpdx(in.uv);
-  let duv2 = dpdy(in.uv);
-  let fwLocal = fwidth(in.localPos);
 
   let aa13 = 1.0 - smoothstep(0.5, 1.0, 1.3 * length(fwW));
   let aa035 = 1.0 - smoothstep(0.5, 1.0, 0.35 * length(fwW));
@@ -300,9 +282,6 @@ fn fsScene(in: VsOut, @builtin(front_facing) frontFace: bool) -> @location(0) ve
   let aa130 = 1.0 - smoothstep(0.5, 1.0, 13.0 * length(fwW));
   let aa290 = 1.0 - smoothstep(0.5, 1.0, 29.0 * length(fwW));
   let aa60 = 1.0 - smoothstep(0.5, 1.0, 6.0 * length(fwW));
-
-  var alpha = drawU.color.a * mapCol.a;
-  if (drawU.flags0.y > 0.0 && alpha < drawU.flags0.y) { discard; }
 
   // Basic or additive glow (unlit)
   if (kind == 2 || kind == 3) {
@@ -549,4 +528,84 @@ fn fsScene(in: VsOut, @builtin(front_facing) frontFace: bool) -> @location(0) ve
   color = mix(color, frame.fogCol.rgb, clamp(fogFactor, 0.0, 1.0));
 
   return vec4<f32>(color, alpha);
+}
+
+@fragment
+fn fsSceneOpaque(in: VsOut, @builtin(front_facing) frontFace: bool) -> @location(0) vec4<f32> {
+  let kind = i32(drawU.emissive.w + 0.5);
+
+  var mapCol = vec4<f32>(1.0);
+  if (drawU.flags1.x > 0.5) {
+    mapCol = textureSample(mapTex, texSamp, in.uv);
+  }
+  var normSample = vec3<f32>(0.0, 0.0, 1.0);
+  if (drawU.flags1.y > 0.5) {
+    normSample = textureSample(normTex, texSamp, in.uv).xyz * 2.0 - 1.0;
+  }
+  var roughSample = 1.0;
+  if (drawU.flags1.z > 0.5) {
+    roughSample = textureSample(roughTex, texSamp, in.uv).g;
+  }
+
+  let gUv = (in.wPos.xz - frame.groundBounds.xy) * frame.groundBounds.zw;
+  let gSample = textureSample(groundShadowTex, clampSamp, clamp(gUv, vec2<f32>(0.001), vec2<f32>(0.999))).rg;
+
+  let fwW = fwidth(in.wPos);
+  let dp1W = dpdx(in.wPos);
+  let dp2W = dpdy(in.wPos);
+  let duv1 = dpdx(in.uv);
+  let duv2 = dpdy(in.uv);
+  let fwLocal = fwidth(in.localPos);
+
+  let alpha = drawU.color.a * mapCol.a;
+  return shadeSceneBody(
+    in, frontFace, kind, mapCol, normSample, roughSample, gSample,
+    fwW, dp1W, dp2W, duv1, duv2, fwLocal, alpha,
+  );
+}
+
+@fragment
+fn fsSceneAlphaTest(in: VsOut, @builtin(front_facing) frontFace: bool) -> @location(0) vec4<f32> {
+  let kind = i32(drawU.emissive.w + 0.5);
+
+  // Special additive street lamp pool shader
+  if (kind == 4) {
+    let d = length(in.uv - vec2<f32>(0.5)) * 2.0;
+    let a = pow(max(1e-4, 1.0 - d), 2.2) * frame.scalars0.y * 0.55;
+    if (a <= 0.002) { discard; }
+    return vec4<f32>(vec3<f32>(1.0, 0.72, 0.4) * a, a);
+  }
+
+  var mapCol = vec4<f32>(1.0);
+  if (drawU.flags1.x > 0.5) {
+    mapCol = textureSample(mapTex, texSamp, in.uv);
+  }
+  var normSample = vec3<f32>(0.0, 0.0, 1.0);
+  if (drawU.flags1.y > 0.5) {
+    normSample = textureSample(normTex, texSamp, in.uv).xyz * 2.0 - 1.0;
+  }
+  var roughSample = 1.0;
+  if (drawU.flags1.z > 0.5) {
+    roughSample = textureSample(roughTex, texSamp, in.uv).g;
+  }
+
+  // Ground shadow map must be sampled cleanly in uniform control flow
+  let gUv = (in.wPos.xz - frame.groundBounds.xy) * frame.groundBounds.zw;
+  let gSample = textureSample(groundShadowTex, clampSamp, clamp(gUv, vec2<f32>(0.001), vec2<f32>(0.999))).rg;
+
+  // Compute all derivatives in uniform control flow BEFORE any non-uniform discard
+  let fwW = fwidth(in.wPos);
+  let dp1W = dpdx(in.wPos);
+  let dp2W = dpdy(in.wPos);
+  let duv1 = dpdx(in.uv);
+  let duv2 = dpdy(in.uv);
+  let fwLocal = fwidth(in.localPos);
+
+  let alpha = drawU.color.a * mapCol.a;
+  if (drawU.flags0.y > 0.0 && alpha < drawU.flags0.y) { discard; }
+
+  return shadeSceneBody(
+    in, frontFace, kind, mapCol, normSample, roughSample, gSample,
+    fwW, dp1W, dp2W, duv1, duv2, fwLocal, alpha,
+  );
 }

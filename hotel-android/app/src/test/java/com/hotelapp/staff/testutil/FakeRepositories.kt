@@ -291,6 +291,7 @@ class FakeRoomsRepository : RoomsRepository {
         RoomDetailedStatusDto(id = 1L, roomNumber = "101", roomType = "Standard", status = "dirty", available = false),
     )
     var statusCalls = mutableListOf<Triple<Long, String, String?>>()
+    var updateStatusResult: Result<Unit> = Result.success(Unit)
     var endCleaningCalls = mutableListOf<Long>()
     var endCleaningResult: Result<Unit> = Result.success(Unit)
     var endMaintenanceCalls = mutableListOf<Long>()
@@ -301,7 +302,7 @@ class FakeRoomsRepository : RoomsRepository {
     override suspend fun roomDetail(id: Long): Result<RoomDetailedStatusDto> = detailResult
     override suspend fun updateStatus(id: Long, status: String, notes: String?): Result<Unit> {
         statusCalls.add(Triple(id, status, notes))
-        return Result.success(Unit)
+        return updateStatusResult
     }
     override suspend fun endCleaning(id: Long): Result<Unit> {
         endCleaningCalls.add(id)
@@ -319,6 +320,7 @@ class FakeHousekeepingRepository : HousekeepingRepository {
     var staffResult: Result<List<AssignableStaffMemberDto>> = Result.success(emptyList())
     val updatedTasks = mutableListOf<Pair<Long, UpdateHousekeepingTaskRequestDto>>()
     val createdTasks = mutableListOf<CreateHousekeepingTaskRequestDto>()
+    var updateResult: Result<HousekeepingTaskDto>? = null
 
     private fun sampleTask(id: Long, status: String = "in_progress") = HousekeepingTaskDto(
         id = id,
@@ -341,7 +343,7 @@ class FakeHousekeepingRepository : HousekeepingRepository {
     }
     override suspend fun updateTask(id: Long, request: UpdateHousekeepingTaskRequestDto): Result<HousekeepingTaskDto> {
         updatedTasks.add(id to request)
-        return Result.success(sampleTask(id, request.status ?: "in_progress"))
+        return updateResult ?: Result.success(sampleTask(id, request.status ?: "in_progress"))
     }
     override suspend fun assignableStaff(scope: String): Result<List<AssignableStaffMemberDto>> = staffResult
 }
@@ -350,6 +352,7 @@ class FakeMaintenanceRepository : MaintenanceRepository {
     var listResult: Result<MaintenanceTicketListResponseDto> = Result.success(MaintenanceTicketListResponseDto())
     val created = mutableListOf<CreateMaintenanceTicketRequestDto>()
     val createdIdempotencyKeys = mutableListOf<String?>()
+    var createResult: Result<MaintenanceTicketDto>? = null
     val updated = mutableListOf<Pair<Long, UpdateMaintenanceTicketRequestDto>>()
 
     private fun sampleTicket(id: Long, status: String = "open") = MaintenanceTicketDto(
@@ -372,7 +375,7 @@ class FakeMaintenanceRepository : MaintenanceRepository {
     ): Result<MaintenanceTicketDto> {
         created.add(request)
         createdIdempotencyKeys.add(idempotencyKey)
-        return Result.success(sampleTicket(77L))
+        return createResult ?: Result.success(sampleTicket(77L))
     }
     override suspend fun update(id: Long, request: UpdateMaintenanceTicketRequestDto): Result<MaintenanceTicketDto> {
         updated.add(id to request)

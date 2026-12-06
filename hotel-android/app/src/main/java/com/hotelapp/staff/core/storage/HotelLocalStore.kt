@@ -34,6 +34,7 @@ interface HotelLocalStore {
     suspend fun getCache(key: String): StoredCacheEntry?
     suspend fun enqueueMutation(mutation: StoredPendingMutation)
     suspend fun listPendingMutations(): List<StoredPendingMutation>
+    suspend fun countPendingMutations(): Int = listPendingMutations().size
     suspend fun deleteMutation(id: String)
     suspend fun recordMutationFailure(id: String, error: String)
     suspend fun purgeOtherScopes(activeOrigin: String, activeUserId: Long) {}

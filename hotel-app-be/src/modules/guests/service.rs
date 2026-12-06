@@ -728,10 +728,12 @@ pub async fn my_guests_with_credits(
     } else {
         GuestRepository::linked_guest_credit_rows(pool, user_id).await?
     };
-    let mut result = Vec::new();
+    let guest_ids: Vec<i64> = guests.iter().map(|guest| guest.id).collect();
+    let mut credits_by_guest = GuestRepository::room_credits_by_guests(pool, &guest_ids).await;
+    let mut result = Vec::with_capacity(guests.len());
 
     for guest in guests {
-        let credits_by_room_type = GuestRepository::room_credits_by_guest(pool, guest.id).await;
+        let credits_by_room_type = credits_by_guest.remove(&guest.id).unwrap_or_default();
 
         let total_credits: i32 = credits_by_room_type
             .iter()

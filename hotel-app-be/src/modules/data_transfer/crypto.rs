@@ -640,4 +640,46 @@ mod tests {
         let error = open("correct horse battery", &sealed).unwrap_err();
         assert!(error.contains("trailing data"), "{error}");
     }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(12))]
+
+            #[test]
+            fn prop_backup_stream_roundtrips_arbitrary_chunk_splits(
+                doc in prop::collection::vec(any::<u8>(), 0..=(CHUNK_PLAINTEXT_BYTES * 2 + 128)),
+                write_chunk in 1usize..=4096,
+                read_chunk in 1usize..=4096,
+                cut_bytes in 1usize..=64,
+            ) {
+                let pass = "correct horse battery";
+                let mut encryptor = BackupEncryptor::new(pass).expect("encryptor");
+                let mut sealed = Vec::new();
+                for slice in doc.chunks(write_chunk) {
+                    sealed.extend_from_slice(&encryptor.push(slice).expect("push"));
+                }
+                sealed.extend_from_slice(&encryptor.finish().expect("finish"));
+
+                let mut reader = DecryptingReader::new(io::Cursor::new(sealed.clone()), pass)
+                    .expect("reader");
+                let mut recovered = Vec::new();
+                let mut buf = vec![0u8; read_chunk];
+                loop {
+                    let n = reader.read(&mut buf).expect("read");
+                    if n == 0 {
+                        break;
+                    }
+                    recovered.extend_from_slice(&buf[..n]);
+                }
+                prop_assert_eq!(&recovered, &doc);
+
+                let cut = cut_bytes.min(sealed.len());
+                let truncated = &sealed[..sealed.len() - cut];
+                prop_assert!(open(pass, truncated).is_err());
+            }
+        }
+    }
 }

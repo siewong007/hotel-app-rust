@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Row};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::Instant;
 use totp_rs::{Algorithm, Builder as TotpBuilder, Secret};
@@ -67,6 +68,7 @@ static SESSION_CACHE_TTL: LazyLock<std::time::Duration> = LazyLock::new(|| {
 });
 static ACTIVE_SESSION_CACHE: LazyLock<Mutex<HashMap<(i64, String), Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+static SESSION_CACHE_EPOCH: AtomicU64 = AtomicU64::new(0);
 static JWT_SECRET: OnceLock<String> = OnceLock::new();
 
 fn jwt_secret() -> &'static str {
@@ -394,8 +396,8 @@ impl AuthService {
 
     /// Validates password complexity and returns an error message if invalid
     pub fn validate_password(password: &str) -> Result<(), String> {
-        // Minimum length check
-        if password.len() < 8 {
+        // Minimum length check (count Unicode scalar values, not UTF-8 bytes)
+        if password.chars().count() < 8 {
             return Err("Password must be at least 8 characters long".to_string());
         }
 
@@ -790,24 +792,50 @@ impl AuthService {
     }
 
     pub fn clear_session_cache() {
-        ACTIVE_SESSION_CACHE
+        let mut cache = ACTIVE_SESSION_CACHE
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+            .unwrap_or_else(|e| e.into_inner());
+        SESSION_CACHE_EPOCH.fetch_add(1, Ordering::AcqRel);
+        cache.clear();
     }
 
     pub fn clear_session_cache_for_user(user_id: i64) {
-        ACTIVE_SESSION_CACHE
+        let mut cache = ACTIVE_SESSION_CACHE
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|(uid, _), _| *uid != user_id);
+            .unwrap_or_else(|e| e.into_inner());
+        SESSION_CACHE_EPOCH.fetch_add(1, Ordering::AcqRel);
+        cache.retain(|(uid, _), _| *uid != user_id);
     }
 
     pub fn clear_session_cache_for_session(session_id: &str) {
-        ACTIVE_SESSION_CACHE
+        let mut cache = ACTIVE_SESSION_CACHE
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|(_, sid), _| sid != session_id);
+            .unwrap_or_else(|e| e.into_inner());
+        SESSION_CACHE_EPOCH.fetch_add(1, Ordering::AcqRel);
+        cache.retain(|(_, sid), _| sid != session_id);
+    }
+
+    fn insert_session_cache_if_fresh(
+        user_id: i64,
+        session_id: String,
+        valid_until: Instant,
+        epoch_before: u64,
+    ) -> bool {
+        let mut cache = ACTIVE_SESSION_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if SESSION_CACHE_EPOCH.load(Ordering::Acquire) != epoch_before {
+            return false;
+        }
+        if cache.len() >= SESSION_CACHE_MAX_ENTRIES {
+            let now = Instant::now();
+            cache.retain(|_, until| now < *until);
+            if cache.len() >= SESSION_CACHE_MAX_ENTRIES {
+                cache.clear();
+            }
+        }
+        cache.insert((user_id, session_id), valid_until);
+        true
     }
 
     pub async fn invalidate_all_session_caches(pool: &DbPool) {
@@ -846,6 +874,7 @@ impl AuthService {
                 return Ok(true);
             }
         }
+        let epoch_before = SESSION_CACHE_EPOCH.load(Ordering::Acquire);
 
         let query = r#"
                 SELECT session.expires_at
@@ -877,17 +906,7 @@ impl AuthService {
             let effective_ttl = ttl.min(remaining);
             if !effective_ttl.is_zero() {
                 let valid_until = Instant::now() + effective_ttl;
-                let mut cache = ACTIVE_SESSION_CACHE
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                if cache.len() >= SESSION_CACHE_MAX_ENTRIES {
-                    let now = Instant::now();
-                    cache.retain(|_, until| now < *until);
-                    if cache.len() >= SESSION_CACHE_MAX_ENTRIES {
-                        cache.clear();
-                    }
-                }
-                cache.insert((user_id, session_id.to_string()), valid_until);
+                Self::insert_session_cache_if_fresh(user_id, session_id, valid_until, epoch_before);
             }
         }
         Ok(true)
@@ -1664,6 +1683,88 @@ mod tests {
                     .unwrap_err()
                     .contains("TOTP_ENCRYPTION_KEY")
             );
+        }
+    }
+
+    #[test]
+    fn session_cache_rejects_stale_insert_after_epoch_bump() {
+        use std::sync::atomic::Ordering;
+        use std::time::Instant;
+
+        let epoch_before = super::SESSION_CACHE_EPOCH.load(Ordering::Acquire);
+        AuthService::clear_session_cache_for_user(999_001);
+        let inserted = AuthService::insert_session_cache_if_fresh(
+            999_001,
+            "00000000-0000-0000-0000-000000000001".to_string(),
+            Instant::now() + std::time::Duration::from_secs(30),
+            epoch_before,
+        );
+        assert!(!inserted);
+
+        let fresh_epoch = super::SESSION_CACHE_EPOCH.load(Ordering::Acquire);
+        assert!(AuthService::insert_session_cache_if_fresh(
+            999_001,
+            "00000000-0000-0000-0000-000000000001".to_string(),
+            Instant::now() + std::time::Duration::from_secs(30),
+            fresh_epoch,
+        ));
+        AuthService::clear_session_cache_for_user(999_001);
+    }
+
+    mod property_tests {
+        use super::AuthService;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+
+            #[test]
+            fn prop_validate_password_enforces_char_min_and_byte_max(
+                password in "[A-Za-z0-9!@#\\u{4e00}-\\u{4e10}\\u{1f600}-\\u{1f605}]{0,90}"
+            ) {
+                if AuthService::validate_password(&password).is_ok() {
+                    prop_assert!(password.chars().count() >= 8);
+                    prop_assert!(password.len() <= 72);
+                }
+            }
+        }
+
+        #[test]
+        fn validate_password_rejects_short_multibyte_utf8_password() {
+            // 5 chars ("A1!😀😀") is 11 UTF-8 bytes (> 8 bytes) but < 8 characters.
+            let err = AuthService::validate_password("A1!😀😀")
+                .expect_err("5-char multibyte password must be rejected");
+            assert!(err.contains("at least 8 characters"), "{err}");
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(32))]
+
+            #[test]
+            fn prop_totp_seal_open_roundtrips_and_rejects_bit_flips(
+                pt in "[A-Z2-7]{1,64}",
+                key in prop::array::uniform32(any::<u8>()),
+                flip_pos in any::<proptest::sample::Index>(),
+                flip_bit in 0u8..8u8,
+            ) {
+                let sealed1 = AuthService::seal_with(&key, &pt);
+                let sealed2 = AuthService::seal_with(&key, &pt);
+                prop_assert!(sealed1.starts_with("enc1:"));
+                prop_assert_ne!(&sealed1, &sealed2);
+                prop_assert_eq!(AuthService::open_with(&key, &sealed1), Ok(pt.clone()));
+
+                use base64::Engine as _;
+                let mut raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                    .decode(sealed1.trim_start_matches("enc1:"))
+                    .expect("sealed base64");
+                let idx = flip_pos.index(raw.len());
+                raw[idx] ^= 1u8 << flip_bit;
+                let tampered = format!(
+                    "enc1:{}",
+                    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&raw)
+                );
+                prop_assert!(AuthService::open_with(&key, &tampered).is_err());
+            }
         }
     }
 }

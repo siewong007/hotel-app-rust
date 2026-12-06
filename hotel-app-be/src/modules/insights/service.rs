@@ -32,19 +32,21 @@ pub struct InsightsReportQuery {
 
 pub async fn overview(pool: &DbPool) -> Result<InsightsOverview, ApiError> {
     let today = hotel_today(pool).await?;
-
-    let (rooms, room_types) = queries::room_buckets(pool, today).await?;
-    let bookings = queries::booking_kpis(pool, today).await?;
-    let guests_total = queries::guests_total(pool).await?;
-    let arrivals = queries::arrival_roster(pool, today).await?;
-    let departures = queries::departure_roster(pool, today).await?;
     let start = today - chrono::Duration::days(6);
-    let revenue_last_7_days: Vec<RevenuePoint> =
-        queries::revenue_for_date_range(pool, start, today)
-            .await?
-            .into_iter()
-            .map(|(date, revenue)| RevenuePoint { date, revenue })
-            .collect();
+
+    let ((rooms, room_types), bookings, guests_total, arrivals, departures, revenue_series) = tokio::try_join!(
+        queries::room_buckets(pool, today),
+        queries::booking_kpis(pool, today),
+        queries::guests_total(pool),
+        queries::arrival_roster(pool, today),
+        queries::departure_roster(pool, today),
+        queries::revenue_for_date_range(pool, start, today),
+    )?;
+
+    let revenue_last_7_days: Vec<RevenuePoint> = revenue_series
+        .into_iter()
+        .map(|(date, revenue)| RevenuePoint { date, revenue })
+        .collect();
     let revenue_today = revenue_last_7_days
         .last()
         .map(|point| point.revenue)

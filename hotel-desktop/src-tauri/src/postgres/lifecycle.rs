@@ -186,14 +186,28 @@ pub(super) async fn start_postgres(
         return Err(PostgresError::StartFailed(details));
     }
 
-    // Wait for PostgreSQL to be ready by polling pg_isready
+    // Wait for PostgreSQL to be ready by polling pg_isready with adaptive backoff
     log::info!("Waiting for PostgreSQL to be ready...");
-    for i in 0..MAX_STARTUP_WAIT_SECS {
+    let started_at = std::time::Instant::now();
+    let deadline = started_at + Duration::from_secs(MAX_STARTUP_WAIT_SECS);
+    let backoff_steps = [50_u64, 100, 150, 200];
+    let mut attempt = 0_usize;
+    loop {
         if is_postgres_running(app_handle).await {
-            log::info!("PostgreSQL server started successfully after {} seconds", i);
+            log::info!(
+                "PostgreSQL server started successfully after {} ms",
+                started_at.elapsed().as_millis()
+            );
             return Ok(());
         }
-        sleep(Duration::from_secs(1)).await;
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let step_ms = *backoff_steps.get(attempt).unwrap_or(&250);
+        attempt = attempt.saturating_add(1);
+        let delay = Duration::from_millis(step_ms).min(deadline.saturating_duration_since(now));
+        sleep(delay).await;
     }
 
     let details = postgres_startup_log_details(&log_file);

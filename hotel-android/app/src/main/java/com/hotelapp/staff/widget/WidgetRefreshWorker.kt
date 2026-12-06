@@ -1,6 +1,7 @@
 package com.hotelapp.staff.widget
 
 import android.content.Context
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.updateAll
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -22,6 +23,12 @@ class WidgetRefreshWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        val glanceIds = runCatching {
+            GlanceAppWidgetManager(applicationContext).getGlanceIds(HotelOpsWidget::class.java)
+        }.getOrDefault(emptyList())
+        if (glanceIds.isEmpty()) {
+            return Result.success()
+        }
         val app = applicationContext as? HotelStaffApp ?: return Result.failure()
         val container = app.container
         container.serverConfigStore.loadInitial()
@@ -130,6 +137,11 @@ class WidgetRefreshWorker(
                 .build()
             WorkManager.getInstance(context.applicationContext)
                 .enqueueUniquePeriodicWork(UNIQUE_PERIODIC_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+
+        fun cancelPeriodic(context: Context) {
+            WorkManager.getInstance(context.applicationContext)
+                .cancelUniqueWork(UNIQUE_PERIODIC_WORK)
         }
 
         suspend fun saveAndPush(

@@ -8,11 +8,21 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use axum::body::Bytes;
 use rust_decimal::Decimal;
+use sha2::{Digest, Sha256};
 
 use super::{config, db::DbPool};
 
 static CACHE: LazyLock<SettingsCache> = LazyLock::new(SettingsCache::new);
+static PUBLIC_SETTINGS_CACHE: LazyLock<Mutex<Option<CachedPublicSettings>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+struct CachedPublicSettings {
+    loaded_at: Instant,
+    json: Bytes,
+    etag: String,
+}
 
 struct CachedSetting {
     loaded_at: Instant,
@@ -149,6 +159,7 @@ pub fn clear_key(key: &str) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(key);
+    clear_public_settings_cache();
 }
 
 /// Drop every cached key locally and on every replica, via NOTIFY. Bulk
@@ -167,4 +178,75 @@ pub fn clear_all() {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clear();
+    clear_public_settings_cache();
+}
+
+pub fn get_public_settings_cached() -> Option<(Bytes, String)> {
+    let guard = PUBLIC_SETTINGS_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let entry = guard.as_ref()?;
+    if entry.loaded_at.elapsed() < CACHE.ttl {
+        Some((entry.json.clone(), entry.etag.clone()))
+    } else {
+        None
+    }
+}
+
+pub fn store_public_settings_cached(json: Bytes) -> String {
+    let etag = compute_public_settings_etag(&json);
+    let mut guard = PUBLIC_SETTINGS_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    *guard = Some(CachedPublicSettings {
+        loaded_at: Instant::now(),
+        json,
+        etag: etag.clone(),
+    });
+    etag
+}
+
+pub fn clear_public_settings_cache() {
+    *PUBLIC_SETTINGS_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn compute_public_settings_etag(json: &[u8]) -> String {
+    let digest = Sha256::digest(json);
+    let prefix = hex::encode(&digest[..8]);
+    format!("W/\"{prefix}\"")
+}
+
+/// Returns `true` when an `If-None-Match` header value matches `current_etag`.
+/// Accepts wildcard `*`, comma-separated ETag lists, and weak (`W/"..."`) vs
+/// strong (`"..."`) equivalence per RFC 9110 §13.1.2.
+pub fn etag_matches_if_none_match(header_value: &str, current_etag: &str) -> bool {
+    let current_opaque = current_etag.strip_prefix("W/").unwrap_or(current_etag);
+    header_value.split(',').any(|candidate| {
+        let trimmed = candidate.trim();
+        if trimmed == "*" {
+            return true;
+        }
+        let candidate_opaque = trimmed.strip_prefix("W/").unwrap_or(trimmed);
+        candidate_opaque == current_opaque
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn etag_matching_handles_weak_strong_lists_and_wildcard() {
+        let etag = compute_public_settings_etag(b"{\"ok\":true}");
+        assert!(etag.starts_with("W/\""));
+        assert!(etag_matches_if_none_match(&etag, &etag));
+        let strong = etag.strip_prefix("W/").unwrap_or(&etag);
+        assert!(etag_matches_if_none_match(strong, &etag));
+        assert!(etag_matches_if_none_match("*", &etag));
+        let list = format!("W/\"deadbeef\", {etag}, \"other\"");
+        assert!(etag_matches_if_none_match(&list, &etag));
+        assert!(!etag_matches_if_none_match("W/\"deadbeef\"", &etag));
+    }
 }

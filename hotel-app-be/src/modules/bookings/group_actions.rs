@@ -367,7 +367,7 @@ pub async fn reactivate_group(
             SELECT EXISTS (
                 SELECT 1 FROM bookings
                 WHERE room_id = $1
-                  AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
+                  AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
                   AND id <> $4
                   AND daterange(
                       check_in_date,
@@ -532,5 +532,69 @@ mod tests {
         assert_eq!(t, vec![1, 3]);
         assert_eq!(s.len(), 1);
         assert!(plan_group_action(GroupAction::CheckOut, &rooms(&["confirmed"])).is_err());
+    }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+        use std::collections::HashSet;
+
+        fn status_strat() -> impl Strategy<Value = &'static str> {
+            prop_oneof![
+                Just("pending"),
+                Just("pending_payment"),
+                Just("confirmed"),
+                Just("checked_in"),
+                Just("auto_checked_in"),
+                Just("late_checkout"),
+                Just("checked_out"),
+                Just("completed"),
+                Just("voided"),
+                Just("comp_void"),
+            ]
+        }
+
+        fn action_strat() -> impl Strategy<Value = GroupAction> {
+            prop_oneof![
+                Just(GroupAction::Cancel),
+                Just(GroupAction::CheckIn),
+                Just(GroupAction::CheckOut),
+            ]
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(96))]
+
+            #[test]
+            fn prop_plan_group_action_partitions_rooms_and_protects_in_house(
+                statuses in prop::collection::vec(status_strat(), 1..=10),
+                action in action_strat(),
+            ) {
+                let rooms: Vec<(i64, String)> = statuses
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (i as i64 + 1, (*s).to_string()))
+                    .collect();
+                let non_void_count = rooms
+                    .iter()
+                    .filter(|(_, s)| !matches!(s.as_str(), "voided" | "comp_void"))
+                    .count();
+                let has_in_house_or_departed = rooms.iter().any(|(_, s)| {
+                    IN_HOUSE.contains(&s.as_str()) || DEPARTED.contains(&s.as_str())
+                });
+
+                let res = plan_group_action(action, &rooms);
+                if action == GroupAction::Cancel && has_in_house_or_departed {
+                    prop_assert!(res.is_err());
+                }
+                if let Ok((targets, skipped)) = res {
+                    prop_assert!(!targets.is_empty());
+                    prop_assert_eq!(targets.len() + skipped.len(), non_void_count);
+                    let target_set: HashSet<i64> = targets.iter().copied().collect();
+                    let skipped_set: HashSet<i64> = skipped.iter().map(|s| s.booking_id).collect();
+                    prop_assert!(target_set.is_disjoint(&skipped_set));
+                }
+            }
+        }
     }
 }

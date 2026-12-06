@@ -369,4 +369,28 @@ mod tests {
         );
         assert!(assess_document_sobel_framing(&striped, w, h).expect("striped") > 0.5);
     }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+
+            #[test]
+            fn prop_validate_mrz_and_mykad_never_panic_on_arbitrary_strings(
+                l1 in "\\PC{0,60}",
+                l2 in "\\PC{0,60}",
+                raw_ic in "\\PC{0,32}",
+            ) {
+                let mrz = validate_mrz(&[l1, l2]);
+                let mykad = validate_mykad(&raw_ic);
+                prop_assert!(!mrz.format.is_empty());
+                if mykad.valid {
+                    prop_assert!(mykad.formatted.is_some());
+                    prop_assert!(mykad.birth_date.is_some());
+                }
+            }
+        }
+    }
 }

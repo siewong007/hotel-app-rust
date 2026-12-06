@@ -267,17 +267,17 @@ pub async fn delete_user(pool: &DbPool, admin_user_id: i64, user_id: i64) -> Res
 
     staff_target(pool, admin_user_id, user_id).await?;
 
-    // Revoke first so a failure to delete cannot leave a known-compromised
-    // session usable while the administrator retries the operation.
+    // Deactivate first so concurrent login/refresh cannot mint a new token
+    // between token revocation and account soft-deletion.
+    if !UserRepository::soft_delete(pool, user_id).await? {
+        return Err(ApiError::NotFound("User not found".to_string()));
+    }
+
     AuthService::revoke_all_user_tokens(pool, user_id)
         .await
         .map_err(|error| {
             ApiError::Database(format!("Failed to revoke deleted-user sessions: {error}"))
         })?;
-
-    if !UserRepository::soft_delete(pool, user_id).await? {
-        return Err(ApiError::NotFound("User not found".to_string()));
-    }
 
     let _ = AuditLog::log_event(
         pool,
@@ -349,12 +349,12 @@ pub async fn suspend_user(
         ));
     }
 
-    // Revoke first — identical ordering to delete_user: a failed revoke must
-    // not leave a session alive while the administrator retries.
+    // Deactivate first so concurrent refresh/login attempts are rejected
+    // immediately before active refresh tokens are revoked.
+    let user = UserRepository::set_active(pool, user_id, false).await?;
     AuthService::revoke_all_user_tokens(pool, user_id)
         .await
         .map_err(|error| ApiError::Database(format!("Failed to revoke sessions: {error}")))?;
-    let user = UserRepository::set_active(pool, user_id, false).await?;
 
     let _ = AuditLog::log_event(
         pool,

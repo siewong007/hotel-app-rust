@@ -46,7 +46,7 @@ class OfflineOpsCoordinator(
     }
 
     suspend fun refreshPendingCount() {
-        val count = runSuspendCatching { localStore.listPendingMutations().size }.getOrNull() ?: return
+        val count = runSuspendCatching { localStore.countPendingMutations() }.getOrNull() ?: return
         _pendingCount.value = count
     }
 
@@ -166,7 +166,8 @@ class OfflineOpsCoordinator(
         val startGeneration = generationProvider()
         var processed = 0
         var needsRetry = false
-        val blockedTargets = mutableSetOf<Pair<PendingMutationKind, Long>>()
+        val blockedTargets = mutableSetOf<String>()
+        val syncErrors = mutableListOf<String>()
 
         for (item in pending) {
             val currentScope = principalProvider()
@@ -193,7 +194,12 @@ class OfflineOpsCoordinator(
                 localStore.deleteMutation(item.id)
                 continue
             }
-            val targetKey = kind to item.targetId
+            val targetKey = when (kind) {
+                PendingMutationKind.ROOM_STATUS_UPDATE,
+                PendingMutationKind.ROOM_END_CLEANING,
+                PendingMutationKind.ROOM_END_MAINTENANCE -> "room:${item.targetId}"
+                else -> "${kind.name}:${item.targetId}"
+            }
             if (targetKey in blockedTargets) {
                 needsRetry = true
                 continue
@@ -241,19 +247,24 @@ class OfflineOpsCoordinator(
                     statusCode !in RETRYABLE_CLIENT_STATUSES
                 if (isPermanentClientError) {
                     localStore.deleteMutation(item.id)
-                    _lastSyncError.value = errMessage
+                    syncErrors.add(errMessage)
                 } else if (item.attempts + 1 >= MAX_RETRY_ATTEMPTS) {
                     localStore.deleteMutation(item.id)
-                    _lastSyncError.value = "Removed an offline action after $MAX_RETRY_ATTEMPTS failed attempts: $errMessage"
+                    syncErrors.add("Removed an offline action after $MAX_RETRY_ATTEMPTS failed attempts: $errMessage")
                 } else {
                     localStore.recordMutationFailure(item.id, errMessage)
                     blockedTargets.add(targetKey)
+                    syncErrors.add(errMessage)
                     needsRetry = true
                 }
             }
         }
 
-        val remaining = localStore.listPendingMutations().size
+        if (syncErrors.isNotEmpty()) {
+            _lastSyncError.value = syncErrors.distinct().joinToString("\n")
+        }
+
+        val remaining = localStore.countPendingMutations()
         _pendingCount.value = remaining
         if (processed > 0 || remaining == 0) {
             _lastSyncedAtMs.value = System.currentTimeMillis()

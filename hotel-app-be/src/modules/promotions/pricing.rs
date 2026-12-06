@@ -507,4 +507,51 @@ mod tests {
             Err(PromotionPricingError::ArithmeticOverflow)
         );
     }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(96))]
+
+            #[test]
+            fn prop_promotion_pricing_conserves_totals_and_honors_caps(
+                rates in prop::collection::vec(0i64..=500_000, 1..=16),
+                is_pct in any::<bool>(),
+                pct_bp in 0i64..=10_000,
+                fixed_cents in 0i64..=1_000_000,
+                cap_opt in prop::option::of(0i64..=1_000_000),
+                minor_units in prop_oneof![Just(0u32), Just(2u32)],
+            ) {
+                let scale = minor_units;
+                let nightly: Vec<Decimal> = rates
+                    .into_iter()
+                    .map(|v| Decimal::new(v, scale))
+                    .collect();
+                let cap = cap_opt.map(|c| Decimal::new(c, scale));
+                let promo = if is_pct {
+                    PromotionDiscount::percentage(Decimal::new(pct_bp, 2), cap)
+                } else {
+                    PromotionDiscount::fixed(Decimal::new(fixed_cents, scale), cap)
+                };
+
+                let p = calculate_promotion_pricing(&nightly, promo, minor_units)
+                    .expect("valid promotion inputs succeed");
+                let sum_gross: Decimal = p.nights.iter().map(|n| n.gross).sum();
+                let sum_discount: Decimal = p.nights.iter().map(|n| n.discount).sum();
+                let sum_net: Decimal = p.nights.iter().map(|n| n.net).sum();
+
+                prop_assert_eq!(p.gross, sum_gross);
+                prop_assert_eq!(p.discount, sum_discount);
+                prop_assert_eq!(p.net, sum_net);
+                prop_assert_eq!(p.gross - p.discount, p.net);
+                prop_assert!(p.discount >= Decimal::ZERO);
+                prop_assert!(p.discount <= p.gross);
+                if let Some(c) = cap {
+                    prop_assert!(p.discount <= round_money(c, minor_units));
+                }
+            }
+        }
+    }
 }

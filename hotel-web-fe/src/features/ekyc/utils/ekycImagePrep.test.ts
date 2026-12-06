@@ -1,5 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import fc from 'fast-check';
 import { readWasmBinary } from '../../../test/loadWasm';
+import { inspectBackupHeaderAsync } from '../../../wasm/erpToolsClient';
+import { resetPdfClientForTests } from '../../../wasm/pdfClient';
 import {
   analyzeDocumentRgbaMetrics,
   assessLumaSharpnessScore,
@@ -129,5 +132,76 @@ describe('ekycImagePrep WASM pipeline', () => {
     const decoded = atob(dataUrl.slice('data:image/jpeg;base64,'.length));
     expect(decoded).not.toContain('Exif');
     expect(decoded).toContain('ICC_PROFILE');
+  });
+
+  it('never silently drops EXIF stripping or backup fallback when Worker transfers detach ArrayBuffers', async () => {
+    const origWorker = globalThis.Worker;
+    class DetachingFailWorker {
+      onmessage: ((ev: MessageEvent) => void) | null = null;
+      onerror: ((ev: Event) => void) | null = null;
+      postMessage(data: { id: number }, transfer?: Transferable[]) {
+        if (Array.isArray(transfer)) {
+          for (const item of transfer) {
+            if (item instanceof ArrayBuffer && item.byteLength > 0) {
+              structuredClone(item, { transfer: [item] });
+            }
+          }
+        }
+        queueMicrotask(() => {
+          this.onmessage?.({
+            data: { id: data.id, ok: false, error: 'simulated worker error after transfer' },
+          } as MessageEvent);
+        });
+      }
+      terminate() {}
+    }
+
+    vi.stubGlobal('Worker', DetachingFailWorker);
+    resetPdfClientForTests();
+    try {
+      const dirtyJpg = buildSyntheticJpegWithExifAndIcc();
+      const file = new File([dirtyJpg], 'id_front.jpg', { type: 'image/jpeg' });
+      const prepared = await prepareEkycImageUpload(file);
+      expect(prepared.exifStripped).toBe(true);
+      expect(prepared.file.size).toBeLessThan(file.size);
+
+      const jsonBytes = textEncoder.encode('{"version":"1.0","tables":{}}');
+      const inspected = await inspectBackupHeaderAsync(jsonBytes);
+      expect(inspected.valid).toBe(true);
+      expect(inspected.format).toBe('json');
+      expect(jsonBytes.byteLength).toBeGreaterThan(0);
+    } finally {
+      resetPdfClientForTests();
+      if (origWorker === undefined) {
+        vi.unstubAllGlobals();
+      } else {
+        vi.stubGlobal('Worker', origWorker);
+      }
+    }
+  });
+
+  it('stripJpegExifBytes preserves SOI/EOI markers across arbitrary APP1/COM payloads', () => {
+    fc.assert(
+      fc.property(
+        fc.uint8Array({ minLength: 4, maxLength: 64 }),
+        (payload) => {
+          const segLen = 2 + 6 + payload.length;
+          const bytes: number[] = [
+            0xff, 0xd8,
+            0xff, 0xe1, (segLen >> 8) & 0xff, segLen & 0xff,
+            0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
+            ...payload,
+            0xff, 0xda, 0x00, 0x04, 0x12, 0x34, 0xab, 0xcd, 0xff, 0xd9,
+          ];
+          const input = new Uint8Array(bytes);
+          const cleaned = stripJpegExifBytes(input);
+          expect(cleaned).not.toBeNull();
+          expect(cleaned!.slice(0, 2)).toEqual(new Uint8Array([0xff, 0xd8]));
+          expect(cleaned!.slice(-2)).toEqual(new Uint8Array([0xff, 0xd9]));
+          expect(cleaned!.byteLength).toBeLessThan(input.byteLength);
+        },
+      ),
+      { numRuns: 50 },
+    );
   });
 });

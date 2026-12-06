@@ -117,7 +117,16 @@ pub fn decode_ktx2_mips_into(out: &mut Vec<u8>, ktx2_bytes: &[u8]) -> Result<Vec
         if end > ktx2_bytes.len() {
             return Err(format!("Truncated KTX2 mip {i}"));
         }
-        total_uncompressed = total_uncompressed.saturating_add(uncompressed_length);
+        // Raw KTX2 containers (`supercompression == 0`) frequently leave `uncompressedByteLength == 0`
+        // or forge it smaller than `byteLength`; cap against the actual copied slice size.
+        let expected_mip_bytes = if supercompression == 0 {
+            byte_length
+        } else {
+            uncompressed_length.max(byte_length)
+        };
+        total_uncompressed = total_uncompressed
+            .checked_add(expected_mip_bytes)
+            .ok_or_else(|| "KTX2 total uncompressed mips overflow".to_string())?;
         if total_uncompressed > MAX_ZSTD_UNCOMPRESSED_BYTES {
             return Err(format!(
                 "KTX2 total uncompressed mips ({total_uncompressed} B) exceed {MAX_ZSTD_UNCOMPRESSED_BYTES} B cap"
@@ -127,18 +136,36 @@ pub fn decode_ktx2_mips_into(out: &mut Vec<u8>, ktx2_bytes: &[u8]) -> Result<Vec
     }
 
     out.clear();
-    out.reserve(total_uncompressed.max(entries.iter().map(|e| e.1 - e.0).sum()));
+    out.reserve(total_uncompressed.min(MAX_ZSTD_UNCOMPRESSED_BYTES));
     let mut layout = Vec::with_capacity(level_count * 2);
     for (byte_offset, end, uncompressed_length) in entries {
         let start = out.len();
         let slice = &ktx2_bytes[byte_offset..end];
         let written = if supercompression == 0 {
+            if out.len().saturating_add(slice.len()) > MAX_ZSTD_UNCOMPRESSED_BYTES {
+                return Err(format!(
+                    "KTX2 decoded output exceeds {MAX_ZSTD_UNCOMPRESSED_BYTES} B safety cap"
+                ));
+            }
             out.extend_from_slice(slice);
             slice.len()
         } else {
             let hint = (uncompressed_length > 0).then_some(uncompressed_length);
-            decode_zstd_into(out, slice, hint)?
+            let decoded = decode_zstd_into(out, slice, hint)?;
+            if uncompressed_length > 0 && decoded != uncompressed_length {
+                out.truncate(start);
+                return Err(format!(
+                    "KTX2 Zstd mip decoded {decoded} B, expected {uncompressed_length} B"
+                ));
+            }
+            decoded
         };
+        if out.len() > MAX_ZSTD_UNCOMPRESSED_BYTES {
+            out.truncate(start);
+            return Err(format!(
+                "KTX2 decoded output exceeds {MAX_ZSTD_UNCOMPRESSED_BYTES} B safety cap"
+            ));
+        }
         let start_u32 =
             u32::try_from(start).map_err(|_| "KTX2 scratch offset overflow".to_string())?;
         let len_u32 =
@@ -239,5 +266,66 @@ mod tests {
         ktx2[..12].copy_from_slice(&KTX2_MAGIC);
         ktx2[40..44].copy_from_slice(&2u32.to_le_bytes());
         assert!(decode_ktx2_mips_into(&mut Vec::new(), &ktx2).is_err());
+    }
+
+    #[test]
+    fn rejects_raw_ktx2_forging_zero_uncompressed_length_over_cap() {
+        // Two raw level entries sharing the same 1-byte backing buffer while
+        // claiming > 64 MiB combined slices with uncompressedLength = 0 is caught
+        // if actual slice exceeds buffer, and single forged header sum > cap rejects.
+        let mut ktx2 = vec![0u8; 160];
+        ktx2[..12].copy_from_slice(&KTX2_MAGIC);
+        ktx2[40..44].copy_from_slice(&2u32.to_le_bytes());
+        ktx2[44..48].copy_from_slice(&0u32.to_le_bytes()); // raw supercompression
+        // Mip 0: offset 0, len = 40 MiB (fits only if check reads before buf bounds; use large slice or overflow)
+        ktx2[80..88].copy_from_slice(&0u64.to_le_bytes());
+        ktx2[88..96]
+            .copy_from_slice(&((MAX_ZSTD_UNCOMPRESSED_BYTES / 2 + 16) as u64).to_le_bytes());
+        ktx2[96..104].copy_from_slice(&0u64.to_le_bytes());
+        ktx2[104..112].copy_from_slice(&0u64.to_le_bytes());
+        ktx2[112..120]
+            .copy_from_slice(&((MAX_ZSTD_UNCOMPRESSED_BYTES / 2 + 16) as u64).to_le_bytes());
+        ktx2[120..128].copy_from_slice(&0u64.to_le_bytes());
+        assert!(decode_ktx2_mips_into(&mut Vec::new(), &ktx2).is_err());
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn prop_decode_ktx2_never_panics_on_arbitrary_bytes(
+            data in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..256),
+        ) {
+            let mut scratch = Vec::new();
+            let res = decode_ktx2_mips_into(&mut scratch, &data);
+            if let Ok(layout) = res {
+                proptest::prop_assert!(scratch.len() <= MAX_ZSTD_UNCOMPRESSED_BYTES);
+                proptest::prop_assert!(layout.len().is_multiple_of(2));
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn prove_ktx2_level_cap_rejects_oversized_uncompressed_sum() {
+        let len0: u64 = kani::any();
+        let len1: u64 = kani::any();
+        kani::assume(len0.saturating_add(len1) > MAX_ZSTD_UNCOMPRESSED_BYTES as u64);
+
+        let mut ktx2 = [0u8; 160];
+        ktx2[..12].copy_from_slice(&KTX2_MAGIC);
+        ktx2[40..44].copy_from_slice(&2u32.to_le_bytes());
+        ktx2[44..48].copy_from_slice(&0u32.to_le_bytes());
+        ktx2[80..88].copy_from_slice(&0u64.to_le_bytes());
+        ktx2[88..96].copy_from_slice(&len0.to_le_bytes());
+        ktx2[104..112].copy_from_slice(&0u64.to_le_bytes());
+        ktx2[112..120].copy_from_slice(&len1.to_le_bytes());
+
+        let mut scratch = Vec::new();
+        assert!(decode_ktx2_mips_into(&mut scratch, &ktx2).is_err());
+        assert!(scratch.len() <= MAX_ZSTD_UNCOMPRESSED_BYTES);
     }
 }

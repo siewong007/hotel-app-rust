@@ -233,33 +233,6 @@ pub async fn find_task_for_update_tx(
     Ok(row.map(row_to_task))
 }
 
-#[allow(dead_code)]
-pub async fn patch_task(
-    pool: &DbPool,
-    task_id: i64,
-    patch: &HousekeepingTaskPatch,
-) -> Result<HousekeepingTask, ApiError> {
-    let items_bind = patch.items_used.clone();
-
-    sqlx::query(PATCH_TASK_SQL)
-        .bind(task_id)
-        .bind(patch.priority.as_deref())
-        .bind(patch.status.as_deref())
-        .bind(patch.assigned_to)
-        .bind(patch.scheduled_date)
-        .bind(patch.notes.as_deref())
-        .bind(patch.inspection_notes.as_deref())
-        .bind(items_bind)
-        .bind(patch.clear_assignee)
-        .execute(pool)
-        .await
-        .map_err(|e| ApiError::Database(e.to_string()))?;
-
-    find_task(pool, task_id)
-        .await?
-        .ok_or_else(|| ApiError::NotFound("Housekeeping task not found".to_string()))
-}
-
 pub async fn patch_task_tx(
     tx: &mut DbTransaction<'_>,
     task_id: i64,

@@ -56,4 +56,23 @@ describe('invalidateDomain', () => {
     expect(invalidated).toContain(queryKeys.bookings.all[0]);
     expect(invalidated).not.toContain(queryKeys.guests.all[0]);
   });
+
+  it('deduplicates synchronous burst invalidations per QueryClient while keeping clients isolated and allowing subsequent microtasks', async () => {
+    const clientA = new QueryClient();
+    const clientB = new QueryClient();
+    const spyA = vi.spyOn(clientA, 'invalidateQueries');
+    const spyB = vi.spyOn(clientB, 'invalidateQueries');
+
+    invalidateDomain(clientA, 'bookings');
+    const countAfterFirst = spyA.mock.calls.length;
+    invalidateDomain(clientA, 'bookings');
+    expect(spyA.mock.calls.length).toBe(countAfterFirst);
+
+    invalidateDomain(clientB, 'bookings');
+    expect(spyB.mock.calls.length).toBe(countAfterFirst);
+
+    await Promise.resolve();
+    invalidateDomain(clientA, 'bookings');
+    expect(spyA.mock.calls.length).toBe(countAfterFirst * 2);
+  });
 });

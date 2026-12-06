@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import hotel from './data/hotel.json';
 import { BATH, DOOR, ROOM_DEPTH, ROOM_HEIGHT, ROOM_ORDER, Z_CORRIDOR, Z_FACADE, roomLayouts, type LayoutItem } from './interiors/roomLayouts';
 import { floorFootprint } from './interiors/roomProps';
-import { ROOM_VIEWS } from './interiors/roomViews';
+import { ROOM_VIEWS } from './interiors/roomViewsData';
 import { BACK_DOORS, DOOR_W, FRONT_DOORS, PASSAGE_X, SHOWCASE_NUMBER, landingPlates, roomRanges } from './interiors/Corridor';
 import { PLAN } from './world/SalimInnBuilding';
 import { DIM, FLOOR_Y } from './config/dimensions';

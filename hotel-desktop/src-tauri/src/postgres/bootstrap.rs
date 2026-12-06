@@ -533,41 +533,52 @@ pub(super) async fn repair_bootstrap_password_hashes_if_needed(
         return Ok(());
     };
 
-    let sql = match &creds {
-        BootstrapCredentials::PerAccount(map) => {
-            let mut batch = String::from("WITH updated AS (\n");
-            let mut count = 0usize;
-            for (idx, (username, password)) in map.iter().enumerate() {
-                let password_hash = hash_bootstrap_password(password)?;
-                let cte = format!("u_{idx}");
-                if idx > 0 {
-                    batch.push_str(",\n");
-                } else {
-                    batch = String::from("WITH ");
+    let placeholder_check_sql = format!(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE password_hash = {});",
+        sql_string_literal(SEED_PLACEHOLDER_PASSWORD_HASH)
+    );
+    let placeholder_check = run_psql_scalar_sql(
+        app_handle,
+        "psql check bootstrap placeholder hashes",
+        &placeholder_check_sql,
+    )
+    .await?;
+
+    if trimmed_lossy(&placeholder_check.stdout) == "t" {
+        let creds_for_hash = creds.clone();
+        let sql = tokio::task::spawn_blocking(move || match &creds_for_hash {
+            BootstrapCredentials::PerAccount(map) => {
+                if map.is_empty() {
+                    return Ok::<Option<String>, PostgresError>(None);
                 }
-                batch.push_str(&format!(
-                    "{cte} AS (UPDATE users SET password_hash = {}, failed_login_attempts = 0, is_locked = false, locked_until = NULL WHERE username = {} AND password_hash = {} RETURNING 1)",
-                    sql_string_literal(&password_hash),
-                    sql_string_literal(username),
-                    sql_string_literal(SEED_PLACEHOLDER_PASSWORD_HASH),
-                ));
-                count += 1;
+                let mut batch = String::from("WITH ");
+                let mut count = 0usize;
+                for (idx, (username, password)) in map.iter().enumerate() {
+                    let password_hash = hash_bootstrap_password(password)?;
+                    let cte = format!("u_{idx}");
+                    if idx > 0 {
+                        batch.push_str(",\n");
+                    }
+                    batch.push_str(&format!(
+                        "{cte} AS (UPDATE users SET password_hash = {}, failed_login_attempts = 0, is_locked = false, locked_until = NULL WHERE username = {} AND password_hash = {} RETURNING 1)",
+                        sql_string_literal(&password_hash),
+                        sql_string_literal(username),
+                        sql_string_literal(SEED_PLACEHOLDER_PASSWORD_HASH),
+                    ));
+                    count += 1;
+                }
+                batch.push_str("\nSELECT ");
+                let terms: Vec<String> = (0..count)
+                    .map(|idx| format!("(SELECT COUNT(*) FROM u_{idx})"))
+                    .collect();
+                batch.push_str(&terms.join(" + "));
+                batch.push(';');
+                Ok(Some(batch))
             }
-            if count == 0 {
-                return Ok(());
-            }
-            batch.push_str("\nSELECT ");
-            let terms: Vec<String> = (0..count)
-                .map(|idx| format!("(SELECT COUNT(*) FROM u_{idx})"))
-                .collect();
-            batch.push_str(&terms.join(" + "));
-            batch.push(';');
-            batch
-        }
-        BootstrapCredentials::LegacyShared(password) => {
-            let password_hash = hash_bootstrap_password(password)?;
-            format!(
-                r#"
+            BootstrapCredentials::LegacyShared(password) => {
+                let password_hash = hash_bootstrap_password(password)?;
+                Ok(Some(format!(
+                    r#"
 WITH updated AS (
     UPDATE users
     SET password_hash = {},
@@ -579,28 +590,35 @@ WITH updated AS (
 )
 SELECT COUNT(*) FROM updated;
 "#,
-                sql_string_literal(&password_hash),
-                sql_string_literal(SEED_PLACEHOLDER_PASSWORD_HASH)
-            )
+                    sql_string_literal(&password_hash),
+                    sql_string_literal(SEED_PLACEHOLDER_PASSWORD_HASH)
+                )))
+            }
+        })
+        .await
+        .map_err(|err| PostgresError::MigrationFailed(format!("bootstrap hash task failed: {err}")))??;
+
+        let Some(sql) = sql else {
+            return Ok(());
+        };
+
+        let output = run_psql_stdin_sql_in_database(
+            app_handle,
+            POSTGRES_DB,
+            "psql repair bootstrap password hashes",
+            &sql,
+            None,
+        )
+        .await?;
+        let updated_count = trimmed_lossy(&output.stdout);
+
+        if updated_count != "0" && updated_count != "<empty>" {
+            log::warn!(
+                "Repaired {} desktop bootstrap password hash(es) using {:?}. Failed login counters were reset for repaired users.",
+                updated_count,
+                bootstrap_password_file_path()
+            );
         }
-    };
-
-    let output = run_psql_stdin_sql_in_database(
-        app_handle,
-        POSTGRES_DB,
-        "psql repair bootstrap password hashes",
-        &sql,
-        None,
-    )
-    .await?;
-    let updated_count = trimmed_lossy(&output.stdout);
-
-    if updated_count != "0" && updated_count != "<empty>" {
-        log::warn!(
-            "Repaired {} desktop bootstrap password hash(es) using {:?}. Failed login counters were reset for repaired users.",
-            updated_count,
-            bootstrap_password_file_path()
-        );
     }
 
     // Remove initial-login-password.txt only once NO active user retains the
@@ -620,7 +638,14 @@ SELECT COUNT(*) FROM updated;
             Some((u.to_string(), h.to_string()))
         })
         .collect();
-    if bootstrap_credentials_fully_retired(&creds, &active_users, SEED_PLACEHOLDER_PASSWORD_HASH) {
+    let retired = tokio::task::spawn_blocking(move || {
+        bootstrap_credentials_fully_retired(&creds, &active_users, SEED_PLACEHOLDER_PASSWORD_HASH)
+    })
+    .await
+    .map_err(|err| {
+        PostgresError::MigrationFailed(format!("bootstrap verify task failed: {err}"))
+    })?;
+    if retired {
         let password_file = bootstrap_password_file_path();
         if let Err(err) = std::fs::remove_file(&password_file) {
             if err.kind() != std::io::ErrorKind::NotFound {

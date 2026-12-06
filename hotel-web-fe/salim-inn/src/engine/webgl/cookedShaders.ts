@@ -111,33 +111,36 @@ function injectGroundAndVertexAo(
       uniform float uShadowStrength; uniform sampler2D uGroundShadowMap; uniform vec4 uGroundBounds; uniform vec3 uSun;
       ${dlDecl}
       ${NOISE_GLSL}`,
-    )
-    .replace(
-      'getDirectionalLightInfo( directionalLight, directLight );',
-      `getDirectionalLightInfo( directionalLight, directLight );
-      {
-        vec2 gUv = (vW.xz - uGroundBounds.xy) * uGroundBounds.zw;
-        float inG = step(0.0, gUv.x) * step(gUv.x, 1.0) * step(0.0, gUv.y) * step(gUv.y, 1.0);
-        float gMask = smoothstep(0.26, 0.12, vW.y) * inG;
-        vec2 gSample = texture2D(uGroundShadowMap, clamp(gUv, 0.001, 0.999)).rg;
-        float gSun = mix(1.0, gSample.r, gMask);
-        float sv = min(vAoSun.y, gSun);
-        directLight.color *= mix(1.0, sv, uShadowStrength);
-      }`,
-    )
-    .replace(
-      '#include <lights_fragment_end>',
-      `#include <lights_fragment_end>
-      {
-        vec2 gUv = (vW.xz - uGroundBounds.xy) * uGroundBounds.zw;
-        float inG = step(0.0, gUv.x) * step(gUv.x, 1.0) * step(0.0, gUv.y) * step(gUv.y, 1.0);
-        float gMask = smoothstep(0.26, 0.12, vW.y) * inG;
-        vec2 gSample = texture2D(uGroundShadowMap, clamp(gUv, 0.001, 0.999)).rg;
-        float ao = min(vAoSun.x, mix(1.0, gSample.g, gMask));
-        reflectedLight.indirectDiffuse *= ao;
-        reflectedLight.indirectSpecular *= mix(1.0, ao, 0.7);
-      }`,
     );
+  if (s.fragmentShader.includes('#include <lights_fragment_begin>')) {
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <lights_fragment_begin>',
+        `vec2 salimGroundUv = (vW.xz - uGroundBounds.xy) * uGroundBounds.zw;
+        float salimInG = step(0.0, salimGroundUv.x) * step(salimGroundUv.x, 1.0) * step(0.0, salimGroundUv.y) * step(salimGroundUv.y, 1.0);
+        float salimGroundMask = smoothstep(0.26, 0.12, vW.y) * salimInG;
+        vec2 salimGroundSample = texture2D(uGroundShadowMap, clamp(salimGroundUv, 0.001, 0.999)).rg;
+        #include <lights_fragment_begin>`,
+      )
+      .replace(
+        'getDirectionalLightInfo( directionalLight, directLight );',
+        `getDirectionalLightInfo( directionalLight, directLight );
+        {
+          float gSun = mix(1.0, salimGroundSample.r, salimGroundMask);
+          float sv = min(vAoSun.y, gSun);
+          directLight.color *= mix(1.0, sv, uShadowStrength);
+        }`,
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        {
+          float ao = min(vAoSun.x, mix(1.0, salimGroundSample.g, salimGroundMask));
+          reflectedLight.indirectDiffuse *= ao;
+          reflectedLight.indirectSpecular *= mix(1.0, ao, 0.7);
+        }`,
+      );
+  }
 
   if (emissiveGroup === 'downlight') {
     s.uniforms.uDLOn = u.uDLOn;
@@ -426,7 +429,6 @@ export function createCookedMaterial(
     const cloned = base.clone();
     cloned.repeat.set(rep[0], rep[1]);
     cloned.rotation = rot;
-    cloned.needsUpdate = true;
     transformedTexCache?.set(cacheKey, cloned);
     return cloned;
   };

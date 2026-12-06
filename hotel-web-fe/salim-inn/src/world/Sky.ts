@@ -338,9 +338,21 @@ export class Atmosphere {
     // Cloud deck: full above it, dissolving as the camera passes through.
     const gap = Math.abs(h - CLOUD_ALT);
     this.cloudMat.uniforms.uOpacity.value = THREE.MathUtils.smoothstep(gap, 60, 260) * THREE.MathUtils.smoothstep(h, 300, 700);
-    this.clouds.visible = h > 250;
+    this.clouds.visible = h > 250 && this.cloudMat.uniforms.uCover.value > 0.02;
     // The sky dome rides with the camera (always inside the far plane).
     this.sky.position.copy(camera.position);
     this.sky.scale.setScalar(Math.max(10, camera.far * 0.9));
+  }
+
+  dispose(): void {
+    this.sky.geometry.dispose();
+    this.skyMat.dispose();
+    this.clouds.geometry.dispose();
+    this.cloudMat.dispose();
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.envRT?.dispose();
+    this.envRT = null;
+    this.envMap = null;
   }
 }

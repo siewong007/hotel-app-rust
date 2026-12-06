@@ -3,9 +3,9 @@ import { readWasmBinary } from '../../../src/test/loadWasm';
 import { initSpzWasmSync, resetSpzWasmForTests } from '../engine/splat/spzWasm';
 import {
   packWebGpuInstancesFast,
-  packWebGpuInstancesView,
   packWebGpuVerticesFast,
-  packWebGpuVerticesView,
+  withWebGpuInstancesScratch,
+  withWebGpuVerticesScratch,
 } from './sscnWasm';
 import type { CookedInstancedData, CookedMeshData } from './types';
 
@@ -62,7 +62,7 @@ describe('Salim zero-copy WASM scratch buffer parity', () => {
     ] as const) {
       const mesh = makeMesh(count, seed);
       const owned = new Uint8Array(packWebGpuVerticesFast(mesh));
-      const viewCopy = packWebGpuVerticesView(mesh).slice();
+      const viewCopy = withWebGpuVerticesScratch(mesh, (raw) => raw.slice());
       expect(viewCopy).toEqual(owned);
     }
   });
@@ -85,7 +85,20 @@ describe('Salim zero-copy WASM scratch buffer parity', () => {
     } as unknown as CookedInstancedData;
 
     const owned = new Uint8Array(packWebGpuInstancesFast(inst));
-    const viewCopy = packWebGpuInstancesView(inst).slice();
+    const viewCopy = withWebGpuInstancesScratch(inst, (raw) => raw.slice());
     expect(viewCopy).toEqual(owned);
+  });
+
+  it('rejects nested re-entrant scratch borrows and async callbacks at runtime', () => {
+    const mesh = makeMesh(8, 5);
+    expect(() =>
+      withWebGpuVerticesScratch(mesh, () =>
+        withWebGpuVerticesScratch(mesh, (inner) => inner.byteLength),
+      ),
+    ).toThrow(/Nested SSCN WASM scratch borrow/);
+
+    expect(() =>
+      withWebGpuVerticesScratch(mesh, ((async () => 1) as unknown) as (raw: Uint8Array) => number),
+    ).toThrow(/Async callback return value/);
   });
 });

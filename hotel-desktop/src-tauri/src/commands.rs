@@ -136,11 +136,16 @@ fn generate_desktop_instance_nonce() -> String {
 }
 
 fn build_local_backend_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    static LOCAL_BACKEND_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = LOCAL_BACKEND_CLIENT.get() {
+        return Ok(client.clone());
+    }
+    let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(std::time::Duration::from_secs(5))
         .build()
-        .map_err(|e| format!("Failed to construct local HTTP client: {}", e))
+        .map_err(|e| format!("Failed to construct local HTTP client: {}", e))?;
+    Ok(LOCAL_BACKEND_CLIENT.get_or_init(|| client).clone())
 }
 
 #[derive(serde::Deserialize)]
@@ -284,6 +289,7 @@ async fn start_backend_sidecar_inner(app_handle: &AppHandle) -> Result<(), Strin
         // app happened to be launched from.
         .current_dir(get_data_directory())
         .env("DATABASE_URL", &database_url)
+        .env("DATABASE_MAX_CONNECTIONS", "12")
         .env("BACKEND_PORT", backend_port.to_string())
         .env("JWT_SECRET", jwt_secret)
         .env("TOTP_ENCRYPTION_KEY", totp_encryption_key)
@@ -467,8 +473,12 @@ async fn wait_for_backend_ready(
 ) -> Result<(), String> {
     let client = build_local_backend_client()?;
     let health_url = format!("http://127.0.0.1:{}/health", port);
+    let started_at = std::time::Instant::now();
+    let deadline = started_at + std::time::Duration::from_secs(30);
+    let backoff_steps = [50_u64, 100, 150, 200];
+    let mut attempt = 0_usize;
 
-    for i in 0..30 {
+    loop {
         if BACKEND_GENERATION.load(Ordering::SeqCst) != generation
             || BACKEND_STOP_REQUESTED.load(Ordering::SeqCst)
             || *exit_rx.borrow()
@@ -490,12 +500,23 @@ async fn wait_for_backend_ready(
                         .and_then(|value| value.to_str().ok())
                         == Some(expected_nonce) =>
             {
-                log::info!("Backend is ready after {} seconds", i);
+                log::info!(
+                    "Backend is ready after {} ms",
+                    started_at.elapsed().as_millis()
+                );
                 return Ok(());
             }
             _ => {
+                let now = std::time::Instant::now();
+                if now >= deadline {
+                    break;
+                }
+                let step_ms = *backoff_steps.get(attempt).unwrap_or(&250);
+                attempt = attempt.saturating_add(1);
+                let delay = std::time::Duration::from_millis(step_ms)
+                    .min(deadline.saturating_duration_since(now));
                 tokio::select! {
-                    _ = tokio::time::sleep(std::time::Duration::from_secs(1)) => {}
+                    _ = tokio::time::sleep(delay) => {}
                     _ = exit_rx.changed() => {
                         return Err("Backend process exited before becoming ready".to_string());
                     }

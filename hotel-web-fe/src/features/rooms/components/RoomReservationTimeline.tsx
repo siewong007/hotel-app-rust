@@ -158,6 +158,224 @@ const gridRoomKey = (id: string | number): string | null => {
   return Number.isFinite(n) ? String(n) : null;
 };
 
+interface TimelineRoomRowProps {
+  room: Room;
+  roomCol: number;
+  dayW: number;
+  isPhone: boolean;
+  roomBookings: TimelineBooking[];
+  roomBookingBars: TimelineBookingBar[];
+  laneCount: number;
+  holdRange: string | undefined;
+  reservedHoldLabel: string | undefined;
+  perNightText: string;
+  todayColIndex: number;
+  gridBg: string;
+  onBarMouseEnter: (e: React.MouseEvent<HTMLElement>, booking: TimelineBooking) => void;
+  onBarMouseLeave: () => void;
+  onBarClick: (e: React.MouseEvent<HTMLElement>, booking: TimelineBooking) => void;
+}
+
+const TimelineRoomRow: React.FC<TimelineRoomRowProps> = React.memo(({
+  room,
+  roomCol,
+  dayW,
+  isPhone,
+  roomBookings,
+  roomBookingBars,
+  laneCount,
+  holdRange,
+  reservedHoldLabel,
+  perNightText,
+  todayColIndex,
+  gridBg,
+  onBarMouseEnter,
+  onBarMouseLeave,
+  onBarClick,
+}) => {
+  const { t } = useTranslation('rooms');
+  const { format: formatCurrency } = useCurrency();
+  const rowHeight = Math.max(ROW_H, ROW_PAD_Y * 2 + laneCount * LANE_H);
+  const showHoldRange = Boolean(holdRange) && !roomBookings.some((b) => ['checked_in', 'auto_checked_in', 'occupied'].includes(b.status));
+
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        borderBottom: `1px solid ${PALETTE.rowDivider}`,
+        position: 'relative',
+        height: rowHeight,
+      }}
+    >
+      {/* Room info cell (sticky) */}
+      <Box
+        sx={{
+          width: roomCol,
+          flexShrink: 0,
+          borderRight: `2px solid ${PALETTE.ink}`,
+          px: isPhone ? 1 : 1.75,
+          py: 1.25,
+          bgcolor: PALETTE.panelBg,
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          position: 'sticky',
+          left: 0,
+          zIndex: 5,
+        }}
+      >
+        <Typography sx={{ fontFamily: 'inherit', fontWeight: 700, fontSize: isPhone ? 18 : 22, color: PALETTE.ink, lineHeight: 1.1 }}>
+          {room.room_number}
+        </Typography>
+        <Typography sx={{ fontFamily: 'inherit', fontSize: isPhone ? 12 : 14, color: PALETTE.inkSubtle, lineHeight: 1.1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {room.room_type}
+        </Typography>
+        <Typography sx={{ fontFamily: 'inherit', fontSize: isPhone ? 12 : 14, color: PALETTE.todayAccent, fontWeight: 600, lineHeight: 1.1 }}>
+          {formatCurrency(toMoneyNumber(room.price_per_night))}{perNightText}
+        </Typography>
+        {showHoldRange && reservedHoldLabel && (
+          <Typography
+            title={reservedHoldLabel}
+            sx={{
+              fontFamily: 'inherit',
+              fontSize: isPhone ? 11 : 13,
+              color: PALETTE.ink,
+              fontWeight: 700,
+              lineHeight: 1.15,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {reservedHoldLabel}
+          </Typography>
+        )}
+      </Box>
+
+      {/* Day cell backgrounds (single repeating CSS gradient layer) */}
+      <Box
+        sx={{
+          position: 'absolute',
+          left: roomCol,
+          top: 0,
+          right: 0,
+          bottom: 0,
+          pointerEvents: 'none',
+          backgroundImage: gridBg,
+        }}
+      />
+      {todayColIndex >= 0 && (
+        <Box
+          sx={{
+            position: 'absolute',
+            left: roomCol + todayColIndex * dayW,
+            width: dayW,
+            top: 0,
+            bottom: 0,
+            pointerEvents: 'none',
+            bgcolor: 'color-mix(in srgb, var(--hotel-primary) 5%, transparent)',
+          }}
+        />
+      )}
+
+      {/* Booking bars */}
+      {roomBookingBars.map((b) => {
+        const span = b.endCol - b.startCol;
+        const sc = statusBarColors(b.status, b.is_complimentary);
+        const left = roomCol + b.startCol * dayW + 4;
+        const width = span * dayW - 8;
+        const showText = width >= 36;
+        const showSubtext = width > 90;
+        const showRate = width > 160;
+        const isSynthetic = String(b.id).startsWith('synthetic-');
+
+        return (
+          <Box
+            key={b.id}
+            onMouseEnter={(e) => onBarMouseEnter(e, b)}
+            onMouseLeave={onBarMouseLeave}
+            onClick={(e) => onBarClick(e, b)}
+            sx={{
+              position: 'absolute',
+              left,
+              top: ROW_PAD_Y + b.lane * LANE_H,
+              height: LANE_H - 10,
+              width,
+              bgcolor: sc.bg,
+              border: `2px solid ${sc.border}`,
+              borderRadius: '5px',
+              px: 1,
+              py: 0.5,
+              cursor: 'pointer',
+              overflow: 'hidden',
+              zIndex: 4,
+              display: 'flex',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 0.25,
+              transition: 'filter 0.15s',
+              background: isSynthetic
+                ? `repeating-linear-gradient(45deg, ${sc.bg} 0 8px, color-mix(in srgb, ${sc.bg} 55%, transparent) 8px 16px)`
+                : sc.bg,
+              '&:hover': { filter: 'brightness(1.05)' },
+            }}
+          >
+            {showText && (
+              <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                <Typography
+                  sx={{
+                    fontFamily: "'Caveat', cursive",
+                    fontSize: width < 72 ? 14 : 18,
+                    fontWeight: 700,
+                    color: PALETTE.ink,
+                    lineHeight: 1.05,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {b.guest_name}
+                </Typography>
+                {showSubtext && (
+                  <Typography
+                    sx={{
+                      fontFamily: "'Caveat', cursive",
+                      fontSize: 14,
+                      color: PALETTE.inkSubtle,
+                      lineHeight: 1.1,
+                    }}
+                  >
+                    {b.is_complimentary
+                      ? t('timeline.complimentaryBar', { count: b.complimentary_nights || 0 })
+                      : (['confirmed', 'pending', 'pending_payment', 'pending_confirmation', 'reserved', 'reserved_dirty'].includes(b.status)
+                        ? t('timeline.reservedRange', { range: formatHoldRange(b.check_in_date, b.check_out_date) })
+                        : getLocalizedStatusLabel(t, b.status))}
+                  </Typography>
+                )}
+                {showRate && isPositiveMoney(b.price_per_night) && !b.is_complimentary && (
+                  <Typography
+                    sx={{
+                      fontFamily: "'Caveat', cursive",
+                      fontSize: 14,
+                      color: PALETTE.inkSubtle,
+                      lineHeight: 1.1,
+                    }}
+                  >
+                    {formatCurrency(toMoneyNumber(b.price_per_night))}{perNightText}
+                  </Typography>
+                )}
+              </Box>
+            )}
+            {width >= 64 && (
+              <CreatedByStaffIcon name={b.created_by_name} sx={{ color: PALETTE.ink }} />
+            )}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+});
+
 const RoomReservationTimeline: React.FC = () => {
   const { t } = useTranslation('rooms');
   const { format: formatCurrency } = useCurrency();
@@ -380,7 +598,7 @@ const RoomReservationTimeline: React.FC = () => {
   const queryError = roomsQuery.error || bookingsQuery.error;
   const effectiveError = error || (queryError instanceof Error ? queryError.message : null);
 
-  const dates: Date[] = (() => {
+  const dates = useMemo(() => {
     const arr: Date[] = [];
     for (let i = 0; i < daysToShow; i++) {
       const d = new Date(startDate);
@@ -388,7 +606,13 @@ const RoomReservationTimeline: React.FC = () => {
       arr.push(d);
     }
     return arr;
-  })();
+  }, [daysToShow, startDate]);
+
+  useEffect(() => {
+    return () => {
+      if (popoverTimeoutRef.current) clearTimeout(popoverTimeoutRef.current);
+    };
+  }, []);
 
   const goToPreviousWeek = () => {
     const d = new Date(startDate);
@@ -406,38 +630,54 @@ const RoomReservationTimeline: React.FC = () => {
     setStartDate(d);
   };
 
-  const handleBarMouseEnter = (e: React.MouseEvent<HTMLElement>, booking: TimelineBooking) => {
+  const handleBarMouseEnter = useCallback((e: React.MouseEvent<HTMLElement>, booking: TimelineBooking) => {
     if (popoverTimeoutRef.current) clearTimeout(popoverTimeoutRef.current);
     const target = e.currentTarget;
     popoverTimeoutRef.current = setTimeout(() => {
       setPopoverAnchor(target);
       setHoveredBooking(booking);
     }, 250);
-  };
-  const handleBarMouseLeave = () => {
+  }, []);
+  const handleBarMouseLeave = useCallback(() => {
     if (popoverTimeoutRef.current) clearTimeout(popoverTimeoutRef.current);
     popoverTimeoutRef.current = setTimeout(() => {
       setPopoverAnchor(null);
       setHoveredBooking(null);
     }, 150);
-  };
-  const handlePopoverMouseEnter = () => {
+  }, []);
+  const handlePopoverMouseEnter = useCallback(() => {
     if (popoverTimeoutRef.current) clearTimeout(popoverTimeoutRef.current);
-  };
-  const handlePopoverMouseLeave = () => {
+  }, []);
+  const handlePopoverMouseLeave = useCallback(() => {
     setPopoverAnchor(null);
     setHoveredBooking(null);
-  };
+  }, []);
   // Tap opens details immediately — hover delays are unreliable on touch.
-  const handleBarClick = (e: React.MouseEvent<HTMLElement>, booking: TimelineBooking) => {
+  const handleBarClick = useCallback((e: React.MouseEvent<HTMLElement>, booking: TimelineBooking) => {
     if (popoverTimeoutRef.current) clearTimeout(popoverTimeoutRef.current);
     setPopoverAnchor(e.currentTarget);
     setHoveredBooking(booking);
-  };
+  }, []);
 
   const totalGridWidth = roomCol + dayW * daysToShow;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const todayKey = toHotelDateString(new Date());
+  const today = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- recompute midnight Date only when the hotel calendar date rolls over
+  }, [todayKey]);
+
+  const todayColIndex = useMemo(
+    () => dates.findIndex((d) => sameDay(d, today)),
+    [dates, today]
+  );
+
+  const gridBg = useMemo(
+    () =>
+      `repeating-linear-gradient(to right, transparent 0, transparent ${dayW - 1}px, ${PALETTE.rowDivider} ${dayW - 1}px, ${PALETTE.rowDivider} ${dayW}px), repeating-linear-gradient(to right, transparent 0, transparent ${dayW}px, ${PALETTE.zebra} ${dayW}px, ${PALETTE.zebra} ${dayW * 2}px)`,
+    [dayW]
+  );
 
   const rangeLabel = (() => {
     const last = dates[dates.length - 1];
@@ -455,12 +695,12 @@ const RoomReservationTimeline: React.FC = () => {
   }).format(startDate);
 
   // Status pill colors for legend (matches statusBarColors above).
-  const LEGEND: Array<{ label: string; color: string }> = [
+  const LEGEND = useMemo<Array<{ label: string; color: string }>>(() => [
     { label: getLocalizedStatusLabel(t, 'occupied'), color: 'var(--hotel-warning)' },
     { label: getLocalizedStatusLabel(t, 'reserved'), color: 'var(--hotel-info)' },
     { label: getLocalizedStatusLabel(t, 'pending'), color: 'var(--hotel-chart-4)' },
     { label: t('timeline.legendComplimentary'), color: 'var(--hotel-success)' },
-  ];
+  ], [t]);
 
   return (
     <Box
@@ -836,180 +1076,29 @@ const RoomReservationTimeline: React.FC = () => {
                 const { bars: roomBookingBars, laneCount } = roomGridKey
                   ? (roomLayoutsById.get(roomGridKey) ?? EMPTY_ROOM_LAYOUT)
                   : EMPTY_ROOM_LAYOUT;
-                const rowHeight = Math.max(ROW_H, ROW_PAD_Y * 2 + laneCount * LANE_H);
+                const holdRange = holdRangeByRoomId.get(String(room.id));
+                const reservedHoldLabel = holdRange
+                  ? t('timeline.reservedRange', { range: holdRange })
+                  : undefined;
                 return (
-                  <Box
+                  <TimelineRoomRow
                     key={room.id}
-                    sx={{
-                      display: 'flex',
-                      borderBottom: `1px solid ${PALETTE.rowDivider}`,
-                      position: 'relative',
-                      height: rowHeight,
-                    }}
-                  >
-                    {/* Room info cell (sticky) */}
-                    <Box
-                      sx={{
-                        width: roomCol,
-                        flexShrink: 0,
-                        borderRight: `2px solid ${PALETTE.ink}`,
-                        px: isPhone ? 1 : 1.75,
-                        py: 1.25,
-                        bgcolor: PALETTE.panelBg,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'center',
-                        position: 'sticky',
-                        left: 0,
-                        zIndex: 5,
-                      }}
-                    >
-                      <Typography sx={{ fontFamily: 'inherit', fontWeight: 700, fontSize: isPhone ? 18 : 22, color: PALETTE.ink, lineHeight: 1.1 }}>
-                        {room.room_number}
-                      </Typography>
-                      <Typography sx={{ fontFamily: 'inherit', fontSize: isPhone ? 12 : 14, color: PALETTE.inkSubtle, lineHeight: 1.1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {room.room_type}
-                      </Typography>
-                      <Typography sx={{ fontFamily: 'inherit', fontSize: isPhone ? 12 : 14, color: PALETTE.todayAccent, fontWeight: 600, lineHeight: 1.1 }}>
-                        {formatCurrency(toMoneyNumber(room.price_per_night))}{t('config.perNight')}
-                      </Typography>
-                      {holdRangeByRoomId.get(String(room.id)) && !roomBookings.some((b) => ['checked_in', 'auto_checked_in', 'occupied'].includes(b.status)) && (
-                        <Typography
-                          title={t('timeline.reservedRange', { range: holdRangeByRoomId.get(String(room.id)) })}
-                          sx={{
-                            fontFamily: 'inherit',
-                            fontSize: isPhone ? 11 : 13,
-                            color: PALETTE.ink,
-                            fontWeight: 700,
-                            lineHeight: 1.15,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {t('timeline.reservedRange', { range: holdRangeByRoomId.get(String(room.id)) })}
-                        </Typography>
-                      )}
-                    </Box>
-
-                    {/* Day cell backgrounds */}
-                    <Box sx={{ position: 'absolute', left: roomCol, top: 0, right: 0, bottom: 0, display: 'flex' }}>
-                      {dates.map((d, i) => {
-                        const isToday = sameDay(d, today);
-                        return (
-                          <Box
-                            key={i}
-                            sx={{
-                              width: dayW,
-                              flexShrink: 0,
-                              height: '100%',
-                              borderRight: `1px solid ${PALETTE.rowDivider}`,
-                              bgcolor: isToday
-                                ? 'color-mix(in srgb, var(--hotel-primary) 5%, transparent)'
-                                : i % 2 === 0
-                                ? 'transparent'
-                                : PALETTE.zebra,
-                            }}
-                          />
-                        );
-                      })}
-                    </Box>
-
-                    {/* Booking bars */}
-                    {roomBookingBars.map((b) => {
-                      const span = b.endCol - b.startCol;
-                      const sc = statusBarColors(b.status, b.is_complimentary);
-                      const left = roomCol + b.startCol * dayW + 4;
-                      const width = span * dayW - 8;
-                      const showText = width >= 36;
-                      const showSubtext = width > 90;
-                      const showRate = width > 160;
-                      const isSynthetic = String(b.id).startsWith('synthetic-');
-
-                      return (
-                        <Box
-                          key={b.id}
-                          onMouseEnter={(e) => handleBarMouseEnter(e, b)}
-                          onMouseLeave={handleBarMouseLeave}
-                          onClick={(e) => handleBarClick(e, b)}
-                          sx={{
-                            position: 'absolute',
-                            left,
-                            top: ROW_PAD_Y + b.lane * LANE_H,
-                            height: LANE_H - 10,
-                            width,
-                            bgcolor: sc.bg,
-                            border: `2px solid ${sc.border}`,
-                            borderRadius: '5px',
-                            px: 1,
-                            py: 0.5,
-                            cursor: 'pointer',
-                            overflow: 'hidden',
-                            zIndex: 4,
-                            display: 'flex',
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 0.25,
-                            transition: 'filter 0.15s',
-                            background: isSynthetic
-                              ? `repeating-linear-gradient(45deg, ${sc.bg} 0 8px, color-mix(in srgb, ${sc.bg} 55%, transparent) 8px 16px)`
-                              : sc.bg,
-                            '&:hover': { filter: 'brightness(1.05)' },
-                          }}
-                        >
-                          {showText && (
-                            <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                              <Typography
-                                sx={{
-                                  fontFamily: "'Caveat', cursive",
-                                  fontSize: width < 72 ? 14 : 18,
-                                  fontWeight: 700,
-                                  color: PALETTE.ink,
-                                  lineHeight: 1.05,
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                }}
-                              >
-                                {b.guest_name}
-                              </Typography>
-                              {showSubtext && (
-                                <Typography
-                                  sx={{
-                                    fontFamily: "'Caveat', cursive",
-                                    fontSize: 14,
-                                    color: PALETTE.inkSubtle,
-                                    lineHeight: 1.1,
-                                  }}
-                                >
-                                  {b.is_complimentary
-                                    ? t('timeline.complimentaryBar', { count: b.complimentary_nights || 0 })
-                                    : (['confirmed', 'pending', 'pending_payment', 'pending_confirmation', 'reserved', 'reserved_dirty'].includes(b.status)
-                                      ? t('timeline.reservedRange', { range: formatHoldRange(b.check_in_date, b.check_out_date) })
-                                      : getLocalizedStatusLabel(t, b.status))}
-                                </Typography>
-                              )}
-                              {showRate && isPositiveMoney(b.price_per_night) && !b.is_complimentary && (
-                                <Typography
-                                  sx={{
-                                    fontFamily: "'Caveat', cursive",
-                                    fontSize: 14,
-                                    color: PALETTE.inkSubtle,
-                                    lineHeight: 1.1,
-                                  }}
-                                >
-                                  {formatCurrency(toMoneyNumber(b.price_per_night))}{t('config.perNight')}
-                                </Typography>
-                              )}
-                            </Box>
-                          )}
-                          {width >= 64 && (
-                            <CreatedByStaffIcon name={b.created_by_name} sx={{ color: PALETTE.ink }} />
-                          )}
-                        </Box>
-                      );
-                    })}
-                  </Box>
+                    room={room}
+                    roomCol={roomCol}
+                    dayW={dayW}
+                    isPhone={isPhone}
+                    roomBookings={roomBookings}
+                    roomBookingBars={roomBookingBars}
+                    laneCount={laneCount}
+                    holdRange={holdRange}
+                    reservedHoldLabel={reservedHoldLabel}
+                    perNightText={t('config.perNight')}
+                    todayColIndex={todayColIndex}
+                    gridBg={gridBg}
+                    onBarMouseEnter={handleBarMouseEnter}
+                    onBarMouseLeave={handleBarMouseLeave}
+                    onBarClick={handleBarClick}
+                  />
                 );
               })}
 

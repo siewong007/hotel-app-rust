@@ -276,4 +276,30 @@ describe('getHotelSetting / updateHotelSetting', () => {
     expect(getHotelSetting('hotel_name')).toBe('Salim Inn');
     expect(getHotelSetting('currency')).toBe('MYR');
   });
+
+  it('caches parsed settings across repeated reads until storage changes and isolates caller mutations', () => {
+    localStorage.setItem('hotelSettings', JSON.stringify({ hotel_name: 'Cached Inn', currency: 'SGD' }));
+    const parseSpy = vi.spyOn(JSON, 'parse');
+
+    expect(getHotelSettings().hotel_name).toBe('Cached Inn');
+    expect(getHotelSetting('currency')).toBe('SGD');
+    expect(getHotelSettings().currency).toBe('SGD');
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+
+    const leaked = getHotelSettings();
+    leaked.rate_codes.push('MUTATED');
+    expect(getHotelSetting('rate_codes')).not.toContain('MUTATED');
+    const leakedList = getHotelSetting('rate_codes');
+    leakedList.push('MUTATED_KEY');
+    expect(getHotelSetting('rate_codes')).not.toContain('MUTATED_KEY');
+
+    localStorage.setItem('hotelSettings', JSON.stringify({ hotel_name: 'Updated Inn', currency: 'USD' }));
+    expect(getHotelSetting('currency')).toBe('USD');
+    expect(parseSpy).toHaveBeenCalledTimes(2);
+
+    localStorage.removeItem('hotelSettings');
+    expect(getHotelSetting('currency')).toBe('MYR');
+    expect(parseSpy).toHaveBeenCalledTimes(2);
+    parseSpy.mockRestore();
+  });
 });

@@ -1,5 +1,5 @@
 // Currency utility functions
-import { getHotelSettings } from './hotelSettings';
+import { getHotelSetting } from './hotelSettings';
 import { toMoneyNumber } from './money';
 
 export interface CurrencyInfo {
@@ -120,8 +120,7 @@ export const getCurrentCurrency = (): string => {
       return currencyOverride;
     }
     // Fall back to hotel settings
-    const settings = getHotelSettings();
-    return settings.currency || DEFAULT_CURRENCY;
+    return getHotelSetting('currency') || DEFAULT_CURRENCY;
   } catch {
     return DEFAULT_CURRENCY;
   }
