@@ -523,7 +523,9 @@
         "uploadFailed": "無法上傳您的收據。",
         "uploadHint": "接受檔案：JPG、PNG、WebP 或 PDF — 最大 10 MB。",
         "uploadTitle": "上傳付款收據",
-        "uploading": "上傳中…"
+        "uploading": "上傳中…",
+        "downloadReceiptPdf": "下載 PDF 收據",
+        "verifyQrCaption": "掃碼驗證電子收據"
       },
       "empty": "您尚無預訂紀錄。",
       "emptySearch": "沒有符合「{{search}}」的住宿。",

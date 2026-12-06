@@ -1,6 +1,7 @@
 import splatRenderWgsl from './splatRender.wgsl?raw';
 import splatSortWgsl from './splatSort.wgsl?raw';
-import { decodeSpzV2, decompressGzip, packSplatsForGpu } from './spzDecode';
+import { decompressGzip } from './spzDecode';
+import { decodeAndPackSpzV2, type SpzDecodeBackend } from './spzWasm';
 import { GPU_BUFFER_USAGE, GPU_TEXTURE_USAGE, WebGpuDevice, type CanvasLike } from '../webgpu/WebGpuDevice';
 import type { WebGpuEngine } from '../webgpu/WebGpuEngine';
 import type {
@@ -117,6 +118,8 @@ export class SplatEngine implements FilmEngine {
   private lastCalls = 0;
   private lastTriangles = 0;
   private hasDrawn = false;
+  private spzDecodeBackend: SpzDecodeBackend = 'js';
+  private spzDecodeMs = 0;
 
   onDeviceLost: ((msg: string) => void) | null = null;
 
@@ -153,9 +156,10 @@ export class SplatEngine implements FilmEngine {
     this.salimFrameMat.set(this.manifest.salimFrame.matrix);
 
     const rawSpz = await decompressGzip(await spzRes.arrayBuffer());
-    const decoded = decodeSpzV2(rawSpz);
-    const packed = packSplatsForGpu(decoded);
-    this.numSplats = decoded.numPoints;
+    const { numPoints, packed, backend, decodeMs } = await decodeAndPackSpzV2(rawSpz);
+    this.numSplats = numPoints;
+    this.spzDecodeBackend = backend;
+    this.spzDecodeMs = decodeMs;
     this.numGroups = Math.max(1, Math.ceil(this.numSplats / 256));
 
     await onStep('Uploading splat buffers & indirect radix sort...', 0.65);
@@ -805,6 +809,8 @@ export class SplatEngine implements FilmEngine {
       programs: 7,
       textures: 0,
       gpuMs: this.gpu.lastGpuMs,
+      spzBackend: this.spzDecodeBackend,
+      spzDecodeMs: this.spzDecodeMs,
     };
   }
 

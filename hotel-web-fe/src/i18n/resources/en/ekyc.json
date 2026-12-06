@@ -318,6 +318,7 @@
     "redirecting": "Redirecting to your profile...",
     "submit": "Submit for Verification",
     "submitting": "Submitting...",
+    "blurryWarning": "This photo looks slightly blurry — you can continue or retake a sharper photo.",
     "errors": {
       "imageOnly": "Please upload an image file (JPG, PNG)",
       "fileTooLarge": "File size must be less than 5MB",
@@ -328,6 +329,8 @@
       "requiredUploads": "Please upload your ID front and selfie photo",
       "requiredIdBack": "Please upload the back of your ID",
       "consentRequired": "Please give your explicit consent to identity verification before submitting."
-    }
+    },
+    "glareWarning": "Strong flash glare detected on this photo — you can continue or retake without direct reflections.",
+    "tooDarkWarning": "This photo looks too dark — you can continue or retake in brighter lighting."
   }
 }

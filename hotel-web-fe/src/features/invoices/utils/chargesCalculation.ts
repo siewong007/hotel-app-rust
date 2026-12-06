@@ -2,6 +2,7 @@ import { BookingWithDetails } from '../../../types';
 import { addLocalDays, formatLocalDate, parseLocalDate } from '../../../utils/date';
 import { HotelSettings } from '../../../utils/hotelSettings';
 import { divideMoney, isPositiveMoney, multiplyMoney, subtractMoney, sumMoney, toMoneyNumber } from '../../../utils/money';
+import { calculateChargesWasm, isPricingWasmReady } from '../../../wasm/pricingClient';
 
 export interface ChargesBreakdown {
   roomCharges: number;
@@ -31,11 +32,22 @@ export const emptyCharges: ChargesBreakdown = {
   grandTotal: 0,
 };
 
-export function calculateChargesFromInputs(
+type DailyRatesMap = Record<string, number>;
+
+const normalizeRatesMap = (rates?: DailyRatesMap | null): DailyRatesMap => {
+  if (!rates || typeof rates !== 'object') return {};
+  const normalized: DailyRatesMap = {};
+  for (const [dateKey, amount] of Object.entries(rates)) {
+    normalized[dateKey] = toMoneyNumber(amount);
+  }
+  return normalized;
+};
+
+function calculateChargesJs(
   booking: BookingWithDetails,
   roomPrice: number,
   hotelSettings: HotelSettings,
-  editableDailyRates: Record<string, number>
+  editableDailyRates: Record<string, number>,
 ): ChargesBreakdown {
   const checkIn = parseLocalDate(booking.check_in_date);
   const checkOut = parseLocalDate(booking.check_out_date);
@@ -145,4 +157,47 @@ export function calculateChargesFromInputs(
     depositRefund,
     grandTotal,
   };
+}
+
+export function calculateChargesFromInputs(
+  booking: BookingWithDetails,
+  roomPrice: number,
+  hotelSettings: HotelSettings,
+  editableDailyRates: Record<string, number>,
+): ChargesBreakdown {
+  if (isPricingWasmReady()) {
+    const wasmResult = calculateChargesWasm({
+      checkInDate: formatLocalDate(parseLocalDate(booking.check_in_date)),
+      checkOutDate: formatLocalDate(parseLocalDate(booking.check_out_date)),
+      postType: booking.post_type ?? null,
+      status: booking.status ?? null,
+      pricePerNight: toMoneyNumber(booking.price_per_night),
+      roomPrice: toMoneyNumber(roomPrice),
+      totalAmount: toMoneyNumber(booking.total_amount),
+      serviceTaxRate: Number(hotelSettings.service_tax_rate ?? 0),
+      tourismTaxRate: Number(hotelSettings.tourism_tax_rate ?? 0),
+      tourismTaxAmount: toMoneyNumber(booking.tourism_tax_amount),
+      extraBedCharge: toMoneyNumber(booking.extra_bed_charge),
+      discountAmount: toMoneyNumber(booking.discount_amount),
+      depositPaid: Boolean(booking.deposit_paid),
+      depositAmount: toMoneyNumber(booking.deposit_amount),
+      isComplimentary: Boolean(booking.is_complimentary),
+      complimentaryNights: Math.max(0, Number(booking.complimentary_nights ?? 0)),
+      complimentaryStartDate: booking.complimentary_start_date
+        ? formatLocalDate(parseLocalDate(booking.complimentary_start_date))
+        : null,
+      complimentaryEndDate: booking.complimentary_end_date
+        ? formatLocalDate(parseLocalDate(booking.complimentary_end_date))
+        : null,
+      guestTourismType: booking.guest_tourism_type ?? null,
+      isTourist: Boolean(booking.is_tourist),
+      dailyRates: normalizeRatesMap(booking.daily_rates),
+      editableDailyRates: normalizeRatesMap(editableDailyRates),
+    });
+    if (wasmResult) {
+      return wasmResult;
+    }
+  }
+
+  return calculateChargesJs(booking, roomPrice, hotelSettings, editableDailyRates);
 }

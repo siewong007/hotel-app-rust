@@ -12,6 +12,7 @@ import type {
   StagedEdit,
 } from '../types';
 import { buildCellView, cellKey, isRealChange, toCellUpdateInputs } from '../utils';
+import { preloadErpWasm } from '../../../wasm/erpWasmRuntime';
 
 /**
  * The server's own message wins (`{"error": "..."}` on an HTTP error, or the
@@ -74,6 +75,10 @@ export const useOnlineInventory = (from: string, to: string) => {
   // Only the latest request may write state: moving the window quickly must
   // not let an older, slower response overwrite the newer one.
   const requestId = useRef(0);
+
+  useEffect(() => {
+    void preloadErpWasm();
+  }, []);
 
   /** Reads the window; resolves `null` when a newer read has since started. */
   const fetchRange = useCallback(async () => {

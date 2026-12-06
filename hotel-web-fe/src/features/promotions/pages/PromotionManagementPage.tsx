@@ -2,6 +2,7 @@ import AddIcon from "@mui/icons-material/Add";
 import CampaignOutlinedIcon from "@mui/icons-material/CampaignOutlined";
 import CloseIcon from "@mui/icons-material/Close";
 import ConfirmationNumberOutlinedIcon from "@mui/icons-material/ConfirmationNumberOutlined";
+import DownloadIcon from "@mui/icons-material/Download";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import SearchIcon from "@mui/icons-material/Search";
 import {
@@ -28,6 +29,7 @@ import { getQueryErrorMessage } from "../../../api/queryConfig";
 import { useAuth } from "../../../auth/AuthContext";
 import { emitApiNotification } from "../../../utils/apiNotifications";
 import { statusLabel, useTranslation } from "../../../i18n";
+import { downloadCsvBlob, exportSafeCsvBytes } from "../../../wasm/csvClient";
 import {
   useAdminPromotions,
   useAdminVouchers,
@@ -323,6 +325,24 @@ export default function PromotionManagementPage() {
   const activeQuery = tab === "campaigns" ? promotionsQuery : vouchersQuery;
   const queryError = activeQuery.error;
   const activeTotal = activeQuery.data?.total ?? 0;
+
+  const exportVouchersCsv = async () => {
+    const items = vouchersQuery.data?.items ?? [];
+    const rows: string[][] = [
+      ['Code', 'Promotion', 'Guest', 'Status', 'Source', 'Expires At', 'Redeemed At'],
+      ...items.map((v) => [
+        v.code || v.code_masked || `#${v.id}`,
+        v.promotion_name || `#${v.promotion_id}`,
+        v.guest_name || '-',
+        v.status,
+        v.source,
+        v.expires_at || '-',
+        v.redeemed_at || '-',
+      ]),
+    ];
+    const bytes = await exportSafeCsvBytes(rows, { includeBom: true });
+    downloadCsvBlob(bytes, 'vouchers-export.csv');
+  };
   const summary = voucherSummaryQuery.data;
   const summaryValue = (value?: number) =>
     voucherSummaryQuery.isLoading
@@ -729,6 +749,17 @@ export default function PromotionManagementPage() {
                   variant="outlined"
                   label={t('filters.resultCount', { count: activeTotal })}
                 />
+                {tab === "vouchers" ? (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<DownloadIcon />}
+                    disabled={(vouchersQuery.data?.items?.length ?? 0) === 0}
+                    onClick={() => void exportVouchersCsv()}
+                  >
+                    {t('vouchers.exportCsv')}
+                  </Button>
+                ) : null}
                 {hasActiveFilters ? (
                   <Button size="small" color="inherit" onClick={clearFilters}>
                     {t('filters.clearFilters')}

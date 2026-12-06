@@ -11,7 +11,7 @@ import {
   WebGpuDevice,
   type CanvasLike,
 } from './WebGpuDevice';
-import { parseKtx2, parseKtx2Pack } from './ktx2';
+import { parseKtx2Async, parseKtx2Pack } from './ktx2';
 import type {
   GPUBindGroup,
   GPUBindGroupLayout,
@@ -36,6 +36,12 @@ import {
 } from '../../atmosphere/season';
 import type { Trading } from '../../atmosphere/hours';
 import { decodeChunk } from '../../cooked/decode';
+import {
+  computeInstancedWorldSphereFast,
+  packWebGpuInstancesView,
+  packWebGpuVerticesView,
+} from '../../cooked/sscnWasm';
+import { preloadSalimWasm } from '../splat/spzWasm';
 import { RoomController } from '../../cooked/RoomController';
 import {
   CLOSED_DUSK,
@@ -372,6 +378,7 @@ export class WebGpuEngine implements FilmEngine {
       const [manRes, roomsRes] = await Promise.all([
         fetch('/salim-inn/cooked/manifest.json'),
         fetch('/salim-inn/cooked/rooms.bin'),
+        preloadSalimWasm(),
       ]);
       if (!manRes.ok || !roomsRes.ok) {
         throw new Error(`Cooked room fetch failed (${manRes.status}, ${roomsRes.status})`);
@@ -419,6 +426,7 @@ export class WebGpuEngine implements FilmEngine {
     const [manRes, extRes] = await Promise.all([
       fetch('/salim-inn/cooked/manifest.json'),
       fetch('/salim-inn/cooked/exterior.bin'),
+      preloadSalimWasm(),
     ]);
     if (!manRes.ok || !extRes.ok) {
       throw new Error(`Cooked asset fetch failed (${manRes.status}, ${extRes.status})`);
@@ -857,14 +865,14 @@ export class WebGpuEngine implements FilmEngine {
         if (!desc) return;
         const packedBytes = packMap?.get(id);
         if (packedBytes) {
-          this.texViews.set(id, this.gpu.uploadKtx2Texture(parseKtx2(packedBytes), desc.label));
+          this.texViews.set(id, this.gpu.uploadKtx2Texture(await parseKtx2Async(packedBytes), desc.label));
           return;
         }
         if ((useBc7 || useAstc) && !this.manifest.ktx2?.pack) {
           const url = `/salim-inn/cooked/${dir}/t-${id}.ktx2`;
           const resp = await fetch(url);
           if (resp.ok) {
-            const parsed = parseKtx2(await resp.arrayBuffer());
+            const parsed = await parseKtx2Async(await resp.arrayBuffer());
             this.texViews.set(id, this.gpu.uploadKtx2Texture(parsed, desc.label));
             return;
           }
@@ -1008,40 +1016,7 @@ export class WebGpuEngine implements FilmEngine {
   }
 
   private packVertexBuffers(m: CookedMeshData): PackedGeoGpu {
-    const vCount = m.vertexCount;
-    const raw = new ArrayBuffer(vCount * 20);
-    const u16 = new Uint16Array(raw);
-    const i8 = new Int8Array(raw);
-    const u8 = new Uint8Array(raw);
-    const pos = m.positions;
-    const norm = m.normals;
-    const uvs = m.uvs;
-    const col = m.colorAo;
-    const sun = m.sunVis;
-    const car = m.carKind;
-
-    for (let i = 0; i < vCount; i++) {
-      const s = i * 10;
-      const b = i * 20;
-      u16[s] = pos[i * 3];
-      u16[s + 1] = pos[i * 3 + 1];
-      u16[s + 2] = pos[i * 3 + 2];
-      const ao = col ? col[i * 4 + 3] : 255;
-      u16[s + 3] = (ao << 8) | ao;
-      u16[s + 4] = uvs ? uvs[i * 2] : 0;
-      u16[s + 5] = uvs ? uvs[i * 2 + 1] : 0;
-
-      i8[b + 12] = norm[i * 3];
-      i8[b + 13] = norm[i * 3 + 1];
-      i8[b + 14] = norm[i * 3 + 2];
-      const sv = sun ? sun[i] : 255;
-      i8[b + 15] = Math.round((sv / 255) * 254 - 127);
-
-      u8[b + 16] = col ? col[i * 4] : 255;
-      u8[b + 17] = col ? col[i * 4 + 1] : 255;
-      u8[b + 18] = col ? col[i * 4 + 2] : 255;
-      u8[b + 19] = car ? car[i] : 0;
-    }
+    const raw = packWebGpuVerticesView(m);
 
     const vBuf0 = this.gpu.createBuffer(raw, GPU_BUFFER_USAGE.VERTEX, m.name);
     let vBuf1: GPUBuffer | null = null;
@@ -1080,45 +1055,10 @@ export class WebGpuEngine implements FilmEngine {
       (m.aabbMin[2] + m.aabbMax[2]) * 0.5,
       Math.hypot(m.aabbMax[0] - m.aabbMin[0], m.aabbMax[1] - m.aabbMin[1], m.aabbMax[2] - m.aabbMin[2]) * 0.5,
     ];
-    if (instData && instData.instanceCount > 0) {
-      let minX = Infinity, minY = Infinity, minZ = Infinity;
-      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-      let maxR = 0;
-      const mats = instData.instanceMatrices;
-      for (let i = 0; i < instData.instanceCount; i++) {
-        const o = i * 16;
-        const x = mats[o] * bs[0] + mats[o + 4] * bs[1] + mats[o + 8] * bs[2] + mats[o + 12];
-        const y = mats[o + 1] * bs[0] + mats[o + 5] * bs[1] + mats[o + 9] * bs[2] + mats[o + 13];
-        const z = mats[o + 2] * bs[0] + mats[o + 6] * bs[1] + mats[o + 10] * bs[2] + mats[o + 14];
-        const sc = Math.max(
-          Math.hypot(mats[o], mats[o + 1], mats[o + 2]),
-          Math.hypot(mats[o + 4], mats[o + 5], mats[o + 6]),
-          Math.hypot(mats[o + 8], mats[o + 9], mats[o + 10]),
-        );
-        const ir = bs[3] * sc;
-        if (ir > maxR) maxR = ir;
-        if (x < minX) minX = x; if (x > maxX) maxX = x;
-        if (y < minY) minY = y; if (y > maxY) maxY = y;
-        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
-      }
-      const cx = (minX + maxX) * 0.5;
-      const cy = (minY + maxY) * 0.5;
-      const cz = (minZ + maxZ) * 0.5;
-      const rx = Math.hypot(maxX - cx, maxY - cy, maxZ - cz) + maxR;
-      const wx = wm[0] * cx + wm[4] * cy + wm[8] * cz + wm[12];
-      const wy = wm[1] * cx + wm[5] * cy + wm[9] * cz + wm[13];
-      const wz = wm[2] * cx + wm[6] * cy + wm[10] * cz + wm[14];
-      return { sphere: [wx, wy, wz, rx], allowCull: true };
-    }
-    const wx = wm[0] * bs[0] + wm[4] * bs[1] + wm[8] * bs[2] + wm[12];
-    const wy = wm[1] * bs[0] + wm[5] * bs[1] + wm[9] * bs[2] + wm[13];
-    const wz = wm[2] * bs[0] + wm[6] * bs[1] + wm[10] * bs[2] + wm[14];
-    const sc = Math.max(
-      Math.hypot(wm[0], wm[1], wm[2]),
-      Math.hypot(wm[4], wm[5], wm[6]),
-      Math.hypot(wm[8], wm[9], wm[10]),
-    );
-    return { sphere: [wx, wy, wz, bs[3] * sc], allowCull: true };
+    return {
+      sphere: computeInstancedWorldSphereFast(bs, wm, instData),
+      allowCull: true,
+    };
   }
 
   private addMeshBatch(
@@ -1148,27 +1088,7 @@ export class WebGpuEngine implements FilmEngine {
     const { sphere, allowCull } = this.computeWorldSphere(m, worldMat, instData);
     let instanceBuf: GPUBuffer | null = null;
     if (instData) {
-      const n = instData.instanceCount;
-      const iraw = new ArrayBuffer(n * 72);
-      const if32 = new Float32Array(iraw);
-      const iu8 = new Uint8Array(iraw);
-      for (let i = 0; i < n; i++) {
-        if32.set(instData.instanceMatrices.subarray(i * 16, i * 16 + 16), i * 18);
-        const bb = i * 72;
-        if (instData.hasInstanceColors && instData.instanceColors) {
-          iu8[bb + 64] = instData.instanceColors[i * 4];
-          iu8[bb + 65] = instData.instanceColors[i * 4 + 1];
-          iu8[bb + 66] = instData.instanceColors[i * 4 + 2];
-          iu8[bb + 67] = 255;
-        } else {
-          iu8[bb + 64] = iu8[bb + 65] = iu8[bb + 66] = 255;
-          iu8[bb + 67] = 0;
-        }
-        iu8[bb + 68] = instData.instanceAoSun ? instData.instanceAoSun[i * 2] : 255;
-        iu8[bb + 69] = instData.instanceAoSun ? instData.instanceAoSun[i * 2 + 1] : 255;
-        iu8[bb + 70] = 255;
-        iu8[bb + 71] = 255;
-      }
+      const iraw = packWebGpuInstancesView(instData);
       instanceBuf = this.gpu.createBuffer(iraw, GPU_BUFFER_USAGE.VERTEX, `${m.name}-inst`);
     }
 

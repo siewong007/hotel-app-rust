@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/hotel-erp-wasm",
+    "crates/salim-splat-wasm",
+    "crates/salim-ktx2-zstd-wasm",
+]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.95.0"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

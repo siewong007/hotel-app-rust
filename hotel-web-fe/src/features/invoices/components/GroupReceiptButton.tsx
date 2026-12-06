@@ -3,10 +3,11 @@ import {
   Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
   Divider, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography,
 } from '@mui/material';
-import { Print as PrintIcon, ReceiptLong as ReceiptIcon } from '@mui/icons-material';
+import { PictureAsPdf as PictureAsPdfIcon, Print as PrintIcon, ReceiptLong as ReceiptIcon } from '@mui/icons-material';
 import { useQuery } from '@tanstack/react-query';
 import { fetchBookingGroup } from '../../bookings/api';
 import { fetchGroupReceipt, type GroupReceipt } from '../api/groupReceipt';
+import { downloadGroupReceiptPdf } from '../utils/folioPdf';
 import { useTranslation } from '../../../i18n';
 import { useCurrency } from '../../../hooks/useCurrency';
 import { useIsPhone } from '../../../hooks/useIsPhone';
@@ -198,6 +199,12 @@ const GroupReceiptButton: React.FC<Props> = ({ bookingId, hotelSettings }) => {
         </DialogContent>
         <DialogActions sx={{ px: { xs: 2, sm: 3 }, pb: { xs: 'calc(14px + var(--sab, 0px))', sm: 2 } }}>
           <Button onClick={() => setOpen(false)}>{t('common:actions.close')}</Button>
+          <Button
+            variant="outlined"
+            startIcon={<PictureAsPdfIcon />}
+            disabled={!receipt}
+            onClick={() => receipt && void downloadGroupReceiptPdf({ receipt, hotelSettings, formatCurrency })}
+          >{t('common:actions.downloadPdf')}</Button>
           <Button
             variant="contained"
             startIcon={<PrintIcon />}

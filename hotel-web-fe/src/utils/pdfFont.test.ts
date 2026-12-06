@@ -1,21 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  getPdfFontKeys,
+  loadPdfFontsForLocale,
   localeNeedsCjkFont,
-  preparePdfDocument,
-  resetPdfFontCacheForTests,
   PDF_CJK_FONT,
   PDF_LATIN_FONT,
+  resetPdfFontCacheForTests,
 } from './pdfFont';
-
-const fakeDoc = () => ({
-  addFileToVFS: vi.fn(),
-  addFont: vi.fn(),
-});
 
 const mockFontFetch = () =>
   vi
     .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(new Response(new Uint8Array([1, 2, 3]).buffer, { status: 200 }));
+    .mockImplementation(() => Promise.resolve(new Response(new Uint8Array([1, 2, 3]).buffer, { status: 200 })));
 
 describe('pdfFont', () => {
   afterEach(() => {
@@ -23,50 +19,43 @@ describe('pdfFont', () => {
     resetPdfFontCacheForTests();
   });
 
-  it('marks zh and zh-TW as needing the embedded font', () => {
+  it('marks zh and zh-TW as needing the embedded CJK font', () => {
     expect(localeNeedsCjkFont('zh')).toBe(true);
     expect(localeNeedsCjkFont('zh-TW')).toBe(true);
     expect(localeNeedsCjkFont('en')).toBe(false);
     expect(localeNeedsCjkFont('ms')).toBe(false);
   });
 
-  it('keeps helvetica for Latin locales without fetching the font', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const doc = fakeDoc();
+  it('returns compact Inter font keys for Latin locales and caches regular + bold fetches', async () => {
+    const fetchSpy = mockFontFetch();
 
-    await expect(preparePdfDocument(doc as never, 'en')).resolves.toBe(PDF_LATIN_FONT);
-    await expect(preparePdfDocument(doc as never, 'ms')).resolves.toBe(PDF_LATIN_FONT);
+    expect(getPdfFontKeys('en')).toEqual({
+      regularKey: `${PDF_LATIN_FONT}-Regular`,
+      boldKey: `${PDF_LATIN_FONT}-Bold`,
+    });
 
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(doc.addFileToVFS).not.toHaveBeenCalled();
-    expect(doc.addFont).not.toHaveBeenCalled();
+    const bundle = await loadPdfFontsForLocale('en');
+    expect(bundle.regularKey).toBe(`${PDF_LATIN_FONT}-Regular`);
+    expect(bundle.boldKey).toBe(`${PDF_LATIN_FONT}-Bold`);
+    expect(bundle.regularBytes).toBeInstanceOf(Uint8Array);
+    expect(bundle.boldBytes).toBeInstanceOf(Uint8Array);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    // Subsequent Latin load reuses cached font bytes without fetching again.
+    await loadPdfFontsForLocale('ms');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
-  it('fetches and registers the CJK font for zh once per document', async () => {
+  it('fetches NotoSansCJKsc binary bytes once for zh and reuses across zh-TW', async () => {
     const fetchSpy = mockFontFetch();
-    const doc = fakeDoc();
 
-    const font = await preparePdfDocument(doc as never, 'zh');
-
-    expect(font).toBe(PDF_CJK_FONT);
+    const bundle = await loadPdfFontsForLocale('zh');
+    expect(bundle.regularKey).toBe(PDF_CJK_FONT);
+    expect(bundle.boldKey).toBeUndefined();
+    expect(bundle.regularBytes).toBeInstanceOf(Uint8Array);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(doc.addFileToVFS).toHaveBeenCalledWith(
-      `${PDF_CJK_FONT}-Regular.ttf`,
-      expect.any(String)
-    );
-    expect(doc.addFont).toHaveBeenCalledWith(
-      `${PDF_CJK_FONT}-Regular.ttf`,
-      PDF_CJK_FONT,
-      'normal'
-    );
-  });
 
-  it('reuses the downloaded font bytes across documents', async () => {
-    const fetchSpy = mockFontFetch();
-
-    await preparePdfDocument(fakeDoc() as never, 'zh');
-    await preparePdfDocument(fakeDoc() as never, 'zh-TW');
-
+    await loadPdfFontsForLocale('zh-TW');
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -74,10 +63,11 @@ describe('pdfFont', () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValue(new Response(new Uint8Array([1]).buffer, { status: 200 }));
+      .mockImplementation(() => Promise.resolve(new Response(new Uint8Array([1]).buffer, { status: 200 })));
 
-    await expect(preparePdfDocument(fakeDoc() as never, 'zh')).rejects.toThrow('offline');
-    await expect(preparePdfDocument(fakeDoc() as never, 'zh')).resolves.toBe(PDF_CJK_FONT);
+    await expect(loadPdfFontsForLocale('zh')).rejects.toThrow('offline');
+    const retried = await loadPdfFontsForLocale('zh');
+    expect(retried.regularKey).toBe(PDF_CJK_FONT);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,4 +1,5 @@
 import type { GPUTextureFormat } from '../../types/webgpu';
+import { decompressKtx2ZstdMip } from './ktx2ZstdWasm';
 
 const KTX2_ID = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -20,6 +21,50 @@ export interface ParsedKtx2 {
 }
 
 export function parseKtx2(input: ArrayBuffer | Uint8Array): ParsedKtx2 {
+  const { width, height, fmt, supercompression, rawMips } = parseKtx2Container(input);
+  if (supercompression !== 0) {
+    throw new Error(`Unsupported KTX2 supercompressionScheme: ${supercompression}`);
+  }
+
+  return {
+    width,
+    height,
+    gpuFormat: fmt.format,
+    blockWidth: fmt.blockWidth,
+    blockHeight: fmt.blockHeight,
+    bytesPerBlock: fmt.bytesPerBlock,
+    mips: rawMips.map((entry) => entry.payload),
+  };
+}
+
+/**
+ * Async KTX2 parser supporting both uncompressed (`0`) and lazily WASM-decompressed Zstd (`2`) mips.
+ */
+export async function parseKtx2Async(input: ArrayBuffer | Uint8Array): Promise<ParsedKtx2> {
+  const { width, height, fmt, supercompression, rawMips } = parseKtx2Container(input);
+  if (supercompression !== 0 && supercompression !== 2) {
+    throw new Error(`Unsupported KTX2 supercompressionScheme: ${supercompression}`);
+  }
+
+  const mips =
+    supercompression === 0
+      ? rawMips.map((entry) => entry.payload)
+      : await Promise.all(
+          rawMips.map((entry) => decompressKtx2ZstdMip(entry.payload, entry.uncompressedLength)),
+        );
+
+  return {
+    width,
+    height,
+    gpuFormat: fmt.format,
+    blockWidth: fmt.blockWidth,
+    blockHeight: fmt.blockHeight,
+    bytesPerBlock: fmt.bytesPerBlock,
+    mips,
+  };
+}
+
+function parseKtx2Container(input: ArrayBuffer | Uint8Array) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   const buf = bytes.buffer;
   const base = bytes.byteOffset;
@@ -35,31 +80,24 @@ export function parseKtx2(input: ArrayBuffer | Uint8Array): ParsedKtx2 {
   const height = dv.getUint32(24, true);
   const levelCount = Math.max(1, dv.getUint32(40, true));
   const supercompression = dv.getUint32(44, true);
-  if (supercompression !== 0) {
-    throw new Error(`Unsupported KTX2 supercompressionScheme: ${supercompression}`);
-  }
   if (80 + levelCount * 24 > bytes.byteLength) throw new Error('Truncated KTX2 level index');
 
-  const mips: Uint8Array[] = [];
+  const rawMips: Array<{ payload: Uint8Array; uncompressedLength: number }> = [];
   for (let i = 0; i < levelCount; i++) {
     const off = 80 + i * 24;
     const byteOffset = Number(dv.getBigUint64(off, true));
     const byteLength = Number(dv.getBigUint64(off + 8, true));
+    const uncompressedLength = Number(dv.getBigUint64(off + 16, true));
     if (byteOffset + byteLength > bytes.byteLength) {
       throw new Error(`Truncated KTX2 mip ${i}`);
     }
-    mips.push(new Uint8Array(buf, base + byteOffset, byteLength));
+    rawMips.push({
+      payload: new Uint8Array(buf, base + byteOffset, byteLength),
+      uncompressedLength,
+    });
   }
 
-  return {
-    width,
-    height,
-    gpuFormat: fmt.format,
-    blockWidth: fmt.blockWidth,
-    blockHeight: fmt.blockHeight,
-    bytesPerBlock: fmt.bytesPerBlock,
-    mips,
-  };
+  return { width, height, fmt, supercompression, rawMips };
 }
 
 const KTXP_MAGIC = 0x5058544b; // 'KTXP'

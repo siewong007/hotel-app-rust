@@ -318,6 +318,7 @@
     "redirecting": "正在跳转到您的个人资料…",
     "submit": "提交验证",
     "submitting": "提交中…",
+    "blurryWarning": "此照片略显模糊——您可以继续提交，或重新拍摄更清晰的照片。",
     "errors": {
       "imageOnly": "请上传图片文件（JPG、PNG）",
       "fileTooLarge": "文件大小必须小于 5MB",
@@ -328,6 +329,8 @@
       "requiredUploads": "请上传您的证件正面照片和自拍照",
       "requiredIdBack": "请上传您的证件背面照片",
       "consentRequired": "提交前请明确同意身份验证。"
-    }
+    },
+    "glareWarning": "检测到照片存在强反光 — 您可以继续或避开强光重新拍摄。",
+    "tooDarkWarning": "照片光线过暗 — 您可以继续或在更明亮的环境下重新拍摄。"
   }
 }

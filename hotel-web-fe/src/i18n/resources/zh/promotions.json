@@ -173,7 +173,8 @@
       "perGuestValue_other": "每位客人 {{count}} 张代金券",
       "visibility": "可见性",
       "unavailable": "优惠详情不可用。"
-    }
+    },
+    "exportCsv": "导出代金券 CSV"
   },
   "cancel": {
     "title": "取消活动",
@@ -291,7 +292,12 @@
       "nameAndCodeRequired": "名称和优惠代码为必填项。",
       "discountPositive": "折扣值必须大于零。",
       "perGuestMin": "每位客人上限至少为一。"
-    }
+    },
+    "simulatorTitle": "实时优惠试算器",
+    "simulatorSampleSubtotal": "模拟房费小计（{{nights}} 晚）",
+    "simulatorDiscount": "预估折扣",
+    "simulatorFinalTotal": "折后净额",
+    "sampleNightlyRate": "示例每晚房价"
   },
   "objectives": {
     "occupancy": "入住率",

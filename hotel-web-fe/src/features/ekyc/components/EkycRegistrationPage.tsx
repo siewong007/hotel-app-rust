@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Box,
   Container,
@@ -43,6 +43,7 @@ import { useTranslation } from '../../../i18n';
 import { StickyActionBar } from '../../../components';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import LinearProgress from '@mui/material/LinearProgress';
+import { prepareEkycImageUpload } from '../utils/ekycImagePrep';
 
 interface PersonalInfo {
   fullName: string;
@@ -61,11 +62,19 @@ interface DocumentInfo {
   idExpiryDate: string;
 }
 
+interface UploadedDocument {
+  file: File;
+  previewUrl: string;
+  isBlurry: boolean;
+  hasGlare: boolean;
+  isTooDark: boolean;
+}
+
 interface DocumentUploads {
-  idFront: string | null;
-  idBack: string | null;
-  selfie: string | null;
-  proofOfAddress: string | null;
+  idFront: UploadedDocument | null;
+  idBack: UploadedDocument | null;
+  selfie: UploadedDocument | null;
+  proofOfAddress: UploadedDocument | null;
 }
 
 const STEP_KEYS = ['personal', 'document', 'upload', 'verification'] as const;
@@ -121,6 +130,20 @@ const EkycRegistrationPage: React.FC = () => {
     selfie: null,
     proofOfAddress: null,
   });
+  const activeUrlsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const activeUrls = activeUrlsRef.current;
+    return () => {
+      if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
+      for (const url of activeUrls) {
+        if (url.startsWith('blob:')) {
+          URL.revokeObjectURL(url);
+        }
+      }
+      activeUrls.clear();
+    };
+  }, []);
 
   // File input refs
   const idFrontRef = useRef<HTMLInputElement>(null);
@@ -128,7 +151,46 @@ const EkycRegistrationPage: React.FC = () => {
   const selfieRef = useRef<HTMLInputElement>(null);
   const proofRef = useRef<HTMLInputElement>(null);
 
-  const handleFileUpload = (file: File, field: keyof DocumentUploads) => {
+  const revokePreviewUrl = (url?: string) => {
+    if (!url) return;
+    activeUrlsRef.current.delete(url);
+    if (
+      url.startsWith('blob:') &&
+      typeof URL !== 'undefined' &&
+      typeof URL.revokeObjectURL === 'function'
+    ) {
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  const removeUpload = (field: keyof DocumentUploads) => {
+    setUploads((prev) => {
+      revokePreviewUrl(prev[field]?.previewUrl);
+      return { ...prev, [field]: null };
+    });
+  };
+
+  const renderQualityWarnings = (doc: UploadedDocument) => (
+    <>
+      {doc.isBlurry && (
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
+          {t('register.blurryWarning')}
+        </Alert>
+      )}
+      {doc.hasGlare && (
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
+          {t('register.glareWarning')}
+        </Alert>
+      )}
+      {doc.isTooDark && (
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
+          {t('register.tooDarkWarning')}
+        </Alert>
+      )}
+    </>
+  );
+
+  const handleFileUpload = async (file: File, field: keyof DocumentUploads) => {
     if (!file) return;
 
     // Validate file type
@@ -143,17 +205,28 @@ const EkycRegistrationPage: React.FC = () => {
       return;
     }
 
-    // Convert to base64
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const base64 = e.target?.result as string;
-      setUploads(prev => ({ ...prev, [field]: base64 }));
+    try {
+      const prepared = await prepareEkycImageUpload(file);
+      if (prepared.previewUrl.startsWith('blob:')) {
+        activeUrlsRef.current.add(prepared.previewUrl);
+      }
+      setUploads((prev) => {
+        revokePreviewUrl(prev[field]?.previewUrl);
+        return {
+          ...prev,
+          [field]: {
+            file: prepared.file,
+            previewUrl: prepared.previewUrl,
+            isBlurry: prepared.isBlurry,
+            hasGlare: prepared.hasGlare,
+            isTooDark: prepared.isTooDark,
+          },
+        };
+      });
       setError('');
-    };
-    reader.onerror = () => {
+    } catch {
       setError(t('register.errors.readFile'));
-    };
-    reader.readAsDataURL(file);
+    }
   };
 
   const handleNext = () => {
@@ -205,22 +278,9 @@ const EkycRegistrationPage: React.FC = () => {
     setError('');
   };
 
-  // Helper to convert base64 to Blob
-  const base64ToBlob = (base64: string, contentType: string = 'image/jpeg'): Blob => {
-    const byteCharacters = atob(base64.split(',')[1]);
-    const byteNumbers = new Array(byteCharacters.length);
-    for (let i = 0; i < byteCharacters.length; i++) {
-      byteNumbers[i] = byteCharacters.charCodeAt(i);
-    }
-    const byteArray = new Uint8Array(byteNumbers);
-    return new Blob([byteArray], { type: contentType });
-  };
-
-  // Upload single document using centralized API service
-  const uploadDocument = async (base64Data: string, documentType: string): Promise<string> => {
-    const blob = base64ToBlob(base64Data);
-    const file = new File([blob], `${documentType}.jpg`, { type: 'image/jpeg' });
-    const result = await EkycService.uploadEkycDocument(file, documentType);
+  // Upload single document directly as prepared binary File using centralized API service
+  const uploadDocument = async (doc: UploadedDocument, documentType: string): Promise<string> => {
+    const result = await EkycService.uploadEkycDocument(doc.file, documentType);
     return result.filename;
   };
 
@@ -493,16 +553,17 @@ const EkycRegistrationPage: React.FC = () => {
                     {uploads.idFront ? (
                       <>
                         <img
-                          src={uploads.idFront}
+                          src={uploads.idFront.previewUrl}
                           alt={t('register.idFront')}
                           style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'var(--hotel-surface-sunken)', borderRadius: 8, marginBottom: 16 }}
                         />
+                        {renderQualityWarnings(uploads.idFront)}
                         <Button
                           fullWidth
                           variant="outlined"
                           color="error"
                           startIcon={<DeleteIcon />}
-                          onClick={() => setUploads(prev => ({ ...prev, idFront: null }))}
+                          onClick={() => removeUpload('idFront')}
                         >
                           {t('common:actions.remove')}
                         </Button>
@@ -515,7 +576,7 @@ const EkycRegistrationPage: React.FC = () => {
                           accept="image/*"
                           capture="environment"
                           style={{ display: 'none' }}
-                          onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'idFront')}
+                          onChange={(e) => e.target.files?.[0] && void handleFileUpload(e.target.files[0], 'idFront')}
                         />
                         <Button
                           fullWidth
@@ -543,16 +604,17 @@ const EkycRegistrationPage: React.FC = () => {
                       {uploads.idBack ? (
                         <>
                           <img
-                            src={uploads.idBack}
+                            src={uploads.idBack.previewUrl}
                             alt={t('register.idBack')}
                             style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'var(--hotel-surface-sunken)', borderRadius: 8, marginBottom: 16 }}
                           />
+                          {renderQualityWarnings(uploads.idBack)}
                           <Button
                             fullWidth
                             variant="outlined"
                             color="error"
                             startIcon={<DeleteIcon />}
-                            onClick={() => setUploads(prev => ({ ...prev, idBack: null }))}
+                            onClick={() => removeUpload('idBack')}
                           >
                             {t('common:actions.remove')}
                           </Button>
@@ -565,7 +627,7 @@ const EkycRegistrationPage: React.FC = () => {
                             accept="image/*"
                             capture="environment"
                             style={{ display: 'none' }}
-                            onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'idBack')}
+                            onChange={(e) => e.target.files?.[0] && void handleFileUpload(e.target.files[0], 'idBack')}
                           />
                           <Button
                             fullWidth
@@ -602,16 +664,17 @@ const EkycRegistrationPage: React.FC = () => {
                     {uploads.selfie ? (
                       <>
                         <img
-                          src={uploads.selfie}
+                          src={uploads.selfie.previewUrl}
                           alt={t('register.selfie')}
                           style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'var(--hotel-surface-sunken)', borderRadius: 8, marginBottom: 16 }}
                         />
+                        {renderQualityWarnings(uploads.selfie)}
                         <Button
                           fullWidth
                           variant="outlined"
                           color="error"
                           startIcon={<DeleteIcon />}
-                          onClick={() => setUploads(prev => ({ ...prev, selfie: null }))}
+                          onClick={() => removeUpload('selfie')}
                         >
                           {t('common:actions.remove')}
                         </Button>
@@ -624,7 +687,7 @@ const EkycRegistrationPage: React.FC = () => {
                           accept="image/*"
                           capture="user"
                           style={{ display: 'none' }}
-                          onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'selfie')}
+                          onChange={(e) => e.target.files?.[0] && void handleFileUpload(e.target.files[0], 'selfie')}
                         />
                         <Button
                           fullWidth
@@ -660,16 +723,17 @@ const EkycRegistrationPage: React.FC = () => {
                     {uploads.proofOfAddress ? (
                       <>
                         <img
-                          src={uploads.proofOfAddress}
+                          src={uploads.proofOfAddress.previewUrl}
                           alt={t('register.proofOfAddress')}
                           style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'var(--hotel-surface-sunken)', borderRadius: 8, marginBottom: 16 }}
                         />
+                        {renderQualityWarnings(uploads.proofOfAddress)}
                         <Button
                           fullWidth
                           variant="outlined"
                           color="error"
                           startIcon={<DeleteIcon />}
-                          onClick={() => setUploads(prev => ({ ...prev, proofOfAddress: null }))}
+                          onClick={() => removeUpload('proofOfAddress')}
                         >
                           {t('common:actions.remove')}
                         </Button>
@@ -682,7 +746,7 @@ const EkycRegistrationPage: React.FC = () => {
                           accept="image/*"
                           capture="environment"
                           style={{ display: 'none' }}
-                          onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0], 'proofOfAddress')}
+                          onChange={(e) => e.target.files?.[0] && void handleFileUpload(e.target.files[0], 'proofOfAddress')}
                         />
                         <Button
                           fullWidth

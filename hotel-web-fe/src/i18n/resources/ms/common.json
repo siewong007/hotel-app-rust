@@ -30,6 +30,7 @@
     "refresh": "Muat semula",
     "print": "Cetak",
     "download": "Muat turun",
+    "downloadPdf": "Muat turun PDF",
     "upload": "Muat naik",
     "duplicate": "Gandakan",
     "archive": "Arkib",
@@ -62,7 +63,9 @@
     "void": "Batal",
     "discard": "Buang",
     "saving": "Menyimpan…",
-    "saveChanges": "Simpan perubahan"
+    "saveChanges": "Simpan perubahan",
+    "exportPdf": "Eksport PDF",
+    "exportCsv": "Eksport CSV"
   },
   "state": {
     "loading": "Memuatkan…",

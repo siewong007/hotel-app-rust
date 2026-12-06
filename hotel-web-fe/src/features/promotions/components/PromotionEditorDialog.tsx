@@ -14,12 +14,14 @@ import {
   InputLabel,
   ListItemText,
   MenuItem,
+  Paper,
   Select,
+  Stack,
   Switch,
   TextField,
   Typography,
 } from "@mui/material";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "../../../i18n";
 import { useAllRoomTypes } from "../../rooms/hooks";
 import { formatLocalDate } from "../../../utils/date";
@@ -31,7 +33,8 @@ import {
 } from "../constants";
 import { useTargetingOptions } from "../hooks/usePromotionAdmin";
 import type { Promotion, PromotionInput } from "../types";
-import { discountValueLabel, promotionCurrency, slugifyPromotionName } from "../utils";
+import { discountValueLabel, formatCurrencyAmount, promotionCurrency, slugifyPromotionName } from "../utils";
+import { simulatePromotionPricing } from "../utils/promotionPreview";
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useResetOnChange } from '../../../hooks/useResetOnChange';
 
@@ -90,6 +93,82 @@ function toIsoDateTime(value: string): string | null {
 function nullableNumber(value: string): number | null {
   if (!value.trim()) return null;
   return Number(value);
+}
+
+function PromotionLiveSimulatorCard({
+  discountType,
+  discountValue,
+  maxDiscountAmount,
+  minNights,
+  currency,
+}: {
+  discountType: 'percentage' | 'fixed_amount';
+  discountValue: number;
+  maxDiscountAmount: number | null;
+  minNights: number;
+  currency: string;
+}) {
+  const { t } = useTranslation('promotions');
+  const [nightlyRate, setNightlyRate] = useState('250');
+  const nights = Math.max(1, minNights);
+  const preview = useMemo(
+    () =>
+      simulatePromotionPricing({
+        sampleNightlyRate: Math.max(0, Number(nightlyRate) || 0),
+        nights,
+        discountType,
+        discountValue,
+        maxDiscountAmount,
+      }),
+    [nightlyRate, nights, discountType, discountValue, maxDiscountAmount],
+  );
+  const curr = currency || promotionCurrency();
+
+  return (
+    <Grid size={{ xs: 12 }}>
+      <Paper variant="outlined" sx={{ p: 1.5, bgcolor: 'var(--hotel-surface-sunken)' }}>
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1.5}
+          sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}
+        >
+          <Box sx={{ minWidth: 160 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+              {t('editor.simulatorTitle')}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {t('editor.simulatorSampleSubtotal', { nights })}: {formatCurrencyAmount(preview.gross, curr)}
+            </Typography>
+          </Box>
+          <TextField
+            size="small"
+            type="number"
+            label={t('editor.sampleNightlyRate')}
+            value={nightlyRate}
+            onChange={(e) => setNightlyRate(e.target.value)}
+            slotProps={{ htmlInput: { min: 0, step: 10 } }}
+            sx={{ width: { xs: '100%', sm: 130 } }}
+          />
+          <Box>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+              {t('editor.simulatorDiscount')}
+            </Typography>
+            <Typography variant="body2" sx={{ fontWeight: 700, color: 'success.main' }}>
+              -{formatCurrencyAmount(preview.discount, curr)}
+            </Typography>
+          </Box>
+          <Box>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+              {t('editor.simulatorFinalTotal')}
+            </Typography>
+            <Typography variant="body2" sx={{ fontWeight: 700 }}>
+              {formatCurrencyAmount(preview.net, curr)}
+            </Typography>
+          </Box>
+        </Stack>
+      </Paper>
+    </Grid>
+  );
 }
 
 function FormSection({
@@ -389,6 +468,13 @@ export function PromotionEditorDialog({
               fullWidth
             />
           </Grid>
+          <PromotionLiveSimulatorCard
+            discountType={form.discountType}
+            discountValue={Number(form.discountValue) || 0}
+            maxDiscountAmount={Number(form.maxDiscountAmount) || null}
+            minNights={Math.max(1, Number(form.minNights) || 2)}
+            currency={form.currency}
+          />
           <FormSection
             title={t('editor.sectionAvailability')}
             description={t('editor.sectionAvailabilityDesc')}

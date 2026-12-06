@@ -1,7 +1,16 @@
-import { describe, expect, it } from 'vitest';
-import { parseKtx2, parseKtx2Pack } from './ktx2';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readWasmBinary } from '../../../../src/test/loadWasm';
+import { parseKtx2, parseKtx2Async, parseKtx2Pack } from './ktx2';
+import { initKtx2ZstdWasmSync, resetKtx2ZstdWasmForTests } from './ktx2ZstdWasm';
 
-function makeDummyKtx2(vkFormat: number, width: number, height: number, mips: Uint8Array[]): ArrayBuffer {
+function makeDummyKtx2(
+  vkFormat: number,
+  width: number,
+  height: number,
+  mips: Uint8Array[],
+  supercompression = 0,
+  uncompressedLengths?: number[],
+): ArrayBuffer {
   const levelIndexOff = 80;
   const start = levelIndexOff + mips.length * 24;
   let total = start;
@@ -15,12 +24,17 @@ function makeDummyKtx2(vkFormat: number, width: number, height: number, mips: Ui
   dv.setUint32(24, height, true);
   dv.setUint32(36, 1, true);
   dv.setUint32(40, mips.length, true);
+  dv.setUint32(44, supercompression, true);
   let cursor = start;
   for (let i = 0; i < mips.length; i++) {
     out.set(mips[i], cursor);
     dv.setBigUint64(levelIndexOff + i * 24, BigInt(cursor), true);
     dv.setBigUint64(levelIndexOff + i * 24 + 8, BigInt(mips[i].byteLength), true);
-    dv.setBigUint64(levelIndexOff + i * 24 + 16, BigInt(mips[i].byteLength), true);
+    dv.setBigUint64(
+      levelIndexOff + i * 24 + 16,
+      BigInt(uncompressedLengths?.[i] ?? mips[i].byteLength),
+      true,
+    );
     cursor += mips[i].byteLength;
   }
   return out.buffer;
@@ -72,5 +86,31 @@ describe('Zero-WASM KTX2 container parser', () => {
     expect(map.size).toBe(2);
     expect(parseKtx2(map.get(3)!).gpuFormat).toBe('bc7-rgba-unorm-srgb');
     expect(parseKtx2(map.get(9)!).gpuFormat).toBe('astc-4x4-unorm');
+  });
+});
+
+describe('Lazy Zstd KTX2 supercompression (scheme=2)', () => {
+  beforeAll(async () => {
+    const bytes = readWasmBinary('salim-inn/src/wasm/ktx2-pkg/salim_ktx2_zstd_wasm_bg.wasm');
+    await initKtx2ZstdWasmSync(bytes);
+  });
+
+  afterAll(() => {
+    resetKtx2ZstdWasmForTests();
+  });
+
+  it('decompresses Zstd-supercompressed KTX2 mip levels via parseKtx2Async', async () => {
+    // Valid 16-byte raw Zstd block encoding 16 identical 0xA5 bytes (size=16 -> (16<<3)|1 = 0x81)
+    const zstdFrame = new Uint8Array([
+      0x28, 0xb5, 0x2f, 0xfd,
+      0x20, 0x10,
+      0x81, 0x00, 0x00,
+      ...new Array<number>(16).fill(0xa5),
+    ]);
+    const buf = makeDummyKtx2(146, 4, 4, [zstdFrame], 2, [16]);
+    const parsed = await parseKtx2Async(buf);
+    expect(parsed.gpuFormat).toBe('bc7-rgba-unorm-srgb');
+    expect(parsed.mips).toHaveLength(1);
+    expect(parsed.mips[0]).toEqual(new Uint8Array(16).fill(0xa5));
   });
 });

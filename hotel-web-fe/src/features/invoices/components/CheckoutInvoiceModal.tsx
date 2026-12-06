@@ -34,6 +34,7 @@ import {
   Edit as EditIcon,
   Delete as DeleteIcon,
   Block as VoidIcon,
+  PictureAsPdf as PictureAsPdfIcon,
 } from '@mui/icons-material';
 import { BookingWithDetails, CustomerLedger } from '../../../types';
 import { useCurrency } from '../../../hooks/useCurrency';
@@ -44,6 +45,7 @@ import { queryKeys } from '../../../api/queryKeys';
 import { useCheckoutInvoiceData } from '../hooks/useCheckoutInvoiceData';
 import { useDepositResolution } from '../hooks/useDepositResolution';
 import { calculateChargesFromInputs, emptyCharges, ChargesBreakdown } from '../utils/chargesCalculation';
+import { downloadCheckoutFolioPdf } from '../utils/folioPdf';
 import { isDepositLikePayment, isValidStaffReason, settledPaymentsTotal } from '../utils/payments';
 import type { CheckoutPaymentRecord } from '../types';
 import CheckoutInvoicePrintView from './CheckoutInvoicePrintView';
@@ -73,6 +75,7 @@ import { paperTokens } from '../../../theme';
 import StatusChip from '../../../components/common/StatusChip';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useAuth } from '../../../auth/AuthContext';
+import { preloadPricingWasm } from '../../../wasm/pricingClient';
 
 interface CheckoutInvoiceModalProps {
   open: boolean;
@@ -241,6 +244,12 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
   const charges: ChargesBreakdown = booking
     ? calculateChargesFromInputs(booking, roomPrice, hotelSettings, editableDailyRates)
     : emptyCharges;
+
+  useEffect(() => {
+    if (open) {
+      void preloadPricingWasm();
+    }
+  }, [open]);
 
 
 
@@ -683,6 +692,35 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
 
   const handleBackToPreview = () => {
     setCheckoutStep('preview');
+  };
+
+  const handleDownloadPdf = () => {
+    if (!booking) return;
+    void downloadCheckoutFolioPdf({
+      booking,
+      hotelSettings,
+      guestCompanyName,
+      guestAddress,
+      guestPhone,
+      guestIcNumber,
+      payments,
+      charges,
+      editableDailyRates,
+      depositRefunded,
+      depositWaived: depositWaived || depositResolution.status === 'waived',
+      depositWaiveReason,
+      depositForfeited:
+        depositResolution.status === 'forfeited'
+        || depositResolution.status === 'partially_forfeited',
+      balanceDue,
+      isHourlyBooking,
+      nights: calculateNights(),
+      actualCheckoutDate: getActualCheckoutDate(),
+      isEarlyCheckout: isEarlyCheckout(),
+      isLateCheckout: isLateCheckout(),
+      formatBookingStatus,
+      formatCurrency,
+    });
   };
 
   const handlePrint = () => {
@@ -2336,6 +2374,11 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
             <Button onClick={onClose}>{t('common:actions.close')}</Button>
             <Button
               variant="outlined"
+              onClick={handleDownloadPdf}
+              startIcon={<PictureAsPdfIcon />}
+            >{t('common:actions.downloadPdf')}</Button>
+            <Button
+              variant="outlined"
               onClick={handlePrint}
               startIcon={<PrintIcon />}
             >{t('checkout.printInvoice')}</Button>
@@ -2344,6 +2387,12 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
         ) : checkoutStep === 'preview' ? (
           <>
             <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
+            <Button
+              variant="outlined"
+              onClick={handleDownloadPdf}
+              startIcon={<PictureAsPdfIcon />}
+              disabled={blockers.length > 0}
+            >{t('common:actions.downloadPdf')}</Button>
             <Button
               variant="outlined"
               onClick={handlePrint}

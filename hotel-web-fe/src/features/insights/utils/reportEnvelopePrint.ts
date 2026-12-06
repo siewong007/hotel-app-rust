@@ -7,6 +7,14 @@ import {
   createReportPrintStyles,
   createReportTypography,
 } from './reportTypography';
+import {
+  downloadPdfBlob,
+  renderTableReportPdf,
+  type PdfColumnSpec,
+  type PdfSectionSpec,
+  type PdfTableReportSpec,
+} from '../../../wasm/pdfClient';
+import { downloadCsvBlob, exportSafeCsvBytes } from '../../../wasm/csvClient';
 
 const fieldLabel = (key: string, fallback: string): string =>
   translateOr(getActiveLocale(), `insights:fields.${key}`, fallback);
@@ -122,4 +130,121 @@ export const printReportEnvelope = (envelope: ReportEnvelope): void => {
   printWindow.document.close();
   printWindow.focus();
   printWindow.print();
+};
+
+const safeReportFileSlug = (raw: string): string =>
+  raw.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'report';
+
+/**
+ * Converts any Insights `ReportEnvelope` into a declarative `PdfTableReportSpec`
+ * rendered off the main thread by `hotel_erp_wasm`'s krilla PDF engine.
+ */
+export const buildReportEnvelopePdfSpec = (envelope: ReportEnvelope): PdfTableReportSpec => {
+  const { meta } = envelope;
+  const hotel = getHotelSettings();
+  const locale = getActiveLocale();
+  const title = translateOr(
+    locale,
+    `insights:reports.${meta.report_id}.title`,
+    meta.title,
+  );
+  const subtitleLines = [];
+  if (hotel.hotel_name) {
+    subtitleLines.push({ text: hotel.hotel_name, size: 10, bold: true });
+  }
+  if (meta.range_start && meta.range_end) {
+    subtitleLines.push({
+      text: `${formatHotelDate(meta.range_start)} - ${formatHotelDate(meta.range_end)}`,
+      size: 9,
+    });
+  }
+
+  const sections: PdfSectionSpec[] = [];
+  if (envelope.kpis.length > 0) {
+    sections.push({
+      show_head: true,
+      head: [
+        t('common:field.description'),
+        t('common:field.amount'),
+      ],
+      body: envelope.kpis.map((kpi) => [
+        fieldLabel(kpi.key, kpi.label),
+        formatValue(kpi.value, kpi.format),
+      ]),
+      columns: [
+        { align: 'left' },
+        { align: 'right', bold: true },
+      ],
+    });
+  }
+
+  for (const section of envelope.sections) {
+    const columns: PdfColumnSpec[] = section.columns.map((col) => ({
+      align:
+        col.format === 'currency' || col.format === 'percent' || col.format === 'number'
+          ? 'right'
+          : 'left',
+    }));
+    const body =
+      section.rows.length > 0
+        ? section.rows.map((row) =>
+            section.columns.map((col) => formatValue(row[col.key], col.format)),
+          )
+        : [[t('insights:report.emptySection')]];
+
+    sections.push({
+      heading: fieldLabel(section.key, section.title),
+      show_head: section.columns.length > 0,
+      head: section.columns.map((col) => fieldLabel(col.key, col.label)),
+      body,
+      columns: section.rows.length > 0 ? columns : [{ align: 'center' }],
+    });
+  }
+
+  const maxCols = envelope.sections.reduce(
+    (max, sec) => Math.max(max, sec.columns.length),
+    2,
+  );
+  return {
+    orientation: maxCols >= 6 ? 'landscape' : 'portrait',
+    title,
+    subtitle_lines: subtitleLines,
+    sections,
+    footer_template: hotel.hotel_name ? `${hotel.hotel_name} · {page} / {total}` : '{page} / {total}',
+  };
+};
+
+/** Generate and download a real vector PDF for an Insights report via WASM Web Worker. */
+export const downloadReportEnvelopePdf = async (
+  envelope: ReportEnvelope,
+): Promise<Blob> => {
+  const spec = buildReportEnvelopePdfSpec(envelope);
+  const bytes = await renderTableReportPdf(spec);
+  return downloadPdfBlob(bytes, `${safeReportFileSlug(envelope.meta.report_id)}.pdf`);
+};
+
+/** Generate and download a formula-safe RFC-4180 CSV for an Insights report via WASM Worker. */
+export const downloadReportEnvelopeCsv = async (
+  envelope: ReportEnvelope,
+): Promise<Blob> => {
+  const rows: string[][] = [];
+  if (envelope.kpis.length > 0) {
+    rows.push([t('common:field.description'), t('common:field.amount')]);
+    for (const kpi of envelope.kpis) {
+      rows.push([fieldLabel(kpi.key, kpi.label), formatValue(kpi.value, kpi.format)]);
+    }
+    rows.push([]);
+  }
+  for (const section of envelope.sections) {
+    rows.push([fieldLabel(section.key, section.title)]);
+    if (section.columns.length > 0) {
+      rows.push(section.columns.map((col) => fieldLabel(col.key, col.label)));
+      for (const row of section.rows) {
+        rows.push(section.columns.map((col) => formatValue(row[col.key], col.format)));
+      }
+    }
+    rows.push([]);
+  }
+  const bytes = await exportSafeCsvBytes(rows, { includeBom: true });
+  return downloadCsvBlob(bytes, `${safeReportFileSlug(envelope.meta.report_id)}.csv`);
 };

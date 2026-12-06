@@ -2,7 +2,7 @@ import { api } from './client';
 import { withRetry } from '../utils/retry';
 import { formatHotelDateTime, formatLocalDate, getHotelTimeZone } from '../utils/date';
 import { formatStatusLabel } from '../utils/formatters';
-import { preparePdfDocument } from '../utils/pdfFont';
+import { downloadPdfBlob, renderTableReportPdf } from '../wasm/pdfClient';
 import { getActiveLocale, translateFor } from '../i18n';
 import {
   AuditLogResponse,
@@ -158,46 +158,38 @@ export class AuditService {
   }
 
   /**
-   * Generate PDF from current filter (client-side using jspdf)
+   * Generate PDF from current filter (off-thread via krilla WASM worker)
    */
   static async downloadPDF(params?: AuditLogQuery): Promise<void> {
     const exported = await this.exportRows(params);
-    const response = { data: exported.data };
-
-    // Dynamic import of jspdf and jspdf-autotable.
-    // jspdf-autotable v5 no longer augments the jsPDF prototype — it must be
-    // called functionally as autoTable(doc, options).
-    const { jsPDF } = await import('jspdf');
-    const autoTable = (await import('jspdf-autotable')).default;
-
-    const doc = new jsPDF();
-    // The report follows the reader's interface language. Chinese locales get
-    // a CJK-capable embedded font; Latin locales stay on helvetica and never
-    // pay the font download. Dates follow the same locale so month/meridiem
-    // names match the document language.
     const locale = getActiveLocale();
-    const pdfFont = await preparePdfDocument(doc, locale);
     const exportT = (key: string, vars?: Record<string, string | number>) =>
       translateFor(locale, `admin:audit.pdf.${key}`, vars);
 
-    // Title
-    doc.setFontSize(16);
-    doc.setFont(pdfFont, 'normal');
-    doc.text(exportT('reportTitle'), 14, 20);
-
-    // Generated date
-    doc.setFontSize(10);
-    doc.text(exportT('generatedAt', { time: formatHotelDateTime(exported.exported_at, '-', locale) }), 14, 28);
-    doc.text(exportT('exportedBy', { user: exported.exported_by }), 14, 33);
-    // Row times are hotel-local like the screen — the label makes that
-    // explicit so the export cannot be read as UTC.
-    doc.text(exportT('timezone', { zone: getHotelTimeZone() }), 14, 38);
+    const subtitleLines = [
+      {
+        text: exportT('generatedAt', { time: formatHotelDateTime(exported.exported_at, '-', locale) }),
+        size: 10,
+      },
+      {
+        text: exportT('exportedBy', { user: exported.exported_by }),
+        size: 10,
+      },
+      {
+        // Row times are hotel-local like the screen — the label makes that
+        // explicit so the export cannot be read as UTC.
+        text: exportT('timezone', { zone: getHotelTimeZone() }),
+        size: 10,
+      },
+    ];
     if (exported.truncated) {
-      doc.text(exportT('truncated', { count: exported.row_count }), 14, 43);
+      subtitleLines.push({
+        text: exportT('truncated', { count: exported.row_count }),
+        size: 10,
+      });
     }
 
-    // Table data
-    const tableData = response.data.map((log) => [
+    const tableData = exported.data.map((log) => [
       formatHotelDateTime(log.created_at, '-', locale),
       log.username || exportT('systemUser'),
       formatStatusLabel(log.action, ''),
@@ -210,24 +202,47 @@ export class AuditService {
       log.ip_address || '-',
     ]);
 
-    // Add table (jspdf-autotable v5 functional API)
-    autoTable(doc, {
-      startY: exported.truncated ? 49 : 45,
-      head: [[
-        exportT('col.timestamp'),
-        exportT('col.user'),
-        exportT('col.action'),
-        exportT('col.stream'),
-        exportT('col.resource'),
-        exportT('col.id'),
-        exportT('col.changeType'),
-        exportT('col.ip'),
-      ]],
-      body: tableData,
-      styles: { fontSize: 8, font: pdfFont },
-      headStyles: { fillColor: [16, 164, 124], font: pdfFont },
-    });
+    const pdfBytes = await renderTableReportPdf(
+      {
+        orientation: 'portrait',
+        margin_mm: 14,
+        title: exportT('reportTitle'),
+        title_size: 16,
+        subtitle_lines: subtitleLines,
+        sections: [
+          {
+            show_head: true,
+            head: [
+              exportT('col.timestamp'),
+              exportT('col.user'),
+              exportT('col.action'),
+              exportT('col.stream'),
+              exportT('col.resource'),
+              exportT('col.id'),
+              exportT('col.changeType'),
+              exportT('col.ip'),
+            ],
+            head_fill: [16, 164, 124],
+            head_text_color: [255, 255, 255],
+            body: tableData,
+            font_size: 8,
+            cell_padding_mm: 1.8,
+            columns: [
+              { width_mm: 28 },
+              { width_mm: 22 },
+              { width_mm: 24 },
+              { width_mm: 20 },
+              { width_mm: 22 },
+              { width_mm: 14, align: 'right' },
+              { width_mm: 24 },
+              {},
+            ],
+          },
+        ],
+      },
+      locale,
+    );
 
-    doc.save(`audit_logs_${formatLocalDate()}.pdf`);
+    downloadPdfBlob(pdfBytes, `audit_logs_${formatLocalDate()}.pdf`);
   }
 }

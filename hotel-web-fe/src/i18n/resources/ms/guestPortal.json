@@ -523,7 +523,9 @@
         "uploadFailed": "Tidak dapat memuat naik resit anda.",
         "uploadHint": "Fail diterima: JPG, PNG, WebP, atau PDF — maksimum 10 MB.",
         "uploadTitle": "Muat naik resit pembayaran",
-        "uploading": "Memuat naik…"
+        "uploading": "Memuat naik…",
+        "downloadReceiptPdf": "Muat turun resit PDF",
+        "verifyQrCaption": "Imbas untuk sahkan e-resit"
       },
       "empty": "Anda belum mempunyai tempahan pada rekod.",
       "emptySearch": "Tiada penginapan sepadan dengan “{{search}}”.",

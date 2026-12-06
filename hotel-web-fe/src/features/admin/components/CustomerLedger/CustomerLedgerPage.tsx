@@ -71,6 +71,7 @@ import {
   ArrowBackOutlined as BackIcon,
   CreditScore as CreditNoteIcon,
   Replay as RegenerateIcon,
+  PictureAsPdf as PictureAsPdfIcon,
 } from '@mui/icons-material';
 import { alpha } from '@mui/material/styles';
 import { useQueryClient } from '@tanstack/react-query';
@@ -116,6 +117,7 @@ import {
   printCompanyInvoice,
   downloadCompanyInvoice,
   printCompanyStatement,
+  downloadCompanyStatementPdf,
   printSingleReceipt,
 } from './customerLedgerPrint';
 import DuplicateLedgerDialog from './components/DuplicateLedgerDialog';
@@ -1345,6 +1347,16 @@ const CustomerLedgerPage: React.FC = () => {
     });
   };
 
+  const handleDownloadCompanyStatementPdf = (companyName: string) => {
+    void downloadCompanyStatementPdf({
+      companyName,
+      ledgers,
+      hotelSettings,
+      formatCurrency,
+      onEmpty: () => showSnackbar(t('ledger.toast.nothingToPrint'), 'info'),
+    });
+  };
+
   // Print a single receipt
   const handlePrintSingleReceipt = (entry: CustomerLedger) => {
     printSingleReceipt({ entry, hotelSettings, formatCurrency });
@@ -1779,6 +1791,7 @@ const CustomerLedgerPage: React.FC = () => {
                       { id: 'checkin', label: t('ledger.checkin.title'), icon: <CheckInIcon fontSize="small" />, onClick: () => openContextualCreate('checkin') },
                       { id: 'credit', label: t('ledger.menu.creditNote'), icon: <CreditNoteIcon fontSize="small" />, onClick: () => openContextualCreate('credit') },
                       { id: 'edit', label: t('ledger.editCompany'), icon: <EditIcon fontSize="small" />, onClick: () => handleOpenEditCompany(activeCompany) },
+                      { id: 'downloadPdf', label: t('common:actions.downloadPdf'), icon: <PictureAsPdfIcon fontSize="small" />, onClick: () => handleDownloadCompanyStatementPdf(activeCompany.company_name) },
                       { id: 'print', label: t('common:actions.print'), icon: <PrintIcon fontSize="small" />, onClick: () => handlePrintCompanyStatement(activeCompany.company_name) },
                       { id: 'delete', label: t('common:actions.delete'), icon: <DeleteIcon fontSize="small" />, destructive: true, onClick: () => handleOpenDeleteCompany(activeCompany) },
                     ]}

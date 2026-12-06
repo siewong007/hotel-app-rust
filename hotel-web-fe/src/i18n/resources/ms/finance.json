@@ -121,7 +121,8 @@
       "noReason": "Tiada sebab direkodkan",
       "by": "Dibatalkan oleh {{name}} · {{at}}",
       "reversal": "Catatan pembalikan dicatat pada {{date}}"
-    }
+    },
+    "verifyQrCaption": "e-Folio Disahkan {{folio}}"
   },
   "deposit": {
     "cancel": {
@@ -554,7 +555,12 @@
       "totalAmount": "Jumlah Keseluruhan",
       "totalBalanceDue": "Jumlah Baki Perlu Dibayar",
       "quickFull": "Penuh ({{amount}})",
-      "quickHalf": "50% ({{amount}})"
+      "quickHalf": "50% ({{amount}})",
+      "fifoPreviewTitle": "Pratonton Peruntukan FIFO",
+      "fifoRemainingCredit": "Baki kredit tidak digunakan: {{amount}}",
+      "fifoColBooking": "Lejar / Invois",
+      "fifoColApplied": "Diperuntukkan",
+      "fifoColAfter": "Baki Selepas"
     },
     "paymentMethod": {
       "bank_transfer": "Pindahan Bank",

@@ -49,7 +49,12 @@ import { formatHotelDate, formatHotelDateTime } from '../../../utils/date';
 import { statusLabel } from '../../../i18n/statusLabel';
 import { useTranslation } from '../../../i18n/useTranslation';
 import { getActiveLocale, translateFor } from '../../../i18n';
-import { preparePdfDocument } from '../../../utils/pdfFont';
+import {
+  downloadPdfBlob,
+  renderTableReportPdf,
+  type PdfSectionSpec,
+} from '../../../wasm/pdfClient';
+import { downloadCsvBlob, exportSafeCsvBytes } from '../../../wasm/csvClient';
 import { useConfirm } from '../../../components/common/ConfirmProvider';
 import { useAuth } from '../../../auth/AuthContext';
 import { useIsPhone } from '../../../hooks/useIsPhone';
@@ -163,34 +168,34 @@ const NightAuditPage: React.FC = () => {
       const details = await fetchAuditDetails(audit.id);
       const bookings = details.posted_bookings;
 
-      // Build CSV content
-      const lines: string[] = [];
+      // Build CSV rows off the main thread via formula-safe RFC-4180 WASM serializer
+      const rows: Array<Array<string | number>> = [];
 
       // Header section
-      lines.push(csvCell('NIGHT AUDIT REPORT'));
-      lines.push([csvCell('Audit Date'), csvCell(formatHotelDate(audit.audit_date))].join(','));
-      lines.push([csvCell('Run At'), csvCell(formatHotelDateTime(audit.run_at))].join(','));
-      lines.push([csvCell('Run By'), csvCell(audit.run_by_username || t('history.system'))].join(','));
-      lines.push([csvCell('Status'), csvCell(audit.status)].join(','));
-      lines.push('');
+      rows.push(['NIGHT AUDIT REPORT']);
+      rows.push(['Audit Date', formatHotelDate(audit.audit_date)]);
+      rows.push(['Run At', formatHotelDateTime(audit.run_at)]);
+      rows.push(['Run By', audit.run_by_username || t('history.system')]);
+      rows.push(['Status', audit.status]);
+      rows.push([]);
 
       // Summary statistics
-      lines.push(csvCell('SUMMARY STATISTICS'));
-      lines.push([csvCell('Bookings Posted'), csvCell(audit.total_bookings_posted)].join(','));
-      lines.push([csvCell('Check-ins'), csvCell(audit.total_checkins)].join(','));
-      lines.push([csvCell('Check-outs'), csvCell(audit.total_checkouts)].join(','));
-      lines.push([csvCell('Occupancy Rate'), csvCell(`${Number(audit.occupancy_rate).toFixed(1)}%`)].join(','));
+      rows.push(['SUMMARY STATISTICS']);
+      rows.push(['Bookings Posted', audit.total_bookings_posted]);
+      rows.push(['Check-ins', audit.total_checkins]);
+      rows.push(['Check-outs', audit.total_checkouts]);
+      rows.push(['Occupancy Rate', `${Number(audit.occupancy_rate).toFixed(1)}%`]);
       if (audit.notes) {
-        lines.push([csvCell('Notes'), csvCell(audit.notes)].join(','));
+        rows.push(['Notes', audit.notes]);
       }
-      lines.push('');
+      rows.push([]);
 
       // Booking details
-      lines.push(csvCell('POSTED BOOKINGS'));
-      lines.push(['Booking #', 'Guest Name', 'Room', 'Room Type', 'Check-in', 'Check-out', 'Nights', 'Status', 'Payment Method', 'Payment Status', 'Channel'].map(csvCell).join(','));
+      rows.push(['POSTED BOOKINGS']);
+      rows.push(['Booking #', 'Guest Name', 'Room', 'Room Type', 'Check-in', 'Check-out', 'Nights', 'Status', 'Payment Method', 'Payment Status', 'Channel']);
 
       bookings.forEach(booking => {
-        lines.push([
+        rows.push([
           booking.booking_number,
           booking.guest_name,
           booking.room_number,
@@ -202,84 +207,80 @@ const NightAuditPage: React.FC = () => {
           booking.payment_method || 'N/A',
           booking.payment_status || 'N/A',
           booking.source || 'N/A'
-        ].map(csvCell).join(','));
+        ]);
       });
 
-      lines.push('');
-      lines.push([csvCell('Total Bookings'), csvCell(bookings.length)].join(','));
+      rows.push([]);
+      rows.push(['Total Bookings', bookings.length]);
 
       // Journal Sections
       if (details.journal_sections && details.journal_sections.length > 0) {
-        lines.push('');
-        lines.push(csvCell('JOURNAL ENTRIES'));
+        rows.push([]);
+        rows.push(['JOURNAL ENTRIES']);
 
         details.journal_sections.forEach(section => {
-          lines.push('');
-          lines.push(csvCell(section.display_name.toUpperCase()));
-          lines.push(['Booking #', 'Room', 'Description', 'Debit', 'Credit'].map(csvCell).join(','));
+          rows.push([]);
+          rows.push([section.display_name.toUpperCase()]);
+          rows.push(['Booking #', 'Room', 'Description', 'Debit', 'Credit']);
 
           section.entries.forEach(entry => {
-            lines.push([
+            rows.push([
               entry.booking_number,
               entry.room_number,
               entry.description || '',
               Number(entry.debit) > 0 ? Number(entry.debit).toFixed(2) : '',
               Number(entry.credit) > 0 ? Number(entry.credit).toFixed(2) : ''
-            ].map(csvCell).join(','));
+            ]);
           });
 
-          lines.push([
+          rows.push([
             'Total',
             '',
             '',
             Number(section.total_debit) > 0 ? Number(section.total_debit).toFixed(2) : '',
             Number(section.total_credit) > 0 ? Number(section.total_credit).toFixed(2) : ''
-          ].map(csvCell).join(','));
+          ]);
         });
 
         // Grand totals
         const grandDebit = details.journal_sections.reduce((sum, s) => sum + Number(s.total_debit), 0);
         const grandCredit = details.journal_sections.reduce((sum, s) => sum + Number(s.total_credit), 0);
-        lines.push('');
-        lines.push(['GRAND TOTAL', '', '', grandDebit.toFixed(2), grandCredit.toFixed(2)].map(csvCell).join(','));
+        rows.push([]);
+        rows.push(['GRAND TOTAL', '', '', grandDebit.toFixed(2), grandCredit.toFixed(2)]);
 
         // Guest Ledger summary (mirrors PDF page 2)
-        lines.push('');
-        lines.push(csvCell('GUEST LEDGER'));
-        lines.push(['Account', 'Debits', 'Credits'].map(csvCell).join(','));
+        rows.push([]);
+        rows.push(['GUEST LEDGER']);
+        rows.push(['Account', 'Debits', 'Credits']);
         details.journal_sections.forEach(section => {
-          lines.push([
+          rows.push([
             section.display_name,
             Number(section.total_debit) > 0 ? Number(section.total_debit).toFixed(2) : '',
             Number(section.total_credit) > 0 ? Number(section.total_credit).toFixed(2) : ''
-          ].map(csvCell).join(','));
+          ]);
         });
-        lines.push(['Total', grandDebit.toFixed(2), grandCredit.toFixed(2)].map(csvCell).join(','));
+        rows.push(['Total', grandDebit.toFixed(2), grandCredit.toFixed(2)]);
       }
 
       // Room Sold Detail by Date (mirrors PDF page 2)
       if (bookings.length > 0) {
-        lines.push('');
-        lines.push(csvCell('ROOM SOLD DETAIL BY DATE'));
-        lines.push(['Room', 'Type', 'Guest Name'].map(csvCell).join(','));
+        rows.push([]);
+        rows.push(['ROOM SOLD DETAIL BY DATE']);
+        rows.push(['Room', 'Type', 'Guest Name']);
         bookings.forEach(b => {
           const abbr = channelAbbreviation(b);
           const guestName = abbr ? `${b.guest_name} (${abbr})` : b.guest_name;
-          lines.push([
+          rows.push([
             b.room_number,
             b.room_type_code || b.room_type || '',
             guestName
-          ].map(csvCell).join(','));
+          ]);
         });
-        lines.push(['Total Room Sold', bookings.length, ''].map(csvCell).join(','));
+        rows.push(['Total Room Sold', bookings.length, '']);
       }
 
-      const csvContent = lines.join('\n');
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `night_audit_${audit.audit_date}.csv`;
-      link.click();
+      const csvBytes = await exportSafeCsvBytes(rows, { includeBom: true });
+      downloadCsvBlob(csvBytes, `night_audit_${audit.audit_date}.csv`);
     } catch (err) {
       console.error('Failed to export audit to CSV:', err);
       setError(t('errors.exportCsv'));
@@ -292,118 +293,68 @@ const NightAuditPage: React.FC = () => {
       const details = await fetchAuditDetails(audit.id);
       const bookings = details.posted_bookings;
       const sections = details.journal_sections || [];
-
-      const jspdfModule = await import('jspdf');
-      // Keep the interop fallback but preserve the ambient jsPDF type on both branches,
-      // so lastAutoTable stays known.
-      const jsPDF =
-        jspdfModule.jsPDF || (jspdfModule as { default?: typeof jspdfModule.jsPDF }).default;
-      const autoTableModule = await import('jspdf-autotable');
-      const autoTable = autoTableModule.default;
-
-      // Portrait orientation to match the printed format
-      const doc = new jsPDF({ orientation: 'portrait' });
-      // The document language follows the reader's interface locale. Chinese
-      // needs the embedded CJK font — helvetica is Latin-1 only — while Latin
-      // locales keep helvetica (and its real bold) with no font download.
       const locale = getActiveLocale();
-      const pdfFont = await preparePdfDocument(doc, locale);
       const pdfT = (key: string, vars?: Record<string, string | number>) =>
         translateFor(locale, `nightAudit:pdf.${key}`, vars);
-      const pdfBoldStyle = pdfFont === 'helvetica' ? 'bold' : 'normal';
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      const margin = 14;
 
-      // Format audit date as DD.MM.YYYY
       const dateParts = audit.audit_date.split('-');
       const auditDateFormatted = `${dateParts[2]}.${dateParts[1]}.${dateParts[0]}`;
+      const taxSection = sections.find((s) => s.entry_type === 'service_tax');
+      const fmtDate = (d: string) => {
+        const p = d.split('-');
+        return `${p[2]}.${p[1]}.${p[0]}`;
+      };
 
-      // Title
-      doc.setFontSize(16);
-      doc.setFont(pdfFont, pdfBoldStyle);
-      doc.setTextColor(0, 0, 0);
-      doc.text(pdfT('reportTitle'), pageWidth / 2, 20, { align: 'center' });
+      const pdfSections: PdfSectionSpec[] = [];
 
-      doc.setFontSize(11);
-      doc.text(pdfT('auditDate', { date: auditDateFormatted }), pageWidth / 2, 28, { align: 'center' });
-      doc.setFont(pdfFont, 'normal');
-
-      let currentY = 36;
-
-      // Helper: render a journal section as a bordered table
-      const renderSection = (section: JournalSection) => {
-        const isRoomCharge = section.entry_type === 'room_charge';
-        const isServiceTax = section.entry_type === 'service_tax';
-
-        // Room Charges: special table with Description, Credit, Service Tax, Room, Check-in, Check-out
-        if (isRoomCharge) {
-          // Find service tax section to merge
-          const taxSection = sections.find(s => s.entry_type === 'service_tax');
-
-          // Helper to format date as DD.MM.YYYY
-          const fmtDate = (d: string) => { const p = d.split('-'); return `${p[2]}.${p[1]}.${p[0]}`; };
-
-          // Build merged data: match room_charge entries with service_tax entries by room
-          const rows: string[][] = [];
-          for (const entry of section.entries) {
-            const taxEntry = taxSection?.entries.find(e => e.room_number === entry.room_number);
-            const booking = bookings.find(b => b.room_number === entry.room_number);
-            rows.push([
+      for (const section of sections) {
+        if (section.entry_type === 'room_charge') {
+          const rows: string[][] = section.entries.map((entry) => {
+            const taxEntry = taxSection?.entries.find((e) => e.room_number === entry.room_number);
+            const booking = bookings.find((b) => b.room_number === entry.room_number);
+            return [
               pdfT('roomCharge'),
               entry.room_number,
               booking ? fmtDate(booking.check_in_date) : '',
               booking ? fmtDate(booking.check_out_date) : '',
               Number(entry.credit).toFixed(2),
               taxEntry ? Number(taxEntry.credit).toFixed(2) : '',
-            ]);
-          }
-          // Totals row
-          const totalCredit = Number(section.total_credit).toFixed(2);
-          const totalTax = taxSection ? Number(taxSection.total_credit).toFixed(2) : '';
+            ];
+          });
           rows.push([
             '',
             '',
             '',
             '',
-            pdfT('totals', { amount: totalCredit }),
-            pdfT('totals', { amount: totalTax }),
+            pdfT('totals', { amount: Number(section.total_credit).toFixed(2) }),
+            pdfT('totals', { amount: taxSection ? Number(taxSection.total_credit).toFixed(2) : '' }),
           ]);
-
-          if (currentY + rows.length * 7 + 15 > pageHeight - 20) {
-            doc.addPage();
-            currentY = 20;
-          }
-
-          autoTable(doc, {
-            startY: currentY,
-            head: [[
+          pdfSections.push({
+            show_head: true,
+            head: [
               translateFor(locale, 'nightAudit:journal.colDescription'),
               translateFor(locale, 'nightAudit:journal.colRoom'),
               pdfT('colCheckIn'),
               pdfT('colCheckOut'),
               pdfT('colCredit'),
               pdfT('colServiceTax'),
-            ]],
+            ],
             body: rows,
-            styles: { fontSize: 8, cellPadding: 2, lineColor: [0, 0, 0], lineWidth: 0.3, font: pdfFont },
-            headStyles: { fillColor: [255, 255, 255], textColor: [0, 0, 0], fontStyle: 'italic', lineColor: [0, 0, 0], lineWidth: 0.3 },
-            columnStyles: {
-              0: { fontStyle: 'italic', cellWidth: 35 },
-              1: { fontStyle: 'bold', halign: 'center', cellWidth: 20 },
-              2: { halign: 'center', cellWidth: 28 },
-              3: { halign: 'center', cellWidth: 28 },
-              4: { halign: 'right', cellWidth: 30 },
-              5: { halign: 'right', cellWidth: 30 },
-            },
-            theme: 'grid',
+            font_size: 8,
+            cell_padding_mm: 2,
+            columns: [
+              { width_mm: 35 },
+              { width_mm: 20, align: 'center', bold: true },
+              { width_mm: 28, align: 'center' },
+              { width_mm: 28, align: 'center' },
+              { width_mm: 30, align: 'right' },
+              { width_mm: 30, align: 'right' },
+            ],
           });
-          currentY = doc.lastAutoTable.finalY + 6;
-          return;
+          continue;
         }
 
-        // Skip service_tax - already merged into room_charge
-        if (isServiceTax) return;
+        if (section.entry_type === 'service_tax') continue;
 
         const isCreditSideSection = [
           'extra_bed_charge',
@@ -412,106 +363,72 @@ const NightAuditPage: React.FC = () => {
           'deposit_refund',
         ].includes(section.entry_type);
 
-        // All other sections: Description, Amount, Room/Notes
-        const displayName = section.display_name;
-        const rows: string[][] = [];
-        for (const entry of section.entries) {
+        const rows: string[][] = section.entries.map((entry) => {
           const amount = isCreditSideSection ? Number(entry.credit) : Number(entry.debit);
-          rows.push([
-            displayName,
+          return [
+            section.display_name,
             amount > 0 ? amount.toFixed(2) : '',
             entry.room_number,
-          ]);
-        }
+          ];
+        });
         const total = isCreditSideSection ? Number(section.total_credit) : Number(section.total_debit);
         rows.push(['', pdfT('totals', { amount: total.toFixed(2) }), '']);
 
-        if (currentY + rows.length * 7 + 15 > pageHeight - 20) {
-          doc.addPage();
-          currentY = 20;
-        }
-
-        autoTable(doc, {
-          startY: currentY,
-          head: [['', '', '']],
+        pdfSections.push({
+          show_head: false,
           body: rows,
-          showHead: false,
-          styles: { fontSize: 8, cellPadding: 2, lineColor: [0, 0, 0], lineWidth: 0.3, font: pdfFont },
-          columnStyles: {
-            0: { fontStyle: 'italic', cellWidth: 50 },
-            1: { halign: 'right', fontStyle: 'bold', cellWidth: 50 },
-            2: { halign: 'right', fontStyle: 'bold', cellWidth: 30 },
-          },
-          theme: 'grid',
+          font_size: 8,
+          cell_padding_mm: 2,
+          columns: [
+            { width_mm: 60 },
+            { width_mm: 55, align: 'right', bold: true },
+            { width_mm: 35, align: 'right', bold: true },
+          ],
         });
-        currentY = doc.lastAutoTable.finalY + 6;
-      };
-
-      // Render each journal section
-      for (const section of sections) {
-        renderSection(section);
       }
 
-      // === Page 2: General Journal + Room Sold Detail ===
-      doc.addPage();
-      currentY = 20;
-
-      // Guest Ledger title
-      doc.setFontSize(13);
-      doc.setFont(pdfFont, pdfBoldStyle);
-      doc.text(translateFor(locale, 'nightAudit:ledger.title'), margin, currentY);
-      doc.setFont(pdfFont, 'normal');
-      currentY += 8;
-
-      // Build General Journal summary rows from the report's debit/credit totals.
-      const journalRows: string[][] = [];
+      // Page 2: General Journal + Room Sold Detail
       let journalTotalDebit = 0;
       let journalTotalCredit = 0;
-      for (const section of sections) {
+      const journalRows: string[][] = sections.map((section) => {
         const debitVal = Number(section.total_debit);
         const creditVal = Number(section.total_credit);
         journalTotalDebit += debitVal;
         journalTotalCredit += creditVal;
-        journalRows.push([
+        return [
           section.display_name,
           debitVal > 0 ? debitVal.toFixed(2) : '',
           creditVal > 0 ? creditVal.toFixed(2) : '',
-        ]);
-      }
+        ];
+      });
 
-      autoTable(doc, {
-        startY: currentY,
-        head: [[
+      pdfSections.push({
+        heading: translateFor(locale, 'nightAudit:ledger.title'),
+        heading_size: 13,
+        page_break_before: true,
+        show_head: true,
+        head: [
           translateFor(locale, 'nightAudit:ledger.colAccount'),
           translateFor(locale, 'nightAudit:ledger.colDebits'),
           translateFor(locale, 'nightAudit:ledger.colCredits'),
-        ]],
+        ],
         body: journalRows,
-        foot: [[
+        foot: [
           translateFor(locale, 'nightAudit:journal.total'),
           journalTotalDebit.toFixed(2),
           journalTotalCredit.toFixed(2),
-        ]],
-        styles: { fontSize: 9, cellPadding: 3, lineColor: [0, 0, 0], lineWidth: 0.3, font: pdfFont },
-        headStyles: { fillColor: [255, 255, 255], textColor: [0, 0, 0], fontStyle: 'bold', lineColor: [0, 0, 0], lineWidth: 0.3 },
-        footStyles: { fillColor: [240, 240, 240], textColor: [0, 0, 0], fontStyle: 'bold', halign: 'right', lineColor: [0, 0, 0], lineWidth: 0.3 },
-        columnStyles: {
-          0: { fontStyle: 'bold', cellWidth: 60 },
-          1: { halign: 'right', fontStyle: 'bold', cellWidth: 40 },
-          2: { halign: 'right', fontStyle: 'bold', cellWidth: 40 },
-        },
-        theme: 'grid',
+        ],
+        foot_fill: [240, 240, 240],
+        font_size: 9,
+        cell_padding_mm: 2.5,
+        columns: [
+          { width_mm: 70, bold: true },
+          { width_mm: 45, align: 'right', bold: true },
+          { width_mm: 45, align: 'right', bold: true },
+        ],
       });
-      currentY = doc.lastAutoTable.finalY + 16;
 
-      // Room Sold Detail by Date
-      doc.setFontSize(13);
-      doc.setFont(pdfFont, pdfBoldStyle);
-      doc.text(translateFor(locale, 'nightAudit:roomSold.title'), margin, currentY);
-      doc.setFont(pdfFont, 'normal');
-      currentY += 8;
-
-      const roomSoldRows: string[][] = bookings.map(b => {
+      const roomSoldRows: string[][] = bookings.map((b) => {
         const abbr = channelAbbreviation(b);
         return [
           b.room_number,
@@ -525,39 +442,46 @@ const NightAuditPage: React.FC = () => {
         '',
       ]);
 
-      autoTable(doc, {
-        startY: currentY,
-        head: [[
+      pdfSections.push({
+        heading: translateFor(locale, 'nightAudit:roomSold.title'),
+        heading_size: 13,
+        show_head: true,
+        head: [
           translateFor(locale, 'nightAudit:roomSold.colRoom'),
           translateFor(locale, 'nightAudit:roomSold.colType'),
           translateFor(locale, 'nightAudit:roomSold.colGuest'),
-        ]],
+        ],
         body: roomSoldRows,
-        styles: { fontSize: 9, cellPadding: 3, lineColor: [0, 0, 0], lineWidth: 0.3, font: pdfFont },
-        headStyles: { fillColor: [255, 255, 255], textColor: [0, 0, 0], fontStyle: 'bold', lineColor: [0, 0, 0], lineWidth: 0.3 },
-        columnStyles: {
-          0: { fontStyle: 'bold', halign: 'center', cellWidth: 35 },
-          1: { halign: 'center', cellWidth: 35 },
-          2: { fontStyle: 'italic' },
-        },
-        theme: 'grid',
+        font_size: 9,
+        cell_padding_mm: 2.5,
+        columns: [
+          { width_mm: 35, align: 'center', bold: true },
+          { width_mm: 35, align: 'center' },
+          {},
+        ],
       });
 
-      // Footer on all pages
-      const totalPages = doc.getNumberOfPages();
-      for (let i = 1; i <= totalPages; i++) {
-        doc.setPage(i);
-        doc.setFontSize(8);
-        doc.setFont(pdfFont, 'normal');
-        doc.setTextColor(150, 150, 150);
-        doc.text(
-          pdfT('footer', { time: formatHotelDateTime(new Date(), '-', locale), page: i, total: totalPages }),
-          margin,
-          pageHeight - 10
-        );
-      }
+      const pdfBytes = await renderTableReportPdf(
+        {
+          orientation: 'portrait',
+          margin_mm: 14,
+          title: pdfT('reportTitle'),
+          title_align: 'center',
+          title_size: 16,
+          subtitle_lines: [
+            { text: pdfT('auditDate', { date: auditDateFormatted }), size: 11, bold: true, align: 'center' },
+          ],
+          sections: pdfSections,
+          footer_template: pdfT('footer', {
+            time: formatHotelDateTime(new Date(), '-', locale),
+            page: '{page}',
+            total: '{total}',
+          }),
+        },
+        locale,
+      );
 
-      doc.save(`night_audit_${audit.audit_date}.pdf`);
+      downloadPdfBlob(pdfBytes, `night_audit_${audit.audit_date}.pdf`);
     } catch (err) {
       console.error('Failed to export audit to PDF:', err);
       setError(t('errors.exportPdf', { message: errorMessage(err, t('errors:status.requestFailed')) }));

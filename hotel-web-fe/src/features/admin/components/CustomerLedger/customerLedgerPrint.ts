@@ -12,8 +12,14 @@ import type { HotelSettings } from '../../../../utils/hotelSettings';
 import { formatDateForDisplay } from './helpers';
 import { formatHotelDate, formatHotelDateTime } from '../../../../utils/date';
 import { isPositiveMoney, sumMoney, toMoneyNumber } from '../../../../utils/money';
-import { statusLabel, t } from '../../../../i18n';
+import { getActiveLocale, statusLabel, t } from '../../../../i18n';
 import { paperTokens } from '../../../../theme';
+import {
+  downloadPdfBlob,
+  renderFolioPdf,
+  type PdfFolioMetaColumn,
+  type PdfFolioSpec,
+} from '../../../../wasm/pdfClient';
 
 type FormatCurrency = (value: number) => string;
 
@@ -136,9 +142,7 @@ export function printCompanyInvoice(invoiceNumber: string): void {
   }, 250);
 }
 
-// Build a self-contained invoice HTML document from the selected ledger rows and
-// download it as an .html file (no DOM dependency, unlike printCompanyInvoice).
-export function downloadCompanyInvoice(params: {
+export interface CompanyInvoiceParams {
   invoiceNumber: string;
   hotelSettings: HotelSettings;
   invoiceCompany: Company | null;
@@ -150,7 +154,159 @@ export function downloadCompanyInvoice(params: {
   selectedLedgerTotal: number;
   selectedLedgerBalanceDue: number;
   formatCurrency: FormatCurrency;
-}): void {
+}
+
+const buildCompanyContactSubtitle = (hotelSettings: HotelSettings): string | undefined => {
+  const parts = [
+    hotelSettings.hotel_address,
+    hotelSettings.hotel_phone || hotelSettings.hotel_email
+      ? `${t('common:field.phone')}: ${hotelSettings.hotel_phone} | ${t('common:field.email')}: ${hotelSettings.hotel_email}`
+      : '',
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+};
+
+export function buildCompanyInvoiceFolioSpec(params: CompanyInvoiceParams): PdfFolioSpec {
+  const {
+    invoiceNumber,
+    hotelSettings,
+    invoiceCompany,
+    invoiceDate,
+    invoiceDueDate,
+    invoiceNotes,
+    invoiceLedgerEntries,
+    selectedInvoiceLedgers,
+    selectedLedgerTotal,
+    selectedLedgerBalanceDue,
+    formatCurrency,
+  } = params;
+
+  const billToRows = [
+    { label: t('finance:ledger.field.company'), value: invoiceCompany?.company_name || '-' },
+  ];
+  if (invoiceCompany?.registration_number) {
+    billToRows.push({
+      label: t('finance:ledger.invoice.regNo', { number: invoiceCompany.registration_number }),
+      value: invoiceCompany.registration_number,
+    });
+  }
+  const addressParts = [
+    invoiceCompany?.billing_address,
+    [invoiceCompany?.billing_city, invoiceCompany?.billing_state, invoiceCompany?.billing_postal_code]
+      .filter(Boolean)
+      .join(', '),
+  ].filter(Boolean);
+  if (addressParts.length > 0) {
+    billToRows.push({ label: t('common:field.address'), value: addressParts.join(', ') });
+  }
+  if (invoiceCompany?.contact_person) {
+    billToRows.push({ label: t('finance:ledger.invoice.attn'), value: invoiceCompany.contact_person });
+  }
+  if (invoiceCompany?.contact_email) {
+    billToRows.push({ label: t('common:field.email'), value: invoiceCompany.contact_email });
+  }
+  if (invoiceCompany?.contact_phone) {
+    billToRows.push({ label: t('common:field.phone'), value: invoiceCompany.contact_phone });
+  }
+
+  const metaColumns: PdfFolioMetaColumn[] = [
+    { heading: t('finance:ledger.invoice.billTo'), rows: billToRows },
+    {
+      heading: t('finance:ledger.invoice.docDetails'),
+      rows: [
+        { label: t('finance:ledger.field.invoiceDate'), value: formatDateForDisplay(invoiceDate) },
+        { label: t('finance:ledger.field.dueDate'), value: formatDateForDisplay(invoiceDueDate) },
+        {
+          label: t('finance:ledger.invoice.terms'),
+          value: t('finance:ledger.print.termsDays', { days: invoiceCompany?.payment_terms_days || 30 }),
+        },
+        {
+          label: t('common:field.status'),
+          value: statusLabel(t, 'ledger', isPositiveMoney(selectedLedgerBalanceDue) ? 'outstanding' : 'settled'),
+        },
+      ],
+    },
+  ];
+
+  const selectedEntries = invoiceLedgerEntries.filter((l) => selectedInvoiceLedgers.includes(l.id));
+  const body = selectedEntries.map((ledger) => {
+    const amount = toMoneyNumber(ledger.amount);
+    const paidAmount = toMoneyNumber(ledger.paid_amount);
+    const balanceDue = toMoneyNumber(ledger.balance_due);
+    return [
+      ledger.description,
+      formatDateForDisplay(ledger.created_at),
+      ledger.room_number || '-',
+      formatCurrency(amount),
+      isPositiveMoney(paidAmount) ? formatCurrency(paidAmount) : '-',
+      formatCurrency(balanceDue),
+    ];
+  });
+
+  const notes = invoiceNotes
+    ? [
+        `${t('common:field.notes')}: ${invoiceNotes}`,
+        t('finance:ledger.invoice.thanks'),
+        t('finance:ledger.invoice.paymentTermsNote', { days: invoiceCompany?.payment_terms_days || 30 }),
+      ]
+    : [
+        t('finance:ledger.invoice.thanks'),
+        t('finance:ledger.invoice.paymentTermsNote', { days: invoiceCompany?.payment_terms_days || 30 }),
+      ];
+
+  return {
+    orientation: 'portrait',
+    hotel_name: hotelSettings.hotel_name,
+    hotel_subtitle: buildCompanyContactSubtitle(hotelSettings),
+    document_title: t('finance:ledger.invoice.docTitle'),
+    document_badge: `#${invoiceNumber}`,
+    meta_columns: metaColumns,
+    sections: [
+      {
+        show_head: true,
+        head: [
+          t('common:field.description'),
+          t('common:field.date'),
+          t('finance:ledger.field.room'),
+          t('common:field.amount'),
+          t('finance:ledger.col.paid'),
+          t('finance:ledger.col.balance'),
+        ],
+        body,
+        columns: [
+          { align: 'left' },
+          { width_mm: 24, align: 'left' },
+          { width_mm: 18, align: 'left' },
+          { width_mm: 26, align: 'right' },
+          { width_mm: 24, align: 'right' },
+          { width_mm: 26, align: 'right', bold: true },
+        ],
+      },
+    ],
+    totals: [
+      { label: t('finance:ledger.invoice.subtotal'), value: formatCurrency(selectedLedgerTotal) },
+      {
+        label: t('finance:ledger.invoice.totalDue'),
+        value: formatCurrency(selectedLedgerBalanceDue),
+        bold: true,
+        accent_color: isPositiveMoney(selectedLedgerBalanceDue) ? [198, 40, 40] : [22, 163, 74],
+      },
+    ],
+    notes,
+    footer_template: `${t('finance:ledger.invoice.generated')} | ${hotelSettings.hotel_name} · {page} / {total}`,
+  };
+}
+
+export async function downloadCompanyInvoicePdf(params: CompanyInvoiceParams): Promise<Blob> {
+  const spec = buildCompanyInvoiceFolioSpec(params);
+  const bytes = await renderFolioPdf(spec, getActiveLocale());
+  return downloadPdfBlob(
+    bytes,
+    `${t('finance:ledger.print.invoiceFileName', { number: params.invoiceNumber })}.pdf`,
+  );
+}
+
+function downloadCompanyInvoiceHtmlFallback(params: CompanyInvoiceParams): void {
   const {
     invoiceNumber,
     hotelSettings,
@@ -303,6 +459,18 @@ export function downloadCompanyInvoice(params: {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+// Build and download a real vector PDF (via WASM Web Worker) in browser runtimes,
+// falling back to standalone HTML download when Web Workers are unavailable.
+export function downloadCompanyInvoice(params: CompanyInvoiceParams): void {
+  if (typeof Worker !== 'undefined') {
+    void downloadCompanyInvoicePdf(params).catch(() => {
+      downloadCompanyInvoiceHtmlFallback(params);
+    });
+    return;
+  }
+  downloadCompanyInvoiceHtmlFallback(params);
 }
 
 // Print a full statement for one company: every ledger row plus summary totals.
@@ -533,4 +701,182 @@ export function printSingleReceipt(params: {
   `;
 
   printHtmlViaIframe(htmlContent);
+}
+
+export function buildCompanyStatementFolioSpec(params: {
+  companyName: string;
+  ledgers: CustomerLedger[];
+  hotelSettings: HotelSettings;
+  formatCurrency: FormatCurrency;
+}): PdfFolioSpec | null {
+  const { companyName, ledgers, hotelSettings, formatCurrency } = params;
+  const entries = ledgers.filter((l) => l.company_name === companyName);
+  if (entries.length === 0) return null;
+
+  const totalAmount = entries.reduce((sum, e) => sumMoney([sum, e.amount]), 0);
+  const totalPaid = entries.reduce((sum, e) => sumMoney([sum, e.paid_amount]), 0);
+  const totalBalance = entries.reduce((sum, e) => sumMoney([sum, e.balance_due]), 0);
+
+  return {
+    orientation: 'landscape',
+    hotel_name: hotelSettings.hotel_name,
+    hotel_subtitle: buildCompanyContactSubtitle(hotelSettings),
+    document_title: t('finance:ledger.print.statementTitle'),
+    document_badge: companyName,
+    meta_columns: [
+      {
+        heading: companyName,
+        rows: [
+          { label: t('finance:ledger.print.statementDate'), value: formatHotelDate(new Date()) },
+          { label: t('finance:ledger.print.totalEntries'), value: String(entries.length) },
+        ],
+      },
+      {
+        heading: t('finance:ledger.payment.totalAmount'),
+        rows: [
+          { label: t('finance:ledger.payment.totalAmount'), value: formatCurrency(totalAmount) },
+          { label: t('finance:ledger.print.totalPaid'), value: formatCurrency(totalPaid) },
+          { label: t('finance:ledger.payment.balanceDue'), value: formatCurrency(totalBalance) },
+        ],
+      },
+    ],
+    sections: [
+      {
+        show_head: true,
+        head: [
+          t('finance:ledger.field.invoiceNumber'),
+          t('common:field.date'),
+          t('bookings:details.checkIn'),
+          t('bookings:details.checkOut'),
+          t('common:field.description'),
+          t('common:field.type'),
+          t('common:field.amount'),
+          t('finance:ledger.col.paid'),
+          t('finance:ledger.col.balance'),
+          t('common:field.status'),
+        ],
+        body: entries.map((entry) => [
+          entry.invoice_number || '-',
+          formatDateForDisplay(entry.created_at),
+          formatDateForDisplay(entry.check_in_date),
+          formatDateForDisplay(entry.check_out_date),
+          entry.description,
+          entry.expense_type,
+          formatCurrency(toMoneyNumber(entry.amount)),
+          formatCurrency(toMoneyNumber(entry.paid_amount)),
+          formatCurrency(toMoneyNumber(entry.balance_due)),
+          statusLabel(t, 'ledger', entry.status),
+        ]),
+        columns: [
+          { width_mm: 24, align: 'left' },
+          { width_mm: 21, align: 'left' },
+          { width_mm: 21, align: 'left' },
+          { width_mm: 21, align: 'left' },
+          { align: 'left' },
+          { width_mm: 20, align: 'left' },
+          { width_mm: 24, align: 'right' },
+          { width_mm: 24, align: 'right' },
+          { width_mm: 24, align: 'right', bold: true },
+          { width_mm: 20, align: 'left' },
+        ],
+      },
+    ],
+    totals: [
+      { label: t('finance:ledger.payment.totalAmount'), value: formatCurrency(totalAmount) },
+      { label: t('finance:ledger.print.totalPaid'), value: formatCurrency(totalPaid) },
+      {
+        label: t('finance:ledger.payment.balanceDue'),
+        value: formatCurrency(totalBalance),
+        bold: true,
+        accent_color: isPositiveMoney(totalBalance) ? [198, 40, 40] : [22, 163, 74],
+      },
+    ],
+    footer_template: `${t('finance:ledger.print.appFooter', { hotel: hotelSettings.hotel_name })} · {page} / {total}`,
+  };
+}
+
+export async function downloadCompanyStatementPdf(params: {
+  companyName: string;
+  ledgers: CustomerLedger[];
+  hotelSettings: HotelSettings;
+  formatCurrency: FormatCurrency;
+  onEmpty: () => void;
+}): Promise<Blob | null> {
+  const spec = buildCompanyStatementFolioSpec(params);
+  if (!spec) {
+    params.onEmpty();
+    return null;
+  }
+  const bytes = await renderFolioPdf(spec, getActiveLocale());
+  const slug = params.companyName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'company';
+  return downloadPdfBlob(bytes, `statement-${slug}.pdf`);
+}
+
+export function buildSingleReceiptFolioSpec(params: {
+  entry: CustomerLedger;
+  hotelSettings: HotelSettings;
+  formatCurrency: FormatCurrency;
+}): PdfFolioSpec {
+  const { entry, hotelSettings, formatCurrency } = params;
+  const receiptNo = entry.invoice_number || entry.folio_number || `#${entry.id}`;
+  const detailsRows = [
+    { label: t('finance:ledger.print.receiptNumber'), value: receiptNo },
+    { label: t('finance:ledger.field.company'), value: entry.company_name },
+    { label: t('common:field.description'), value: entry.description },
+    { label: t('finance:ledger.field.expenseType'), value: entry.expense_type },
+    { label: t('finance:ledger.print.dateCreated'), value: formatDateForDisplay(entry.created_at) },
+    { label: t('finance:ledger.print.checkInDate'), value: formatDateForDisplay(entry.check_in_date) },
+    { label: t('finance:ledger.print.checkOutDate'), value: formatDateForDisplay(entry.check_out_date) },
+    { label: t('common:field.status'), value: statusLabel(t, 'ledger', entry.status) },
+  ];
+  if (entry.payment_date) {
+    detailsRows.push({ label: t('finance:ledger.payment.date'), value: formatDateForDisplay(entry.payment_date) });
+  }
+  if (entry.payment_method) {
+    detailsRows.push({ label: t('finance:ledger.payment.method'), value: entry.payment_method });
+  }
+  if (entry.payment_reference) {
+    detailsRows.push({ label: t('finance:ledger.payment.reference'), value: entry.payment_reference });
+  }
+
+  return {
+    orientation: 'portrait',
+    hotel_name: hotelSettings.hotel_name,
+    hotel_subtitle: buildCompanyContactSubtitle(hotelSettings),
+    document_title: t('finance:ledger.print.receiptTitle'),
+    document_badge: receiptNo,
+    meta_columns: [{ heading: t('finance:ledger.print.receiptTitle'), rows: detailsRows }],
+    sections: [
+      {
+        show_head: true,
+        head: [t('common:field.description'), t('common:field.amount')],
+        body: [
+          [t('finance:ledger.payment.totalAmount'), formatCurrency(toMoneyNumber(entry.amount))],
+          [t('finance:ledger.print.paidAmount'), formatCurrency(toMoneyNumber(entry.paid_amount))],
+        ],
+        columns: [{ align: 'left' }, { width_mm: 36, align: 'right', bold: true }],
+      },
+    ],
+    totals: [
+      {
+        label: t('finance:ledger.payment.balanceDue'),
+        value: formatCurrency(toMoneyNumber(entry.balance_due)),
+        bold: true,
+        accent_color: isPositiveMoney(entry.balance_due) ? [198, 40, 40] : [22, 163, 74],
+      },
+    ],
+    notes: entry.notes ? [`${t('common:field.notes')}: ${entry.notes}`] : [],
+    footer_template: `${t('finance:ledger.print.appFooter', { hotel: hotelSettings.hotel_name })} · {page} / {total}`,
+  };
+}
+
+export async function downloadSingleReceiptPdf(params: {
+  entry: CustomerLedger;
+  hotelSettings: HotelSettings;
+  formatCurrency: FormatCurrency;
+}): Promise<Blob> {
+  const spec = buildSingleReceiptFolioSpec(params);
+  const bytes = await renderFolioPdf(spec, getActiveLocale());
+  const num = String(params.entry.invoice_number || params.entry.folio_number || params.entry.id).replace(/[^a-zA-Z0-9._-]+/g, '-');
+  return downloadPdfBlob(bytes, `receipt-${num}.pdf`);
 }

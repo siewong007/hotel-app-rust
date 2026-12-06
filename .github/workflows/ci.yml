@@ -25,6 +25,7 @@ jobs:
       docs: ${{ steps.filter.outputs.docs }}
       proto: ${{ steps.filter.outputs.proto }}
       db_mirror: ${{ steps.filter.outputs.db_mirror }}
+      wasm: ${{ steps.filter.outputs.wasm }}
       frontend: ${{ steps.filter.outputs.frontend }}
       backend: ${{ steps.filter.outputs.backend }}
       desktop: ${{ steps.filter.outputs.desktop }}
@@ -58,6 +59,14 @@ jobs:
               - 'hotel-desktop/src-tauri/Cargo.toml'
               - 'hotel-desktop/src-tauri/tauri.conf.json'
               - 'hotel-android/app/build.gradle.kts'
+              - '.github/workflows/ci.yml'
+            wasm:
+              - 'hotel-wasm/**'
+              - 'scripts/build-wasm.sh'
+              - 'scripts/check-wasm-mirror.sh'
+              - 'hotel-web-fe/src/wasm/pkg/**'
+              - 'hotel-web-fe/salim-inn/src/wasm/pkg/**'
+              - 'rust-toolchain.toml'
               - '.github/workflows/ci.yml'
             frontend:
               - 'hotel-web-fe/**'
@@ -112,6 +121,10 @@ jobs:
           tool: cargo-audit
 
       - name: Check Rust dependency advisories
+        run: cargo audit
+
+      - name: Check WASM Rust dependency advisories
+        working-directory: hotel-wasm
         run: cargo audit
 
   docs:
@@ -189,6 +202,48 @@ jobs:
         run: |
           node scripts/version.mjs check
           node --test scripts/version.test.mjs
+
+  wasm:
+    name: WASM — Check, Lint, Test & Build
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.wasm == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hotel-wasm
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@46817827a5bfabe028bf34e1cce71fd40e2ff697 # 1.95.0
+        with:
+          components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
+
+      - name: Cargo fmt
+        run: cargo fmt --check
+
+      - name: Cache Cargo dependencies
+        if: ${{ !env.ACT }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: hotel-wasm
+          shared-key: wasm-dev
+          save-if: false
+
+      - name: Cargo clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Cargo test
+        run: cargo test
+
+      - name: Cargo build wasm32
+        run: cargo build --release --target wasm32-unknown-unknown
+
+      - name: Verify committed WASM bindings & exports
+        working-directory: .
+        run: scripts/check-wasm-mirror.sh
 
   frontend-checks:
     name: Frontend — Typecheck, Lint & Build (compile)

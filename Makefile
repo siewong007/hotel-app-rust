@@ -11,19 +11,19 @@ export TARGET_DATABASE_URL
 
 .PHONY: help setup-all setup-be setup-fe setup-desktop install-hooks \
         dev-be dev-fe dev-desktop \
-        build build-all build-be build-fe build-desktop build-android \
+        build build-all build-be build-fe build-desktop build-android wasm-build \
         typecheck check-be check-fe check-desktop check-all \
-        lint lint-be lint-fe lint-desktop lint-android lint-all \
-        test test-be test-be-pg test-be-unit test-fe test-android test-all \
+        lint lint-be lint-fe lint-desktop lint-android lint-wasm lint-all \
+        test test-be test-be-pg test-be-unit test-fe test-android wasm-test test-all \
         docker-up docker-down docker-logs \
         db-baseline db-seed db-setup db-patch require-database-url db-reset db-pg19-tune db-pg19-tune-rollback db-pg19-benchmark \
         db-schema-drift require-schema-drift-urls \
         db-repack db-repack-full \
-        prepare-desktop docs docs-check db-mirror-check \
+        prepare-desktop docs docs-check db-mirror-check wasm-check \
         sync-proto proto-mirror-check \
         version version-check version-bump \
-        format fmt fmt-all fmt-check fmt-check-be fmt-check-desktop \
-        clean clean-all
+        format fmt fmt-all fmt-wasm fmt-check fmt-check-be fmt-check-desktop fmt-check-wasm \
+        clean clean-wasm clean-all
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -70,6 +70,9 @@ build-desktop: ## Build desktop production
 build-android: ## Build Android debug APK
 	cd hotel-android && ./gradlew assembleDebug --console=plain
 
+wasm-build: ## Build release WebAssembly bundles into hotel-web-fe
+	./scripts/build-wasm.sh
+
 build-all: build-be build-fe ## Build backend and frontend production artifacts
 
 build: build-all ## Alias for build-all
@@ -103,7 +106,10 @@ lint-desktop: ## Lint desktop
 lint-android: ## Lint Android app
 	cd hotel-android && ./gradlew lintDebug --console=plain
 
-lint-all: fmt-check lint-be lint-fe lint-desktop ## Lint all projects (includes the rustfmt check CI runs)
+lint-wasm: ## Lint WebAssembly Rust workspace
+	cd hotel-wasm && cargo clippy --all-targets -- -D warnings
+
+lint-all: fmt-check lint-be lint-fe lint-desktop lint-wasm ## Lint all projects (includes the rustfmt check CI runs)
 
 lint: lint-all ## Alias for lint-all
 
@@ -115,7 +121,10 @@ fmt-be: ## Format backend code
 fmt-desktop: ## Format desktop code
 	cd hotel-desktop/src-tauri && cargo fmt
 
-fmt-all: fmt-be fmt-desktop ## Format all Rust code
+fmt-wasm: ## Format WebAssembly workspace code
+	cd hotel-wasm && cargo fmt
+
+fmt-all: fmt-be fmt-desktop fmt-wasm ## Format all Rust code
 
 fmt-check-be: ## Check backend formatting without writing (CI gate)
 	cd hotel-app-be && cargo fmt --check
@@ -123,7 +132,10 @@ fmt-check-be: ## Check backend formatting without writing (CI gate)
 fmt-check-desktop: ## Check desktop formatting without writing (CI gate)
 	cd hotel-desktop/src-tauri && cargo fmt --check
 
-fmt-check: fmt-check-be fmt-check-desktop ## Check all Rust formatting without writing
+fmt-check-wasm: ## Check WebAssembly workspace formatting without writing (CI gate)
+	cd hotel-wasm && cargo fmt --check
+
+fmt-check: fmt-check-be fmt-check-desktop fmt-check-wasm ## Check all Rust formatting without writing
 
 fmt: fmt-all ## Alias for fmt-all
 
@@ -144,6 +156,9 @@ test-fe: ## Run frontend tests
 
 test-android: ## Run Android unit tests
 	cd hotel-android && ./gradlew testDebugUnitTest --console=plain
+
+wasm-test: ## Run Rust unit tests for WebAssembly crates
+	cd hotel-wasm && cargo test
 
 test-all: require-database-url ## Run backend and frontend tests (requires scratch DATABASE_URL)
 	$(MAKE) test-be test-fe
@@ -231,6 +246,9 @@ docs-check: ## Check Markdown links resolve to real files
 db-mirror-check: ## Check the desktop DB bundle matches the backend's
 	scripts/check-desktop-db-mirror.sh
 
+wasm-check: ## Check committed WASM bindings and exports
+	scripts/check-wasm-mirror.sh
+
 # proto/hotel/ is the contract of record; hotel-app-be/proto/hotel/ is the
 # copy build.rs compiles (the Docker context is the crate dir only).
 sync-proto: ## Refresh the backend's proto mirror from proto/hotel/
@@ -262,6 +280,9 @@ clean-fe: ## Clean frontend build artifacts
 clean-desktop: ## Clean desktop build artifacts
 	cd hotel-desktop && rm -rf node_modules src-tauri/target
 
-clean-all: clean-be clean-fe clean-desktop ## Clean all build artifacts
+clean-wasm: ## Clean WebAssembly workspace target directory
+	cd hotel-wasm && cargo clean
+
+clean-all: clean-be clean-fe clean-desktop clean-wasm ## Clean all build artifacts
 
 clean: clean-all ## Alias for clean-all

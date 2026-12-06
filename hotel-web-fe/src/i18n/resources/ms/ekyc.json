@@ -318,6 +318,7 @@
     "redirecting": "Mengalihkan ke profil anda...",
     "submit": "Hantar untuk Pengesahan",
     "submitting": "Menghantar...",
+    "blurryWarning": "Foto ini kelihatan sedikit kabur — anda boleh teruskan atau ambil semula foto yang lebih jelas.",
     "errors": {
       "imageOnly": "Sila muat naik fail imej (JPG, PNG)",
       "fileTooLarge": "Saiz fail mestilah kurang daripada 5MB",
@@ -328,6 +329,8 @@
       "requiredUploads": "Sila muat naik bahagian depan ID dan gambar swafoto anda",
       "requiredIdBack": "Sila muat naik bahagian belakang ID anda",
       "consentRequired": "Sila berikan persetujuan jelas anda untuk pengesahan identiti sebelum menghantar."
-    }
+    },
+    "glareWarning": "Silau kilat kuat dikesan pada foto ini — anda boleh teruskan atau ambil semula tanpa pantulan langsung.",
+    "tooDarkWarning": "Foto ini kelihatan terlalu gelap — anda boleh teruskan atau ambil semula dalam pencahayaan lebih terang."
   }
 }

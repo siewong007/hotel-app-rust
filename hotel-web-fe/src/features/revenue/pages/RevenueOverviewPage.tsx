@@ -1,9 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Box, Button, Skeleton, Typography } from '@mui/material';
+import { Alert, Box, Button, Skeleton, Stack, Typography } from '@mui/material';
+import DownloadIcon from '@mui/icons-material/Download';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 
 import EmptyState from '../../../components/common/EmptyState';
 import PageHeader from '../../../components/common/PageHeader';
 import { addLocalDays, formatLocalDate, formatHotelDate } from '../../../utils/date';
+import { getHotelSettings } from '../../../utils/hotelSettings';
+import { downloadCsvBlob, exportSafeCsvBytes } from '../../../wasm/csvClient';
+import { downloadPdfBlob, renderTableReportPdf } from '../../../wasm/pdfClient';
 import { useTranslation } from '../../../i18n';
 import ChannelMixTable from '../components/ChannelMixTable';
 import RevenueFilters from '../components/RevenueFilters';
@@ -27,6 +32,93 @@ const RevenueOverviewPage: React.FC = () => {
     [data],
   );
 
+  const handleExportRevenueCsv = async () => {
+    if (!data) return;
+    const rows: string[][] = [
+      ['Section', 'Date / Channel', 'Metric 1', 'Metric 2', `Amount (${data.currency})`],
+      ['KPI', t('kpi.roomRevenue'), `${data.kpis.room_nights_sold} nights`, '', data.kpis.room_revenue],
+      ['KPI', t('kpi.occupancy'), '', '', `${data.kpis.occupancy_rate}%`],
+      ['KPI', t('kpi.adr'), '', '', data.kpis.adr],
+      ['KPI', t('kpi.revpar'), '', '', data.kpis.revpar],
+      ['KPI', t('kpi.directShare'), '', '', `${data.kpis.direct_share}%`],
+      ...data.daily.map((d) => [
+        'Daily',
+        d.date,
+        `Occ ${d.occupancy_rate}%`,
+        `Nights ${d.room_nights_sold}`,
+        d.room_revenue,
+      ]),
+      ...data.channels.map((c) => [
+        'Channel',
+        c.channel_name,
+        `Bookings ${c.bookings}`,
+        `Share ${c.share_pct}%`,
+        c.net_revenue,
+      ]),
+    ];
+    const bytes = await exportSafeCsvBytes(rows, { includeBom: true });
+    downloadCsvBlob(bytes, `revenue-overview-${data.range.from}-${data.range.to}.csv`);
+  };
+
+  const handleExportRevenuePdf = async () => {
+    if (!data) return;
+    const hotel = getHotelSettings();
+    const spec = {
+      orientation: 'portrait' as const,
+      title: `${hotel.hotel_name} - ${t('overview.title')}`,
+      subtitle_lines: [
+        {
+          text: `${formatHotelDate(data.range.from)} - ${formatHotelDate(data.range.to)}`,
+          size: 9.5,
+        },
+      ],
+      sections: [
+        {
+          heading: t('overview.title'),
+          show_head: true,
+          head: [t('common:field.name'), t('common:field.amount')],
+          body: [
+            [t('kpi.roomRevenue'), `${data.currency} ${data.kpis.room_revenue}`],
+            [t('kpi.occupancy'), `${data.kpis.occupancy_rate}%`],
+            [t('kpi.adr'), `${data.currency} ${data.kpis.adr}`],
+            [t('kpi.revpar'), `${data.currency} ${data.kpis.revpar}`],
+            [t('kpi.directShare'), `${data.kpis.direct_share}%`],
+          ],
+          columns: [{ align: 'left' as const }, { width_mm: 40, align: 'right' as const, bold: true }],
+        },
+        ...(data.channels.length > 0
+          ? [
+              {
+                heading: t('channels.title'),
+                show_head: true,
+                head: [
+                  t('channels.colChannel'),
+                  t('channels.colBookings'),
+                  t('channels.colShare'),
+                  t('channels.colNetRevenue'),
+                ],
+                body: data.channels.map((c) => [
+                  c.channel_name,
+                  String(c.bookings),
+                  `${c.share_pct}%`,
+                  `${data.currency} ${c.net_revenue}`,
+                ]),
+                columns: [
+                  { align: 'left' as const },
+                  { width_mm: 24, align: 'right' as const },
+                  { width_mm: 24, align: 'right' as const },
+                  { width_mm: 36, align: 'right' as const, bold: true },
+                ],
+              },
+            ]
+          : []),
+      ],
+      footer_template: `${hotel.hotel_name} · {page} / {total}`,
+    };
+    const bytes = await renderTableReportPdf(spec);
+    downloadPdfBlob(bytes, `revenue-overview-${data.range.from}-${data.range.to}.pdf`);
+  };
+
   return (
     <Box>
       <PageHeader
@@ -40,6 +132,28 @@ const RevenueOverviewPage: React.FC = () => {
                 prevTo: formatHotelDate(data.previous_period.to),
               })
             : t('overview.subtitle')
+        }
+        actions={
+          <Stack direction="row" spacing={1}>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<DownloadIcon />}
+              disabled={!data || isEmpty}
+              onClick={() => void handleExportRevenueCsv()}
+            >
+              {t('common:actions.exportCsv')}
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<PictureAsPdfIcon />}
+              disabled={!data || isEmpty}
+              onClick={() => void handleExportRevenuePdf()}
+            >
+              {t('common:actions.exportPdf')}
+            </Button>
+          </Stack>
         }
       />
       <RevenueFilters value={filters} onChange={setFilters} />

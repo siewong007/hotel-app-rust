@@ -36,6 +36,7 @@ import {
 import { LogoLoader } from '../../../components';
 import { GuestPaymentPanel } from '../../guest-portal/components/GuestPaymentPanel';
 import { IdentitySection } from '../../guest-portal/components/dashboard/IdentitySection';
+import { prepareOptionalReceiptImage } from '../../guest-portal/utils/lazyReceiptPrep';
 import { guestErrorMessage } from '../../guest-portal/utils/feedback';
 import { useTranslation } from '../../../i18n';
 import { toApiError } from '../../../api/client';
@@ -444,7 +445,7 @@ export const GuestCheckInForm: React.FC = () => {
                       aria-label={t('checkin.form.payment.uploadSelectAria')}
                       onChange={(event) => {
                         setReceiptUploadError(null);
-                        setReceiptFile(event.target.files?.[0] ?? null);
+                        prepareOptionalReceiptImage(event.target.files?.[0] ?? null, setReceiptFile);
                       }}
                     />
                   </Button>

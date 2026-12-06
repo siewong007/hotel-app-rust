@@ -56,6 +56,8 @@ import { statusLabel } from '../../../i18n/statusLabel';
 import { isPositiveMoney, toMoneyNumber } from '../../../utils/money';
 import { errorMessage } from '../../../utils/errorMessage';
 import { CreatedByStaffIcon } from './CreatedByStaffIcon';
+import { preloadErpWasm } from '../../../wasm/erpWasmRuntime';
+import { layoutReservationTimeline } from '../utils/timelineLayout';
 
 // ── Layout ────────────────────────────────────────────────────────────────
 const ROOM_COL = 220;
@@ -95,16 +97,6 @@ function statusBarColors(status: string, isComplimentary?: boolean): { bg: strin
     default:
       return { bg: 'var(--hotel-neutral-bg)', border: 'var(--hotel-neutral)' };
   }
-}
-
-// Day-precision delta — normalises both ends to local midnight so DST and
-// the booking timestamp's time-of-day don't shift the column index.
-function dayIndex(start: Date, target: Date | string): number {
-  const a = new Date(start);
-  a.setHours(0, 0, 0, 0);
-  const b = typeof target === 'string' ? new Date(target) : new Date(target);
-  b.setHours(0, 0, 0, 0);
-  return Math.round((b.getTime() - a.getTime()) / 86400000);
 }
 
 function sameDay(a: Date, b: Date): boolean {
@@ -154,42 +146,16 @@ type TimelineBookingBar = TimelineBooking & {
   lane: number;
 };
 
-function buildBookingBarLayout(
-  roomBookings: TimelineBooking[],
-  startDate: Date,
-  daysToShow: number
-): { bars: TimelineBookingBar[]; laneCount: number } {
-  const visibleBars = roomBookings
-    .map((booking) => {
-      const startCol = Math.max(0, dayIndex(startDate, booking.check_in_date));
-      let endCol = Math.min(daysToShow, dayIndex(startDate, booking.check_out_date));
+const EMPTY_TIMELINE_BOOKINGS: TimelineBooking[] = [];
+const EMPTY_ROOM_LAYOUT: { bars: TimelineBookingBar[]; laneCount: number } = {
+  bars: [],
+  laneCount: 1,
+};
 
-      if (endCol <= startCol) endCol = Math.min(daysToShow, startCol + 1);
-      if (endCol - startCol <= 0) return null;
-
-      return { ...booking, startCol, endCol, lane: 0 };
-    })
-    .filter((bar): bar is TimelineBookingBar => Boolean(bar))
-    .sort((a, b) => {
-      if (a.startCol !== b.startCol) return a.startCol - b.startCol;
-      if (a.endCol !== b.endCol) return b.endCol - a.endCol;
-      return String(a.id).localeCompare(String(b.id));
-    });
-
-  const laneEnds: number[] = [];
-  visibleBars.forEach((bar) => {
-    let lane = laneEnds.findIndex((endCol) => bar.startCol >= endCol);
-    if (lane === -1) {
-      lane = laneEnds.length;
-      laneEnds.push(bar.endCol);
-    } else {
-      laneEnds[lane] = bar.endCol;
-    }
-    bar.lane = lane;
-  });
-
-  return { bars: visibleBars, laneCount: Math.max(laneEnds.length, 1) };
-}
+const gridRoomKey = (id: string | number): string | null => {
+  const n = Number(id);
+  return Number.isFinite(n) ? String(n) : null;
+};
 
 const RoomReservationTimeline: React.FC = () => {
   const { t } = useTranslation('rooms');
@@ -207,6 +173,10 @@ const RoomReservationTimeline: React.FC = () => {
     d.setHours(0, 0, 0, 0);
     return d;
   });
+
+  useEffect(() => {
+    void preloadErpWasm();
+  }, []);
   // Scope the timeline fetch to in-house stays plus bookings overlapping the
   // visible grid and upcoming hold window instead of downloading every historical row.
   const timelineBookingFilters = useMemo(() => {
@@ -273,22 +243,15 @@ const RoomReservationTimeline: React.FC = () => {
     return ranges;
   }, [bookingsQuery.data]);
 
-  const bookings = useMemo(() => {
+  const roomsById = useMemo(() => new Map(rooms.map((r) => [String(r.id), r])), [rooms]);
+
+  const { bookingCount, bookingsByRoomId, roomLayoutsById, agenda } = useMemo(() => {
     const roomsData = roomsQuery.data ?? [];
     const bookingsData = bookingsQuery.data ?? [];
-    const endDate = new Date(startDate);
-    endDate.setDate(endDate.getDate() + daysToShow);
+    const bookingMetaById = new Map<string, TimelineBooking>();
 
-    const relevantBookings: TimelineBooking[] = bookingsData
-      .filter((b: BookingWithDetails) => {
-        if (['checked_out', 'voided'].includes(b.status as string)) return false;
-        const isCheckedIn = b.status === 'checked_in' || b.status === 'auto_checked_in';
-        if (isCheckedIn) return true;
-        const bookingEnd = parseLocalDate(b.check_out_date);
-        const bookingStart = parseLocalDate(b.check_in_date);
-        return bookingStart <= endDate && bookingEnd >= startDate;
-      })
-      .map((b: BookingWithDetails) => ({
+    for (const b of bookingsData) {
+      bookingMetaById.set(String(b.id), {
         id: b.id,
         booking_number: b.booking_number,
         room_id: b.room_id,
@@ -319,71 +282,95 @@ const RoomReservationTimeline: React.FC = () => {
         company_name: b.company_name,
         rate_code: b.rate_code,
         created_by_name: b.created_by_name,
-      }));
+      });
+    }
 
-    const syntheticBookings: TimelineBooking[] = [];
-    roomsData.forEach((room: Room) => {
-      const hasBooking = relevantBookings.some(b => Number(b.room_id) === Number(room.id));
-      if (hasBooking) return;
-      if (room.status && ['occupied', 'checked_in'].includes(room.status)) {
-        syntheticBookings.push({
-          id: `synthetic-${room.id}`,
-          room_id: room.id,
-          guest_name: t('timeline.walkInGuest'),
-          check_in_date: room.reserved_start_date || formatLocalDate(startDate),
-          check_out_date: room.reserved_end_date || formatLocalDate(endDate),
-          status: room.status,
-        });
-      }
+    const layoutOut = layoutReservationTimeline({
+      rooms: roomsData.map((r: Room) => ({
+        id: gridRoomKey(r.id) ?? String(r.id),
+        roomNumber: String(r.room_number),
+        status: r.status,
+        reservedStartDate: r.reserved_start_date ?? undefined,
+        reservedEndDate: r.reserved_end_date ?? undefined,
+      })),
+      bookings: bookingsData.map((b: BookingWithDetails) => ({
+        id: String(b.id),
+        roomId: gridRoomKey(b.room_id) ?? String(b.room_id),
+        roomNumber: b.room_number ?? undefined,
+        checkInDate: b.check_in_date,
+        checkOutDate: b.check_out_date,
+        status: String(b.status),
+      })),
+      startDate,
+      daysToShow,
     });
 
-    return [...relevantBookings, ...syntheticBookings];
-  }, [bookingsQuery.data, daysToShow, roomsQuery.data, startDate, t]);
+    for (const synth of layoutOut.syntheticBookings) {
+      bookingMetaById.set(synth.id, {
+        id: synth.id,
+        room_id: synth.roomId,
+        room_number: roomsById.get(synth.roomId)?.room_number,
+        guest_name: t('timeline.walkInGuest'),
+        check_in_date: synth.checkInDate,
+        check_out_date: synth.checkOutDate,
+        status: synth.status,
+      });
+    }
+
+    const byRoom = new Map<string, TimelineBooking[]>();
+    const layouts = new Map<string, { bars: TimelineBookingBar[]; laneCount: number }>();
+    let bookingCount = 0;
+
+    for (const [roomId, rl] of layoutOut.roomLayoutsById) {
+      const bars: TimelineBookingBar[] = [];
+      const roomEntries: TimelineBooking[] = [];
+      for (const bar of rl.bars) {
+        const meta = bookingMetaById.get(bar.id);
+        if (!meta) continue;
+        roomEntries.push(meta);
+        bars.push({
+          ...meta,
+          startCol: bar.startCol,
+          endCol: bar.endCol,
+          lane: bar.lane,
+        });
+      }
+      bookingCount += roomEntries.length;
+      if (roomEntries.length > 0) {
+        byRoom.set(roomId, roomEntries);
+      }
+      layouts.set(roomId, { bars, laneCount: rl.laneCount });
+    }
+
+    const mapIds = (ids: string[]): TimelineBooking[] => {
+      const list: TimelineBooking[] = [];
+      for (const id of ids) {
+        const meta = bookingMetaById.get(id);
+        if (meta) list.push(meta);
+      }
+      return list;
+    };
+
+    const vacant: Room[] = [];
+    for (const roomId of layoutOut.agenda.vacantRoomIds) {
+      const room = roomsById.get(roomId);
+      if (room) vacant.push(room);
+    }
+
+    return {
+      bookingCount,
+      bookingsByRoomId: byRoom,
+      roomLayoutsById: layouts,
+      agenda: {
+        arriving: mapIds(layoutOut.agenda.arrivingIds),
+        departing: mapIds(layoutOut.agenda.departingIds),
+        staying: mapIds(layoutOut.agenda.stayingIds),
+        vacant,
+      },
+    };
+  }, [bookingsQuery.data, daysToShow, roomsById, roomsQuery.data, startDate, t]);
 
   const showAgenda = isPhone && view === 'agenda';
-
-  const roomsById = useMemo(() => new Map(rooms.map((r) => [String(r.id), r])), [rooms]);
-
-  // Day-agenda bucketing for the selected day (startDate). A booking occupies
-  // the night starting `day` when check_in <= day < check_out; departure-day
-  // rooms count as vacant (they turn over that day).
-  const agenda = useMemo(() => {
-    const day = new Date(startDate);
-    day.setHours(0, 0, 0, 0);
-    const t = day.getTime();
-    const dayTime = (v: string) => {
-      const d = parseLocalDate(v);
-      d.setHours(0, 0, 0, 0);
-      return d.getTime();
-    };
-    const arriving: TimelineBooking[] = [];
-    const departing: TimelineBooking[] = [];
-    const staying: TimelineBooking[] = [];
-    const occupiedIds = new Set<string>();
-    for (const b of bookings) {
-      const ci = dayTime(b.check_in_date);
-      const co = dayTime(b.check_out_date);
-      // In-house statuses mark the room occupied even when the stored
-      // checkout date has already passed (overdue departure).
-      const isInHouse = ['checked_in', 'auto_checked_in', 'occupied'].includes(b.status);
-      const occupies = isInHouse || (ci <= t && t < co);
-      if (occupies) occupiedIds.add(String(b.room_id));
-      if (ci === t) arriving.push(b);
-      else if (co === t) departing.push(b);
-      else if (occupies) staying.push(b);
-    }
-    const byRoom = (a: TimelineBooking, b: TimelineBooking) =>
-      String(roomsById.get(String(a.room_id))?.room_number ?? a.room_number ?? '').localeCompare(
-        String(roomsById.get(String(b.room_id))?.room_number ?? b.room_number ?? ''),
-        undefined,
-        { numeric: true },
-      );
-    arriving.sort(byRoom);
-    departing.sort(byRoom);
-    staying.sort(byRoom);
-    const vacant = rooms.filter((r) => !occupiedIds.has(String(r.id)));
-    return { arriving, departing, staying, vacant };
-  }, [bookings, rooms, roomsById, startDate]);
 
   const loading = roomsQuery.isPending || bookingsQuery.isPending;
   const queryError = roomsQuery.error || bookingsQuery.error;
@@ -509,7 +496,7 @@ const RoomReservationTimeline: React.FC = () => {
               {t('timeline.title')}
             </Typography>
             <Typography sx={{ fontFamily: 'inherit', fontSize: 16, color: PALETTE.inkMuted, lineHeight: 1.2 }}>
-              {t('timeline.summary', { rooms: rooms.length, bookings: bookings.length })}
+              {t('timeline.summary', { rooms: rooms.length, bookings: bookingCount })}
             </Typography>
           </Box>
 
@@ -838,8 +825,13 @@ const RoomReservationTimeline: React.FC = () => {
 
               {/* Room rows */}
               {rooms.map((room) => {
-                const roomBookings = bookings.filter((b) => Number(b.room_id) === Number(room.id));
-                const { bars: roomBookingBars, laneCount } = buildBookingBarLayout(roomBookings, startDate, daysToShow);
+                const roomGridKey = gridRoomKey(room.id);
+                const roomBookings = roomGridKey
+                  ? (bookingsByRoomId.get(roomGridKey) ?? EMPTY_TIMELINE_BOOKINGS)
+                  : EMPTY_TIMELINE_BOOKINGS;
+                const { bars: roomBookingBars, laneCount } = roomGridKey
+                  ? (roomLayoutsById.get(roomGridKey) ?? EMPTY_ROOM_LAYOUT)
+                  : EMPTY_ROOM_LAYOUT;
                 const rowHeight = Math.max(ROW_H, ROW_PAD_Y * 2 + laneCount * LANE_H);
                 return (
                   <Box

@@ -123,7 +123,8 @@
       "noReason": "No reason recorded",
       "by": "Voided by {{name}} · {{at}}",
       "reversal": "Reversing entry posted on {{date}}"
-    }
+    },
+    "verifyQrCaption": "Verified e-Folio {{folio}}"
   },
   "deposit": {
     "cancel": {
@@ -563,7 +564,12 @@
       "totalAmount": "Total Amount",
       "totalBalanceDue": "Total Balance Due",
       "quickFull": "Full ({{amount}})",
-      "quickHalf": "50% ({{amount}})"
+      "quickHalf": "50% ({{amount}})",
+      "fifoPreviewTitle": "FIFO Allocation Preview",
+      "fifoRemainingCredit": "Unapplied credit remaining: {{amount}}",
+      "fifoColBooking": "Ledger / Invoice",
+      "fifoColApplied": "Applied",
+      "fifoColAfter": "Balance After"
     },
     "paymentMethod": {
       "bank_transfer": "Bank Transfer",

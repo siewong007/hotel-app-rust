@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Badge, Button, MenuItem, Skeleton, Box, Stack, TextField } from '@mui/material';
+import { Alert, Badge, Button, Menu, MenuItem, MenuItem as MuiMenuItem, Skeleton, Box, Stack, TextField } from '@mui/material';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import { useCurrency } from '../../../../hooks/useCurrency';
 import { useIsPhone } from '../../../../hooks/useIsPhone';
@@ -26,6 +26,10 @@ import { OutstandingDrawer, OccupancyDrawer, RevenueDrawer, FlowDrawer, DrawerSt
 import { NewReservationsStrip } from '../NewReservationsStrip';
 import { useTranslation, type UseTranslationResult } from '../../../../i18n';
 import { formatStatusLabel } from '../../../../utils/formatters';
+import {
+  downloadReportsAnalyticsCsv,
+  downloadReportsAnalyticsPdf,
+} from './reportsExport';
 import './reports.css';
 
 const RANGE_OPTIONS: RangeDays[] = [7, 30, 90];
@@ -207,8 +211,11 @@ const ReportsAnalyticsInner: React.FC = () => {
   const [query, setQuery] = useState<ReportsQuery>({ rangeDays: 30, compare: 'prev' });
   const [drawer, setDrawer] = useState<DrawerState>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
+  const [exporting, setExporting] = useState(false);
   const activeSheetFilterCount = (query.roomTypeId != null ? 1 : 0) + (query.channelId != null ? 1 : 0);
   const hotelName = getHotelSettings().hotel_name;
+  const { symbol: currency } = useCurrency();
 
   const canViewRevenue =
     hasPermission('revenue:read') || hasRole('admin') || hasRole('super_admin') || hasRole('manager');
@@ -230,13 +237,52 @@ const ReportsAnalyticsInner: React.FC = () => {
   const cmpCaption = compareCaption(t, query.compare, query.rangeDays);
   const k = model.kpis;
 
+  const handleExportPdf = async () => {
+    setExportAnchor(null);
+    setExporting(true);
+    try {
+      await downloadReportsAnalyticsPdf(model, hotelName, currency, query.rangeDays);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    setExportAnchor(null);
+    setExporting(true);
+    try {
+      await downloadReportsAnalyticsCsv(model, currency, query.rangeDays);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const headerActions = (
     <div className="ph-actions">
       <span className="role-pill">
         <Icon name="lock" size={13} />
         {canViewFinancials ? t('reports.accessFull') : t('reports.accessScoped')}
       </span>
-      <button className="btn"><Icon name="download" size={14} /> {t('common:actions.export')}</button>
+      <button
+        type="button"
+        className="btn"
+        disabled={exporting}
+        onClick={(e) => setExportAnchor(e.currentTarget)}
+      >
+        <Icon name="download" size={14} /> {t('common:actions.export')}
+      </button>
+      <Menu
+        anchorEl={exportAnchor}
+        open={Boolean(exportAnchor)}
+        onClose={() => setExportAnchor(null)}
+      >
+        <MuiMenuItem onClick={() => void handleExportPdf()}>
+          {t('common:actions.exportPdf')}
+        </MuiMenuItem>
+        <MuiMenuItem onClick={() => void handleExportCsv()}>
+          {t('common:actions.exportCsv')}
+        </MuiMenuItem>
+      </Menu>
       <button className="btn icon" title={t('common:actions.print')} onClick={() => window.print()}><Icon name="print" size={15} /></button>
     </div>
   );

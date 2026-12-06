@@ -30,6 +30,7 @@
     "refresh": "Refresh",
     "print": "Print",
     "download": "Download",
+    "downloadPdf": "Download PDF",
     "upload": "Upload",
     "duplicate": "Duplicate",
     "archive": "Archive",
@@ -62,7 +63,9 @@
     "void": "Void",
     "discard": "Discard",
     "saving": "Saving…",
-    "saveChanges": "Save changes"
+    "saveChanges": "Save changes",
+    "exportPdf": "Export PDF",
+    "exportCsv": "Export CSV"
   },
   "state": {
     "loading": "Loading…",

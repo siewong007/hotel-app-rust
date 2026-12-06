@@ -1,77 +1,91 @@
 /**
- * CJK-capable font embedding for jsPDF exports.
+ * Font selection and binary byte loading for the WASM (`krilla`) PDF worker.
  *
- * jsPDF's built-in `helvetica` only covers Latin-1 — Chinese audit fields
- * (guest names, localized labels) would render as mojibake. When the active
- * locale is `zh` or `zh-TW`, `preparePdfDocument` embeds Noto Sans CJK SC
- * (SIL OFL — see `src/assets/fonts/LICENSE-NotoSansCJKsc.txt`) and reports the
- * font name to draw with; every other locale keeps `helvetica` and pays
- * nothing — the ~16 MB font asset is fetched lazily, only on a Chinese export.
- *
- * jsPDF embeds TrueType glyf fonts; the committed asset was converted from the
- * upstream CFF OTF (fontTools otf2ttf recipe) and must be registered per
- * document via `addFileToVFS` + `addFont`.
+ * `krilla` subsets embedded fonts per document to only the used glyphs, keeping
+ * exported PDFs a few tens of kilobytes instead of embedding the entire ~19 MB
+ * CJK font. Latin locales load the lightweight subset Inter TTFs (~46 KiB each),
+ * while Chinese locales (`zh`, `zh-TW`) lazily fetch Noto Sans CJK SC once and
+ * cache the parsed font inside the WASM worker without base64 encoding.
  */
 
-import type { jsPDF } from 'jspdf';
-import { getActiveLocale, type LocaleCode } from '../i18n';
+import { DEFAULT_LOCALE, type LocaleCode } from '../i18n/locales';
 import cjkFontUrl from '../assets/fonts/NotoSansCJKsc-Regular.ttf?url';
+import latinRegularUrl from '../assets/fonts/Inter-Regular.ttf?url';
+import latinBoldUrl from '../assets/fonts/Inter-Bold.ttf?url';
 
 export const PDF_CJK_FONT = 'NotoSansCJKsc';
-export const PDF_LATIN_FONT = 'helvetica';
+export const PDF_LATIN_FONT = 'Inter';
 
-/** Locales whose text the built-in Latin-1 fonts cannot render. */
+export interface PdfFontBundle {
+  regularKey: string;
+  regularBytes: Uint8Array;
+  boldKey?: string;
+  boldBytes?: Uint8Array;
+}
+
+/** Locales whose text the compact Latin fonts cannot render. */
 export const localeNeedsCjkFont = (locale: LocaleCode): boolean =>
   locale === 'zh' || locale === 'zh-TW';
 
-let fontBase64Promise: Promise<string> | null = null;
+export const getPdfFontKeys = (
+  locale: LocaleCode = DEFAULT_LOCALE,
+): { regularKey: string; boldKey?: string } =>
+  localeNeedsCjkFont(locale)
+    ? { regularKey: PDF_CJK_FONT }
+    : { regularKey: `${PDF_LATIN_FONT}-Regular`, boldKey: `${PDF_LATIN_FONT}-Bold` };
 
-const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  const CHUNK = 0x8000;
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  }
-  return btoa(binary);
-};
+const fontBytesCache = new Map<string, Promise<Uint8Array>>();
 
-const loadFontBase64 = (): Promise<string> => {
-  // `?url` gives a root-relative path; fetch needs it absolute outside a
-  // browser-served context (jsdom tests, the Tauri webview's custom scheme).
-  const fontUrl = new URL(cjkFontUrl, document.baseURI).href;
-  fontBase64Promise ??= fetch(fontUrl)
+const fetchFontBytes = (assetUrl: string): Promise<Uint8Array> => {
+  // Resolve relative to baseURI so custom protocols (Tauri, jsdom) work cleanly.
+  const base = typeof self !== 'undefined' && self.location ? self.location.href : 'http://localhost/';
+  const resolved = new URL(assetUrl, base).href;
+  const cached = fontBytesCache.get(resolved);
+  if (cached) return cached;
+
+  const pending = fetch(resolved)
     .then((response) => {
       if (!response.ok) throw new Error(`Font fetch failed: ${response.status}`);
       return response.arrayBuffer();
     })
-    .then(arrayBufferToBase64)
+    .then((buf) => new Uint8Array(buf))
     .catch((error) => {
       // A failed fetch must not poison the cache — the next export retries.
-      fontBase64Promise = null;
+      fontBytesCache.delete(resolved);
       throw error;
     });
-  return fontBase64Promise;
+
+  fontBytesCache.set(resolved, pending);
+  return pending;
 };
 
-/** Test hook — clears the memoized font download between cases. */
+/** Test hook — clears memoized font binary downloads between cases. */
 export const resetPdfFontCacheForTests = (): void => {
-  fontBase64Promise = null;
+  fontBytesCache.clear();
 };
 
 /**
- * Register the CJK font on `doc` when `locale` needs it. Returns the font name
- * to draw text with — `NotoSansCJKsc` for Chinese, `helvetica` otherwise.
- * Noto has no bold face registered here, so callers should not rely on a bold
- * style for CJK output; Latin documents keep helvetica's real bold.
+ * Fetches and caches the raw TrueType bytes needed for `locale`.
  */
-export const preparePdfDocument = async (
-  doc: jsPDF,
-  locale: LocaleCode = getActiveLocale()
-): Promise<string> => {
-  if (!localeNeedsCjkFont(locale)) return PDF_LATIN_FONT;
-  const base64 = await loadFontBase64();
-  doc.addFileToVFS(`${PDF_CJK_FONT}-Regular.ttf`, base64);
-  doc.addFont(`${PDF_CJK_FONT}-Regular.ttf`, PDF_CJK_FONT, 'normal');
-  return PDF_CJK_FONT;
+export const loadPdfFontsForLocale = async (
+  locale: LocaleCode = DEFAULT_LOCALE,
+): Promise<PdfFontBundle> => {
+  if (localeNeedsCjkFont(locale)) {
+    const regularBytes = await fetchFontBytes(cjkFontUrl);
+    return {
+      regularKey: PDF_CJK_FONT,
+      regularBytes,
+    };
+  }
+
+  const [regularBytes, boldBytes] = await Promise.all([
+    fetchFontBytes(latinRegularUrl),
+    fetchFontBytes(latinBoldUrl),
+  ]);
+  return {
+    regularKey: `${PDF_LATIN_FONT}-Regular`,
+    regularBytes,
+    boldKey: `${PDF_LATIN_FONT}-Bold`,
+    boldBytes,
+  };
 };

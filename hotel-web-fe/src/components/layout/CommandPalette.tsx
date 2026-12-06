@@ -45,7 +45,11 @@ import { useAuth } from '../../auth/AuthContext';
 import { useTranslation } from '../../i18n';
 import { storage } from '../../utils/storage';
 import { useGlobalSearch } from '../../hooks/useGlobalSearch';
-import { searchArticles } from '../../features/help/utils';
+import {
+  preloadHelpSearchWasm,
+  searchArticlesFast,
+} from '../../features/help/utils/helpSearchWasm';
+import { isErpWasmReady } from '../../wasm/erpWasmRuntime';
 import { useHelpArticles } from '../../features/help/hooks/useHelpArticles';
 import {
   canAccessNavigationRoute,
@@ -107,6 +111,18 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
   const [cmdQuery, setCmdQuery] = React.useState('');
   const [scope, setScope] = React.useState<PaletteScope>('all');
   const [activeIndex, setActiveIndex] = React.useState(0);
+  const [helpWasmReady, setHelpWasmReady] = React.useState(() => isErpWasmReady());
+
+  React.useEffect(() => {
+    if (!cmdOpen || helpWasmReady) return;
+    let cancelled = false;
+    void preloadHelpSearchWasm().then((ok) => {
+      if (!cancelled && ok) setHelpWasmReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cmdOpen, helpWasmReady]);
 
   // The palette opens from any trigger now, so it anchors to the viewport
   // centre (the old code anchored to the topbar search box element). Tracked in
@@ -491,7 +507,8 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
     // Help Centre, so ⌘K can surface guides without a backend endpoint.
     const showHelp = !isGuest && (scope === 'all' || scope === 'pages' || scope === 'help');
     if (showHelp && lowTerm.length >= 2) {
-      const helpItems = searchArticles(helpArticles, lowTerm, 5).map((hit) => ({
+      void helpWasmReady;
+      const helpItems = searchArticlesFast(helpArticles, lowTerm, 5).map((hit) => ({
         key: `help-${hit.article.slug}`,
         title: hit.article.title,
         subtitle: hit.article.summary,
@@ -502,7 +519,7 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
     }
 
     return out;
-  }, [term, lowTerm, slash, scope, visibleRecents, serverGroups, visibleItems, dot, serverGroupIcon, renderNavIcon, isGuest, navLabelFor, helpArticles, themeCtx, seasonalCtx, hasPermission, hasRole, tNav, tAdmin, tOr]);
+  }, [term, lowTerm, slash, scope, visibleRecents, serverGroups, visibleItems, dot, serverGroupIcon, renderNavIcon, isGuest, navLabelFor, helpArticles, helpWasmReady, themeCtx, seasonalCtx, hasPermission, hasRole, tNav, tAdmin, tOr]);
 
   const flatItems = React.useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const safeActiveIndex = flatItems.length === 0 ? 0 : Math.min(activeIndex, flatItems.length - 1);

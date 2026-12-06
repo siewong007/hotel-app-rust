@@ -42,6 +42,7 @@ import { useTranslation } from '../../../i18n';
 import { formatCurrency, getCurrentCurrency } from '../../../utils/currency';
 import type { GuestPaymentConfig, PaymentActionResponse } from '../../../types';
 import { LogoLoader } from '../../../components';
+import { prepareOptionalReceiptImage } from '../utils/lazyReceiptPrep';
 import { ConsentBlock } from '../../legal/components/ConsentBlock';
 import { PAYMENT_CONSENTS, PAYMENT_KEY_POINTS } from '../../legal/content';
 import { useLegalLocale } from '../../legal/LegalLocaleContext';
@@ -421,7 +422,9 @@ export function GuestPaymentPanel({
               hidden
               type="file"
               accept="image/jpeg,image/png,image/webp,application/pdf"
-              onChange={(event) => setReceiptFile(event.target.files?.[0] ?? null)}
+              onChange={(event) =>
+                prepareOptionalReceiptImage(event.target.files?.[0] ?? null, setReceiptFile)
+              }
             />
           </Button>
           <Typography variant="caption" sx={{

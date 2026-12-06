@@ -55,6 +55,7 @@ import PortalNotificationPreferences from "../../../communications/components/Po
 import { AppearancePreferenceCard } from "./AppearancePreferenceCard";
 import { PortalSupportTab } from "../PortalSupportTab";
 import { GuestPaymentPanel } from "../GuestPaymentPanel";
+import { prepareOptionalReceiptImage } from "../../utils/lazyReceiptPrep";
 import type {
   GuestPortalBookingSummary,
   GuestPortalCreditsResponse,
@@ -872,7 +873,35 @@ function BookingDetailsDialog({
               {booking.completed_payment_method ? <Typography variant="body2"><strong>{t("dashboard.bookings.details.paymentMethod")}:</strong> {booking.completed_payment_method}</Typography> : null}
               <Typography variant="body2"><strong>{t("dashboard.bookings.details.amount")}:</strong> {formatPortalCurrency(booking.completed_payment_amount ?? booking.total_amount)}</Typography>
             </Stack>
-            <Button variant="outlined" fullWidth sx={{ mt: 2 }} onClick={() => window.print()}>{t("dashboard.bookings.details.printReceipt")}</Button>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 2 }}>
+              <Button
+                variant="contained"
+                fullWidth
+                onClick={() => {
+                  void import("../../utils/guestReceiptPdf").then(({ downloadGuestReceiptPdf }) =>
+                    downloadGuestReceiptPdf({
+                      bookingNumber: booking.booking_number,
+                      receiptId:
+                        booking.completed_payment_id != null
+                          ? `PAY-${booking.completed_payment_id}`
+                          : booking.booking_number,
+                      roomLabel: booking.room_type_name ?? null,
+                      checkInDate: booking.check_in_date,
+                      checkOutDate: booking.check_out_date,
+                      paymentMethod: booking.completed_payment_method ?? null,
+                      amountFormatted: formatPortalCurrency(
+                        booking.completed_payment_amount ?? booking.total_amount,
+                      ),
+                    }),
+                  );
+                }}
+              >
+                {t("dashboard.bookings.details.downloadReceiptPdf")}
+              </Button>
+              <Button variant="outlined" fullWidth onClick={() => window.print()}>
+                {t("dashboard.bookings.details.printReceipt")}
+              </Button>
+            </Stack>
           </Paper>
         ) : null}
         {awaitingConfirmation ? (
@@ -927,7 +956,7 @@ function BookingDetailsDialog({
                     accept="image/jpeg,image/png,image/webp,application/pdf"
                     onChange={(event) => {
                       setReceiptUploadError(null);
-                      setReceiptFile(event.target.files?.[0] ?? null);
+                      prepareOptionalReceiptImage(event.target.files?.[0] ?? null, setReceiptFile);
                     }}
                   />
                 </Button>

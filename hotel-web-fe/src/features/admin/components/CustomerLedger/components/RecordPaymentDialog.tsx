@@ -1,5 +1,10 @@
 import React from 'react';
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -48,6 +53,7 @@ import { isGreaterMoney, isPositiveMoney, subtractMoney, sumMoney, toMoneyNumber
 import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../../i18n';
 import { formatStatusLabel } from '../../../../../utils/formatters';
+import { previewCompanyFifoAllocation } from '../fifoAllocation';
 
 export interface CompanyPaymentForm {
   payment_amount: string;
@@ -440,6 +446,7 @@ const CompanyModeBody: React.FC<CompanyModeProps> = (props) => {
   const amount = toMoneyNumber(companyPaymentForm.payment_amount);
   const exceedsSelection = isGreaterMoney(amount, selectedDue) && !isGreaterMoney(amount, companyDue);
   const exceedsOutstanding = isGreaterMoney(amount, companyDue);
+  const fifoPreview = previewCompanyFifoAllocation(amount, selectedLedgersForPayment);
 
   return (
     <>
@@ -581,6 +588,41 @@ const CompanyModeBody: React.FC<CompanyModeProps> = (props) => {
               amountMax={paymentCompany ? companyDue : undefined}
             />
           </Grid>
+
+          {fifoPreview.rows.length > 0 && (
+            <Grid size={12}>
+              <Paper variant="outlined" sx={{ p: 1.5, bgcolor: 'var(--hotel-surface-sunken)' }}>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                  {t('ledger.payment.fifoPreviewTitle')}
+                </Typography>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>{t('ledger.payment.fifoColBooking')}</TableCell>
+                      <TableCell align="right">{t('ledger.payment.fifoColApplied')}</TableCell>
+                      <TableCell align="right">{t('ledger.payment.fifoColAfter')}</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {fifoPreview.rows.map((row) => (
+                      <TableRow key={row.ledgerId}>
+                        <TableCell>{row.label}</TableCell>
+                        <TableCell align="right">{formatCurrency(row.allocated)}</TableCell>
+                        <TableCell align="right">{formatCurrency(row.balanceAfter)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+                {isPositiveMoney(fifoPreview.unallocatedExcess) && (
+                  <Typography variant="caption" sx={{ display: 'block', mt: 1, color: 'info.main' }}>
+                    {t('ledger.payment.fifoRemainingCredit', {
+                      amount: formatCurrency(fifoPreview.unallocatedExcess),
+                    })}
+                  </Typography>
+                )}
+              </Paper>
+            </Grid>
+          )}
         </Grid>
       )}
     </>

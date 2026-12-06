@@ -28,6 +28,7 @@
     "refresh": "刷新",
     "print": "打印",
     "download": "下载",
+    "downloadPdf": "下载 PDF",
     "upload": "上传",
     "duplicate": "创建副本",
     "archive": "归档",
@@ -62,7 +63,9 @@
     "void": "作废",
     "discard": "放弃",
     "saving": "正在保存…",
-    "saveChanges": "保存更改"
+    "saveChanges": "保存更改",
+    "exportPdf": "导出 PDF",
+    "exportCsv": "导出 CSV"
   },
   "state": {
     "loading": "加载中…",

@@ -30,6 +30,7 @@
     "refresh": "重新整理",
     "print": "列印",
     "download": "下載",
+    "downloadPdf": "下載 PDF",
     "upload": "上傳",
     "duplicate": "複製",
     "archive": "封存",
@@ -62,7 +63,9 @@
     "void": "作廢",
     "discard": "捨棄",
     "saving": "儲存中…",
-    "saveChanges": "儲存變更"
+    "saveChanges": "儲存變更",
+    "exportPdf": "匯出 PDF",
+    "exportCsv": "匯出 CSV"
   },
   "state": {
     "loading": "載入中…",

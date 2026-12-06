@@ -19,7 +19,7 @@ while IFS= read -r file; do
     *.rs)
       RUST_FILES+=("$REPO_ROOT/$file")
       ;;
-    hotel-web-fe/src/routeTree.gen.ts|hotel-web-fe/src/gen/*)
+    hotel-web-fe/src/routeTree.gen.ts|hotel-web-fe/src/gen/*|hotel-web-fe/src/wasm/pkg/*|hotel-web-fe/src/wasm/core-pkg/*)
       ;;
     hotel-web-fe/src/*.ts|hotel-web-fe/src/*.tsx|hotel-web-fe/src/*.js|hotel-web-fe/src/*.mjs)
       FE_LINT_FILES+=("${file#hotel-web-fe/}")

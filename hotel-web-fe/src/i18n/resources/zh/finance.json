@@ -121,7 +121,8 @@
       "noReason": "未记录原因",
       "by": "由 {{name}} 作废 · {{at}}",
       "reversal": "冲销分录记于 {{date}}"
-    }
+    },
+    "verifyQrCaption": "电子账单核验 {{folio}}"
   },
   "deposit": {
     "cancel": {
@@ -554,7 +555,12 @@
       "totalAmount": "总金额",
       "totalBalanceDue": "应付余额总计",
       "quickFull": "全额 ({{amount}})",
-      "quickHalf": "50% ({{amount}})"
+      "quickHalf": "50% ({{amount}})",
+      "fifoPreviewTitle": "FIFO 冲销预览",
+      "fifoRemainingCredit": "剩余未分配信用额度：{{amount}}",
+      "fifoColBooking": "账单 / 发票号",
+      "fifoColApplied": "本次冲销",
+      "fifoColAfter": "冲销后余额"
     },
     "paymentMethod": {
       "bank_transfer": "银行转账",

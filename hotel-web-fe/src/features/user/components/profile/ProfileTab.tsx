@@ -115,7 +115,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
     setPhoneError('');
   };
 
-  const handleAvatarUpload = (file: File) => {
+  const handleAvatarUpload = async (file: File) => {
     if (!ALLOWED_AVATAR_MIME.has(file.type)) {
       notify(t('profile.avatarFormats'), 'error');
       return;
@@ -124,16 +124,17 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
       notify(t('profile.avatarTooLarge'), 'error');
       return;
     }
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
+    try {
+      const { prepareCompactDataUrlImage } = await import('../../../ekyc/utils/ekycImagePrep');
+      const result = await prepareCompactDataUrlImage(file, 512);
       if (!isSafeAvatarUrl(result)) {
         notify(t('profile.avatarFormats'), 'error');
         return;
       }
-      setFormData(current => ({ ...current, avatar_url: result }));
-    };
-    reader.readAsDataURL(file);
+      setFormData((current) => ({ ...current, avatar_url: result }));
+    } catch {
+      notify(t('profile.avatarFormats'), 'error');
+    }
   };
 
   const emailStatusChip =
@@ -347,7 +348,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({
                         accept="image/png,image/jpeg,image/webp"
                         onChange={e => {
                           const file = e.target.files?.[0];
-                          if (file) handleAvatarUpload(file);
+                          if (file) void handleAvatarUpload(file);
                         }}
                       />
                     </Button>

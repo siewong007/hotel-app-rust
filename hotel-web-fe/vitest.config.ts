@@ -22,6 +22,7 @@ export default defineConfig({
         'src/**/*.d.ts',
         'src/vite-env.d.ts',
         'src/routeTree.gen.ts',
+        'src/wasm/pkg/**',
       ],
       // Floor, not a target: measured 2026-09-17 across 250 files / 2,020
       // tests at 60.41% statements, 52.19% branches, 49.40% functions,

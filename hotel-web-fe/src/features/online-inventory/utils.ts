@@ -1,5 +1,9 @@
 import { t } from '../../i18n/translate';
 import { addLocalDays, formatLocalDate, parseLocalDate } from '../../utils/date';
+import {
+  projectBulkInventoryWasm,
+  type WasmBulkInventoryActionInput,
+} from '../../wasm/pricingClient';
 
 import type {
   CellKey,
@@ -127,6 +131,51 @@ export const projectBulkAction = (
   action: BulkAction,
   weekdays: ReadonlySet<number> | null,
 ): BulkProjection => {
+  const wasmAction: WasmBulkInventoryActionInput =
+    action.kind === 'set_enabled'
+      ? { kind: 'set_enabled', enabled: action.enabled }
+      : action.kind === 'set_hold'
+        ? { kind: 'set_hold', rooms: action.rooms }
+        : action.kind === 'set_price'
+          ? { kind: 'set_price', price: action.price }
+          : action.kind === 'adjust_price_percent'
+            ? { kind: 'adjust_price_percent', percent: action.percent }
+            : action.kind === 'adjust_price_amount'
+              ? { kind: 'adjust_price_amount', amount: action.amount }
+              : { kind: 'reset' };
+
+  const wasmResult = projectBulkInventoryWasm({
+    targets: targets.map((target) => ({
+      key: target.key,
+      stayDate: target.stay_date,
+      onlineBookingEnabled: target.current.online_booking_enabled,
+      walkInReservedRooms: target.current.walk_in_reserved_rooms,
+      customPrice: target.current.custom_price,
+      standardPrice: target.standard_price,
+    })),
+    action: wasmAction,
+    weekdays: weekdays === null ? null : Array.from(weekdays),
+  });
+
+  if (wasmResult) {
+    const wasmEdits = new Map<CellKey, StagedEdit>();
+    for (const edit of wasmResult.edits) {
+      if (edit.type === 'reset') {
+        wasmEdits.set(edit.key, { type: 'reset' });
+      } else {
+        wasmEdits.set(edit.key, {
+          type: 'set',
+          value: {
+            online_booking_enabled: edit.onlineBookingEnabled ?? true,
+            walk_in_reserved_rooms: edit.walkInReservedRooms ?? 0,
+            custom_price: edit.customPrice ?? null,
+          },
+        });
+      }
+    }
+    return { edits: wasmEdits, skipped: wasmResult.skipped };
+  }
+
   const edits = new Map<CellKey, StagedEdit>();
   let skipped = 0;
   for (const target of targets) {

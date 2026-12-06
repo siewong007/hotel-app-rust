@@ -17,7 +17,7 @@ const singularize = (term: string): string =>
  * (lowercase, spaces). Direction matters: a query for "reservation" should
  * reach booking articles even when the word never appears in them.
  */
-const HELP_SYNONYMS: Record<string, string[]> = {
+export const HELP_SYNONYMS: Record<string, string[]> = {
   reservation: ['booking'],
   folio: ['ledger'],
   invoice: ['ledger', 'company ledger'],

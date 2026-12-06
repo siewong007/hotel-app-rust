@@ -10,35 +10,15 @@ vi.mock('./client', async () => {
   };
 });
 
-// downloadPDF pulls jspdf/jspdf-autotable in dynamically — stub both so the
-// test never touches real canvas/PDF rendering (unsupported in jsdom).
-const jsPdfSave = vi.fn();
-const jsPdfSetFontSize = vi.fn();
-const jsPdfSetFont = vi.fn();
-const jsPdfText = vi.fn();
-vi.mock('jspdf', () => ({
-  // `new jsPDF()` requires a real constructor — an arrow-function
-  // implementation has no [[Construct]] and throws "is not a constructor".
-  jsPDF: vi.fn(function mockJsPdf() {
-    return {
-      setFontSize: jsPdfSetFontSize,
-      setFont: jsPdfSetFont,
-      text: jsPdfText,
-      save: jsPdfSave,
-    };
-  }),
-}));
-const autoTableMock = vi.fn();
-vi.mock('jspdf-autotable', () => ({
-  default: (...args: any[]) => autoTableMock(...args),
-}));
-// Font embedding has its own coverage in utils/pdfFont.test.ts — here we only
-// care which font name the export draws with per locale, not the fetch itself.
-vi.mock('../utils/pdfFont', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../utils/pdfFont')>()),
-  preparePdfDocument: vi.fn(async (_doc: unknown, locale: string) =>
-    locale === 'zh' || locale === 'zh-TW' ? 'NotoSansCJKsc' : 'helvetica'
-  ),
+// downloadPDF executes krilla rendering inside a Web Worker — stub pdfClient
+// so Vitest exercises the full locale translation & spec-building contract.
+const renderTableReportPdfMock = vi.fn(
+  async (..._args: unknown[]) => new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+);
+const downloadPdfBlobMock = vi.fn();
+vi.mock('../wasm/pdfClient', () => ({
+  renderTableReportPdf: (...args: unknown[]) => renderTableReportPdfMock(...args),
+  downloadPdfBlob: (...args: unknown[]) => downloadPdfBlobMock(...args),
 }));
 
 import { AuditService } from './audit.service';
@@ -68,10 +48,9 @@ function buildLogResponse(overrides: Partial<AuditLogResponse> = {}): AuditLogRe
 describe('AuditService', () => {
   beforeEach(() => {
     get.mockReset();
-    jsPdfSave.mockReset();
-    jsPdfSetFontSize.mockReset();
-    jsPdfText.mockReset();
-    autoTableMock.mockReset();
+    renderTableReportPdfMock.mockReset();
+    renderTableReportPdfMock.mockResolvedValue(new Uint8Array([0x25, 0x50, 0x44, 0x46]));
+    downloadPdfBlobMock.mockReset();
   });
 
   describe('getAuditLogs', () => {
@@ -248,7 +227,7 @@ describe('AuditService', () => {
       resetLocaleStoreForTests();
     });
 
-    it('fetches up to 10000 logs for the given filter and saves a PDF via jsPDF + autoTable', async () => {
+    it('fetches up to 10000 logs for the given filter and saves a PDF via krilla WASM worker', async () => {
       const response = {
         exported_by: 'admin',
         exported_at: '2026-07-26T00:00:00Z',
@@ -276,15 +255,14 @@ describe('AuditService', () => {
       await AuditService.downloadPDF({ search: 'smith' });
 
       expect(get).toHaveBeenCalledWith('audit-logs/export/json?search=smith');
-      expect(autoTableMock).toHaveBeenCalledTimes(1);
-      expect(jsPdfSave).toHaveBeenCalledWith(expect.stringMatching(/^audit_logs_\d{4}-\d{2}-\d{2}\.pdf$/));
+      expect(renderTableReportPdfMock).toHaveBeenCalledTimes(1);
+      expect(downloadPdfBlobMock).toHaveBeenCalledWith(
+        expect.any(Uint8Array),
+        expect.stringMatching(/^audit_logs_\d{4}-\d{2}-\d{2}\.pdf$/),
+      );
     });
 
-    it('renders the PDF in Simplified Chinese with the CJK font when the active locale is zh', async () => {
-      // jsPDF's built-in helvetica covers Latin-1 only — Chinese output goes
-      // through the embedded Noto Sans CJK font, so the strings can follow the
-      // active locale instead of being pinned to English. `translateFor` reads
-      // the lazy bundle, which must be loaded first like the boot path does.
+    it('renders the PDF in Simplified Chinese and requests the zh locale for krilla subsetting', async () => {
       await ensureLocaleLoaded('zh');
       setActiveLocale('zh');
       const response = {
@@ -313,35 +291,38 @@ describe('AuditService', () => {
 
       await AuditService.downloadPDF({ search: 'smith' });
 
-      expect(jsPdfSetFont).toHaveBeenCalledWith('NotoSansCJKsc', 'normal');
-      expect(jsPdfText).toHaveBeenCalledWith('审计日志报告', 14, 20);
-      expect(jsPdfText).toHaveBeenCalledWith(expect.stringMatching(/^生成时间：/), 14, 28);
-      expect(autoTableMock).toHaveBeenCalledWith(
-        expect.anything(),
+      expect(renderTableReportPdfMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          head: [[
-            '时间戳',
-            '用户',
-            '操作',
-            '类别',
-            '资源',
-            'ID',
-            '变更类型',
-            'IP',
-          ]],
-          // Action/resource labels humanize the raw API enums and stay as
-          // received; only the translated pdf.* keys and the change kind swap.
-          body: [[
-            expect.any(String),
-            'admin',
-            'Update Booking',
-            'bookings',
-            'Bookings',
-            '5',
-            '字段变更',
-            '127.0.0.1',
-          ]],
+          title: '审计日志报告',
+          subtitle_lines: expect.arrayContaining([
+            expect.objectContaining({ text: expect.stringMatching(/^生成时间：/) }),
+          ]),
+          sections: [
+            expect.objectContaining({
+              head: [
+                '时间戳',
+                '用户',
+                '操作',
+                '类别',
+                '资源',
+                'ID',
+                '变更类型',
+                'IP',
+              ],
+              body: [[
+                expect.any(String),
+                'admin',
+                'Update Booking',
+                'bookings',
+                'Bookings',
+                '5',
+                '字段变更',
+                '127.0.0.1',
+              ]],
+            }),
+          ],
         }),
+        'zh',
       );
     });
   });

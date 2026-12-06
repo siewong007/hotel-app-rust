@@ -15,9 +15,15 @@ import {
   Typography,
 } from '@mui/material';
 import PrintIcon from '@mui/icons-material/Print';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
+import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import type { KpiFormat, ReportEnvelope, ReportKpi } from '../types';
 import { formatCurrency } from '../../../utils/currency';
-import { printReportEnvelope } from '../utils/reportEnvelopePrint';
+import {
+  downloadReportEnvelopeCsv,
+  downloadReportEnvelopePdf,
+  printReportEnvelope,
+} from '../utils/reportEnvelopePrint';
 import { LogoLoader } from '../../../components';
 import { CollapsibleSection } from '../../../components/common/CollapsibleSection';
 import { TableScroll } from '../../../components/data-table/TableScroll';
@@ -104,16 +110,35 @@ export function ReportShell({ envelope, loading, error, toolbar }: ReportShellPr
               variant="outlined"
               label={tOr(`dateBasis.${envelope.meta.date_basis}`, `${envelope.meta.date_basis} dates`)}
             />
-            <Tooltip title={t('report.print')}>
-              <IconButton
-                size="small"
-                onClick={() => printReportEnvelope(envelope)}
-                aria-label={t('report.print')}
-                sx={{ ml: 'auto' }}
-              >
-                <PrintIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
+            <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              <Tooltip title={t('common:actions.exportCsv')}>
+                <IconButton
+                  size="small"
+                  onClick={() => void downloadReportEnvelopeCsv(envelope)}
+                  aria-label={t('common:actions.exportCsv')}
+                >
+                  <FileDownloadIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title={t('common:actions.downloadPdf')}>
+                <IconButton
+                  size="small"
+                  onClick={() => void downloadReportEnvelopePdf(envelope)}
+                  aria-label={t('common:actions.downloadPdf')}
+                >
+                  <PictureAsPdfIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title={t('report.print')}>
+                <IconButton
+                  size="small"
+                  onClick={() => printReportEnvelope(envelope)}
+                  aria-label={t('report.print')}
+                >
+                  <PrintIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Box>
           </Box>
 
           {envelope.kpis.length > 0 && (

@@ -121,7 +121,8 @@
       "noReason": "未記錄原因",
       "by": "由 {{name}} 作廢 · {{at}}",
       "reversal": "沖銷分錄記於 {{date}}"
-    }
+    },
+    "verifyQrCaption": "電子帳單核驗 {{folio}}"
   },
   "deposit": {
     "cancel": {
@@ -554,7 +555,12 @@
       "totalAmount": "總金額",
       "totalBalanceDue": "應付餘額總計",
       "quickFull": "全額 ({{amount}})",
-      "quickHalf": "50% ({{amount}})"
+      "quickHalf": "50% ({{amount}})",
+      "fifoPreviewTitle": "FIFO 沖銷預覽",
+      "fifoRemainingCredit": "剩餘未分配信用額度：{{amount}}",
+      "fifoColBooking": "帳單 / 發票號",
+      "fifoColApplied": "本次沖銷",
+      "fifoColAfter": "沖銷後餘額"
     },
     "paymentMethod": {
       "bank_transfer": "銀行轉帳",

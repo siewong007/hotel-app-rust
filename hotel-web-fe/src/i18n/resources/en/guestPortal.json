@@ -528,7 +528,9 @@
         "uploadFailed": "Unable to upload your receipt.",
         "uploadHint": "Accepted files: JPG, PNG, WebP, or PDF — maximum 10 MB.",
         "uploadTitle": "Upload payment receipt",
-        "uploading": "Uploading…"
+        "uploading": "Uploading…",
+        "downloadReceiptPdf": "Download PDF receipt",
+        "verifyQrCaption": "Scan to verify e-receipt"
       },
       "empty": "You have no bookings on file yet.",
       "emptySearch": "No stays match “{{search}}”.",

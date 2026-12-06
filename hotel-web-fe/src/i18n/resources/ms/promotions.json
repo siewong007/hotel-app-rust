@@ -173,7 +173,8 @@
       "perGuestValue_other": "{{count}} baucar setiap tetamu",
       "visibility": "Kebolehnampakan",
       "unavailable": "Butiran tawaran tidak tersedia."
-    }
+    },
+    "exportCsv": "Eksport CSV Baucar"
   },
   "cancel": {
     "title": "Batalkan kempen",
@@ -291,7 +292,12 @@
       "nameAndCodeRequired": "Nama dan kod tawaran diperlukan.",
       "discountPositive": "Nilai diskaun mestilah lebih besar daripada sifar.",
       "perGuestMin": "Had setiap tetamu mestilah sekurang-kurangnya satu."
-    }
+    },
+    "simulatorTitle": "Simulator Diskaun Langsung",
+    "simulatorSampleSubtotal": "Jumlah kecil penginapan contoh ({{nights}} malam)",
+    "simulatorDiscount": "Anggaran diskaun",
+    "simulatorFinalTotal": "Jumlah bersih penginapan",
+    "sampleNightlyRate": "Kadar semalam contoh"
   },
   "objectives": {
     "occupancy": "Kependudukan",

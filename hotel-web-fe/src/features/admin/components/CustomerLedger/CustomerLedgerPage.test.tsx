@@ -152,6 +152,7 @@ vi.mock('./customerLedgerPrint', () => ({
   printCompanyInvoice: (...args: unknown[]) => mocks.print.printCompanyInvoice(...args),
   downloadCompanyInvoice: (...args: unknown[]) => mocks.print.downloadCompanyInvoice(...args),
   printCompanyStatement: (...args: unknown[]) => mocks.print.printCompanyStatement(...args),
+  downloadCompanyStatementPdf: vi.fn(),
   printSingleReceipt: (...args: unknown[]) => mocks.print.printSingleReceipt(...args),
 }));
 

@@ -528,7 +528,9 @@
         "uploadFailed": "无法上传您的收据。",
         "uploadHint": "接受的文件格式：JPG、PNG、WebP 或 PDF——最大 10 MB。",
         "uploadTitle": "上传付款收据",
-        "uploading": "正在上传…"
+        "uploading": "正在上传…",
+        "downloadReceiptPdf": "下载 PDF 收据",
+        "verifyQrCaption": "扫码验证电子收据"
       },
       "empty": "您还没有任何预订记录。",
       "emptySearch": "没有与“{{search}}”匹配的住宿记录。",

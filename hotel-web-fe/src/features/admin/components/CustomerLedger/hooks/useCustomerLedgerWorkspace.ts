@@ -5,6 +5,9 @@ import { useLedgersPage } from '../../../hooks/useLedgers';
 import { getLedgerUiStatus, isLedgerVoided } from '../helpers';
 import type { EntryStatusFilter } from '../types';
 import { isPositiveMoney, sumMoney, toMoneyNumber } from '../../../../../utils/money';
+import { toHotelDateString } from '../../../../../utils/date';
+import { preloadErpWasm } from '../../../../../wasm/erpWasmRuntime';
+import { aggregateCustomerLedgersWasm } from '../../../../../wasm/pricingClient';
 
 export type CompanyListFilter = 'all' | 'due' | 'clear';
 
@@ -73,7 +76,54 @@ export function useCustomerLedgerWorkspace({
   setEntriesPage,
   autoSelect = true,
 }: UseCustomerLedgerWorkspaceParams) {
-  const summary = useMemo<CustomerLedgerSummary>(() => {
+  useEffect(() => {
+    void preloadErpWasm();
+  }, []);
+
+  const { summary, companyAggregates } = useMemo<{
+    summary: CustomerLedgerSummary;
+    companyAggregates: Map<string, CompanyLedgerAggregate>;
+  }>(() => {
+    const wasmResult = aggregateCustomerLedgersWasm({
+      ledgers: ledgers.map((ledger) => ({
+        id: ledger.id,
+        companyName: ledger.company_name,
+        amount: toMoneyNumber(ledger.amount),
+        paidAmount: toMoneyNumber(ledger.paid_amount),
+        balanceDue: toMoneyNumber(ledger.balance_due),
+        status: ledger.status,
+        dueDate: ledger.due_date ?? null,
+        voidAt: ledger.void_at ?? null,
+      })),
+      todayYmd: toHotelDateString(new Date()),
+    });
+
+    if (wasmResult) {
+      const rows = new Map<string, CompanyLedgerAggregate>();
+      for (const comp of wasmResult.companyAggregates) {
+        rows.set(comp.companyName, {
+          total: comp.total,
+          paid: comp.paid,
+          due: comp.due,
+          pending: comp.pending,
+          overdue: comp.overdue,
+          count: comp.count,
+        });
+      }
+      return {
+        summary: {
+          total_entries: wasmResult.summary.totalEntries,
+          total_amount: wasmResult.summary.totalAmount,
+          total_paid: wasmResult.summary.totalPaid,
+          total_outstanding: wasmResult.summary.totalOutstanding,
+          pending_count: wasmResult.summary.pendingCount,
+          partial_count: wasmResult.summary.partialCount,
+          overdue_count: wasmResult.summary.overdueCount,
+        },
+        companyAggregates: rows,
+      };
+    }
+
     let total_amount = 0;
     let total_paid = 0;
     let total_outstanding = 0;
@@ -97,24 +147,8 @@ export function useCustomerLedgerWorkspace({
       else if (ledger.status === 'overdue') overdue_count += 1;
     });
 
-    return {
-      total_entries: activeLedgers.length,
-      total_amount,
-      total_paid,
-      total_outstanding,
-      pending_count,
-      partial_count,
-      overdue_count,
-    };
-  }, [ledgers]);
-
-  const companyAggregates = useMemo(() => {
     const rows = new Map<string, CompanyLedgerAggregate>();
-    // Same void exclusion as `summary` above: a voided ledger's balance_due
-    // is never zeroed by the void action, so leaving it in would show a
-    // company as still owing (or having billed) money for a charge the Void
-    // dialog told the operator was cancelled.
-    ledgers.filter((ledger) => !isLedgerVoided(ledger)).forEach((ledger) => {
+    activeLedgers.forEach((ledger) => {
       const current = rows.get(ledger.company_name) || { ...EMPTY_AGGREGATE };
       const uiStatus = getLedgerUiStatus(ledger);
       const amount = toMoneyNumber(ledger.amount);
@@ -128,7 +162,19 @@ export function useCustomerLedgerWorkspace({
       if (uiStatus === 'overdue') current.overdue = sumMoney([current.overdue, balance]);
       rows.set(ledger.company_name, current);
     });
-    return rows;
+
+    return {
+      summary: {
+        total_entries: activeLedgers.length,
+        total_amount,
+        total_paid,
+        total_outstanding,
+        pending_count,
+        partial_count,
+        overdue_count,
+      },
+      companyAggregates: rows,
+    };
   }, [ledgers]);
 
   const companyListRows = useMemo(() => {

@@ -26,6 +26,8 @@ export interface EngineStats {
   programs: number;
   textures: number;
   gpuMs?: number;
+  spzBackend?: 'wasm-simd' | 'js';
+  spzDecodeMs?: number;
 }
 
 export interface FilmEngine {

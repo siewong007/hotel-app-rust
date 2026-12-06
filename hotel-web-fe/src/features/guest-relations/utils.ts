@@ -61,7 +61,9 @@ const CSV_HEADER_KEYS = [
   'lastStay',
 ] as const;
 
-export const buildGuestsCsv = (guests: Guest[]): string => {
+export const buildGuestsCsvRows = (
+  guests: Guest[],
+): Array<Array<string | number | null | undefined>> => {
   const header = CSV_HEADER_KEYS.map((key) => i18nT(`csv.${key}`, undefined, 'guests'));
   const rows = guests.map((guest) => [
     guest.id,
@@ -79,8 +81,13 @@ export const buildGuestsCsv = (guests: Guest[]): string => {
     guest.bookings_count ?? 0,
     guest.last_stay_date ?? '',
   ]);
-  return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
+  return [header, ...rows];
 };
+
+export const buildGuestsCsv = (guests: Guest[]): string =>
+  buildGuestsCsvRows(guests)
+    .map((row) => row.map(csvCell).join(','))
+    .join('\n');
 
 /**
  * The backend's duplicate-name guard embeds the conflicting guest in the

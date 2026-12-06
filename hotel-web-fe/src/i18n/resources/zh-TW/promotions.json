@@ -167,7 +167,8 @@
       "perGuestValue_other": "每位賓客 {{count}} 張優惠券",
       "visibility": "可見性",
       "unavailable": "優惠詳情不可用。"
-    }
+    },
+    "exportCsv": "匯出代金券 CSV"
   },
   "cancel": {
     "title": "取消行銷活動",
@@ -283,7 +284,12 @@
       "nameAndCodeRequired": "名稱與優惠代碼為必填。",
       "discountPositive": "折扣值必須大於零。",
       "perGuestMin": "每位賓客上限至少為一。"
-    }
+    },
+    "simulatorTitle": "即時優惠試算器",
+    "simulatorSampleSubtotal": "模擬房費小計（{{nights}} 晚）",
+    "simulatorDiscount": "預估折扣",
+    "simulatorFinalTotal": "折後淨額",
+    "sampleNightlyRate": "範例每晚房價"
   },
   "objectives": {
     "occupancy": "住房率",

@@ -17,6 +17,8 @@ import { useTranslation } from '../../../../i18n/useTranslation';
 import { dateFormatter } from '../../../../i18n/format';
 import GuestSelector, { NewGuestForm, GuestWithCredits, emptyNewGuestForm } from '../GuestSelector';
 import { canCoverRoomsWithCredits, type RoomCreditBucket } from '../../utils/roomManagementUtils';
+import { preloadErpWasm } from '../../../../wasm/erpWasmRuntime';
+import { calculateStayQuote } from '../../../bookings/utils/stayQuote';
 import { useCreditFilteredOptions } from './useCreditFilteredOptions';
 import { buildBookingTokens } from './bookingTokens';
 import BookingModalHeader from './components/BookingModalHeader';
@@ -182,6 +184,7 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
   // Trim the list by deactivating a channel in channel admin, not in code.
   useEffect(() => {
     if (!open) return undefined;
+    void preloadErpWasm();
     let cancelled = false;
     ReportsService.listBookingChannels()
       .then((channels) => {
@@ -939,15 +942,32 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
   };
 
   // For hourly bookings, billable nights is always 1
+  const stayQuote = calculateStayQuote({
+    checkInDate: checkInDate || '2026-01-01',
+    checkOutDate: checkOutDate || formatLocalDate(addLocalDays(checkInDate || '2026-01-01', Math.max(1, numberOfNights))),
+    roomNightlyRates: selectedBookingRooms.map((r) => toMoneyNumber(r.price_per_night)),
+    customRatePerNight: useCustomRate && isPositiveMoney(customRate) ? toMoneyNumber(customRate) : null,
+    roomCount: Math.max(1, roomCount),
+    isHourly: isHourlyBooking,
+    serviceTaxRate: hotelSettings.service_tax_rate,
+    tourismTaxRate: hotelSettings.tourism_tax_rate,
+    isTourist,
+    extraBedCharge,
+  });
   const billableNights = isHourlyBooking ? 1 : numberOfNights;
   const pricingRoomCount = Math.max(1, roomCount);
 
   // Calculate tourism tax amount
   const perRoomTourismTaxAmount = isTourist ? multiplyMoney(hotelSettings.tourism_tax_rate, billableNights) : 0;
-  const tourismTaxAmount = multiplyMoney(perRoomTourismTaxAmount, pricingRoomCount);
+  const tourismTaxAmount = billableNights === stayQuote.billableNights
+    ? stayQuote.tourismTax
+    : multiplyMoney(perRoomTourismTaxAmount, pricingRoomCount);
 
   // Calculate total amount
   const calculateTotal = () => {
+    if (billableNights === stayQuote.billableNights) {
+      return stayQuote.totalAmount;
+    }
     let roomSubtotal: number;
     if (useCustomRate && isPositiveMoney(customRate)) {
       roomSubtotal = multiplyMoney(customRate, billableNights * pricingRoomCount);

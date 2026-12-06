@@ -1,7 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import type { BookingWithDetails } from '../../../types';
 import type { HotelSettings } from '../../../utils/hotelSettings';
+import { readWasmBinary } from '../../../test/loadWasm';
+import {
+  calculatePromotionPricingWasm,
+  initPricingWasmSync,
+  resetPricingWasmForTests,
+} from '../../../wasm/pricingClient';
 import { calculateChargesFromInputs, emptyCharges } from './chargesCalculation';
 
 // Only the two fields the calculation reads are populated; everything else on
@@ -296,5 +302,156 @@ describe('calculateChargesFromInputs', () => {
     expect(result.serviceTax).toBe(0);
     expect(result.tourismTax).toBe(0);
     expect(result.grandTotal).toBe(0);
+  });
+});
+
+describe('WASM rust_decimal parity', () => {
+  afterAll(() => {
+    resetPricingWasmForTests();
+  });
+
+  it('matches pure-JS calculateChargesFromInputs cent-for-cent across all scenarios', () => {
+    const scenarios: Array<{
+      name: string;
+      booking: BookingWithDetails;
+      roomPrice: number;
+      settings: HotelSettings;
+      editableDailyRates: Record<string, number>;
+    }> = [
+      {
+        name: 'clean 2-night 8% stay',
+        booking: buildBooking({ price_per_night: 108, check_in_date: '2026-07-10', check_out_date: '2026-07-12' }),
+        roomPrice: 0,
+        settings: buildSettings({ service_tax_rate: 8 }),
+        editableDailyRates: {},
+      },
+      {
+        name: 'repeating decimal 6% tax split',
+        booking: buildBooking({ price_per_night: 100, check_in_date: '2026-07-10', check_out_date: '2026-07-11' }),
+        roomPrice: 0,
+        settings: buildSettings({ service_tax_rate: 6 }),
+        editableDailyRates: {},
+      },
+      {
+        name: 'hourly same-day ISO timestamp',
+        booking: buildBooking({
+          post_type: 'hourly',
+          check_in_date: '2026-07-10T10:00:00.000Z',
+          check_out_date: '2026-07-10T10:00:00.000Z',
+          price_per_night: 108,
+        }),
+        roomPrice: 0,
+        settings: buildSettings({ service_tax_rate: 8 }),
+        editableDailyRates: {},
+      },
+      {
+        name: 'editableDailyRates override + complimentary range',
+        booking: buildBooking({
+          check_in_date: '2026-07-10',
+          check_out_date: '2026-07-13',
+          complimentary_nights: 1,
+          complimentary_start_date: '2026-07-11',
+          complimentary_end_date: '2026-07-12',
+          discount_amount: 15,
+        }),
+        roomPrice: 0,
+        settings: buildSettings({ service_tax_rate: 8 }),
+        editableDailyRates: { '2026-07-10': 100, '2026-07-11': 150, '2026-07-12': 200 },
+      },
+      {
+        name: 'fully_complimentary stay',
+        booking: buildBooking({
+          status: 'fully_complimentary',
+          is_complimentary: true,
+          guest_tourism_type: 'foreign',
+          price_per_night: 108,
+        }),
+        roomPrice: 0,
+        settings: buildSettings({ service_tax_rate: 8, tourism_tax_rate: 10 }),
+        editableDailyRates: {},
+      },
+      {
+        name: 'foreign tourist calculated + extra bed + discount + deposit',
+        booking: buildBooking({
+          price_per_night: 108,
+          check_in_date: '2026-07-10',
+          check_out_date: '2026-07-12',
+          extra_bed_charge: 54,
+          discount_amount: 10.8,
+          guest_tourism_type: 'foreign',
+          deposit_paid: true,
+          deposit_amount: 50,
+        }),
+        roomPrice: 0,
+        settings: buildSettings({ service_tax_rate: 8, tourism_tax_rate: 10 }),
+        editableDailyRates: {},
+      },
+      {
+        name: 'foreign tourist override tourism_tax_amount',
+        booking: buildBooking({
+          price_per_night: 108,
+          guest_tourism_type: 'foreign',
+          tourism_tax_amount: 35,
+        }),
+        roomPrice: 0,
+        settings: buildSettings({ service_tax_rate: 8, tourism_tax_rate: 10 }),
+        editableDailyRates: {},
+      },
+    ];
+
+    resetPricingWasmForTests();
+    const jsOutputs = scenarios.map((s) =>
+      calculateChargesFromInputs(s.booking, s.roomPrice, s.settings, s.editableDailyRates),
+    );
+
+    const wasmBytes = readWasmBinary('src/wasm/pkg/hotel_erp_wasm_bg.wasm');
+    initPricingWasmSync(wasmBytes);
+
+    scenarios.forEach((s, idx) => {
+      const wasmOutput = calculateChargesFromInputs(
+        s.booking,
+        s.roomPrice,
+        s.settings,
+        s.editableDailyRates,
+      );
+      expect(wasmOutput, `parity failed for scenario "${s.name}"`).toEqual(jsOutputs[idx]);
+    });
+  });
+
+  it('allocates fixed & capped percentage promotion discounts cleanly via rust_decimal', () => {
+    const wasmBytes = readWasmBinary('src/wasm/pkg/hotel_erp_wasm_bg.wasm');
+    initPricingWasmSync(wasmBytes);
+
+    const fixedSplit = calculatePromotionPricingWasm({
+      nightlyGross: [100, 100, 100],
+      kind: 'fixed',
+      value: 10,
+    });
+    expect(fixedSplit).toEqual({
+      gross: 300,
+      discount: 10,
+      net: 290,
+      nights: [
+        { gross: 100, discount: 3.33, net: 96.67 },
+        { gross: 100, discount: 3.33, net: 96.67 },
+        { gross: 100, discount: 3.34, net: 96.66 },
+      ],
+    });
+
+    const cappedPct = calculatePromotionPricingWasm({
+      nightlyGross: [100, 150],
+      kind: 'percentage',
+      value: 25,
+      cap: 40,
+    });
+    expect(cappedPct).toEqual({
+      gross: 250,
+      discount: 40,
+      net: 210,
+      nights: [
+        { gross: 100, discount: 16, net: 84 },
+        { gross: 150, discount: 24, net: 126 },
+      ],
+    });
   });
 });

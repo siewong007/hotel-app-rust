@@ -190,3 +190,54 @@ Cross-cutting globals stay in `core/`, `routes/mod.rs`, `services/{audit,account
 **Consequences:**
 - ✅ Application queries cannot alter schema, forge patch revisions, or bypass append-only audit/compliance protections
 - ❌ Every future patch adding tables or functions must grant/revoke `hotel_app` access appropriately and pin `search_path` (e.g., `0003_security_hardening.sql`)
+
+---
+
+## ADR 018: Master Code Setup, Document Number Sequences, and Effective-Dated Tax/Rate Schedules
+
+**Status:** Proposed (2026-12-05) — Full specification in [adr-018-db-phase1-2-spec.md](adr-018-db-phase1-2-spec.md)
+
+---
+
+## ADR 019: Selective Rust-to-WebAssembly Migration for Client-Side Compute Workloads
+
+**Status:** Accepted (2026-12-06) — Full record in [adr-019-wasm-migration.md](adr-019-wasm-migration.md)
+
+**Context:** Browser-side PDF generation (`jsPDF` / `jspdf-autotable` embedding the full `~19.9 MB` CJK font on the main thread), 120k-splat `salim-world.spz` decoding, IEEE-754 checkout pricing parity, and Base64 eKYC image handling imposed unnecessary CPU/heap cost and precision risk, while ADR 001 requires keeping backend/frontend Docker build contexts decoupled.
+
+**Decision:** Introduce a separate `hotel-wasm/` Cargo workspace producing two split `cdylib` bundles built via [`scripts/build-wasm.sh`](../../scripts/build-wasm.sh) and verified by [`scripts/check-wasm-mirror.sh`](../../scripts/check-wasm-mirror.sh) + the CI `wasm` job:
+- `hotel-erp-wasm` (`655,163 B` brotli): powers an off-thread `krilla 0.8.2` + `skrifa` PDF Web Worker with automatic per-document CJK font subsetting and compact subsetted Latin `Inter` TTFs (`~47 KiB` each), a synchronous `rust_decimal` checkout/promotion pricing bridge (`pricingClient.ts` with JS fallback), and eKYC lossless JPEG Exif/COM stripping + 3x3 Laplacian sharpness scoring alongside direct `File`/object-URL uploads.
+- `salim-splat-wasm` (`8,901 B` brotli, `+simd128`): decodes and packs SPZ v2 Gaussian splats in one pass (`~2.8 ms` warm in Chromium for 120k splats vs `9.9 ms` JS) with automatic `WebAssembly.validate` fallback.
+- `nginx.conf` adds `'wasm-unsafe-eval'` to `script-src` and `worker-src 'self'` across all CSP policies.
+
+**Consequences:**
+- ✅ Removes `jsPDF`/`jspdf-autotable` entirely, cuts CJK exported PDFs from `~19.9 MB` to `~9.3–14.6 KiB`, keeps Salim Inn's WASM footprint under `9 KiB` brotli, eliminates Base64 eKYC round-trips, and enforces deterministic `rust_decimal` parity
+- ❌ Changes to `hotel-wasm/` require running `make wasm-build` and committing updated `pkg/` artifacts; `krilla 0.8.2` transitively pulls `rustybuzz 0.20.1` / `ttf-parser 0.25.1` (`cargo audit` `unmaintained` warnings, `0` security vulnerabilities)
+
+---
+
+## ADR 020: Wave 2 WebAssembly Compute Migration (SSCN SIMD, Unified Folio PDFs, Financial Kernels, Timeline Sweep-Line, CSV Worker)
+
+**Status:** Accepted (2026-12-06) — Full record in [adr-020-wasm-wave2-compute-migration.md](adr-020-wasm-wave2-compute-migration.md)
+
+**Context:** After Wave 1 ([ADR 019](adr-019-wasm-migration.md)), Salim Inn's cooked SSCN mesh dequantization/GPU packing, four ERP print surfaces (Insights reports, Checkout Folios, Group Receipts, Customer Ledger invoices/statements/receipts), stay quote / bulk inventory / ledger aggregation & FIFO math, room timeline sweep-line packing, and formula-safe CSV serialization still ran in JavaScript loops or HTML print templates.
+
+**Decision:** Expand `salim-splat-wasm` (`13,945 B` brotli) with `+simd128` SSCN dequantization, WebGPU vertex/instance packing, and world-sphere reduction kernels (`sscn.rs`), and expand `hotel-erp-wasm` (`688,210 B` brotli) behind a single shared runtime (`erpWasmRuntime.ts`) and unified Web Worker (`pdf.worker.ts`) for `krilla` `FolioPdfSpec` PDFs (`pdf.rs`), `rust_decimal` stay quote / bulk inventory / customer ledger & FIFO kernels (`pricing.rs`, `ledger.rs`), O(R + B log B) room reservation timeline packing (`timeline.rs`), and off-thread RFC-4180 formula-safe CSV encoding (`csv_export.rs`), while preserving pure-JS fallbacks and ADR 001 Docker context isolation.
+
+**Consequences:**
+- ✅ Cuts Salim Inn cold SSCN packing across `570,015` unique vertices (`13,095` instances) from `21.7 ms` JS to `10.8 ms` WASM SIMD128 (`0` byte mismatches), renders subsetted CJK Checkout Folio PDFs in `17,703 B`, offloads CSV/PDF generation off the UI thread under strict `nginx.conf` CSP (`0` violations), and keeps `0` `jspdf` chunks
+- ❌ New exports in `hotel-wasm/` must be rebuilt with `make wasm-build` and registered in [`scripts/check-wasm-mirror.sh`](../../scripts/check-wasm-mirror.sh)
+
+---
+
+## ADR 021: Wave 3 WebAssembly Platform Enhancements (Exports, Lazy Guest Receipts, Fuzzy CJK Search, Glare/EXIF Worker, Vector QR, Zero-Copy SSCN & Lazy KTX2 Zstd)
+
+**Status:** Accepted (2026-12-06) — Full record in [adr-021-wasm-wave3-platform-enhancements.md](adr-021-wasm-wave3-platform-enhancements.md)
+
+**Context:** After Wave 2 ([ADR 020](adr-020-wasm-wave2-compute-migration.md)), several UI surfaces still lacked vector PDF/CSV exports or lazy PDF receipts, compiled FIFO allocation and promotion pricing WASM kernels remained unwired in dialogs, help search lacked fuzzy typo + CJK bigram ranking, eKYC capture only flagged blur on the main thread, generated folios lacked QR verification codes, and Salim Inn copied SSCN packing buffers across the WASM boundary and lacked Zstd KTX2 mip support.
+
+**Decision:** Complete Wave 3 Phases 3A–3E across `hotel-wasm/` and `hotel-web-fe/` while isolating a separate lazy Zstd crate ([`salim-ktx2-zstd-wasm`](../../hotel-wasm/crates/salim-ktx2-zstd-wasm/src/lib.rs), `34.5 KiB` brotli) so `salim_splat_wasm` (`14.4 KiB` brotli) remains under `15 KiB` brotli and Guest Portal / Salim landing initial bundles load `0 B` of ERP or Zstd WASM upfront, wire `ReportsAnalytics`/Insights/Revenue/Bookings exports, FIFO/promotion simulators, `HelpSearchIndex` BM25 + Damerau-Levenshtein + CJK bigrams, worker EXIF/glare/dark quality prep, `qrcodegen` vector folio QR blocks, and zero-copy `SCRATCH_U8` WebGPU staging views (`packWebGpuVerticesView` / `packWebGpuInstancesView`).
+
+**Consequences:**
+- ✅ All audit gaps (Phases 3A–3E) shipped and verified across Rust (`29/29`), TypeScript/ESLint/Vitest (`380` files / `2,923` tests), `hotel-desktop` (`34/34`), strict-CSP Playwright Chromium (`14,962 B` QR CJK PDF in `87.7 ms`, `1.1 ms` 50k zero-copy SSCN view), `0` `/guest` initial `.wasm` requests, and `0` `jspdf` chunks
+- ❌ `check-wasm-mirror.sh` now validates 9 artifacts across 3 WASM packages; `packWebGpu*View` linear-memory views must be consumed synchronously before the next scratch write

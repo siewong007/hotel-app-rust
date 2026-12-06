@@ -16,7 +16,9 @@ import {
   type SeasonIntensity,
 } from '../../atmosphere/season';
 import type { Trading } from '../../atmosphere/hours';
-import { decodeChunk, dequantizeNormals, dequantizePositions, dequantizeUvs } from '../../cooked/decode';
+import { decodeChunk } from '../../cooked/decode';
+import { unpackWebGlMeshFast } from '../../cooked/sscnWasm';
+import { preloadSalimWasm } from '../splat/spzWasm';
 import { RoomController } from '../../cooked/RoomController';
 import {
   CLOSED_DUSK,
@@ -226,6 +228,7 @@ export class WebGlEngine implements FilmEngine {
     const [manRes, extRes] = await Promise.all([
       fetch('/salim-inn/cooked/manifest.json'),
       fetch('/salim-inn/cooked/exterior.bin'),
+      preloadSalimWasm(),
     ]);
     if (!manRes.ok || !extRes.ok) {
       throw new Error(`Cooked asset fetch failed (${manRes.status}, ${extRes.status})`);
@@ -438,35 +441,15 @@ export class WebGlEngine implements FilmEngine {
     needsVertexColors: boolean,
   ): THREE.BufferGeometry {
     const geo = new THREE.BufferGeometry();
-    const pos = dequantizePositions(m.positions, m.aabbMin, m.aabbMax);
-    const norm = dequantizeNormals(m.normals);
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
-
-    if (m.uvs) {
-      const uv = dequantizeUvs(m.uvs, m.uvMin, m.uvMax);
-      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    }
-
     const vCount = m.vertexCount;
-    const aoSun = new Uint8Array(vCount * 2);
-    if (m.colorAo && needsVertexColors) {
-      const rgb = new Uint8Array(vCount * 3);
-      for (let i = 0; i < vCount; i++) {
-        rgb[i * 3] = m.colorAo[i * 4];
-        rgb[i * 3 + 1] = m.colorAo[i * 4 + 1];
-        rgb[i * 3 + 2] = m.colorAo[i * 4 + 2];
-        aoSun[i * 2] = m.colorAo[i * 4 + 3];
-        aoSun[i * 2 + 1] = m.sunVis ? m.sunVis[i] : 255;
-      }
+    const { positions, normals, uvs, aoSun, rgb } = unpackWebGlMeshFast(m, needsVertexColors);
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    if (uvs) {
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    }
+    if (rgb) {
       geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3, true));
-    } else if (m.colorAo) {
-      for (let i = 0; i < vCount; i++) {
-        aoSun[i * 2] = m.colorAo[i * 4 + 3];
-        aoSun[i * 2 + 1] = m.sunVis ? m.sunVis[i] : 255;
-      }
-    } else {
-      aoSun.fill(255);
     }
     geo.setAttribute('aAoSun', new THREE.BufferAttribute(aoSun, 2, true));
 

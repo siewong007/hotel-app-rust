@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeSpzV2, decompressGzip, packSplatsForGpu } from './spzDecode';
+import { decodeAndPackSpzV2 } from './spzWasm';
 
 const SH_C0 = 0.28209479177387814;
 
@@ -96,5 +97,25 @@ describe('Niantic SPZ v2 codec', () => {
     expect(packed.length).toBe(32);
     expect(packed[3]).toBeCloseTo(0.9, 1);
     expect(packed[15]).toBeCloseTo(0.89 / qNorm, 1);
+  });
+
+  it('falls back cleanly to pure JS decodeAndPackSpzV2 when WASM is not pre-initialized in jsdom', async () => {
+    const qNorm = Math.hypot(0.25, -0.35, 0.15, 0.89);
+    const raw = encodeTestSpzV2([
+      {
+        pos: [12.345, -4.5, 108.125],
+        alpha: 0.9,
+        color: [0.82, 0.44, 0.21],
+        scale: [1.5, 0.75, 0.08],
+        quat: [0.25 / qNorm, -0.35 / qNorm, 0.15 / qNorm, 0.89 / qNorm],
+      },
+    ]);
+    const rawBuf = raw.slice().buffer;
+    const jsPacked = packSplatsForGpu(decodeSpzV2(rawBuf));
+    const fallbackResult = await decodeAndPackSpzV2(rawBuf);
+
+    expect(fallbackResult.backend).toBe('js');
+    expect(fallbackResult.numPoints).toBe(1);
+    expect(fallbackResult.packed).toEqual(jsPacked);
   });
 });

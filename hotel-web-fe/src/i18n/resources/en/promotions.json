@@ -173,7 +173,8 @@
       "perGuestValue_other": "{{count}} vouchers per guest",
       "visibility": "Visibility",
       "unavailable": "Offer details unavailable."
-    }
+    },
+    "exportCsv": "Export Vouchers CSV"
   },
   "cancel": {
     "title": "Cancel campaign",
@@ -291,7 +292,12 @@
       "nameAndCodeRequired": "Name and offer code are required.",
       "discountPositive": "Discount value must be greater than zero.",
       "perGuestMin": "Per-guest limit must be at least one."
-    }
+    },
+    "simulatorTitle": "Live Discount Simulator",
+    "simulatorSampleSubtotal": "Sample stay subtotal ({{nights}} nights)",
+    "simulatorDiscount": "Estimated discount",
+    "simulatorFinalTotal": "Net stay total",
+    "sampleNightlyRate": "Sample nightly rate"
   },
   "objectives": {
     "occupancy": "Occupancy",

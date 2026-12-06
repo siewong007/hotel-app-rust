@@ -67,9 +67,10 @@ import {
   guestMatchesSegment,
   type GuestRelationsSegment,
 } from '../segments';
-import { buildGuestsCsv, duplicateGuestReference } from '../utils';
+import { buildGuestsCsv, buildGuestsCsvRows, duplicateGuestReference } from '../utils';
 import { formatLocalDate } from '../../../utils/date';
 import { useResetOnChange } from '../../../hooks/useResetOnChange';
+import { downloadCsvBlob, exportSafeCsvBytes } from '../../../wasm/csvClient';
 
 const PAGE_SIZE = 50;
 
@@ -208,12 +209,35 @@ const GuestRelationsPage: React.FC = () => {
       return;
     }
 
+    const filename = `guests_${formatLocalDate()}.csv`;
+    if (typeof Worker !== 'undefined') {
+      void exportSafeCsvBytes(buildGuestsCsvRows(visibleGuests), { includeBom: true })
+        .then((bytes) => {
+          downloadCsvBlob(bytes, filename);
+          emitApiNotification({ message: t('page.exported'), severity: 'success' });
+        })
+        .catch(() => {
+          const csv = buildGuestsCsv(visibleGuests);
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          emitApiNotification({ message: t('page.exported'), severity: 'success' });
+        });
+      return;
+    }
+
     const csv = buildGuestsCsv(visibleGuests);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `guests_${formatLocalDate()}.csv`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

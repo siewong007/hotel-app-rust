@@ -10,6 +10,8 @@ import {
 import {
   Refresh as RefreshIcon,
   Add as AddIcon,
+  Download as DownloadIcon,
+  PictureAsPdf as PictureAsPdfIcon,
 } from '@mui/icons-material';
 import {
   BookingWithDetails,
@@ -33,6 +35,9 @@ import BookingSummarySection from './BookingSummarySection';
 import BookingFiltersBar from './BookingFiltersBar';
 import BookingListPanel from './BookingListPanel';
 import { useTranslation } from '../../../../i18n';
+import { downloadCsvBlob, exportSafeCsvBytes } from '../../../../wasm/csvClient';
+import { downloadPdfBlob, renderTableReportPdf } from '../../../../wasm/pdfClient';
+import { formatHotelDate } from '../../../../utils/date';
 import { useIsPhone } from '../../../../hooks/useIsPhone';
 import PageHeader from '../../../../components/common/PageHeader';
 import BookingDetailDrawer from './BookingDetailDrawer';
@@ -195,6 +200,70 @@ const BookingsPage: React.FC = () => {
   // Server handles all filtering and sorting — bookings is already the correct page
   const filteredAndSortedBookings = bookings;
 
+  const handleExportBookingsCsv = async () => {
+    const rows: string[][] = [
+      [
+        t('common:field.name'),
+        t('labels.room'),
+        t('labels.checkIn'),
+        t('labels.checkOut'),
+        t('common:field.status'),
+        t('common:field.total'),
+      ],
+      ...filteredAndSortedBookings.map((b) => [
+        b.guest_name || '-',
+        b.room_number || '-',
+        formatHotelDate(b.check_in_date),
+        formatHotelDate(b.check_out_date),
+        b.status || '-',
+        String(toMoneyNumber(b.total_amount).toFixed(2)),
+      ]),
+    ];
+    const bytes = await exportSafeCsvBytes(rows, { includeBom: true });
+    downloadCsvBlob(bytes, 'bookings-roster.csv');
+  };
+
+  const handleExportBookingsPdf = async () => {
+    const hotel = getHotelSettings();
+    const spec = {
+      orientation: 'landscape' as const,
+      title: `${hotel.hotel_name} - ${t('title')}`,
+      subtitle_lines: [{ text: formatOperationalDate(), size: 9.5 }],
+      sections: [
+        {
+          show_head: true,
+          head: [
+            t('common:field.name'),
+            t('labels.room'),
+            t('labels.checkIn'),
+            t('labels.checkOut'),
+            t('common:field.status'),
+            t('common:field.total'),
+          ],
+          body: filteredAndSortedBookings.map((b) => [
+            b.guest_name || '-',
+            b.room_number || '-',
+            formatHotelDate(b.check_in_date),
+            formatHotelDate(b.check_out_date),
+            b.status || '-',
+            toMoneyNumber(b.total_amount).toFixed(2),
+          ]),
+          columns: [
+            { align: 'left' as const },
+            { width_mm: 24, align: 'left' as const },
+            { width_mm: 28, align: 'left' as const },
+            { width_mm: 28, align: 'left' as const },
+            { width_mm: 28, align: 'left' as const },
+            { width_mm: 30, align: 'right' as const, bold: true },
+          ],
+        },
+      ],
+      footer_template: `${hotel.hotel_name} · {page} / {total}`,
+    };
+    const bytes = await renderTableReportPdf(spec);
+    downloadPdfBlob(bytes, 'bookings-roster.pdf');
+  };
+
   // Statistics — use server-side stats for global accuracy
   const todayCheckIns = statsData.today_check_ins;
 
@@ -263,6 +332,20 @@ const BookingsPage: React.FC = () => {
         mobilePrimaryAction={newBookingBtn}
         overflowActions={[
           {
+            id: 'export-csv',
+            label: t('common:actions.exportCsv'),
+            icon: <DownloadIcon fontSize="small" />,
+            onClick: () => void handleExportBookingsCsv(),
+            disabled: filteredAndSortedBookings.length === 0,
+          },
+          {
+            id: 'export-pdf',
+            label: t('common:actions.exportPdf'),
+            icon: <PictureAsPdfIcon fontSize="small" />,
+            onClick: () => void handleExportBookingsPdf(),
+            disabled: filteredAndSortedBookings.length === 0,
+          },
+          {
             id: 'refresh',
             label: t('common:actions.refresh'),
             icon: <RefreshIcon fontSize="small" />,
@@ -271,6 +354,24 @@ const BookingsPage: React.FC = () => {
         ]}
         actions={
           <Stack direction="row" spacing={1}>
+            <Button
+              variant="outlined"
+              startIcon={<DownloadIcon />}
+              disabled={filteredAndSortedBookings.length === 0}
+              onClick={() => void handleExportBookingsCsv()}
+              sx={{ minHeight: 44 }}
+            >
+              {t('common:actions.exportCsv')}
+            </Button>
+            <Button
+              variant="outlined"
+              startIcon={<PictureAsPdfIcon />}
+              disabled={filteredAndSortedBookings.length === 0}
+              onClick={() => void handleExportBookingsPdf()}
+              sx={{ minHeight: 44 }}
+            >
+              {t('common:actions.exportPdf')}
+            </Button>
             <Button
               variant="outlined"
               startIcon={<RefreshIcon />}
