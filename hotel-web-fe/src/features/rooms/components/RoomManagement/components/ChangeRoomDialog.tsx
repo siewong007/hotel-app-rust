@@ -176,7 +176,7 @@ const ChangeRoomDialog: React.FC<ChangeRoomDialogProps> = ({
           {selectedNewRoom && currentRoom && (
             <>
               <Grid size={12}>
-                <Paper sx={{ p: 2, bgcolor: 'info.lighter' }}>
+                <Paper sx={{ p: 2, bgcolor: 'var(--hotel-info-bg)', border: '1px solid var(--hotel-info-border)' }}>
                   <Typography variant="subtitle2" gutterBottom>
                     {t('changeRoom.priceSummary')}
                   </Typography>

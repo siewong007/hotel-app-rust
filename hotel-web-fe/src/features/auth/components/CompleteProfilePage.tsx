@@ -146,7 +146,7 @@ const CompleteProfilePage: React.FC = () => {
   return (
     <Box className="auth-page" sx={{ px: { xs: 1, sm: 2 } }}>
       <Container maxWidth="sm" className="auth-container">
-        <Paper elevation={3} sx={{ p: { xs: 2.5, sm: 4 }, borderRadius: 3 }}>
+        <Paper className="auth-card" elevation={3} sx={{ p: { xs: 2.5, sm: 4 } }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
               <ProfileIcon sx={{ color: 'var(--hotel-primary)', fontSize: 32, flexShrink: 0 }} />
@@ -233,7 +233,6 @@ const CompleteProfilePage: React.FC = () => {
               sx={{
                 mt: 3,
                 py: 1.5,
-                background: 'var(--hotel-primary)',
                 fontWeight: 600,
               }}
               disabled={submitting}

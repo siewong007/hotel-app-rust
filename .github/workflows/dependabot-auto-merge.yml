@@ -8,55 +8,56 @@ name: Dependabot auto-merge
 # is the manual click on ~7 green PRs a week, which is what let #163/#164/#165
 # rot for five days.
 #
-# `pull_request_target`, not `pull_request`: a Dependabot-authored
-# `pull_request` run receives a read-only token and no secrets, so it cannot
-# enable auto-merge. The elevated token is safe here because this workflow
-# never checks out the pull request branch -- no untrusted code executes.
-#
-# The gate is written as an allow-list (patch OR minor) rather than
-# "not major" so that an empty or unexpected `update-type` fails closed and
-# leaves the PR for a human.
+# `workflow_run` + `workflow_dispatch`, not `pull_request_target`: GitHub
+# blocks `pull_request_target` by default in public repositories (Dec 2026),
+# and a `pull_request` run on a Dependabot PR receives a read-only token. This
+# workflow runs on the trusted base branch after `CI` completes, never checks
+# out the PR branch, and delegates strict fail-closed validation (Dependabot
+# author on PR + every commit, same-repo branch, patch/minor-only trailers,
+# non-actions/docker ecosystem) to `scripts/dependabot-auto-merge.py`.
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Optional PR number to evaluate (leave empty to sweep all open Dependabot PRs)"
+        required: false
+        type: string
 
 permissions: {}
+
+concurrency:
+  group: dependabot-auto-merge
+  cancel-in-progress: false
 
 jobs:
   auto-merge:
     name: Queue patch/minor for auto-merge
-    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
-      - name: Fetch update metadata
-        id: meta
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: Check out trusted evaluation script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
-      - name: Enable auto-merge
-        if: |
-          (steps.meta.outputs.update-type == 'version-update:semver-patch' ||
-           steps.meta.outputs.update-type == 'version-update:semver-minor') &&
-          steps.meta.outputs.package-ecosystem != 'github-actions' &&
-          steps.meta.outputs.package-ecosystem != 'docker'
-        run: gh pr merge --auto --merge "$PR_URL"
+      - name: Evaluate PR and queue auto-merge
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Explain why PR was left for manual review
-        if: |
-          (steps.meta.outputs.update-type != 'version-update:semver-patch' &&
-           steps.meta.outputs.update-type != 'version-update:semver-minor') ||
-          steps.meta.outputs.package-ecosystem == 'github-actions' ||
-          steps.meta.outputs.package-ecosystem == 'docker'
-        env:
-          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
-          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
-        run: |
-          echo "ecosystem='${ECOSYSTEM}', update-type='${UPDATE_TYPE}' left open for manual review." >> "$GITHUB_STEP_SUMMARY"
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_PR_NUMBERS: ${{ toJSON(github.event.workflow_run.pull_requests.*.number) }}
+          WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          DISPATCH_PR_NUMBER: ${{ inputs.pr_number }}
+        run: python3 scripts/dependabot-auto-merge.py

@@ -3,8 +3,9 @@ import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined';
 import { Box, Fab, IconButton, Paper, Portal, Slide, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useTranslation } from '../../../i18n';
+import { useOptionalSeasonalTheme } from '../../../router/SeasonalThemeContext';
+import { resolveGuestBrandAccent } from '../../../theme';
 import { PortalSupportTab } from './PortalSupportTab';
-import { GUEST_BRAND } from '../theme/guestPortalTheme';
 
 const WIDGET_Z_INDEX = 1200;
 const FAB_MOBILE_BOTTOM = 'calc(96px + env(safe-area-inset-bottom, 0px))';
@@ -33,6 +34,8 @@ export function PortalSupportWidget({
   hideFabOnPhone = false,
 }: PortalSupportWidgetProps) {
   const { t } = useTranslation('guestPortal');
+  const { seasonalTheme } = useOptionalSeasonalTheme();
+  const brand = resolveGuestBrandAccent(seasonalTheme);
   const theme = useTheme();
   const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -117,8 +120,8 @@ export function PortalSupportWidget({
               py: 1.25,
               // Respect the notch/status bar when the sheet is full-screen on phones.
               pt: { xs: 'max(12px, env(safe-area-inset-top))', sm: 1.25 },
-              bgcolor: GUEST_BRAND.bg,
-              color: GUEST_BRAND.text,
+              bgcolor: brand.bg,
+              color: brand.text,
               flexShrink: 0,
             }}
           >
@@ -133,7 +136,7 @@ export function PortalSupportWidget({
               onClick={() => onOpenChange(false)}
               aria-label={t('support.widgetClose')}
               size="small"
-              sx={{ minWidth: 44, minHeight: 44, color: GUEST_BRAND.text, '&:hover': { bgcolor: GUEST_BRAND.hover } }}
+              sx={{ minWidth: 44, minHeight: 44, color: brand.text, '&:hover': { bgcolor: brand.hover } }}
             >
               <CloseRoundedIcon />
             </IconButton>

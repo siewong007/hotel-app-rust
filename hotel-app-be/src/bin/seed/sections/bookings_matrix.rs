@@ -286,7 +286,25 @@ SELECT * FROM (VALUES
         'comp_void','void',NULL,'EVENTS',NULL,NULL,
         NULL,NULL,false,false,NULL,'Sponsor pulled out — comp voided','direct','Direct',
         (SELECT id FROM booking_channels WHERE name='Direct'),NULL,NULL,NULL,NULL,
-        (SELECT today-1 FROM staging_ref)::timestamptz,800001,'Event cancelled by sponsor',false,NULL,800001,((SELECT today FROM staging_ref)::timestamptz + interval '12 hours')-interval '5 days')
+        (SELECT today-1 FROM staging_ref)::timestamptz,800001,'Event cancelled by sponsor',false,NULL,800001,((SELECT today FROM staging_ref)::timestamptz + interval '12 hours')-interval '5 days'),
+    -- Past completed stay for guest_portal (801020) backing review/loyalty history.
+    (802135,'B-STG-1035',NULL,801020,'Portal Guest','guest.portal@staging.hotel-app.test','+60-12-600-1020',NULL::uuid,800309,
+        (SELECT today-18 FROM staging_ref),(SELECT today-16 FROM staging_ref),1,0,0,800501,150.00,300.00,24.00,0.00,0.00,324.00,'MYR',
+        0,0.00,false,NULL,0,false,0.00,NULL,
+        'completed','paid','online_payment','DIRECT',NULL,NULL,
+        (SELECT today-18 FROM staging_ref)::timestamptz+interval '15 hours',(SELECT today-16 FROM staging_ref)::timestamptz+interval '11 hours',false,false,
+        NULL,'Past portal stay for review & loyalty earn history','website','Direct Website',
+        (SELECT id FROM booking_channels WHERE name='Direct Website'),NULL,NULL,NULL,NULL,
+        NULL,NULL,NULL,true,(SELECT today-16 FROM staging_ref),800013,((SELECT today FROM staging_ref)::timestamptz + interval '12 hours')-interval '21 days'),
+    -- Upcoming confirmed stay for guest_portal (801020), eligible for pre-check-in.
+    (802136,'B-STG-1036',NULL,801020,'Portal Guest','guest.portal@staging.hotel-app.test','+60-12-600-1020',NULL::uuid,800309,
+        (SELECT today+14 FROM staging_ref),(SELECT today+16 FROM staging_ref),2,0,0,800501,150.00,300.00,24.00,0.00,0.00,324.00,'MYR',
+        0,0.00,false,NULL,0,false,0.00,NULL,
+        'confirmed','paid','online_payment','DIRECT',NULL,NULL,
+        NULL,NULL,false,false,
+        'Quiet wing away from lift','Upcoming guest-portal stay ready for pre-check-in','website','Direct Website',
+        (SELECT id FROM booking_channels WHERE name='Direct Website'),NULL,NULL,NULL,NULL,
+        NULL,NULL,NULL,false,NULL,800013,((SELECT today FROM staging_ref)::timestamptz + interval '12 hours')-interval '2 days')
 ) AS v(
     id, booking_number, folio_number, guest_id, guest_name, guest_email, guest_phone,
     corporate_account_id, room_id, check_in_date, check_out_date,
@@ -309,4 +327,7 @@ OVERRIDING SYSTEM VALUE VALUES
     (803002, 802119, NULL, 'Hassan', 'Abdullah', 'adult', false),
     (803003, 802119, NULL, 'Amira', 'Abdullah', 'child', false),
     (803004, 802119, NULL, 'Yusuf', 'Abdullah', 'child', false);
+
+UPDATE public.bookings SET smoking_preference = 'smoking' WHERE id = 802113;
+UPDATE public.bookings SET smoking_preference = 'non_smoking' WHERE id IN (802119, 802136);
 "#;

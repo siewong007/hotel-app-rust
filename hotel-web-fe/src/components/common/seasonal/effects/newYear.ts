@@ -1,94 +1,68 @@
-import { applyPointerField, drawLensFlareGlint, edgeBiasedX } from './shared';
+import { applyPointerField, drawCachedOrb, drawStarlightGlint, edgeBiasedX } from './shared';
 import type { EffectRenderer } from './types';
 
-const drawChampagneDiamond = (
-  ctx: CanvasRenderingContext2D,
-  size: number,
-  phase: number,
-  color: string,
-  alpha: number,
-) => {
-  const flutter = Math.max(0.24, Math.abs(Math.cos(phase)));
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.scale(flutter, 1);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(0, -size * 1.15);
-  ctx.lineTo(size * 0.72, 0);
-  ctx.lineTo(0, size * 1.15);
-  ctx.lineTo(-size * 0.72, 0);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-};
+function quantizeRadius(size: number): number {
+  return Math.max(1.5, Math.round(size * 2) / 2);
+}
 
+/**
+ * Minimalist New Year champagne effervescence: rising luminous gold-pearl
+ * micro-bubbles + crisp 4-point starlight glints.
+ */
 const renderer: EffectRenderer = {
   countForViewport: (w, h) =>
-    Math.min(68, Math.max(32, Math.round((w * h) / 29000))),
-  burstPalette: (isLight) =>
-    isLight
-      ? ['#7f5b12', '#2f4c7a', '#c9932c', '#9b2c4e']
-      : ['#fff6d6', '#e2be68', '#9bb2e0', '#ffffff'],
+    Math.min(54, Math.max(22, Math.round((w * h) / 34000))),
   spawn: (w, h, randomY) => {
     const roll = Math.random();
-    const variant = roll > 0.7 ? 2 : roll > 0.42 ? 1 : 0;
-    const falling = variant === 2;
+    const variant = roll > 0.78 ? 1 : 0;
     return {
-      x: edgeBiasedX(w, 0.65),
-      y: randomY ? Math.random() * h : falling ? -14 : h + 14,
-      vx: (Math.random() - 0.5) * 14,
-      vy: falling ? 24 + Math.random() * 20 : -(18 + Math.random() * 24),
-      size: variant === 2 ? 3.8 + Math.random() * 2.4 : 2.6 + Math.random() * 3.0,
-      alpha: 0.36 + Math.random() * 0.38,
+      x: edgeBiasedX(w, 0.7),
+      y: randomY ? Math.random() * h : h + 14,
+      vx: (Math.random() - 0.5) * 8,
+      vy: -(16 + Math.random() * 20),
+      size: variant === 1 ? 2.6 + Math.random() * 1.4 : 2.2 + Math.random() * 2.4,
+      alpha: 0.34 + Math.random() * 0.34,
       phase: Math.random() * Math.PI * 2,
-      rotation: Math.random() * Math.PI * 2,
-      spin: (Math.random() - 0.5) * 1.5,
+      rotation: 0,
+      spin: 0,
       variant,
     };
   },
-  updateAndDraw: (ctx, p, dt, time, w, h, isLight, pointer) => {
-    p.x += (p.vx + Math.sin(time * 0.95 + p.phase) * 9) * dt;
+  updateAndDraw: (ctx, p, dt, time, w, h, isLight, pointer, dpr) => {
+    p.x += (p.vx + Math.sin(time * 0.85 + p.phase) * 7) * dt;
     p.y += p.vy * dt;
-    applyPointerField(p, pointer, dt, 150, 175);
-    p.rotation += p.spin * dt;
-    if (p.variant === 2 && p.y > h + 18) {
-      p.y = -14;
-      p.x = edgeBiasedX(w, 0.65);
-    } else if (p.variant !== 2 && p.y < -18) {
+    applyPointerField(p, pointer, dt, 120, 55);
+    if (p.y < -18) {
       p.y = h + 14;
-      p.x = edgeBiasedX(w, 0.65);
+      p.x = edgeBiasedX(w, 0.7);
     }
 
-    const shimmer = 0.6 + 0.4 * Math.sin(time * 3.2 + p.phase);
+    const shimmer = 0.62 + 0.38 * Math.sin(time * 2.8 + p.phase);
     ctx.save();
     ctx.translate(p.x, p.y);
-    if (p.variant === 2) {
-      ctx.rotate(p.rotation);
-      drawChampagneDiamond(
+    if (p.variant === 1) {
+      drawStarlightGlint(
         ctx,
-        p.size,
-        time * 3.4 + p.phase,
-        isLight ? 'rgba(127, 91, 18, 0.72)' : 'rgba(232, 201, 126, 0.9)',
-        p.alpha,
-      );
-    } else if (p.variant === 1) {
-      drawLensFlareGlint(
-        ctx,
-        p.size * 1.3,
-        isLight ? 'rgba(47, 76, 122, 0.62)' : '#e8c97e',
+        p.size * 1.15,
+        isLight ? 'rgba(127, 91, 18, 0.68)' : '#e8c97e',
         p.alpha * shimmer,
+        4,
       );
     } else {
-      ctx.globalAlpha = p.alpha * shimmer;
-      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, p.size * 2.2);
-      grad.addColorStop(0, isLight ? 'rgba(127, 91, 18, 0.6)' : 'rgba(255, 246, 214, 0.95)');
-      grad.addColorStop(0.5, isLight ? 'rgba(47, 76, 122, 0.22)' : 'rgba(155, 178, 224, 0.35)');
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, p.size * 2.2, 0, Math.PI * 2);
-      ctx.fill();
+      const r = quantizeRadius(p.size);
+      const scaleBucket = Math.min(3, Math.max(1, Math.round(dpr)));
+      const key = `nye-bubble-${isLight ? 'l' : 'd'}-r${r}-s${scaleBucket}`;
+      drawCachedOrb(ctx, key, r * 1.6, p.alpha * shimmer, dpr, (target, drawR) => {
+        const bodyR = drawR * 0.65;
+        const grad = target.createRadialGradient(-bodyR * 0.28, -bodyR * 0.28, bodyR * 0.08, 0, 0, drawR);
+        grad.addColorStop(0, isLight ? 'rgba(166, 122, 30, 0.68)' : 'rgba(255, 248, 224, 0.92)');
+        grad.addColorStop(0.5, isLight ? 'rgba(127, 91, 18, 0.24)' : 'rgba(226, 190, 104, 0.38)');
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        target.fillStyle = grad;
+        target.beginPath();
+        target.arc(0, 0, drawR, 0, Math.PI * 2);
+        target.fill();
+      });
     }
     ctx.restore();
   },

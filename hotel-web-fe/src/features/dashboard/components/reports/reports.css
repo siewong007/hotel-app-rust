@@ -280,7 +280,7 @@
   --emerald: var(--hotel-primary); --emerald-soft: var(--hotel-primary-subtle);
   --emerald-deep: var(--hotel-primary-hover);
   --border: var(--hotel-border); --border-hi: var(--hotel-border-strong);
-  --surface-2: var(--hotel-surface-raised); --surface-3: var(--hotel-surface-sunken);
+  --surface: var(--hotel-surface); --surface-2: var(--hotel-surface-raised); --surface-3: var(--hotel-surface-sunken);
   --ink: var(--hotel-text); --ink-2: var(--hotel-text-secondary); --ink-3: var(--hotel-text-muted); --ink-4: var(--hotel-text-disabled);
   --rose: var(--hotel-danger); --rose-soft: var(--hotel-danger-bg); --blue: var(--hotel-info); --blue-soft: var(--hotel-info-bg); --amber: var(--hotel-warning); --amber-soft: var(--hotel-warning-bg);
   color: var(--ink); font-size: 14px;

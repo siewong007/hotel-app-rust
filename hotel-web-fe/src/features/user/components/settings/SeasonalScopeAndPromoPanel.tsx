@@ -126,7 +126,7 @@ export function SeasonalScopeAndPromoPanel({
               onChange={(e) => setBannerDraft((prev) => ({ ...prev, custom_message: e.target.value }))}
               slotProps={{ htmlInput: { maxLength: 240 } }}
             />
-            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.25 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.25 }}>
               <TextField
                 size="small"
                 label={t('settings.seasonalBanner.promoCodeLabel')}

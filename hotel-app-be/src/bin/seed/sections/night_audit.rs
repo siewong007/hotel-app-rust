@@ -75,9 +75,17 @@ FROM public.bookings b
 WHERE b.id BETWEEN 802001 AND 802045
   AND b.check_out_date BETWEEN (SELECT today - 13 FROM staging_ref) AND (SELECT today - 1 FROM staging_ref);
 
--- Scheduler/background job history (marker-tagged for cleanup).
-INSERT INTO public.job_runs (job_name, status, detail, duration_ms, created_at) VALUES
-    ('night_audit', 'ok', '{"staging_seed":"v1","audit_date":"recent"}'::jsonb, 4210, (SELECT today-1 FROM staging_ref)::timestamptz + interval '23 hours'),
-    ('unpaid_hold_release', 'ok', '{"staging_seed":"v1","released":0}'::jsonb, 180, (SELECT today FROM staging_ref)::timestamptz - interval '2 hours'),
-    ('payment_receipts', 'ok', '{"staging_seed":"v1","sent":1}'::jsonb, 940, (SELECT today FROM staging_ref)::timestamptz - interval '3 hours');
+-- Scheduler/background job history (all 11 workers, marker-tagged for cleanup).
+INSERT INTO public.job_runs (job_name, status, detail, error, duration_ms, created_at) VALUES
+    ('night_audit', 'ok', '{"staging_seed":"v1","audit_date":"recent"}'::jsonb, NULL, 4210, (SELECT today-1 FROM staging_ref)::timestamptz + interval '23 hours'),
+    ('unpaid_hold_release', 'ok', '{"staging_seed":"v1","released":0}'::jsonb, NULL, 180, (SELECT today FROM staging_ref)::timestamptz - interval '2 hours'),
+    ('room_arrival_holds', 'ok', '{"staging_seed":"v1","held":2}'::jsonb, NULL, 145, (SELECT today FROM staging_ref)::timestamptz - interval '90 minutes'),
+    ('payment_receipts', 'ok', '{"staging_seed":"v1","sent":1}'::jsonb, NULL, 940, (SELECT today FROM staging_ref)::timestamptz - interval '3 hours'),
+    ('email_campaigns', 'ok', '{"staging_seed":"v1","dispatched":0}'::jsonb, NULL, 230, (SELECT today FROM staging_ref)::timestamptz - interval '4 hours'),
+    ('birthday_vouchers', 'ok', '{"staging_seed":"v1","granted":1}'::jsonb, NULL, 310, (SELECT today FROM staging_ref)::timestamptz + interval '1 hour'),
+    ('pre_arrival_reminders', 'ok', '{"staging_seed":"v1","queued":2}'::jsonb, NULL, 260, (SELECT today FROM staging_ref)::timestamptz + interval '2 hours'),
+    ('email_delivery_worker', 'error', '{"staging_seed":"v1","attempted":5,"failed":1}'::jsonb, 'SMTP relay 421 temporary throttle during batch flush', 1840, (SELECT today FROM staging_ref)::timestamptz - interval '1 hour'),
+    ('pdpa_data_retention', 'ok', '{"staging_seed":"v1","ekyc_erased":0,"guests_anonymized":0}'::jsonb, NULL, 510, (SELECT today-1 FROM staging_ref)::timestamptz + interval '3 hours'),
+    ('session_retention', 'ok', '{"staging_seed":"v1","expired_pruned":3}'::jsonb, NULL, 95, (SELECT today FROM staging_ref)::timestamptz + interval '4 hours'),
+    ('data_transfer_import', 'ok', '{"staging_seed":"v1","tables":28,"rows":0}'::jsonb, NULL, 1120, (SELECT today-7 FROM staging_ref)::timestamptz + interval '5 hours');
 "#;

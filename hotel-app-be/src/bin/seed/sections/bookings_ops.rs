@@ -106,7 +106,25 @@ SELECT * FROM (VALUES
         (SELECT today-1 FROM staging_ref)::timestamptz+interval '9 hours',NULL,true,false,
         NULL,'Self check-in via portal; keycard dispensed','website','Direct Website',
         (SELECT id FROM booking_channels WHERE name='Direct Website'),NULL,NULL,NULL,NULL,
-        NULL,NULL,NULL,false,NULL,800013,((SELECT today FROM staging_ref)::timestamptz + interval '12 hours')-interval '6 days')
+        NULL,NULL,NULL,false,NULL,800013,((SELECT today FROM staging_ref)::timestamptz + interval '12 hours')-interval '6 days'),
+    -- late_checkout: completes all 14 booking statuses; departing today with approved 2pm extension.
+    (802133,'B-STG-1033',NULL,801007,'Fatimah A.','fatimah.abdullah@staging.hotel-app.test','+60-12-600-1007',NULL::uuid,800320,
+        (SELECT today-2 FROM staging_ref),(SELECT today FROM staging_ref),2,0,0,800501,550.00,1100.00,88.00,0.00,0.00,1188.00,'MYR',
+        0,0.00,false,NULL,0,false,0.00,NULL,
+        'late_checkout','paid','credit_card','LEISURE',NULL,NULL,
+        (SELECT today-2 FROM staging_ref)::timestamptz+interval '15 hours',NULL,false,true,
+        'Late checkout until 14:00','Duty manager approved complimentary late checkout','direct','Direct',
+        (SELECT id FROM booking_channels WHERE name='Direct'),NULL,NULL,NULL,NULL,
+        NULL,NULL,NULL,false,NULL,800001,((SELECT today FROM staging_ref)::timestamptz + interval '12 hours')-interval '5 days'),
+    -- Confirmed arrival today on room 800313 immediately after 802104 checked out [today-2, today).
+    (802134,'B-STG-1034',NULL,801002,'Marcus T.','marcus.tan@staging.hotel-app.test','+60-12-600-1002',NULL::uuid,800313,
+        (SELECT today FROM staging_ref),(SELECT today+2 FROM staging_ref),1,0,0,800501,250.00,500.00,40.00,0.00,0.00,540.00,'MYR',
+        0,0.00,false,NULL,0,false,0.00,NULL,
+        'confirmed','paid','online_payment','DIRECT',NULL,NULL,
+        NULL,NULL,false,false,
+        'Same-day back-to-back turnover after B-STG-1004','Proves checkout-exclusive [) occupancy boundary','website','Direct Website',
+        (SELECT id FROM booking_channels WHERE name='Direct Website'),NULL,NULL,NULL,NULL,
+        NULL,NULL,NULL,false,NULL,800002,((SELECT today FROM staging_ref)::timestamptz + interval '12 hours')-interval '3 days')
 ) AS v(
     id, booking_number, folio_number, guest_id, guest_name, guest_email, guest_phone,
     corporate_account_id, room_id, check_in_date, check_out_date,
@@ -126,6 +144,10 @@ SELECT * FROM (VALUES
 INSERT INTO public.booking_guests (id, booking_id, guest_id, first_name, last_name, age_group, is_primary)
 OVERRIDING SYSTEM VALUE VALUES
     (803005, 802101, 801001, 'Aisha', 'Rahman', 'adult', true);
+
+UPDATE public.bookings
+SET smoking_preference = 'non_smoking'
+WHERE id IN (802101, 802130, 802133);
 "#;
 
 const SQL_SERVICES: &str = r#"
@@ -145,7 +167,8 @@ VALUES
     (802102, 800402, 2, 35.00, 70.00, (SELECT today - 1 FROM staging_ref)::timestamptz + interval '8 hours', 'completed', 'Vegetarian covers', 800004),
     (802130, 800405, 1, 50.00, 50.00, (SELECT today + 2 FROM staging_ref)::timestamptz, 'pending', NULL, 800013),
     (802104, 800403, 2, 25.00, 50.00, (SELECT today - 1 FROM staging_ref)::timestamptz, 'completed', NULL, 800004),
-    (802106, 800401, 1, 120.00, 120.00, (SELECT today FROM staging_ref)::timestamptz + interval '13 hours', 'in_progress', 'Arrival pickup — VIP', 800002);
+    (802106, 800401, 1, 120.00, 120.00, (SELECT today FROM staging_ref)::timestamptz + interval '13 hours', 'in_progress', 'Arrival pickup — VIP', 800002),
+    (802133, 800405, 1, 50.00, 50.00, (SELECT today FROM staging_ref)::timestamptz + interval '12 hours', 'completed', 'Extended to 14:00', 800001);
 
 -- The auto-checked-in stay (802130) went through the self-check-in kiosk flow.
 INSERT INTO public.self_checkin_events (

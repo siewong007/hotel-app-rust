@@ -126,6 +126,7 @@ pub async fn queue_paid_online_booking_room_assignment(
         ("check_out_date".to_string(), stay_out.clone()),
         ("portal_url".to_string(), portal.clone()),
     ]);
+    let season = email_layout::resolve_active_email_season(pool).await;
     let (subject, body_html, body_text) =
         crate::modules::communications::transactional_templates::resolve_override_or_default(
             pool,
@@ -173,17 +174,20 @@ pub async fn queue_paid_online_booking_room_assignment(
                         ],
                     ),
                 );
-                let rendered = email_layout::render(GuestEmail {
-                    locale,
-                    preheader: &preheader,
-                    heading: locale.message("email.roomAssigned.heading"),
-                    inner_html: &inner_html,
-                    inner_text: &inner_text,
-                    cta: Some(Cta {
-                        label: locale.message("email.cta.viewBooking"),
-                        url: &portal,
-                    }),
-                });
+                let rendered = email_layout::render_with_season(
+                    GuestEmail {
+                        locale,
+                        preheader: &preheader,
+                        heading: locale.message("email.roomAssigned.heading"),
+                        inner_html: &inner_html,
+                        inner_text: &inner_text,
+                        cta: Some(Cta {
+                            label: locale.message("email.cta.viewBooking"),
+                            url: &portal,
+                        }),
+                    },
+                    season.as_deref(),
+                );
                 (subject, rendered.html, rendered.text)
             },
         )
@@ -1609,6 +1613,7 @@ pub async fn queue_checkout_receipt_email(
         ("balance".to_string(), balance_label.clone()),
         ("portal_url".to_string(), portal.clone()),
     ]);
+    let season = email_layout::resolve_active_email_season(pool).await;
     let (subject, rendered_html, body_text) =
         crate::modules::communications::transactional_templates::resolve_override_or_default(
             pool,
@@ -1652,17 +1657,20 @@ pub async fn queue_checkout_receipt_email(
                         ("balance", &balance_label),
                     ],
                 );
-                let rendered = email_layout::render(GuestEmail {
-                    locale,
-                    preheader: &preheader,
-                    heading: locale.message("email.receipt.heading"),
-                    inner_html: &inner_html,
-                    inner_text: &inner_text,
-                    cta: Some(Cta {
-                        label: locale.message("email.cta.viewBooking"),
-                        url: &portal,
-                    }),
-                });
+                let rendered = email_layout::render_with_season(
+                    GuestEmail {
+                        locale,
+                        preheader: &preheader,
+                        heading: locale.message("email.receipt.heading"),
+                        inner_html: &inner_html,
+                        inner_text: &inner_text,
+                        cta: Some(Cta {
+                            label: locale.message("email.cta.viewBooking"),
+                            url: &portal,
+                        }),
+                    },
+                    season.as_deref(),
+                );
                 (subject, rendered.html, rendered.text)
             },
         )
@@ -2960,12 +2968,24 @@ pub async fn request_payment_receipt(
 /// Branded receipt-request mail. Signed-in guests keep the portal CTA;
 /// anonymous bookers get a booking-scoped upload link because they have no
 /// account to sign in with.
+#[cfg_attr(not(test), allow(dead_code))]
 fn receipt_request_mail(
     guest_name: &str,
     booking: &str,
     message: &str,
     access_token: Option<&str>,
     locale: crate::core::i18n::Locale,
+) -> (String, String, String) {
+    receipt_request_mail_with_season(guest_name, booking, message, access_token, locale, None)
+}
+
+fn receipt_request_mail_with_season(
+    guest_name: &str,
+    booking: &str,
+    message: &str,
+    access_token: Option<&str>,
+    locale: crate::core::i18n::Locale,
+    seasonal_theme: Option<&str>,
 ) -> (String, String, String) {
     let hotel = email_layout::hotel_display_name();
     let subject = locale.format(
@@ -3005,20 +3025,23 @@ fn receipt_request_mail(
             ("message", message),
         ],
     );
-    let rendered = email_layout::render(GuestEmail {
-        locale,
-        preheader: &locale.format(
-            "email.receiptRequest.preheader",
-            &[("hotel", &hotel), ("booking", booking)],
-        ),
-        heading: locale.message("email.receiptRequest.heading"),
-        inner_html: &inner_html,
-        inner_text: &inner_text,
-        cta: Some(Cta {
-            label: cta_label,
-            url: &cta_url,
-        }),
-    });
+    let rendered = email_layout::render_with_season(
+        GuestEmail {
+            locale,
+            preheader: &locale.format(
+                "email.receiptRequest.preheader",
+                &[("hotel", &hotel), ("booking", booking)],
+            ),
+            heading: locale.message("email.receiptRequest.heading"),
+            inner_html: &inner_html,
+            inner_text: &inner_text,
+            cta: Some(Cta {
+                label: cta_label,
+                url: &cta_url,
+            }),
+        },
+        seasonal_theme,
+    );
     (subject, rendered.html, rendered.text)
 }
 
@@ -3103,6 +3126,7 @@ async fn queue_payment_receipt_request_notification(
         ("staff_message".to_string(), message.to_string()),
         ("cta_url".to_string(), cta_url.clone()),
     ]);
+    let season = email_layout::resolve_active_email_season(pool).await;
     let (subject, body_html, body_text) =
         crate::modules::communications::transactional_templates::resolve_override_or_default(
             pool,
@@ -3118,12 +3142,13 @@ async fn queue_payment_receipt_request_notification(
                 },
             ),
             || {
-                receipt_request_mail(
+                receipt_request_mail_with_season(
                     resolved_guest_name,
                     booking,
                     message,
                     access_token.as_deref(),
                     locale,
+                    season.as_deref(),
                 )
             },
         )
@@ -3397,6 +3422,7 @@ async fn queue_payment_rejected_notification(
         ),
         ("cta_url".to_string(), recovery_cta_url.clone()),
     ]);
+    let season = email_layout::resolve_active_email_season(pool).await;
     let (subject, rendered_html, rendered_text) =
         crate::modules::communications::transactional_templates::resolve_override_or_default(
             pool,
@@ -3433,14 +3459,17 @@ async fn queue_payment_rejected_notification(
                         ("seal", &seal_text),
                     ],
                 );
-                let rendered = email_layout::render(GuestEmail {
-                    locale,
-                    preheader: &preheader,
-                    heading: locale.message("email.paymentRejected.heading"),
-                    inner_html: &inner_html,
-                    inner_text: &inner_text,
-                    cta: Some(cta),
-                });
+                let rendered = email_layout::render_with_season(
+                    GuestEmail {
+                        locale,
+                        preheader: &preheader,
+                        heading: locale.message("email.paymentRejected.heading"),
+                        inner_html: &inner_html,
+                        inner_text: &inner_text,
+                        cta: Some(cta),
+                    },
+                    season.as_deref(),
+                );
                 (subject, rendered.html, rendered.text)
             },
         )

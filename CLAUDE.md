@@ -57,7 +57,7 @@ Root `Makefile`: `dev-be`, `lint`, `format`, `typecheck`, `test`, `build`, `inst
 
 ## Database — PostgreSQL only
 
-`make db-baseline` initializes an empty DB **once** (`0001_v1_baseline.sql` + `seed.sql`); `make db-seed` populates deterministic demo data (`cargo run --bin seed -- --list`; refuses production); `make db-patch` converges a V1 DB, and the backend refuses startup until matched (`core/schema_catalog.rs`). Only `database/postgres/patches/` (`manifest.tsv`, generation 1, head v6: `0002`–`0006` after folding 0002–0038 on `2026-11-29`) executes via `apply-patches.sh` and `src-tauri/src/postgres/patches.rs` — details in `hotel-app-be/database/README.md`.
+`make db-baseline` initializes an empty DB **once** (`0001_v1_baseline.sql` + `seed.sql`); `make db-seed` populates deterministic demo data (`cargo run --bin seed -- --list`; refuses production); `make db-patch` converges a V1 DB, and the backend refuses startup until matched (`core/schema_catalog.rs`). Only `database/postgres/patches/` (`manifest.tsv`, generation 1, empty at `1.1` after folding `0002`–`0038` on `2026-11-29` and `0002`–`0006` on `2026-12-05`; future patches start at `0002`) executes via `apply-patches.sh` and `src-tauri/src/postgres/patches.rs` — details in `hotel-app-be/database/README.md`.
 
 - **PG19 Beta 4 reverted SQL/PGQ and `SPLIT/MERGE PARTITION`** — pre-fold patches 0015/0016 removed both (now in baseline); apply on `19beta3` before GA dump-and-restore (`docs/guides/deployment.md`).
 - **Nothing discovers loose SQL.** Register every `000N_*.sql` in `patches/manifest.tsv`, `deploy/deploy.sh`, `deploy/deploy-staging.sh`, and both `.github/workflows/deploy*.yml` (`tests/postgres_patch_catalog.rs` checks parity).

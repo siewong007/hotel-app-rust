@@ -161,12 +161,12 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
       dark: {
         surfaces: {
           app: '#0B1016',
-          base: '#121922',
-          raised: '#16202B',
-          overlay: '#1B2634',
+          base: '#111820',
+          raised: '#141D27',
+          overlay: '#18222E',
           sunken: '#090D12',
-          hover: '#212F40',
-          active: '#28384C',
+          hover: '#1E2A38',
+          active: '#253344',
           selected: 'rgba(124, 196, 234, 0.14)',
         },
         text: {
@@ -194,7 +194,7 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           contrastText: '#1C0D10',
         },
         chartSeries: ['#7CC4EA', '#E06C75', '#5FBF8F', '#C9A96A', '#9E8FC0'],
-        tooltipBg: '#1B2634',
+        tooltipBg: '#18222E',
         focusRing: 'rgba(124, 196, 234, 0.55)',
         scrollbar: { track: '#121922', thumb: '#3B4D63', thumbHover: '#4C627D' },
       },
@@ -244,12 +244,18 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
         surfaces: {
           app: '#0B1319',
           base: '#111C25',
-          raised: '#162531',
-          overlay: '#1B2D3B',
+          raised: '#15222D',
+          overlay: '#192835',
           sunken: '#080E13',
           hover: '#1F3342',
           active: '#274052',
           selected: 'rgba(124, 196, 234, 0.14)',
+        },
+        text: {
+          primary: '#EDF3F8',
+          secondary: '#B2C0CE',
+          muted: '#8D9AA8',
+          disabled: '#5A6574',
         },
         border: {
           subtle: '#1E2E3B',
@@ -269,7 +275,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#E06C75',
           contrastText: '#1C0D10',
         },
+        chartSeries: ['#7CC4EA', '#E06C75', '#5FBF8F', '#C9A96A', '#9E8FC0'],
+        tooltipBg: '#192835',
         focusRing: 'rgba(124, 196, 234, 0.55)',
+        scrollbar: { track: '#111C25', thumb: '#3B4D63', thumbHover: '#4C627D' },
       },
       light: {
         surfaces: {
@@ -306,7 +315,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#A6323C',
           contrastText: '#FFFFFF',
         },
+        chartSeries: ['#1B5E86', '#A6323C', '#1C7249', '#8A6A33', '#6C5B9C'],
+        tooltipBg: '#FFFFFF',
         focusRing: 'rgba(27, 94, 134, 0.50)',
+        scrollbar: { track: '#E7EEF4', thumb: '#B8C8D6', thumbHover: '#96ACC0' },
       },
       brand: {
         bg: '#0B1722',
@@ -330,12 +342,12 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
       dark: {
         surfaces: {
           app: '#091310',
-          base: '#102019',
-          raised: '#152820',
-          overlay: '#1A3027',
+          base: '#0E1C16',
+          raised: '#12221B',
+          overlay: '#162821',
           sunken: '#070E0C',
-          hover: '#1F392E',
-          active: '#264538',
+          hover: '#1B3128',
+          active: '#223D32',
           selected: 'rgba(88, 199, 150, 0.14)',
         },
         text: {
@@ -363,7 +375,7 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           contrastText: '#191307',
         },
         chartSeries: ['#58C796', '#DEC078', '#7FA8DC', '#9E8FC0', '#8A9E94'],
-        tooltipBg: '#1A3027',
+        tooltipBg: '#162821',
         focusRing: 'rgba(88, 199, 150, 0.55)',
         scrollbar: { track: '#102019', thumb: '#385B4B', thumbHover: '#487460' },
       },
@@ -412,13 +424,24 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
       dark: {
         surfaces: {
           app: '#091611',
-          base: '#0F221A',
-          raised: '#142D23',
-          overlay: '#19362B',
+          base: '#0F2019',
+          raised: '#13271F',
+          overlay: '#172E25',
           sunken: '#07100C',
-          hover: '#1E4033',
-          active: '#254E3E',
+          hover: '#1E3C30',
+          active: '#254A3B',
           selected: 'rgba(88, 199, 150, 0.14)',
+        },
+        text: {
+          primary: '#EDF4F0',
+          secondary: '#B3C6BC',
+          muted: '#93A39A',
+          disabled: '#5A6B62',
+        },
+        border: {
+          subtle: '#1C3228',
+          base: '#284538',
+          strong: '#3C6251',
         },
         primary: {
           main: '#58C796',
@@ -433,7 +456,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#DEC078',
           contrastText: '#191307',
         },
+        chartSeries: ['#58C796', '#DEC078', '#7FA8DC', '#9E8FC0', '#8A9E94'],
+        tooltipBg: '#172E25',
         focusRing: 'rgba(88, 199, 150, 0.55)',
+        scrollbar: { track: '#0F2019', thumb: '#385B4B', thumbHover: '#487460' },
       },
       light: {
         surfaces: {
@@ -470,7 +496,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#7B5D1E',
           contrastText: '#FFFFFF',
         },
+        chartSeries: ['#146B48', '#7B5D1E', '#2F639E', '#6C5B9C', '#5D6470'],
+        tooltipBg: '#FFFFFF',
         focusRing: 'rgba(20, 107, 72, 0.50)',
+        scrollbar: { track: '#E6EDE5', thumb: '#B5C8B4', thumbHover: '#92AA91' },
       },
       brand: {
         bg: '#081711',
@@ -608,7 +637,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#E56B6F',
           contrastText: '#1F090A',
         },
+        chartSeries: ['#E3B45A', '#E56B6F', '#61C99B', '#8FB8DC', '#B399D4'],
+        tooltipBg: '#2E1B1E',
         focusRing: 'rgba(227, 180, 90, 0.55)',
+        scrollbar: { track: '#1E1113', thumb: '#5C3B40', thumbHover: '#744B52' },
       },
       light: {
         surfaces: {
@@ -645,7 +677,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#7D5614',
           contrastText: '#FFFDF7',
         },
+        chartSeries: ['#A6262C', '#7D5614', '#1E7A4E', '#2F639E', '#7A6AA8'],
+        tooltipBg: '#FFFFFF',
         focusRing: 'rgba(166, 38, 44, 0.50)',
+        scrollbar: { track: '#F2E7DD', thumb: '#D1BCAC', thumbHover: '#B59B87' },
       },
       brand: {
         bg: '#1B0C0E',
@@ -669,12 +704,12 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
       dark: {
         surfaces: {
           app: '#110D17',
-          base: '#1A1424',
-          raised: '#211A2E',
-          overlay: '#292038',
+          base: '#181222',
+          raised: '#1D1629',
+          overlay: '#221A30',
           sunken: '#0D0A12',
-          hover: '#312743',
-          active: '#3B2F50',
+          hover: '#2B223C',
+          active: '#352A4A',
           selected: 'rgba(240, 174, 82, 0.14)',
         },
         text: {
@@ -702,7 +737,7 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           contrastText: '#180C22',
         },
         chartSeries: ['#F0AE52', '#C48CE8', '#5FBF8F', '#7FA8DC', '#E08A48'],
-        tooltipBg: '#292038',
+        tooltipBg: '#221A30',
         focusRing: 'rgba(240, 174, 82, 0.55)',
         scrollbar: { track: '#1A1424', thumb: '#483B61', thumbHover: '#5B4B7A' },
       },
@@ -751,12 +786,12 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
       dark: {
         surfaces: {
           app: '#110D17',
-          base: '#1A1424',
-          raised: '#211A2E',
-          overlay: '#292038',
+          base: '#181222',
+          raised: '#1D1629',
+          overlay: '#221A30',
           sunken: '#0D0A12',
-          hover: '#312743',
-          active: '#3B2F50',
+          hover: '#2B223C',
+          active: '#352A4A',
           selected: 'rgba(240, 174, 82, 0.14)',
         },
         text: {
@@ -783,7 +818,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#C48CE8',
           contrastText: '#180C22',
         },
+        chartSeries: ['#F0AE52', '#C48CE8', '#5FBF8F', '#7FA8DC', '#E08A48'],
+        tooltipBg: '#221A30',
         focusRing: 'rgba(240, 174, 82, 0.55)',
+        scrollbar: { track: '#181222', thumb: '#483B61', thumbHover: '#5B4B7A' },
       },
       light: {
         surfaces: {
@@ -820,7 +858,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#914F08',
           contrastText: '#FFFFFF',
         },
+        chartSeries: ['#6D2E8F', '#914F08', '#1C7249', '#2F639E', '#B23A30'],
+        tooltipBg: '#FFFFFF',
         focusRing: 'rgba(109, 46, 143, 0.50)',
+        scrollbar: { track: '#ECE5F1', thumb: '#C5B6D1', thumbHover: '#A996B9' },
       },
       brand: {
         bg: '#160F22',
@@ -877,8 +918,9 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           contrastText: '#0E1522',
         },
         chartSeries: ['#E2BE68', '#9BB2E0', '#63C29B', '#DF9D67', '#BC9FE0'],
-        tooltipBg: '#161B26',
+        tooltipBg: '#1B202C',
         focusRing: 'rgba(226, 190, 104, 0.55)',
+        scrollbar: { track: '#13161E', thumb: '#384056', thumbHover: '#4B5572' },
       },
       light: {
         surfaces: {
@@ -915,8 +957,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#2F4C7A',
           contrastText: '#FFFFFF',
         },
-        tooltipBg: '#191815',
+        chartSeries: ['#7F5B12', '#2F4C7A', '#1C7249', '#A85D1F', '#6B5B95'],
+        tooltipBg: '#FFFFFF',
         focusRing: 'rgba(127, 91, 18, 0.45)',
+        scrollbar: { track: '#EAE6DD', thumb: '#C5BEAF', thumbHover: '#A8A08E' },
       },
     },
     guest: {
@@ -955,7 +999,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#9BB2E0',
           contrastText: '#0E1522',
         },
+        chartSeries: ['#E2BE68', '#9BB2E0', '#63C29B', '#DF9D67', '#BC9FE0'],
+        tooltipBg: '#1B202C',
         focusRing: 'rgba(226, 190, 104, 0.55)',
+        scrollbar: { track: '#13161E', thumb: '#384056', thumbHover: '#4B5572' },
       },
       light: {
         surfaces: {
@@ -992,7 +1039,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#2F4C7A',
           contrastText: '#FFFFFF',
         },
+        chartSeries: ['#7F5B12', '#2F4C7A', '#1C7249', '#A85D1F', '#6B5B95'],
+        tooltipBg: '#FFFFFF',
         focusRing: 'rgba(127, 91, 18, 0.45)',
+        scrollbar: { track: '#EAE6DD', thumb: '#C5BEAF', thumbHover: '#A8A08E' },
       },
       brand: {
         bg: '#0E1118',
@@ -1016,12 +1066,12 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
       dark: {
         surfaces: {
           app: '#0A0F1D',
-          base: '#11182C',
-          raised: '#162038',
-          overlay: '#1C2743',
+          base: '#101628',
+          raised: '#141C32',
+          overlay: '#18223C',
           sunken: '#070B15',
-          hover: '#223052',
-          active: '#293A62',
+          hover: '#1F2C4C',
+          active: '#26365C',
           selected: 'rgba(240, 194, 75, 0.14)',
         },
         text: {
@@ -1049,8 +1099,9 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           contrastText: '#091933',
         },
         chartSeries: ['#F0C24B', '#80AEFF', '#EF7D88', '#68CFA4', '#C4A6FF'],
-        tooltipBg: '#162038',
+        tooltipBg: '#18223C',
         focusRing: 'rgba(240, 194, 75, 0.55)',
+        scrollbar: { track: '#101628', thumb: '#34456E', thumbHover: '#455B8F' },
       },
       light: {
         surfaces: {
@@ -1087,20 +1138,22 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#A61F31',
           contrastText: '#FFFFFF',
         },
-        tooltipBg: '#111827',
+        chartSeries: ['#143B87', '#A61F31', '#B5840E', '#1C7249', '#5A6B8C'],
+        tooltipBg: '#FFFFFF',
         focusRing: 'rgba(20, 59, 135, 0.45)',
+        scrollbar: { track: '#E4E8F2', thumb: '#BAC4DC', thumbHover: '#9AA8C8' },
       },
     },
     guest: {
       dark: {
         surfaces: {
           app: '#0A0F1D',
-          base: '#11182C',
-          raised: '#162038',
-          overlay: '#1C2743',
+          base: '#101628',
+          raised: '#141C32',
+          overlay: '#18223C',
           sunken: '#070B15',
-          hover: '#223052',
-          active: '#293A62',
+          hover: '#1F2C4C',
+          active: '#26365C',
           selected: 'rgba(240, 194, 75, 0.14)',
         },
         text: {
@@ -1127,7 +1180,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#80AEFF',
           contrastText: '#091933',
         },
+        chartSeries: ['#F0C24B', '#80AEFF', '#EF7D88', '#68CFA4', '#C4A6FF'],
+        tooltipBg: '#18223C',
         focusRing: 'rgba(240, 194, 75, 0.55)',
+        scrollbar: { track: '#101628', thumb: '#34456E', thumbHover: '#455B8F' },
       },
       light: {
         surfaces: {
@@ -1164,7 +1220,10 @@ export const SEASONAL_THEME_REGISTRY: Record<SeasonalTheme, SeasonalThemeDefinit
           main: '#A61F31',
           contrastText: '#FFFFFF',
         },
+        chartSeries: ['#143B87', '#A61F31', '#B5840E', '#1C7249', '#5A6B8C'],
+        tooltipBg: '#FFFFFF',
         focusRing: 'rgba(20, 59, 135, 0.45)',
+        scrollbar: { track: '#E4E8F2', thumb: '#BAC4DC', thumbHover: '#9AA8C8' },
       },
       brand: {
         bg: '#0B1B42',

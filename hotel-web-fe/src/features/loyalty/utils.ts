@@ -40,6 +40,7 @@ export const TIER_CONFIG: Record<number, {
   /** `loyalty:tiers.<level>` — localized display name; `name` is the English fallback. */
   nameKey: string;
   color: string;
+  lightColor: string;
   gradient: string;
   icon: string;
   bgColor: string;
@@ -48,6 +49,7 @@ export const TIER_CONFIG: Record<number, {
     name: 'Bronze',
     nameKey: 'tiers.1',
     color: '#CD8B4A',
+    lightColor: '#8A531E',
     gradient: 'color-mix(in srgb, #CD8B4A 16%, var(--hotel-surface-raised))',
     icon: '🥉',
     bgColor: 'color-mix(in srgb, #CD8B4A 12%, transparent)',
@@ -56,6 +58,7 @@ export const TIER_CONFIG: Record<number, {
     name: 'Silver',
     nameKey: 'tiers.2',
     color: '#B9BEC7',
+    lightColor: '#4B525E',
     gradient: 'color-mix(in srgb, #B9BEC7 16%, var(--hotel-surface-raised))',
     icon: '🥈',
     bgColor: 'color-mix(in srgb, #B9BEC7 12%, transparent)',
@@ -64,6 +67,7 @@ export const TIER_CONFIG: Record<number, {
     name: 'Gold',
     nameKey: 'tiers.3',
     color: '#E3BC55',
+    lightColor: '#7D5C0D',
     gradient: 'color-mix(in srgb, #E3BC55 16%, var(--hotel-surface-raised))',
     icon: '🥇',
     bgColor: 'color-mix(in srgb, #E3BC55 12%, transparent)',
@@ -72,14 +76,22 @@ export const TIER_CONFIG: Record<number, {
     name: 'Platinum',
     nameKey: 'tiers.4',
     color: '#D8DCE4',
+    lightColor: '#475061',
     gradient: 'color-mix(in srgb, #D8DCE4 14%, var(--hotel-surface-raised))',
     icon: '💎',
     bgColor: 'color-mix(in srgb, #D8DCE4 12%, transparent)',
   },
 };
 
-export const getTierConfig = (tierLevel: number) => {
-  return TIER_CONFIG[tierLevel] || TIER_CONFIG[1];
+export const getTierConfig = (tierLevel: number, mode: 'light' | 'dark' = 'dark') => {
+  const entry = TIER_CONFIG[tierLevel] || TIER_CONFIG[1];
+  const color = mode === 'light' ? entry.lightColor : entry.color;
+  return {
+    ...entry,
+    color,
+    gradient: `color-mix(in srgb, ${color} 14%, var(--hotel-surface-raised))`,
+    bgColor: `color-mix(in srgb, ${color} 12%, transparent)`,
+  };
 };
 
 /** Minimum lifetime points historically required for each tier level. */

@@ -69,11 +69,13 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: hotel-app-be
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref_type == 'tag' }}
 
       - name: Cache Cargo dependencies (desktop)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: hotel-desktop/src-tauri
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref_type == 'tag' }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -85,6 +87,7 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: bun-${{ hashFiles('hotel-web-fe/bun.lock', 'hotel-desktop/bun.lock') }}
+          restore-keys: bun-
 
       - name: Install frontend dependencies
         working-directory: hotel-web-fe
@@ -102,6 +105,16 @@ jobs:
       - name: Install protobuf compiler
         run: brew install protobuf
 
+      - name: Install PostgreSQL runtime/build libraries
+        run: brew install icu4c lz4 pkg-config openssl@3
+
+      - name: Cache PostgreSQL 19 Beta 2
+        id: pg-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/postgresql-19beta2
+          key: pg19-macos-arm64-19beta2-f1fb4373f4b0-v1
+
       # PostgreSQL 19 is still pre-release, so Homebrew does not provide a
       # versioned formula yet. Build the official beta source and pass its
       # installation prefix to the resource provisioning script. This MUST
@@ -111,6 +124,7 @@ jobs:
       # match it (see hotel-desktop/scripts/provision-pgsql.mjs
       # readExpectedVersion()).
       - name: Build PostgreSQL 19 Beta 2
+        if: steps.pg-cache.outputs.cache-hit != 'true'
         env:
           POSTGRES_VERSION: 19beta2
           POSTGRES_SHA256: f1fb4373f4b0f4db896964f3e5b01658ff0acebd595da7558436ccf0d63b82b2
@@ -120,7 +134,6 @@ jobs:
           # with "Package 'icu-uc' not found" (first real run, 2026-07-12).
           # openssl@3 is keg-only too: without its flags, configure dies with
           # "library 'crypto' is required for OpenSSL" (run 30207255012).
-          brew install icu4c lz4 pkg-config openssl@3
           ICU_PREFIX="$(brew --prefix icu4c)"
           LZ4_PREFIX="$(brew --prefix lz4)"
           OPENSSL_PREFIX="$(brew --prefix openssl@3)"
@@ -150,10 +163,9 @@ jobs:
           ln -s postgresql "share/postgresql@19"
           mv "lib/postgresql@19" "lib/postgresql"
           ln -s postgresql "lib/postgresql@19"
-          # Job-wide, not just the provision step: tauri's beforeBuildCommand
-          # (bun run desktop:prepare) re-runs provision:pgsql inside the build
-          # steps and needs the same prefix if the tree must be re-provisioned.
-          echo "POSTGRES_PREFIX=${PG_PREFIX}" >> "$GITHUB_ENV"
+
+      - name: Export POSTGRES_PREFIX
+        run: echo "POSTGRES_PREFIX=${RUNNER_TEMP}/postgresql-19beta2" >> "$GITHUB_ENV"
 
       - name: Provision embedded PostgreSQL tree
         run: bun run provision:pgsql
@@ -307,11 +319,13 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: hotel-app-be
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref_type == 'tag' }}
 
       - name: Cache Cargo dependencies (desktop)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: hotel-desktop/src-tauri
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref_type == 'tag' }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -323,6 +337,7 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: bun-${{ hashFiles('hotel-web-fe/bun.lock', 'hotel-desktop/bun.lock') }}
+          restore-keys: bun-
 
       - name: Install frontend dependencies
         working-directory: hotel-web-fe
@@ -348,11 +363,19 @@ jobs:
           # package name changed between Ubuntu releases.
           sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
 
+      - name: Cache PostgreSQL 19 Beta 2
+        id: pg-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/postgresql-19beta2
+          key: pg19-ubuntu-24.04-x64-19beta2-f1fb4373f4b0-v1
+
       # Same flags as the macOS job: the @19-suffixed datadir/libdir make the
       # compiled-in relative tails resolve correctly inside the bundle. Unlike
       # macOS, no rename is needed — the portable provisioner copies
       # share/postgresql@19 and lib/postgresql@19 verbatim.
       - name: Build PostgreSQL 19 Beta 2
+        if: steps.pg-cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         env:
           POSTGRES_VERSION: 19beta2
@@ -369,10 +392,9 @@ jobs:
             --with-openssl --with-lz4
           make -j"$(nproc)" world-bin
           make install-world-bin
-          # Job-wide, not just the provision step: tauri's beforeBuildCommand
-          # (bun run desktop:prepare) re-runs provision:pgsql inside the build
-          # steps and needs the same prefix if the tree must be re-provisioned.
-          echo "POSTGRES_PREFIX=${PG_PREFIX}" >> "$GITHUB_ENV"
+
+      - name: Export POSTGRES_PREFIX
+        run: echo "POSTGRES_PREFIX=${RUNNER_TEMP}/postgresql-19beta2" >> "$GITHUB_ENV"
 
       - name: Provision embedded PostgreSQL tree
         run: bun run provision:pgsql
@@ -592,11 +614,13 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: hotel-app-be
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref_type == 'tag' }}
 
       - name: Cache Cargo dependencies (desktop)
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: hotel-desktop/src-tauri
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref_type == 'tag' }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -608,6 +632,7 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: bun-${{ hashFiles('hotel-web-fe/bun.lock', 'hotel-desktop/bun.lock') }}
+          restore-keys: bun-
 
       - name: Install frontend dependencies
         working-directory: hotel-web-fe
@@ -617,21 +642,33 @@ jobs:
         working-directory: hotel-desktop
         run: bun ci
 
+      - name: Cache PostgreSQL 19 Beta 2 (with vcpkg DLLs)
+        id: pg-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: C:\hotel-pg19
+          key: pg19-windows-x64-19beta2-f1fb4373f4b0-vcpkg-e6d62cc9-v1
+
       # nasm: required by aws-lc-sys (rustls) in the backend build.
-      # winflexbison3: PostgreSQL meson build prerequisite.
-      # pkgconfiglite: lets meson locate the vcpkg-built dependencies.
-      - name: Install build tools
+      # protoc: required by tonic-prost-build in hotel-app-be/build.rs.
+      - name: Install backend build tools
+        run: |
+          choco install -y nasm --version=3.2.0
+          choco install -y protoc --version=36.2.0
+
+      # winflexbison3, pkgconfiglite, meson, ninja: PostgreSQL meson build prerequisites.
+      - name: Install PostgreSQL build tools
+        if: steps.pg-cache.outputs.cache-hit != 'true'
         run: |
           choco install -y winflexbison3 --version=2.5.24.20210105
-          choco install -y nasm --version=3.2.0
           choco install -y pkgconfiglite --version=0.28
-          choco install -y protoc --version=36.2.0
           python -m pip install meson==1.12.1 ninja==1.13.2
 
       # vcpkg provides OpenSSL/lz4/zlib/ICU for the PostgreSQL meson build.
       # Unconditionally bootstrap from the pinned commit so a runner image change
       # to VCPKG_INSTALLATION_ROOT cannot silently alter dependency versions.
       - name: Install PostgreSQL dependencies (vcpkg)
+        if: steps.pg-cache.outputs.cache-hit != 'true'
         run: |
           $vcpkg = Join-Path $env:RUNNER_TEMP 'vcpkg'
           if (-not (Test-Path (Join-Path $vcpkg 'vcpkg.exe'))) {
@@ -648,6 +685,7 @@ jobs:
           "PKG_CONFIG_PATH=$vcpkg\installed\x64-windows\lib\pkgconfig" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Download PostgreSQL 19 Beta 2 source
+        if: steps.pg-cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         env:
           POSTGRES_VERSION: 19beta2
@@ -666,6 +704,7 @@ jobs:
       # cmd aborts with "\Microsoft was unexpected at this time." — pwsh has no
       # such parsing quirk, so it resolves the path into GITHUB_ENV instead.
       - name: Locate MSVC toolchain (vswhere)
+        if: steps.pg-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -681,6 +720,7 @@ jobs:
       # come along when vcpkg's pkgconfig resolves; the build does not hinge
       # on it.
       - name: Build PostgreSQL 19 Beta 2 (Meson + MSVC)
+        if: steps.pg-cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         shell: cmd
         env:
@@ -695,6 +735,7 @@ jobs:
       # meson install only installs PostgreSQL's own artifacts — the vcpkg
       # runtime DLLs must ride along in bin/, where Windows resolves them.
       - name: Stage dependency DLLs into the prefix
+        if: steps.pg-cache.outputs.cache-hit != 'true'
         run: |
           Copy-Item "$env:VCPKG_ROOT\installed\x64-windows\bin\*.dll" "C:\hotel-pg19\bin\"
           Get-ChildItem "C:\hotel-pg19\bin" | Measure-Object | Out-Default

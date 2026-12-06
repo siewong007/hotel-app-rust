@@ -8,7 +8,6 @@ import {
   Stack,
   Tooltip,
   Typography,
-  alpha,
 } from '@mui/material';
 import {
   BlockOutlined as BlacklistedIcon,
@@ -142,8 +141,8 @@ const GuestProfileHeader: React.FC<GuestProfileHeaderProps> = ({
                   icon={<VipIcon sx={{ fontSize: 12 }} />}
                   label={formatStatusLabel(vipStatus, 'VIP')}
                   sx={{
-                    bgcolor: alpha('#5b3aa8', 0.12),
-                    color: '#5b3aa8',
+                    bgcolor: 'var(--hotel-violet-bg)',
+                    color: 'var(--hotel-violet)',
                     fontWeight: 700,
                     '& .MuiChip-icon': { color: 'inherit' },
                   }}

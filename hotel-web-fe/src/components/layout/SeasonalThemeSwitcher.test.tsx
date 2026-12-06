@@ -41,13 +41,30 @@ describe('SeasonalThemeSwitcher', () => {
 
   afterEach(cleanup);
 
-  it('renders nothing for staff without settings permission', () => {
+  it('renders nothing for staff without settings permission in normal season, but exposes animation mute control during active festivals', async () => {
     mocks.permissions = new Set();
-    const { container } = renderSwitcher();
+    const { container, rerender } = renderSwitcher('normal', true);
     expect(container.firstChild).toBeNull();
+
+    rerender(
+      <SeasonalThemeContext.Provider
+        value={{
+          seasonalTheme: 'christmas',
+          onSeasonalThemeChange: mocks.onSeasonalThemeChange,
+          effectsEnabled: true,
+          onEffectsEnabledChange: mocks.onEffectsEnabledChange,
+        }}
+      >
+        <SeasonalThemeSwitcher />
+      </SeasonalThemeContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Seasonal theme' }));
+    const menu = await screen.findByRole('menu');
+    fireEvent.click(within(menu).getByText('Festive animations'));
+    expect(mocks.onEffectsEnabledChange).toHaveBeenCalledWith(false);
   });
 
-  it('opens menu with all 5 seasons and hot-swaps on selection', async () => {
+  it('opens menu with all 7 seasons and hot-swaps on selection', async () => {
     renderSwitcher('normal', true);
     fireEvent.click(screen.getByRole('button', { name: 'Seasonal theme' }));
 
@@ -57,6 +74,8 @@ describe('SeasonalThemeSwitcher', () => {
     expect(within(menu).getByText('Hari Raya Aidilfitri')).toBeTruthy();
     expect(within(menu).getByText('Chinese New Year')).toBeTruthy();
     expect(within(menu).getByText('Deepavali')).toBeTruthy();
+    expect(within(menu).getByText("New Year's Eve")).toBeTruthy();
+    expect(within(menu).getByText('Merdeka & Malaysia Day')).toBeTruthy();
 
     fireEvent.click(within(menu).getByText('Christmas'));
     expect(mocks.onSeasonalThemeChange).toHaveBeenCalledWith('christmas');

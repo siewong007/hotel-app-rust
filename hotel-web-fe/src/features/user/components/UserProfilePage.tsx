@@ -5,13 +5,19 @@ import {
   Alert,
   Box,
   Button,
+  Card,
+  CardContent,
   Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   Stack,
+  Switch,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import { LogoLoader } from '../../../components';
@@ -40,6 +46,12 @@ import PasskeysTab, { MAX_PASSKEYS } from './profile/PasskeysTab';
 import DevicesTab from './profile/DevicesTab';
 import { useConfirm } from '../../../components/common/ConfirmProvider';
 import { useTranslation } from '../../../i18n';
+import { useOptionalSeasonalTheme } from '../../../router/SeasonalThemeContext';
+import {
+  DEFAULT_SEASONAL_INTENSITY,
+  SEASONAL_INTENSITIES,
+  type SeasonalIntensity,
+} from '../../../theme';
 
 // MUI's visuallyHidden recipe, inlined (@mui/utils is not a direct dependency).
 const VISUALLY_HIDDEN = {
@@ -61,6 +73,14 @@ const errorMessage = (error: unknown, fallback: string) =>
 
 const UserProfilePage: React.FC = () => {
   const { t } = useTranslation('auth');
+  const { t: tAdmin } = useTranslation('admin');
+  const {
+    seasonalTheme,
+    effectsEnabled,
+    onEffectsEnabledChange,
+    effectsIntensity = DEFAULT_SEASONAL_INTENSITY,
+    onEffectsIntensityChange,
+  } = useOptionalSeasonalTheme();
   const isPhone = useIsPhone();
   const [searchParams, setSearchParams] = useSearchParams();
   const confirm = useConfirm();
@@ -409,7 +429,52 @@ const UserProfilePage: React.FC = () => {
         </Box>
 
         <Box component="section" id="profile-devices" sx={{ gridArea: 'devices', minWidth: 0 }}>
-          <DevicesTab sessions={sessionsQuery.data ?? []} onRevoke={handleRevokeSession} />
+          <Stack spacing={{ xs: 2, md: 3 }}>
+            {seasonalTheme !== 'normal' && (
+              <Card>
+                <CardContent>
+                  <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                    {tAdmin('settings.seasonalEffects')}
+                  </Typography>
+                  <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1.5 }}>
+                    {tAdmin('settings.seasonalEffectsHint')}
+                  </Typography>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={effectsEnabled}
+                        onChange={(_, checked) => onEffectsEnabledChange(checked)}
+                      />
+                    }
+                    label={tAdmin('settings.seasonalEffects')}
+                  />
+                  {effectsEnabled && onEffectsIntensityChange && (
+                    <Box sx={{ mt: 1.5 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.75 }}>
+                        {tAdmin('settings.seasonalIntensity.label')}
+                      </Typography>
+                      <ToggleButtonGroup
+                        size="small"
+                        exclusive
+                        value={effectsIntensity}
+                        onChange={(_, val: SeasonalIntensity | null) => {
+                          if (val) onEffectsIntensityChange(val);
+                        }}
+                        aria-label={tAdmin('settings.seasonalIntensity.label')}
+                      >
+                        {SEASONAL_INTENSITIES.map((tier) => (
+                          <ToggleButton key={tier} value={tier}>
+                            {tAdmin(`settings.seasonalIntensity.options.${tier}`)}
+                          </ToggleButton>
+                        ))}
+                      </ToggleButtonGroup>
+                    </Box>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+            <DevicesTab sessions={sessionsQuery.data ?? []} onRevoke={handleRevokeSession} />
+          </Stack>
         </Box>
       </Box>
 

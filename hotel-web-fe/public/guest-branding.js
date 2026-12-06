@@ -8,8 +8,12 @@
 // the same title once React mounts — this only avoids showing index.html's
 // static placeholder in between.
 (() => {
-  const guestPaths = new Set(['/guest-portal', '/offers', '/register', '/login', '/complete-profile']);
-  const isGuestExperience = guestPaths.has(window.location.pathname);
+  const guestExact = new Set(['/guest-portal', '/portal', '/offers', '/register', '/login', '/verify-email', '/complete-profile']);
+  const guestPrefixes = ['/guest-checkin', '/booking/recover-payment', '/legal', '/unsubscribe'];
+  const pathname = window.location.pathname;
+  const isGuestExperience =
+    guestExact.has(pathname) ||
+    guestPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 
   // Boot-splash theme: pick the surface the app will mount with, before first
   // paint, so the static splash in index.html/guest.html doesn't flash the
@@ -45,6 +49,14 @@
     const surface = document.documentElement.dataset.bootSurface;
     const cached = localStorage.getItem('hotelSettings');
     const parsed = cached ? JSON.parse(cached) : null;
+    let previewRaw = null;
+    try {
+      previewRaw = window.sessionStorage ? window.sessionStorage.getItem('seasonalThemePreview') : null;
+    } catch {
+      previewRaw = null;
+    }
+    const normalizedPreview =
+      typeof previewRaw === 'string' ? previewRaw.trim().toLowerCase() : '';
     const rawSeason = parsed && typeof parsed.seasonal_theme === 'string'
       ? parsed.seasonal_theme.trim().toLowerCase()
       : 'normal';
@@ -56,7 +68,15 @@
     if (surfaces && surfaces[surfaceKey] === false) {
       resolvedSeason = 'normal';
     }
+    if (normalizedPreview && allowedSeasons[normalizedPreview]) {
+      resolvedSeason = normalizedPreview;
+    }
     document.documentElement.dataset.season = resolvedSeason;
+
+    const rawEffects = localStorage.getItem('seasonalEffectsEnabled');
+    const cleanEffects = typeof rawEffects === 'string' ? rawEffects.replace(/["\s]/g, '').toLowerCase() : 'true';
+    const effectsOff = cleanEffects === 'false' || cleanEffects === '0' || cleanEffects === 'off' || cleanEffects === 'no';
+    document.documentElement.dataset.seasonEffects = effectsOff ? 'off' : 'on';
 
     var rawIntensity =
       localStorage.getItem('seasonalEffectsIntensity') ||

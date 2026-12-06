@@ -18,36 +18,51 @@ use crate::services::audit::AuditLog;
 
 const EVAL_INTERVAL: Duration = Duration::from_secs(60);
 
+/// Encode the active schedule id and its resolved season together (`<id>:<season>`)
+/// so editing an active schedule's season triggers an update without breaking
+/// front-desk manual overrides when both id and season remain unchanged.
+fn active_schedule_token(id: i64, season: &str) -> String {
+    format!("{id}:{season}")
+}
+
+fn parse_tracked_schedule_id(raw: &str) -> Option<i64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed.split(':').next()?.parse::<i64>().ok()
+}
+
 /// Evaluate scheduled festive windows and apply or revert `seasonal_theme`.
 ///
 /// Precedence rules:
-/// 1. When an enabled schedule covers `CURRENT_TIMESTAMP` and differs from the
-///    tracked `seasonal_schedule_active_id`, switch `seasonal_theme` to that
-///    schedule's season and stamp `seasonal_schedule_active_id`.
-///    If `seasonal_schedule_active_id` already matches, leave `seasonal_theme`
+/// 1. When an enabled schedule covers `CURRENT_TIMESTAMP` and its `<id>:<season>`
+///    token differs from the tracked `seasonal_schedule_active_id`, switch
+///    `seasonal_theme` to that schedule's season and stamp the new token.
+///    If both schedule id and season still match, leave `seasonal_theme`
 ///    untouched so a front-desk manual override during a festival sticks.
 /// 2. When no enabled schedule covers `CURRENT_TIMESTAMP` and
 ///    `seasonal_schedule_active_id` is non-empty, revert `seasonal_theme` to
 ///    that schedule's `auto_revert_to` (or `normal` if deleted) and clear the tracker.
 pub async fn evaluate_seasonal_schedules(pool: &DbPool) -> Result<bool, ApiError> {
     let active_schedule = SettingsRepository::find_active_seasonal_schedule(pool).await?;
-    let tracked_id = SettingsRepository::get_value(pool, SEASONAL_SCHEDULE_ACTIVE_ID_KEY)
+    let tracked_raw = SettingsRepository::get_value(pool, SEASONAL_SCHEDULE_ACTIVE_ID_KEY)
         .await?
         .unwrap_or_default()
         .trim()
         .to_string();
 
     if let Some(schedule) = active_schedule {
-        let next_id = schedule.id.to_string();
-        if tracked_id == next_id {
-            return Ok(false);
-        }
         let target_season = normalize_seasonal_theme(&schedule.season)
             .unwrap_or_else(|_| DEFAULT_SEASONAL_THEME.to_string());
+        let next_token = active_schedule_token(schedule.id, &target_season);
+        if tracked_raw == next_token {
+            return Ok(false);
+        }
         apply_transition(
             pool,
             &target_season,
-            &next_id,
+            &next_token,
             "seasonal_schedule_activated",
             Some(schedule.id),
         )
@@ -55,17 +70,18 @@ pub async fn evaluate_seasonal_schedules(pool: &DbPool) -> Result<bool, ApiError
         return Ok(true);
     }
 
-    if tracked_id.is_empty() {
+    if tracked_raw.is_empty() {
         return Ok(false);
     }
 
-    let revert_to = match tracked_id.parse::<i64>() {
-        Ok(id) => match SettingsRepository::find_seasonal_schedule_by_id(pool, id).await? {
+    let tracked_schedule_id = parse_tracked_schedule_id(&tracked_raw);
+    let revert_to = match tracked_schedule_id {
+        Some(id) => match SettingsRepository::find_seasonal_schedule_by_id(pool, id).await? {
             Some(prev) => normalize_seasonal_theme(&prev.auto_revert_to)
                 .unwrap_or_else(|_| DEFAULT_SEASONAL_THEME.to_string()),
             None => DEFAULT_SEASONAL_THEME.to_string(),
         },
-        Err(_) => DEFAULT_SEASONAL_THEME.to_string(),
+        None => DEFAULT_SEASONAL_THEME.to_string(),
     };
 
     apply_transition(
@@ -73,7 +89,7 @@ pub async fn evaluate_seasonal_schedules(pool: &DbPool) -> Result<bool, ApiError
         &revert_to,
         "",
         "seasonal_schedule_reverted",
-        tracked_id.parse::<i64>().ok(),
+        tracked_schedule_id,
     )
     .await?;
     Ok(true)
@@ -91,19 +107,25 @@ async fn apply_transition(
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
     sqlx::query(
-        "UPDATE system_settings SET value = $1, updated_at = CURRENT_TIMESTAMP WHERE key = $2",
+        "INSERT INTO system_settings (key, value, description, category) \
+         VALUES ($1, $2, $3, 'appearance') \
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP",
     )
-    .bind(next_season)
     .bind(SEASONAL_THEME_KEY)
+    .bind(next_season)
+    .bind("Active seasonal theme preset")
     .execute(&mut *tx)
     .await
     .map_err(|e| ApiError::Database(e.to_string()))?;
 
     sqlx::query(
-        "UPDATE system_settings SET value = $1, updated_at = CURRENT_TIMESTAMP WHERE key = $2",
+        "INSERT INTO system_settings (key, value, description, category) \
+         VALUES ($1, $2, $3, 'appearance') \
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = CURRENT_TIMESTAMP",
     )
-    .bind(next_tracked_id)
     .bind(SEASONAL_SCHEDULE_ACTIVE_ID_KEY)
+    .bind(next_tracked_id)
+    .bind("Currently tracked seasonal schedule token")
     .execute(&mut *tx)
     .await
     .map_err(|e| ApiError::Database(e.to_string()))?;
@@ -262,5 +284,17 @@ mod tests {
         }
         assert_eq!(presets[5].season, "new_year");
         assert!(presets[5].ends_at > myt_start_of_day(2027, 1, 2));
+    }
+
+    #[test]
+    fn active_schedule_token_tracks_edited_seasons_and_parses_legacy_ids() {
+        let christmas_tok = active_schedule_token(42, "christmas");
+        let new_year_tok = active_schedule_token(42, "new_year");
+        assert_ne!(christmas_tok, new_year_tok);
+        assert_eq!(parse_tracked_schedule_id(&christmas_tok), Some(42));
+        assert_eq!(parse_tracked_schedule_id(&new_year_tok), Some(42));
+        assert_eq!(parse_tracked_schedule_id("42"), Some(42));
+        assert_eq!(parse_tracked_schedule_id("  "), None);
+        assert_eq!(parse_tracked_schedule_id("invalid"), None);
     }
 }

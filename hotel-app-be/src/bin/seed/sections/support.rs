@@ -56,7 +56,32 @@ OVERRIDING SYSTEM VALUE VALUES
      'apology_voucher', 'Issued goodwill feedback response and closed ticket.',
      (SELECT today - 4 FROM staging_ref)::timestamptz + interval '12 hours',
      (SELECT today - 6 FROM staging_ref)::timestamptz + interval '9 hours',
-     (SELECT today - 4 FROM staging_ref)::timestamptz + interval '12 hours');
+     (SELECT today - 4 FROM staging_ref)::timestamptz + interval '12 hours'),
+    (808955, 'SUP-STG-0005', 801001, 802101, 'Aircon thermostat calibration request', 'stay',
+     'waiting_for_staff', 'urgent', 'front_desk', NULL,
+     (SELECT today FROM staging_ref)::timestamptz - interval '2 hours',
+     (SELECT today FROM staging_ref)::timestamptz + interval '4 hours',
+     NULL, NULL, NULL, NULL, NULL,
+     (SELECT today FROM staging_ref)::timestamptz - interval '3 hours',
+     (SELECT today FROM staging_ref)::timestamptz - interval '3 hours',
+     (SELECT today FROM staging_ref)::timestamptz - interval '3 hours'),
+    (808956, 'SUP-STG-0006', 801002, 802116, 'Missing loyalty tier bonus points', 'loyalty',
+     'waiting_for_staff', 'high', 'front_desk', NULL,
+     (SELECT today FROM staging_ref)::timestamptz + interval '12 hours 15 minutes',
+     (SELECT today + 1 FROM staging_ref)::timestamptz + interval '12 hours',
+     NULL, NULL, NULL, NULL, NULL,
+     (SELECT today FROM staging_ref)::timestamptz + interval '11 hours 30 minutes',
+     (SELECT today FROM staging_ref)::timestamptz + interval '11 hours 30 minutes',
+     (SELECT today FROM staging_ref)::timestamptz + interval '11 hours 30 minutes'),
+    (808957, 'SUP-STG-0007', 801020, 802130, 'Mobile key NFC tap troubleshoot', 'technical',
+     'waiting_for_guest', 'normal', 'front_desk', 800002,
+     (SELECT today FROM staging_ref)::timestamptz + interval '18 hours',
+     (SELECT today + 1 FROM staging_ref)::timestamptz + interval '18 hours',
+     (SELECT today FROM staging_ref)::timestamptz + interval '10 hours',
+     NULL, NULL, NULL, NULL,
+     (SELECT today FROM staging_ref)::timestamptz + interval '10 hours',
+     (SELECT today FROM staging_ref)::timestamptz + interval '9 hours',
+     (SELECT today FROM staging_ref)::timestamptz + interval '10 hours');
 
 INSERT INTO public.support_messages (
     id, conversation_id, author_type, author_guest_id, author_user_id, body, created_at
@@ -85,7 +110,19 @@ OVERRIDING SYSTEM VALUE VALUES
      (SELECT today - 5 FROM staging_ref)::timestamptz + interval '11 hours'),
     (808968, 808954, 'system', NULL, NULL,
      'Conversation closed after confirmation period.',
-     (SELECT today - 4 FROM staging_ref)::timestamptz + interval '12 hours');
+     (SELECT today - 4 FROM staging_ref)::timestamptz + interval '12 hours'),
+    (808969, 808955, 'guest', 801001, NULL,
+     'The bedroom thermostat in 803 is stuck at 25C; could engineering adjust it?',
+     (SELECT today FROM staging_ref)::timestamptz - interval '3 hours'),
+    (808970, 808956, 'guest', 801002, NULL,
+     'My silver bonus points from B-STG-1016 have not appeared in my loyalty summary yet.',
+     (SELECT today FROM staging_ref)::timestamptz + interval '11 hours 30 minutes'),
+    (808971, 808957, 'guest', 801020, NULL,
+     'Digital key button opens cleanly in guest portal, checking lift reader compatibility.',
+     (SELECT today FROM staging_ref)::timestamptz + interval '9 hours'),
+    (808972, 808957, 'staff', NULL, 800002,
+     'Please tap the top edge of your phone near the black pad above the handle — let us know if it unlocks.',
+     (SELECT today FROM staging_ref)::timestamptz + interval '10 hours');
 
 INSERT INTO public.support_events (
     id, conversation_id, actor_guest_id, actor_user_id, event_type,
@@ -107,5 +144,13 @@ OVERRIDING SYSTEM VALUE VALUES
      '{"resolution_code":"apology_voucher"}'::jsonb,
      (SELECT today - 5 FROM staging_ref)::timestamptz + interval '11 hours'),
     (808976, 808954, NULL, 800001, 'closed', 'resolved', 'closed',
-     NULL, (SELECT today - 4 FROM staging_ref)::timestamptz + interval '12 hours');
+     NULL, (SELECT today - 4 FROM staging_ref)::timestamptz + interval '12 hours'),
+    (808977, 808955, 801001, NULL, 'created', NULL, 'waiting_for_staff',
+     '{"kind":"stay","sla":"breached"}'::jsonb,
+     (SELECT today FROM staging_ref)::timestamptz - interval '3 hours'),
+    (808978, 808956, 801002, NULL, 'created', NULL, 'waiting_for_staff',
+     '{"kind":"loyalty","sla":"at_risk"}'::jsonb,
+     (SELECT today FROM staging_ref)::timestamptz + interval '11 hours 30 minutes'),
+    (808979, 808957, NULL, 800002, 'staff_reply', 'waiting_for_staff', 'waiting_for_guest',
+     NULL, (SELECT today FROM staging_ref)::timestamptz + interval '10 hours');
 "#;

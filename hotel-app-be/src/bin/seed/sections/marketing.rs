@@ -106,7 +106,13 @@ OVERRIDING SYSTEM VALUE VALUES
         NULL, NULL, NULL, NULL, NULL, (SELECT today-6 FROM staging_ref)::timestamptz),
     -- Status 'available' but expires_at already passed => derived "expired".
     (805010, 807002, 801005, 'STG-VCH-0010', 'available', 'admin_issue', (SELECT today-1 FROM staging_ref)::timestamptz,
-        NULL, NULL, NULL, NULL, 800007, (SELECT today-15 FROM staging_ref)::timestamptz);
+        NULL, NULL, NULL, NULL, 800007, (SELECT today-15 FROM staging_ref)::timestamptz),
+    -- Claimable portal voucher for guest_portal (801020).
+    (805011, 807002, 801020, 'STG-VCH-0011', 'available', 'guest_claim', (SELECT today+30 FROM staging_ref)::timestamptz,
+        NULL, NULL, NULL, NULL, NULL, (SELECT today-3 FROM staging_ref)::timestamptz),
+    -- Redeemed multi-room group voucher backing group 802505 allocations.
+    (805012, 807001, 801007, 'STG-VCH-0012', 'redeemed', 'admin_issue', (SELECT today+30 FROM staging_ref)::timestamptz,
+        (SELECT today-1 FROM staging_ref)::timestamptz, NULL, NULL, NULL, 800007, (SELECT today-5 FROM staging_ref)::timestamptz);
 
 INSERT INTO public.voucher_redemptions (
     id, voucher_id, promotion_id, booking_id, guest_id, status,
@@ -120,7 +126,10 @@ OVERRIDING SYSTEM VALUE VALUES
         500.00, 'percentage', 10.00, 50.00, 450.00, 800003, (SELECT today-11 FROM staging_ref)::timestamptz),
     -- Reversed redemption (guest rebooked, voucher returned).
     (805103, 805003, 807002, 802111, 801012, 'reversed',
-        90.00, 'fixed_amount', 20.00, 20.00, 70.00, 800002, (SELECT today-2 FROM staging_ref)::timestamptz);
+        90.00, 'fixed_amount', 20.00, 20.00, 70.00, 800002, (SELECT today-2 FROM staging_ref)::timestamptz),
+    -- Group voucher redemption split across rooms 802519 & 802520.
+    (805104, 805012, 807001, 802519, 801007, 'applied',
+        1000.00, 'fixed_amount', 100.00, 100.00, 900.00, 800002, (SELECT today-1 FROM staging_ref)::timestamptz);
 
 UPDATE public.voucher_redemptions
 SET reversed_by = 800001, reversed_at = (SELECT today-1 FROM staging_ref)::timestamptz,
@@ -130,18 +139,71 @@ WHERE id = 805103;
 INSERT INTO public.voucher_redemption_allocations (id, redemption_id, booking_id, stay_date, gross_amount, discount_amount, net_amount)
 OVERRIDING SYSTEM VALUE VALUES
     (805201, 805102, 802104, (SELECT today-2 FROM staging_ref), 250.00, 25.00, 225.00),
-    (805202, 805102, 802104, (SELECT today-1 FROM staging_ref), 250.00, 25.00, 225.00);
+    (805202, 805102, 802104, (SELECT today-1 FROM staging_ref), 250.00, 25.00, 225.00),
+    (805203, 805104, 802519, (SELECT today+3 FROM staging_ref), 250.00, 25.00, 225.00),
+    (805204, 805104, 802519, (SELECT today+4 FROM staging_ref), 250.00, 25.00, 225.00),
+    (805205, 805104, 802520, (SELECT today+3 FROM staging_ref), 250.00, 25.00, 225.00),
+    (805206, 805104, 802520, (SELECT today+4 FROM staging_ref), 250.00, 25.00, 225.00);
 "#;
 
 const SQL_COMMS: &str = r#"
 INSERT INTO public.email_templates (
-    id, code, name, subject, body_html, body_text, variables, is_active
+    id, code, name, subject, body_html, body_text, variables, is_active, locale, category
 )
 OVERRIDING SYSTEM VALUE VALUES
-    (807101, 'stg_booking_confirmation', 'Booking Confirmation', 'Your booking {{booking_number}} is confirmed', '<p>Dear {{guest_name}}, your stay at {{hotel_name}} is confirmed.</p>', 'Dear {{guest_name}}, your stay is confirmed.', '["guest_name","booking_number","hotel_name","check_in_date","check_out_date"]'::jsonb, true),
-    (807102, 'stg_pre_arrival', 'Pre-Arrival Reminder', 'Your stay starts in 2 days — {{booking_number}}', '<p>We look forward to welcoming you, {{guest_name}}.</p>', 'We look forward to welcoming you, {{guest_name}}.', '["guest_name","booking_number","check_in_date"]'::jsonb, true),
-    (807103, 'stg_checkout_receipt', 'Checkout Receipt', 'Receipt for booking {{booking_number}}', '<p>Thank you for staying with us.</p>', 'Thank you for staying with us.', '["guest_name","booking_number","total_amount"]'::jsonb, true),
-    (807104, 'stg_retired_template', 'Retired Template', 'Legacy subject', '<p>Legacy</p>', 'Legacy', NULL, false);
+    (807101, 'stg_booking_confirmation', 'Booking Confirmation', 'Your booking {{booking_number}} is confirmed', '<p>Dear {{guest_name}}, your stay at {{hotel_name}} is confirmed.</p>', 'Dear {{guest_name}}, your stay is confirmed.', '["guest_name","booking_number","hotel_name","check_in_date","check_out_date"]'::jsonb, true, 'en', 'campaign'),
+    (807102, 'stg_pre_arrival', 'Pre-Arrival Reminder', 'Your stay starts in 2 days — {{booking_number}}', '<p>We look forward to welcoming you, {{guest_name}}.</p>', 'We look forward to welcoming you, {{guest_name}}.', '["guest_name","booking_number","check_in_date"]'::jsonb, true, 'en', 'campaign'),
+    (807103, 'stg_checkout_receipt', 'Checkout Receipt', 'Receipt for booking {{booking_number}}', '<p>Thank you for staying with us.</p>', 'Thank you for staying with us.', '["guest_name","booking_number","total_amount"]'::jsonb, true, 'en', 'campaign'),
+    (807104, 'stg_retired_template', 'Retired Template', 'Legacy subject', '<p>Legacy</p>', 'Legacy', NULL, false, 'en', 'campaign'),
+    -- Multi-locale transactional overrides matching TRANSACTIONAL_CATALOG codes & allowed_variables.
+    (807110, 'booking_confirmation', 'Booking Confirmation (EN)', 'Confirmed: {{booking_number}} at {{hotel_name}}',
+     '<p>Dear {{guest_name}}, your {{room_type_name}} ({{room_number}}) from {{check_in_date}} to {{check_out_date}} is confirmed. Total: {{total_amount}}. <a href="{{portal_url}}">Manage booking</a>.</p>',
+     'Dear {{guest_name}}, your booking {{booking_number}} at {{hotel_name}} ({{check_in_date}} - {{check_out_date}}) is confirmed.',
+     '["guest_name","hotel_name","booking_number","room_type_name","room_number","check_in_date","check_out_date","total_amount","portal_url"]'::jsonb, true, 'en', 'transactional'),
+    (807111, 'booking_confirmation', 'Pengesahan Tempahan (MS)', 'Disahkan: {{booking_number}} di {{hotel_name}}',
+     '<p>Kepada {{guest_name}}, tempahan {{room_type_name}} ({{room_number}}) dari {{check_in_date}} hingga {{check_out_date}} telah disahkan. Jumlah: {{total_amount}}. <a href="{{portal_url}}">Urus tempahan</a>.</p>',
+     'Kepada {{guest_name}}, tempahan {{booking_number}} di {{hotel_name}} disahkan.',
+     '["guest_name","hotel_name","booking_number","room_type_name","room_number","check_in_date","check_out_date","total_amount","portal_url"]'::jsonb, true, 'ms', 'transactional'),
+    (807112, 'booking_confirmation', '预订确认 (ZH)', '预订已确认：{{booking_number}} — {{hotel_name}}',
+     '<p>尊敬的 {{guest_name}}，您预订的 {{room_type_name}}（{{room_number}}，{{check_in_date}} 至 {{check_out_date}}）已确认，总额 {{total_amount}}。<a href="{{portal_url}}">管理预订</a>。</p>',
+     '尊敬的 {{guest_name}}，预订 {{booking_number}} 已确认。',
+     '["guest_name","hotel_name","booking_number","room_type_name","room_number","check_in_date","check_out_date","total_amount","portal_url"]'::jsonb, true, 'zh', 'transactional'),
+    (807113, 'booking_confirmation', '預訂確認 (ZH-TW)', '預訂已確認：{{booking_number}} — {{hotel_name}}',
+     '<p>親愛的 {{guest_name}}，您預訂的 {{room_type_name}}（{{room_number}}，{{check_in_date}} 至 {{check_out_date}}）已確認，總金額 {{total_amount}}。<a href="{{portal_url}}">管理預訂</a>。</p>',
+     '親愛的 {{guest_name}}，預訂 {{booking_number}} 已確認。',
+     '["guest_name","hotel_name","booking_number","room_type_name","room_number","check_in_date","check_out_date","total_amount","portal_url"]'::jsonb, true, 'zh-TW', 'transactional'),
+    (807114, 'payment_confirmed', 'Payment Confirmed (EN)', 'Payment received for {{booking_number}}',
+     '<p>Thank you {{guest_name}}, we received {{amount}} via {{method}} for {{booking_number}}. Paid: {{paid_total}}, balance: {{balance}}. <a href="{{cta_url}}">View stay</a>.</p>',
+     'Payment of {{amount}} received for {{booking_number}} ({{check_in_date}} - {{check_out_date}}).',
+     '["guest_name","hotel_name","booking_number","amount","method","paid_total","balance","check_in_date","check_out_date","cta_url"]'::jsonb, true, 'en', 'transactional'),
+    (807115, 'payment_confirmed', 'Pembayaran Diterima (MS)', 'Bayaran diterima untuk {{booking_number}}',
+     '<p>Terima kasih {{guest_name}}, kami telah menerima {{amount}} melalui {{method}} bagi {{booking_number}}. Dibayar: {{paid_total}}, baki: {{balance}}. <a href="{{cta_url}}">Lihat tempahan</a>.</p>',
+     'Bayaran {{amount}} diterima untuk {{booking_number}}.',
+     '["guest_name","hotel_name","booking_number","amount","method","paid_total","balance","check_in_date","check_out_date","cta_url"]'::jsonb, true, 'ms', 'transactional'),
+    (807116, 'checkout_receipt', 'Checkout Receipt (EN)', 'Your receipt for {{booking_number}} ({{invoice_number}})',
+     '<p>Thank you for staying with {{hotel_name}}, {{guest_name}} ({{stay_range}}). Total {{total_amount}}, paid {{paid_total}}, balance {{balance}}. <a href="{{portal_url}}">Download receipt</a>.</p>',
+     'Receipt {{invoice_number}} for {{booking_number}} ({{stay_range}}): total {{total_amount}}.',
+     '["guest_name","hotel_name","booking_number","invoice_number","stay_range","total_amount","paid_total","balance","portal_url"]'::jsonb, true, 'en', 'transactional'),
+    (807117, 'checkout_receipt', '退房收据 (ZH)', '退房收据：{{booking_number}}（{{invoice_number}}）',
+     '<p>感谢您入住 {{hotel_name}}，{{guest_name}}（{{stay_range}}）。总额 {{total_amount}}，已付 {{paid_total}}，余额 {{balance}}。<a href="{{portal_url}}">查看收据</a>。</p>',
+     '{{booking_number}} 收据 {{invoice_number}}，总额 {{total_amount}}。',
+     '["guest_name","hotel_name","booking_number","invoice_number","stay_range","total_amount","paid_total","balance","portal_url"]'::jsonb, true, 'zh', 'transactional'),
+    (807118, 'pre_arrival_reminder', 'Pre-Arrival Reminder (EN)', 'Ready for your stay — {{booking_number}}',
+     '<p>Hi {{guest_name}}, your {{room_type_name}} ({{room_number}}) awaits from {{check_in_date}} to {{check_out_date}} at {{hotel_name}}. <a href="{{checkin_url}}">Complete pre-check-in</a>.</p>',
+     'Your stay {{booking_number}} begins on {{check_in_date}}. Complete check-in: {{checkin_url}}.',
+     '["guest_name","hotel_name","booking_number","room_number","room_type_name","check_in_date","check_out_date","checkin_url"]'::jsonb, true, 'en', 'transactional'),
+    (807119, 'pre_arrival_reminder', '行前提醒 (ZH-TW)', '行前提醒：{{booking_number}} 即將入住',
+     '<p>親愛的 {{guest_name}}，您在 {{hotel_name}} 的 {{room_type_name}}（{{room_number}}）將於 {{check_in_date}} 入住。<a href="{{checkin_url}}">辦理線上預先登記</a>。</p>',
+     '預訂 {{booking_number}} 將於 {{check_in_date}} 入住。',
+     '["guest_name","hotel_name","booking_number","room_number","room_type_name","check_in_date","check_out_date","checkin_url"]'::jsonb, true, 'zh-TW', 'transactional'),
+    (807120, 'birthday_voucher', 'Birthday Voucher (EN)', 'Happy Birthday {{first_name}} — your {{gift_name}} inside',
+     '<p>Happy Birthday, {{guest_name}}! Enjoy {{gift_name}} with code <strong>{{voucher_code}}</strong> at {{hotel_name}} until {{valid_until}}. <a href="{{portal_url}}">Redeem now</a>.</p>',
+     'Happy Birthday {{first_name}}! Use voucher {{voucher_code}} before {{valid_until}}.',
+     '["first_name","guest_name","hotel_name","gift_name","voucher_code","valid_until","portal_url"]'::jsonb, true, 'en', 'transactional'),
+    (807121, 'birthday_voucher', 'Baucar Hari Jadi (MS)', 'Selamat Hari Jadi {{first_name}} — {{gift_name}} untuk anda',
+     '<p>Selamat Hari Jadi, {{guest_name}}! Tebus {{gift_name}} dengan kod <strong>{{voucher_code}}</strong> di {{hotel_name}} sebelum {{valid_until}}. <a href="{{portal_url}}">Tebus sekarang</a>.</p>',
+     'Selamat Hari Jadi {{first_name}}! Gunakan kod {{voucher_code}} sebelum {{valid_until}}.',
+     '["first_name","guest_name","hotel_name","gift_name","voucher_code","valid_until","portal_url"]'::jsonb, true, 'ms', 'transactional');
 
 INSERT INTO public.email_campaigns (
     id, name, campaign_type, topic, status, subject, body_html, body_text,
@@ -166,7 +228,10 @@ OVERRIDING SYSTEM VALUE VALUES
         NULL, 807007, NULL, NULL, NULL, NULL, 0, 0, 0, 800007),
     -- Failed campaign for the error view.
     (807206, 'Expedia Partner Blast', 'announcement', 'announcement', 'failed', 'Partner announcement', '<p>…</p>', '…',
-        NULL, NULL, NULL, (SELECT today-8 FROM staging_ref)::timestamptz, (SELECT today-8 FROM staging_ref)::timestamptz, NULL, 0, 0, 0, 800007);
+        NULL, NULL, NULL, (SELECT today-8 FROM staging_ref)::timestamptz, (SELECT today-8 FROM staging_ref)::timestamptz, NULL, 0, 0, 0, 800007),
+    -- Segment-targeted completed campaign linking guest_segments (807401).
+    (807207, 'VIP Platinum Exclusive', 'promotion', 'promotion', 'completed', 'Complimentary suite upgrade privilege', '<p>Exclusive VIP offer…</p>', 'Exclusive VIP offer…',
+        807101, 807001, 807401, (SELECT today-12 FROM staging_ref)::timestamptz, (SELECT today-12 FROM staging_ref)::timestamptz, (SELECT today-12 FROM staging_ref)::timestamptz + interval '15 minutes', 12, 12, 0, 800007);
 UPDATE public.email_campaigns SET error = 'SMTP provider rejected sender domain' WHERE id = 807206;
 
 INSERT INTO public.email_deliveries (
@@ -184,7 +249,9 @@ OVERRIDING SYSTEM VALUE VALUES
     (807307, NULL, 'pre_arrival_reminder', 801014, 'pre_arrival_reminder', 'lucy.kim@staging.hotel-app.test', 'Your stay starts in 2 days', '<p>…</p>', NULL, 'queued', 0, (SELECT today+3 FROM staging_ref)::timestamptz, NULL, 'stg-del-0007', NULL, NULL),
     (807308, NULL, 'checkout_receipt', 801004, 'checkout_receipt', 'kenji.takahashi@staging.hotel-app.test', 'Receipt for booking B-STG-1004', '<p>…</p>', NULL, 'sent', 1, (SELECT today FROM staging_ref)::timestamptz + interval '10 hours', 'msg-stg-0008', 'stg-del-0008', NULL, (SELECT today FROM staging_ref)::timestamptz + interval '10 hours'),
     -- Suppressed recipient (unsubscribed earlier — matches suppression row).
-    (807309, 807203, 'campaign', 801019, 'promotion', 'daniel.leigh@staging.hotel-app.test', 'Your RM20 member voucher is here', '<p>…</p>', NULL, 'suppressed', 0, (SELECT today-15 FROM staging_ref)::timestamptz, NULL, 'stg-del-0009', 'Recipient suppressed', NULL);
+    (807309, 807203, 'campaign', 801019, 'promotion', 'daniel.leigh@staging.hotel-app.test', 'Your RM20 member voucher is here', '<p>…</p>', NULL, 'suppressed', 0, (SELECT today-15 FROM staging_ref)::timestamptz, NULL, 'stg-del-0009', 'Recipient suppressed', NULL),
+    (807310, NULL, 'birthday_voucher', 801020, 'birthday_voucher', 'guest.portal@staging.hotel-app.test', 'Happy Birthday Portal — RM20 Gift Voucher', '<p>Happy Birthday!</p>', 805011, 'sent', 1, (SELECT today-1 FROM staging_ref)::timestamptz, 'msg-stg-0010', 'stg-del-0010', NULL, (SELECT today-1 FROM staging_ref)::timestamptz + interval '1 minute'),
+    (807311, 807204, 'campaign', 801005, 'announcement', 'priya.nair@staging.hotel-app.test', 'Pool closed for maintenance — next week', '<p>Please note…</p>', NULL, 'cancelled', 0, (SELECT today+3 FROM staging_ref)::timestamptz, NULL, 'stg-del-0011', 'Cancelled prior to dispatch window', NULL);
 
 INSERT INTO public.email_suppressions (id, email, reason, source, notes)
 OVERRIDING SYSTEM VALUE VALUES

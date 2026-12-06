@@ -36,11 +36,13 @@ DELETE FROM public.ekyc_decision_history
 DELETE FROM public.ekyc_notes
  WHERE id BETWEEN 800000 AND 899999 OR application_id BETWEEN 800000 AND 899999;
 DELETE FROM public.ekyc_access_events
- WHERE application_id BETWEEN 800000 AND 899999;
+ WHERE application_id BETWEEN 800000 AND 899999
+    OR id BETWEEN 800000 AND 899999;
 DELETE FROM public.ekyc_idempotency_keys
  WHERE application_id BETWEEN 800000 AND 899999;
 DELETE FROM public.ekyc_sensitive_reveals
- WHERE application_id BETWEEN 800000 AND 899999;
+ WHERE application_id BETWEEN 800000 AND 899999
+    OR id BETWEEN 800000 AND 899999;
 DELETE FROM public.ekyc_verifications
  WHERE id BETWEEN 800000 AND 899999
     OR guest_id BETWEEN 800000 AND 899999
@@ -98,11 +100,16 @@ DELETE FROM public.room_rates WHERE rate_plan_id BETWEEN 800000 AND 899999
 DELETE FROM public.rooms WHERE id BETWEEN 800000 AND 899999;
 DELETE FROM public.promotion_channels WHERE promotion_id BETWEEN 800000 AND 899999;
 DELETE FROM public.promotion_channels WHERE booking_channel_id BETWEEN 800000 AND 899999;
+DELETE FROM public.channel_rate_plan_mappings
+ WHERE id BETWEEN 800000 AND 899999 OR channel_id BETWEEN 800000 AND 899999;
+DELETE FROM public.channel_room_type_mappings
+ WHERE id BETWEEN 800000 AND 899999 OR channel_id BETWEEN 800000 AND 899999;
 DELETE FROM public.channel_pricing_rules
  WHERE id BETWEEN 800000 AND 899999 OR channel_id BETWEEN 800000 AND 899999;
 DELETE FROM public.channel_commission_rules
  WHERE id BETWEEN 800000 AND 899999 OR channel_id BETWEEN 800000 AND 899999;
 DELETE FROM public.booking_channels WHERE id BETWEEN 800000 AND 899999;
+DELETE FROM public.seasonal_theme_schedules WHERE id BETWEEN 800000 AND 899999;
 DELETE FROM public.promotion_loyalty_tiers WHERE promotion_id BETWEEN 800000 AND 899999;
 DELETE FROM public.promotion_room_types WHERE promotion_id BETWEEN 800000 AND 899999;
 DELETE FROM public.room_type_amenities WHERE room_type_id BETWEEN 800000 AND 899999;
@@ -131,6 +138,7 @@ DELETE FROM public.corporate_accounts WHERE id::text LIKE '80000000-%';
 DELETE FROM public.companies WHERE id BETWEEN 800000 AND 899999;
 DELETE FROM public.user_permissions WHERE user_id BETWEEN 800000 AND 899999;
 DELETE FROM public.user_roles WHERE user_id BETWEEN 800000 AND 899999;
+DELETE FROM public.team_roles WHERE granted_by BETWEEN 800000 AND 899999;
 DELETE FROM public.team_members WHERE user_id BETWEEN 800000 AND 899999;
 DELETE FROM public.user_sessions WHERE user_id BETWEEN 800000 AND 899999;
 DELETE FROM public.refresh_tokens WHERE user_id BETWEEN 800000 AND 899999;

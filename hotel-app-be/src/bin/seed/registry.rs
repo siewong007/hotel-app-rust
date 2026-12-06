@@ -32,6 +32,7 @@ pub const MODULE_ORDER: &[&str] = &[
     "availability",
     "booking_groups",
     "operations",
+    "themes",
     "night_audit",
     "finance",
     "marketing",
@@ -59,6 +60,7 @@ pub const DEFAULT_MODULES: &[&str] = &[
     "availability",
     "booking_groups",
     "operations",
+    "themes",
     "night_audit",
     "finance",
     "marketing",
@@ -168,11 +170,13 @@ pub const SCENARIOS: &[Scenario] = &[
         description: "Booking history, room status history, audit markers, night-audit runs, job history",
         modules: &[
             "core",
+            "channels",
             "rooms_state",
             "bookings_ops",
             "bookings_matrix",
             "bookings_history",
             "anonymous",
+            "booking_groups",
             "operations",
             "night_audit",
             "finance",
@@ -185,9 +189,11 @@ pub const SCENARIOS: &[Scenario] = &[
         description: "Staff notifications with read markers, email delivery states, the suppression list",
         modules: &[
             "core",
+            "channels",
             "rooms_state",
             "bookings_ops",
             "bookings_matrix",
+            "booking_groups",
             "marketing",
             "notifications",
         ],
@@ -223,9 +229,11 @@ pub const SCENARIOS: &[Scenario] = &[
         description: "Promotions in every status, vouchers/redemptions, segments, email campaigns",
         modules: &[
             "core",
+            "channels",
             "rooms_state",
             "bookings_ops",
             "bookings_matrix",
+            "booking_groups",
             "marketing",
         ],
     },
@@ -256,6 +264,39 @@ pub const SCENARIOS: &[Scenario] = &[
         name: "scale",
         description: "High-volume 850k-899k benchmark dataset (1k guests, 2.5k bookings/payments, 2k audits) (opt-in)",
         modules: &["core", "channels", "rooms_state", "scale"],
+    },
+    Scenario {
+        name: "seasonal-themes",
+        description: "Seasonal theme calendar windows (historical, overlapping upcoming priority, draft)",
+        modules: &["core", "themes"],
+    },
+    Scenario {
+        name: "showcase",
+        description: "Complete demo dataset — all standard modules plus synthetic opt-in eKYC records",
+        modules: &[
+            "core",
+            "channels",
+            "rooms_state",
+            "bookings_ops",
+            "bookings_matrix",
+            "bookings_history",
+            "anonymous",
+            "availability",
+            "booking_groups",
+            "operations",
+            "themes",
+            "night_audit",
+            "finance",
+            "marketing",
+            "loyalty",
+            "guest_access",
+            "auth_extra",
+            "support",
+            "notifications",
+            "webhook_fixtures",
+            "audit",
+            "ekyc",
+        ],
     },
     Scenario {
         name: "full",
@@ -367,9 +408,24 @@ mod tests {
 
     #[test]
     fn every_new_scenario_resolves() {
-        for name in ["channels", "booking-groups", "support", "ekyc", "scale"] {
+        for name in [
+            "channels",
+            "booking-groups",
+            "support",
+            "seasonal-themes",
+            "showcase",
+            "ekyc",
+            "scale",
+        ] {
             let modules = resolve(&[name.to_string()]).unwrap();
             assert!(!modules.is_empty(), "{name} must resolve modules");
         }
+    }
+
+    #[test]
+    fn showcase_adds_ekyc_to_full() {
+        let mut full = resolve(&["full".to_string()]).unwrap();
+        full.push("ekyc");
+        assert_eq!(resolve(&["showcase".to_string()]).unwrap(), full);
     }
 }

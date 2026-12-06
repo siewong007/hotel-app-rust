@@ -105,7 +105,109 @@ OVERRIDING SYSTEM VALUE VALUES
      NULL, NULL, false, NULL,
      (SELECT today - 3 FROM staging_ref)::timestamptz + interval '9 hours',
      (SELECT today - 3 FROM staging_ref)::timestamptz + interval '9 hours',
-     (SELECT today - 3 FROM staging_ref)::timestamptz + interval '11 hours');
+     (SELECT today - 3 FROM staging_ref)::timestamptz + interval '11 hours'),
+    (809007, 800013, 801020, 'draft', NULL, NULL,
+     'Portal Guest', DATE '1990-01-01', 'Malaysian', '+60-12-600-1020', 'guest.portal@staging.hotel-app.test',
+     'Kuala Lumpur, WP, Malaysia',
+     'national_id', 'STG-SYNTH-IC-801020-DRF', 'Malaysia',
+     'synthetic_dev', NULL, NULL,
+     NULL, NULL, NULL, NULL, NULL, NULL,
+     false, false, NULL, NULL, '[]'::jsonb,
+     NULL, false, 'Unsent draft verification saved by portal guest', NULL,
+     NULL, NULL, NULL, NULL, false, NULL,
+     NULL,
+     (SELECT today - 1 FROM staging_ref)::timestamptz + interval '8 hours',
+     (SELECT today - 1 FROM staging_ref)::timestamptz + interval '8 hours'),
+    (809008, 800007, 801007, 'rejected', 800010,
+     (SELECT today - 4 FROM staging_ref)::timestamptz + interval '10 hours',
+     'Fatimah Abdullah', DATE '1990-04-18', 'Malaysian', '+60-12-600-1007', 'fatimah.abdullah@staging.hotel-app.test',
+     'George Town, Penang, Malaysia',
+     'national_id', 'STG-SYNTH-IC-801007-REJ', 'Malaysia',
+     'synthetic_dev', 'fail', 'fail',
+     0.58, false, 0.79, true, 'clear', 'clear',
+     false, true, 'medium', 60, '["expired_document"]'::jsonb,
+     'reject', false, 'Rejected due to expired MyKad image',
+     'Your identification document appears to be expired. Please submit a valid document.',
+     'expired_document', 'Synthetic rejection fixture: expired ID',
+     800010, (SELECT today - 4 FROM staging_ref)::timestamptz + interval '11 hours',
+     false, NULL,
+     (SELECT today - 4 FROM staging_ref)::timestamptz + interval '9 hours',
+     (SELECT today - 4 FROM staging_ref)::timestamptz + interval '9 hours',
+     (SELECT today - 4 FROM staging_ref)::timestamptz + interval '11 hours'),
+    (809009, 800008, 801008, 'expired', NULL, NULL,
+     'James O''Brien', DATE '1975-08-25', 'Irish', '+353-87-000-0008', 'james.obrien@staging.hotel-app.test',
+     'Dublin, Ireland',
+     'passport', 'STG-SYNTH-PP-801008-EXP', 'Ireland',
+     'synthetic_dev', 'pending', 'pending',
+     NULL, NULL, NULL, NULL, NULL, NULL,
+     false, false, 'low', 15, '[]'::jsonb,
+     NULL, false, 'Challenge link timed out before biometric capture', NULL,
+     NULL, NULL, NULL, NULL, false, NULL,
+     (SELECT today - 14 FROM staging_ref)::timestamptz + interval '10 hours',
+     (SELECT today - 14 FROM staging_ref)::timestamptz + interval '10 hours',
+     (SELECT today - 7 FROM staging_ref)::timestamptz + interval '10 hours'),
+    (809010, 800009, 801018, 'void', 800010,
+     (SELECT today - 5 FROM staging_ref)::timestamptz + interval '9 hours',
+     'Daniel Lee', DATE '1986-06-06', 'Malaysian', '+60-12-600-1018', 'daniel.lee@staging.hotel-app.test',
+     'Kuala Lumpur, WP, Malaysia',
+     'national_id', 'STG-SYNTH-IC-801018-VOD', 'Malaysia',
+     'synthetic_dev', NULL, NULL,
+     NULL, NULL, NULL, NULL, NULL, NULL,
+     false, false, 'low', 5, '[]'::jsonb,
+     NULL, false, 'Voided after booking cancellation', NULL,
+     NULL, NULL, NULL, NULL, false, NULL,
+     (SELECT today - 6 FROM staging_ref)::timestamptz + interval '9 hours',
+     (SELECT today - 6 FROM staging_ref)::timestamptz + interval '9 hours',
+     (SELECT today - 5 FROM staging_ref)::timestamptz + interval '9 hours'),
+    (809011, 800014, 801014, 'on_hold', 800022,
+     (SELECT today - 2 FROM staging_ref)::timestamptz + interval '14 hours',
+     'Lucy Kim', DATE '1994-03-22', 'South Korean', '+82-10-0000-0014', 'lucy.kim@staging.hotel-app.test',
+     'Seoul, South Korea',
+     'passport', 'STG-SYNTH-PP-801014-HLD', 'South Korea',
+     'synthetic_dev', 'review', 'pass',
+     0.80, true, 0.87, true, 'clear', 'clear',
+     false, true, 'medium', 45, '["secondary_review_hold"]'::jsonb,
+     'manual_review', false, 'On hold pending senior reviewer check before arrival', NULL,
+     NULL, NULL, NULL, NULL, false, NULL,
+     (SELECT today - 2 FROM staging_ref)::timestamptz + interval '11 hours',
+     (SELECT today - 2 FROM staging_ref)::timestamptz + interval '11 hours',
+     (SELECT today - 2 FROM staging_ref)::timestamptz + interval '14 hours'),
+    (809012, 800011, 801021, 'erased', 800021,
+     (SELECT today - 60 FROM staging_ref)::timestamptz,
+     NULL, NULL, NULL, NULL, NULL, NULL,
+     NULL, NULL, NULL,
+     'synthetic_dev', 'pass', 'pass',
+     0.94, true, 0.96, true, 'clear', 'clear',
+     true, false, 'low', 8, '[]'::jsonb,
+     'approve', false, 'All PII erased pursuant to PDPA section 42', NULL,
+     NULL, NULL, 800010, (SELECT today - 60 FROM staging_ref)::timestamptz,
+     false, NULL,
+     (SELECT today - 61 FROM staging_ref)::timestamptz,
+     (SELECT today - 61 FROM staging_ref)::timestamptz,
+     (SELECT today - 5 FROM staging_ref)::timestamptz),
+    -- Terminal approved record aged >30d on dormant guest 801022 with 0 active bookings
+    -- so PDPA retention dry-run preview surfaces >= 1 eligible eKYC record.
+    (809013, 800015, 801022, 'approved', 800010,
+     (SELECT today - 60 FROM staging_ref)::timestamptz,
+     'Lim Kok Wai', DATE '1984-05-12', 'Malaysian', '+60-12-600-1022', 'kokwai.lim@staging.hotel-app.test',
+     'Ipoh, Perak, Malaysia',
+     'national_id', 'STG-SYNTH-IC-801022-OLD', 'Malaysia',
+     'synthetic_dev', 'pass', 'pass',
+     0.95, true, 0.97, true, 'clear', 'clear',
+     true, false, 'low', 12, '[]'::jsonb,
+     'approve', false, 'Aged verified fixture for PDPA retention dry-run preview',
+     'Identity verified.', NULL, NULL,
+     800010, (SELECT today - 60 FROM staging_ref)::timestamptz,
+     true, (SELECT today - 60 FROM staging_ref)::timestamptz,
+     (SELECT today - 61 FROM staging_ref)::timestamptz,
+     (SELECT today - 61 FROM staging_ref)::timestamptz,
+     (SELECT today - 60 FROM staging_ref)::timestamptz);
+
+UPDATE public.ekyc_verifications
+SET erased_at = (SELECT today - 5 FROM staging_ref)::timestamptz,
+    erased_by = 800021,
+    erasure_reason = 'PDPA s.42 guest erasure request'
+WHERE id = 809012;
 
 INSERT INTO public.ekyc_notes (
     id, application_id, note_type, body, customer_visible, created_by, created_at, updated_at
@@ -145,5 +247,31 @@ OVERRIDING SYSTEM VALUE VALUES
      (SELECT today - 2 FROM staging_ref)::timestamptz + interval '10 hours'),
     (809206, 809006, 800010, 'escalate', 'pending_manual_review', 'escalated', 'high_risk_escalation',
      'Synthetic high-risk escalation fixture', '{"staging_seed":"ekyc"}'::jsonb,
-     (SELECT today - 3 FROM staging_ref)::timestamptz + interval '11 hours');
+     (SELECT today - 3 FROM staging_ref)::timestamptz + interval '11 hours'),
+    (809207, 809008, 800010, 'reject', 'in_review', 'rejected', 'expired_document',
+     'Synthetic rejection fixture: expired ID', '{"staging_seed":"ekyc"}'::jsonb,
+     (SELECT today - 4 FROM staging_ref)::timestamptz + interval '11 hours'),
+    (809208, 809012, 800021, 'erase', 'approved', 'erased', NULL,
+     'PDPA s.42 guest erasure request', '{"staging_seed":"ekyc"}'::jsonb,
+     (SELECT today - 5 FROM staging_ref)::timestamptz);
+
+INSERT INTO public.ekyc_access_events (
+    id, application_id, actor_id, action, details, ip_address, user_agent, created_at
+)
+OVERRIDING SYSTEM VALUE VALUES
+    (809251, 809001, 800010, 'view_application', '{"staging_seed":"ekyc","screen":"ekyc_admin"}'::jsonb, '203.0.113.16', 'hotel-web/staging', (SELECT today - 5 FROM staging_ref)::timestamptz + interval '9 hours 30 minutes'),
+    (809252, 809004, 800010, 'download_document', '{"staging_seed":"ekyc","document":"passport_front"}'::jsonb, '203.0.113.16', 'hotel-web/staging', (SELECT today FROM staging_ref)::timestamptz + interval '9 hours 15 minutes'),
+    (809253, 809006, 800022, 'reveal_sensitive_field', '{"staging_seed":"ekyc","field":"id_number"}'::jsonb, '203.0.113.18', 'hotel-web/staging', (SELECT today - 3 FROM staging_ref)::timestamptz + interval '10 hours 45 minutes'),
+    (809254, 809012, 800021, 'erasure_completed', '{"staging_seed":"ekyc","legal_basis":"PDPA_s42"}'::jsonb, '203.0.113.17', 'hotel-web/staging', (SELECT today - 5 FROM staging_ref)::timestamptz);
+
+INSERT INTO public.ekyc_sensitive_reveals (
+    id, application_id, actor_id, field_name, reason, created_at
+)
+OVERRIDING SYSTEM VALUE VALUES
+    (809261, 809004, 800010, 'id_number', 'Cross-checking MRZ passport number against booking guest profile', (SELECT today FROM staging_ref)::timestamptz + interval '9 hours 20 minutes'),
+    (809262, 809006, 800022, 'date_of_birth', 'Senior reviewer validating DOB against blacklist watchlist match', (SELECT today - 3 FROM staging_ref)::timestamptz + interval '10 hours 50 minutes');
+
+INSERT INTO public.staff_notifications (id, audience_permission, kind, subject, title, body, created_at)
+OVERRIDING SYSTEM VALUE VALUES
+    (808821, 'ekyc:read', 'ekyc_pending_review', '809003', 'eKYC awaiting review', 'Emily Wilson submitted synthetic eKYC verification #809003 for review.', (SELECT today - 1 FROM staging_ref)::timestamptz + interval '11 hours');
 "#;

@@ -513,7 +513,7 @@ const RoomCard: React.FC<RoomCardProps> = ({
                       px: 0.65,
                       py: 0.2,
                       borderRadius: 0.75,
-                      bgcolor: 'var(--hotel-success-dark)',
+                      bgcolor: 'var(--hotel-success)',
                       border: '1px solid',
                       borderColor: onFill(40),
                       color: ON_FILL,

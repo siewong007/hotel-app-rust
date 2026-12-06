@@ -15,10 +15,12 @@ import AddTaskIcon from '@mui/icons-material/AddTask';
 import BookOnlineOutlinedIcon from '@mui/icons-material/BookOnlineOutlined';
 import AcUnitIcon from '@mui/icons-material/AcUnit';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
+import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import BuildIcon from '@mui/icons-material/Build';
 import CelebrationIcon from '@mui/icons-material/Celebration';
 import CleaningServicesOutlinedIcon from '@mui/icons-material/CleaningServicesOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import FlagIcon from '@mui/icons-material/Flag';
 import FlightLandIcon from '@mui/icons-material/FlightLand';
 import FlightTakeoffIcon from '@mui/icons-material/FlightTakeoff';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutlined';
@@ -384,7 +386,9 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
       if (
         lowTerm.length > 0 &&
         seasonalCtx.onSeasonalThemeChange &&
-        (hasPermission?.('settings:update') || hasPermission?.('settings:manage'))
+        (hasPermission?.('settings:update') ||
+          hasPermission?.('settings:manage') ||
+          hasRole?.('manager'))
       ) {
         const seasonIcons: Record<SeasonalTheme, React.ReactNode> = {
           normal: <PaletteOutlinedIcon sx={{ fontSize: 16 }} />,
@@ -392,8 +396,8 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
           hari_raya: <NightsStayIcon sx={{ fontSize: 16 }} />,
           chinese_new_year: <CelebrationIcon sx={{ fontSize: 16 }} />,
           deepavali: <AutoAwesomeIcon sx={{ fontSize: 16 }} />,
-          new_year: <AutoAwesomeIcon sx={{ fontSize: 16 }} />,
-          merdeka: <CelebrationIcon sx={{ fontSize: 16 }} />,
+          new_year: <AutoFixHighIcon sx={{ fontSize: 16 }} />,
+          merdeka: <FlagIcon sx={{ fontSize: 16 }} />,
         };
         const seasonKeywords: Record<SeasonalTheme, string[]> = {
           normal: ['season', 'theme', 'normal', 'classic', 'default'],
@@ -421,6 +425,19 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
               },
             });
           }
+        }
+      }
+
+      if (seasonalCtx.seasonalTheme !== 'normal') {
+        const effectsTitle = tNav('topbar.seasonalEffects');
+        if (matchesAction(effectsTitle, undefined, ['festive', 'animation', 'snow', 'effects', 'motion', 'seasonal'])) {
+          actionItems.push({
+            key: 'act-toggle-seasonal-effects',
+            title: effectsTitle,
+            subtitle: undefined,
+            icon: <AutoFixHighIcon sx={{ fontSize: 16 }} />,
+            action: () => seasonalCtx.onEffectsEnabledChange(!seasonalCtx.effectsEnabled),
+          });
         }
       }
 
@@ -485,7 +502,7 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
     }
 
     return out;
-  }, [term, lowTerm, slash, scope, visibleRecents, serverGroups, visibleItems, dot, serverGroupIcon, renderNavIcon, isGuest, navLabelFor, helpArticles, themeCtx, seasonalCtx, hasPermission, tNav, tAdmin, tOr]);
+  }, [term, lowTerm, slash, scope, visibleRecents, serverGroups, visibleItems, dot, serverGroupIcon, renderNavIcon, isGuest, navLabelFor, helpArticles, themeCtx, seasonalCtx, hasPermission, hasRole, tNav, tAdmin, tOr]);
 
   const flatItems = React.useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const safeActiveIndex = flatItems.length === 0 ? 0 : Math.min(activeIndex, flatItems.length - 1);

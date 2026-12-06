@@ -450,7 +450,7 @@ const GuestRelationsPage: React.FC = () => {
     { key: 'tourist', label: t('segments.tourist'), value: counts.tourist, icon: <TouristIcon />, color: GUEST_DESIGN.blue, onClick: () => handleSegmentChange('tourist'), active: segment === 'tourist' },
     { key: 'incomplete', label: t('segments.incomplete'), value: counts.incomplete, icon: <MissingInfoIcon />, color: GUEST_DESIGN.amber, onClick: () => handleSegmentChange('incomplete'), active: segment === 'incomplete' },
     { key: 'missingTourism', label: t('segments.missingTourism'), value: counts.missingTourism, icon: <MissingTourismIcon />, color: GUEST_DESIGN.rose, onClick: () => handleSegmentChange('missingTourism'), active: segment === 'missingTourism' },
-    { key: 'vip', label: t('segments.vip'), value: counts.vip, icon: <VipIcon />, color: '#5b3aa8', onClick: () => handleSegmentChange('vip'), active: segment === 'vip' },
+    { key: 'vip', label: t('segments.vip'), value: counts.vip, icon: <VipIcon />, color: 'var(--hotel-violet)', onClick: () => handleSegmentChange('vip'), active: segment === 'vip' },
     { key: 'blacklisted', label: t('segments.blacklisted'), value: counts.blacklisted, icon: <BlacklistedIcon />, color: GUEST_DESIGN.rose, onClick: () => handleSegmentChange('blacklisted'), active: segment === 'blacklisted' },
     { key: 'openRequests', label: t('segments.openRequests'), value: counts.openRequests, icon: <OpenRequestsIcon />, color: GUEST_DESIGN.blue, onClick: () => handleSegmentChange('openRequests'), active: segment === 'openRequests' },
   ];
@@ -669,7 +669,7 @@ const GuestRelationsPage: React.FC = () => {
               showLastButton={!isPhone}
               sx={{
                 '& .MuiPaginationItem-root': { fontSize: 12, fontWeight: 600 },
-                '& .Mui-selected': { bgcolor: `${GUEST_DESIGN.green700} !important`, color: '#fff' },
+                '& .Mui-selected': { bgcolor: `${GUEST_DESIGN.green700} !important`, color: 'var(--hotel-on-primary)' },
               }}
             />
           </Box>

@@ -46,25 +46,13 @@ const SIBLING_LINKS: { id: LegalDocumentId; label: Record<LegalLocale, string> }
 ];
 
 /**
- * Boutique reading palette, borrowed from the guest sign-in experience rather
- * than invented: deep green ink `#102a21` / `#315b4b` and gold `#d9b574` on
- * warm paper (see `.auth-card` / `.auth-heading` in `index.css`). These values
- * are light-mode only — dark and night modes fall back to theme tokens
- * (`background.paper`, `text.primary`, `divider`) so the page stays legible in
- * every palette.
+ * Boutique reading palette wired to `--hotel-*` design tokens so editorial
+ * legal documents stay legible and harmonize across Light, Dark, and every
+ * active seasonal theme.
  */
 const LEGAL_SERIF = 'Georgia, "Times New Roman", serif';
-const LEGAL_INK = '#102a21';
-const LEGAL_GREEN = '#315b4b';
-const LEGAL_GOLD = '#d9b574';
-const LEGAL_DEEP_GOLD = '#a4732e';
-const LEGAL_PAPER = '#fdfbf6';
-const LEGAL_FRAME_LINE = 'rgba(49,91,75,0.14)';
-const LEGAL_HAIRLINE = 'rgba(49,91,75,0.16)';
-const LEGAL_GOLD_WASH = 'rgba(217,181,116,0.07)';
 
-const hairlineColor = (theme: Theme): string =>
-  theme.palette.mode === 'light' ? LEGAL_HAIRLINE : theme.palette.divider;
+const hairlineColor = (_theme: Theme): string => 'var(--hotel-border-subtle)';
 
 /**
  * The quiet bordered block shared by the "In this document" rail and the
@@ -81,48 +69,40 @@ const quietFrameSx = (theme: Theme) => ({
 });
 
 /**
- * Accent for an emphasis callout: deep gold flags an obligation the guest
- * must meet, house green flags helpful context. Dark and night modes defer
- * to the palette's warning/info tokens, matching how the rest of this page
- * falls back to theme colors once the fixed hues lose contrast.
+ * Accent for an emphasis callout: warning/amber flags an obligation the guest
+ * must meet, primary flags helpful context across every palette.
  */
-const emphasisAccent = (theme: Theme, emphasis: 'requirement' | 'info'): string =>
-  emphasis === 'requirement'
-    ? theme.palette.mode === 'light'
-      ? LEGAL_DEEP_GOLD
-      : theme.palette.warning.main
-    : theme.palette.mode === 'light'
-      ? LEGAL_GREEN
-      : theme.palette.info.main;
+const emphasisAccent = (_theme: Theme, emphasis: 'requirement' | 'info'): string =>
+  emphasis === 'requirement' ? 'var(--hotel-warning)' : 'var(--hotel-primary-text)';
 
-const paperFrameSx = (theme: Theme) => ({
+const paperFrameSx = (_theme: Theme) => ({
   p: { xs: 2.5, sm: 4, md: 6 },
   border: '1px solid',
-  borderColor: theme.palette.mode === 'light' ? LEGAL_FRAME_LINE : 'divider',
+  borderColor: 'var(--hotel-border)',
   borderRadius: 3,
-  bgcolor: theme.palette.mode === 'light' ? LEGAL_PAPER : 'background.paper',
+  bgcolor: 'var(--hotel-surface)',
 });
 
-const eyebrowSx = (theme: Theme) => ({
+const eyebrowSx = (_theme: Theme) => ({
   display: 'block',
   fontSize: '0.6875rem',
   fontWeight: 700,
   letterSpacing: '0.2em',
   textTransform: 'uppercase',
-  color: theme.palette.mode === 'light' ? LEGAL_GREEN : 'text.secondary',
+  color: 'var(--hotel-primary-text)',
 });
 
-const documentTitleSx = (theme: Theme) => ({
+const documentTitleSx = (_theme: Theme) => ({
   mt: 0.75,
   fontFamily: LEGAL_SERIF,
   fontSize: { xs: '1.75rem', sm: '2rem', md: '2.125rem' },
   fontWeight: 400,
   letterSpacing: '-0.02em',
   lineHeight: 1.2,
-  color: theme.palette.mode === 'light' ? LEGAL_INK : 'text.primary',
+  color: 'var(--hotel-text)',
 });
 
-const sectionHeadingSx = (theme: Theme) => ({
+const sectionHeadingSx = (_theme: Theme) => ({
   mt: 0,
   mb: 2,
   fontFamily: LEGAL_SERIF,
@@ -130,7 +110,7 @@ const sectionHeadingSx = (theme: Theme) => ({
   fontWeight: 400,
   letterSpacing: '-0.01em',
   lineHeight: 1.3,
-  color: theme.palette.mode === 'light' ? LEGAL_INK : 'text.primary',
+  color: 'var(--hotel-text)',
 });
 
 const NUMERAL_PREFIX = /^(\d+)\.\s*(.*)$/;
@@ -268,7 +248,7 @@ export const LegalDocumentPage: React.FC<{ documentId: LegalDocumentId }> = ({ d
                 pl: 3,
                 '& li::marker': {
                   fontFamily: LEGAL_SERIF,
-                  color: theme.palette.mode === 'light' ? LEGAL_GREEN : 'text.secondary',
+                  color: 'var(--hotel-primary-text)',
                 },
               })}
             >
@@ -289,7 +269,7 @@ export const LegalDocumentPage: React.FC<{ documentId: LegalDocumentId }> = ({ d
                     sx={{
                       display: 'inline-block',
                       py: 0.5,
-                      color: theme => theme.palette.mode === 'light' ? LEGAL_GREEN : 'primary.main',
+                      color: 'var(--hotel-primary-text)',
                     }}
                   >
                     {splitHeadingNumeral(section.heading[locale]).text}
@@ -310,12 +290,12 @@ export const LegalDocumentPage: React.FC<{ documentId: LegalDocumentId }> = ({ d
           })}
         >
           <Box
-            sx={(theme) => ({
+            sx={{
               width: 48,
               height: 2,
               borderRadius: 1,
-              bgcolor: theme.palette.mode === 'light' ? LEGAL_GOLD : 'divider',
-            })}
+              bgcolor: 'var(--hotel-primary-border)',
+            }}
           />
         </Divider>
 
@@ -342,7 +322,7 @@ export const LegalDocumentPage: React.FC<{ documentId: LegalDocumentId }> = ({ d
                         pl: 3,
                         '& > li + li': { mt: 1 },
                         '& li::marker': {
-                          color: theme.palette.mode === 'light' ? LEGAL_GREEN : 'text.secondary',
+                          color: 'var(--hotel-primary-text)',
                         },
                       })}
                     >
@@ -371,11 +351,11 @@ export const LegalDocumentPage: React.FC<{ documentId: LegalDocumentId }> = ({ d
                     {heading.numeral ? (
                       <Box
                         component="span"
-                        sx={(theme) => ({
+                        sx={{
                           mr: 0.75,
                           fontFamily: LEGAL_SERIF,
-                          color: theme.palette.mode === 'light' ? LEGAL_DEEP_GOLD : LEGAL_GOLD,
-                        })}
+                          color: 'var(--hotel-primary-text)',
+                        }}
                       >
                         {/* The trailing space is real text, not formatting:
                             without it the heading's textContent fuses to
@@ -399,7 +379,7 @@ export const LegalDocumentPage: React.FC<{ documentId: LegalDocumentId }> = ({ d
                         borderLeftWidth: 3,
                         borderLeftColor: emphasisAccent(theme, emphasis),
                         borderRadius: 2,
-                        bgcolor: theme.palette.mode === 'light' ? LEGAL_GOLD_WASH : 'action.hover',
+                        bgcolor: emphasis === 'requirement' ? 'var(--hotel-warning-bg)' : 'var(--hotel-primary-subtle)',
                       })}
                     >
                       <Box

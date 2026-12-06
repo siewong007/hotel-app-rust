@@ -20,6 +20,7 @@ Single live tracker for remaining open work (`2026-12-05`). Keep entries concise
 - **Dependabot alert #13 (Linux desktop `glib 0.18.5` soundness).** `gtk 0.18` pins `glib ^0.18` across Tauri 2.x; unfixable until Tauri migrates to GTK 4.
 - **Notifications v2 remaining scope.** SMS channel (unbuilt); checkout receipt PDF attachment, operational alert webhooks (`ALERT_WEBHOOK_URL`), and DB-editable 4-locale transactional email templates (Template Studio + 10 transactional call sites, patch `0005`) are shipped.
 - **UI/UX table & load-baseline follow-up.** Legacy admin views are consolidated onto shared `DataTable`; periodic load-baseline runs remain manual.
+- **Native Seasonal Theme Enhancement (Android, Desktop, future iOS).** Web (`hotel-web-fe` + `salim-inn`) ships minimalist HiDPI seasonal themes across all routes; next phases cover Android Kotlin (`hotel-android/`: full token sync, `merdeka` parity, `Theme.kt` dynamic theme selection, AGSL 120Hz Compose particle canvas gated on battery-saver/animator-scale, Glance widget accenting), Tauri v2 native window titlebar/vibrancy syncing, and a future iOS SwiftUI + Metal 120Hz particle layer (`@Observable` tokens + `MotionPolicy` gating).
 
 ## Standing Policy Decisions
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, Chip, alpha } from '@mui/material';
+import { Box, Chip } from '@mui/material';
 import {
   GppBadOutlined as BlacklistedBadgeIcon,
   Star as MemberIcon,
@@ -53,7 +53,7 @@ export const VipChip: React.FC<{ status: string }> = ({ status }) => (
     size="small"
     icon={<VipIcon sx={{ fontSize: 12 }} />}
     label={formatStatusLabel(status, 'VIP')}
-    sx={{ bgcolor: alpha('#5b3aa8', 0.12), color: '#5b3aa8', fontWeight: 700, '& .MuiChip-icon': { color: 'inherit' } }}
+    sx={{ bgcolor: 'var(--hotel-violet-bg)', color: 'var(--hotel-violet)', fontWeight: 700, '& .MuiChip-icon': { color: 'inherit' } }}
   />
 );
 

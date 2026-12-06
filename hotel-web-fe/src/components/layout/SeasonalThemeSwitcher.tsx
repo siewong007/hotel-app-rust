@@ -8,6 +8,8 @@ import {
   Menu,
   MenuItem,
   Switch,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
 } from '@mui/material';
 import AcUnitIcon from '@mui/icons-material/AcUnit';
@@ -22,8 +24,11 @@ import { useAuth } from '../../auth/AuthContext';
 import { useTranslation } from '../../i18n';
 import { useOptionalSeasonalTheme } from '../../router/SeasonalThemeContext';
 import {
+  DEFAULT_SEASONAL_INTENSITY,
+  SEASONAL_INTENSITIES,
   SEASONAL_THEME_REGISTRY,
   SEASONAL_THEMES,
+  type SeasonalIntensity,
   type SeasonalTheme,
 } from '../../theme/seasons';
 
@@ -38,34 +43,41 @@ const SEASON_TRIGGERS: Record<SeasonalTheme, React.ReactNode> = {
 };
 
 /**
- * Compact topbar menu for administrators to hot-swap the hotel-wide seasonal
- * theme (and toggle local festive effects) from any screen. Hidden on phones
- * (< sm) to preserve the 5-icon mobile topbar budget, and hidden for staff
- * without settings permissions.
+ * Compact topbar menu for hot-swapping the hotel-wide seasonal theme (admins
+ * & managers) and toggling local festive animations / intensity (all staff
+ * whenever a festival is active). Hidden on phones (< sm) where MobileMoreSheet
+ * exposes the toggle to preserve the 5-icon mobile topbar budget.
  */
 export const SeasonalThemeSwitcher: React.FC = () => {
   const { hasPermission, hasRole } = useAuth();
   const {
     seasonalTheme,
+    liveSeasonalTheme,
     onSeasonalThemeChange,
     isUpdatingSeason,
     effectsEnabled,
     onEffectsEnabledChange,
+    effectsIntensity = DEFAULT_SEASONAL_INTENSITY,
+    onEffectsIntensityChange,
   } = useOptionalSeasonalTheme();
   const { t } = useTranslation('nav');
   const { t: tAdmin } = useTranslation('admin');
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
 
   const canManageSeason = Boolean(
-    hasPermission?.('settings:update') ||
-      hasPermission?.('settings:manage') ||
-      hasRole?.('manager'),
+    onSeasonalThemeChange &&
+      (hasPermission?.('settings:update') ||
+        hasPermission?.('settings:manage') ||
+        hasRole?.('manager')),
   );
 
-  if (!canManageSeason || !onSeasonalThemeChange) {
+  // Non-admin staff only see this control when a festive season is active so
+  // they can mute or dial down ambient effects without needing Settings access.
+  if (!canManageSeason && seasonalTheme === 'normal') {
     return null;
   }
 
+  const activeLiveSeason = liveSeasonalTheme ?? seasonalTheme;
   const open = Boolean(anchorEl);
   const label = t('topbar.seasonalTheme');
 
@@ -96,50 +108,71 @@ export const SeasonalThemeSwitcher: React.FC = () => {
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ list: { 'aria-label': label } }}
       >
-        {SEASONAL_THEMES.map((seasonId) => {
-          const def = SEASONAL_THEME_REGISTRY[seasonId];
-          const selected = seasonalTheme === seasonId;
-          return (
-            <MenuItem
-              key={seasonId}
-              selected={selected}
-              onClick={() => {
-                setAnchorEl(null);
-                if (!selected) {
-                  void onSeasonalThemeChange(seasonId);
-                }
-              }}
-            >
-              <ListItemIcon sx={{ minWidth: 28 }}>
-                <Box
-                  aria-hidden="true"
-                  sx={{
-                    width: 12,
-                    height: 12,
-                    borderRadius: '50%',
-                    bgcolor: def.swatch.primary,
-                    border: '1px solid',
-                    borderColor: 'divider',
-                  }}
-                />
-              </ListItemIcon>
-              <ListItemText primary={tAdmin(def.labelKey)} />
-              {selected && <CheckIcon fontSize="small" sx={{ ml: 2, color: 'primary.main' }} />}
-            </MenuItem>
-          );
-        })}
-        <Divider />
-        <MenuItem
-          onClick={() => onEffectsEnabledChange(!effectsEnabled)}
-        >
+        {canManageSeason &&
+          SEASONAL_THEMES.map((seasonId) => {
+            const def = SEASONAL_THEME_REGISTRY[seasonId];
+            const selected = activeLiveSeason === seasonId;
+            return (
+              <MenuItem
+                key={seasonId}
+                selected={selected}
+                onClick={() => {
+                  setAnchorEl(null);
+                  if (!selected) {
+                    void onSeasonalThemeChange?.(seasonId);
+                  }
+                }}
+              >
+                <ListItemIcon sx={{ minWidth: 28 }}>
+                  <Box
+                    aria-hidden="true"
+                    sx={{
+                      width: 12,
+                      height: 12,
+                      borderRadius: '50%',
+                      bgcolor: def.swatch.primary,
+                      border: '1px solid',
+                      borderColor: 'divider',
+                    }}
+                  />
+                </ListItemIcon>
+                <ListItemText primary={tAdmin(def.labelKey)} />
+                {selected && <CheckIcon fontSize="small" sx={{ ml: 2, color: 'primary.main' }} />}
+              </MenuItem>
+            );
+          })}
+        {canManageSeason && <Divider />}
+        <MenuItem onClick={() => onEffectsEnabledChange(!effectsEnabled)}>
           <ListItemText primary={t('topbar.seasonalEffects')} />
           <Switch
             size="small"
             edge="end"
             checked={effectsEnabled}
+            onClick={(event) => event.stopPropagation()}
+            onChange={(_, checked) => onEffectsEnabledChange(checked)}
             slotProps={{ input: { 'aria-label': t('topbar.seasonalEffects') } }}
           />
         </MenuItem>
+        {effectsEnabled && onEffectsIntensityChange && (
+          <Box sx={{ px: 2, pt: 0.75, pb: 1.25 }}>
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              fullWidth
+              value={effectsIntensity}
+              onChange={(_, val: SeasonalIntensity | null) => {
+                if (val) onEffectsIntensityChange(val);
+              }}
+              aria-label={tAdmin('settings.seasonalIntensity.label')}
+            >
+              {SEASONAL_INTENSITIES.map((tier) => (
+                <ToggleButton key={tier} value={tier} sx={{ textTransform: 'none', py: 0.35, fontSize: '0.75rem' }}>
+                  {tAdmin(`settings.seasonalIntensity.options.${tier}`)}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          </Box>
+        )}
       </Menu>
     </Box>
   );

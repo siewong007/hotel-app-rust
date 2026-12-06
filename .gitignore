@@ -122,3 +122,7 @@ hotel-android/.kotlin/
 hotel-android/captures/
 *.jks
 *.keystore
+
+# Python bytecode
+__pycache__/
+*.pyc

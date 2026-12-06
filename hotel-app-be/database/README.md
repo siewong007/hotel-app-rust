@@ -42,19 +42,18 @@ make db-patch DATABASE_URL="$DATABASE_URL"
 ```
 
 The final `make db-patch` step reads `patches/manifest.tsv` and applies its
-catalog in order. Prior V1 convergence catalogs (versions 2–23, and then
-versions 2–38 on `2026-11-29`) were folded into `migrations/0001_v1_baseline.sql`
-and `seed.sql` so fresh installs carry every folded object and bootstrap grant
-directly in those two files. Post-fold iterative changes resume in
-`patches/manifest.tsv` starting at version 2 (currently head `1.3`:
-`0002_seasonal_theme.sql` and `0003_security_hardening.sql`; `patches/manifest.tsv`
-is the authoritative list).
-`deploy/deploy.sh` and `deploy/deploy-staging.sh` automatically retire verified
-pre-fold `1.2..1.37/38` lineages before applying post-fold patches; a manual or
-local database that still records a pre-fold lineage aborts on a
-checksum-mismatch guard and uses the one-time lineage reset runbook in
-`docs/guides/deployment.md`. Whenever a future fold resets the catalog to empty,
-that empty catalog is valid steady state: the runner prints
+catalog in order. Prior V1 convergence catalogs (versions 2–23, versions
+2–38 on `2026-11-29`, and versions 2–6 on `2026-12-05`) were folded into
+`migrations/0001_v1_baseline.sql` and `seed.sql` so fresh installs carry every
+folded object and bootstrap grant directly in those two files. Post-fold
+iterative changes resume in `patches/manifest.tsv` starting at version 2
+(currently empty at `1.1`; `patches/manifest.tsv` is the authoritative list).
+`deploy/deploy.sh` and `deploy/deploy-staging.sh` automatically converge and
+retire verified pre-fold `1.2..1.37/38` and `1.2..1.6` lineages before applying
+post-fold patches; a manual or local database that still records a pre-fold
+lineage aborts on a checksum-mismatch guard and uses the one-time lineage reset
+runbook in `docs/guides/deployment.md`. Whenever a future fold resets the catalog
+to empty, that empty catalog is valid steady state: the runner prints
 `patch catalog is empty; nothing to apply` and records nothing beyond the
 baseline revision (`1.1`).
 
@@ -156,24 +155,26 @@ canonical order, whatever order the flags were given in.
 | Scenario | Seeds |
 |---|---|
 | `basic` | Working hotel: staff, inventory, rates, guests, today's front-desk bookings |
-| `channels` | Custom booking channels alongside dynamic pricing and commission rules |
+| `channels` | Custom booking channels, tender settlement labels, dynamic pricing/commission rules, room-type & rate-plan mappings |
 | `availability` | Inventory grid: allocations, room-status spread, sold-out and one-left dates |
-| `booking-lifecycle` | Every booking status, comp stays, anonymous bookings |
-| `booking-groups` | Multi-room booking groups in active/paid, active/unpaid-hold, and voided states |
+| `booking-lifecycle` | All 14 booking statuses, smoking preferences, comp stays, anonymous bookings |
+| `booking-groups` | Multi-room booking groups (future paid/hold/voided + today's arrival + partial with `group_voucher_share`) |
 | `frontdesk` | Arrivals, departures, in-house, housekeeping board, maintenance |
-| `payments` | Every payment state, invoices, city ledgers, refund/partial/retry/receipt fixtures |
-| `webhooks` | Pending PayPal payments with deterministic order ids (`PAYID-STGORDER…`) for webhook replay. No webhook store exists, so only the targets are seeded. |
-| `authentication` | Users for every role, locked/inactive/unverified accounts, a 2FA-enabled user, portal sessions |
-| `support` | Guest support inbox across all statuses with guest/staff/system messages and events |
-| `audit` | Booking and room-status history, audit markers, night-audit runs, job history |
-| `notifications` | Staff notifications with read markers, email delivery states, the suppression list |
+| `payments` | Every payment state, guest bank-transfer approvals, damage/forfeited/void reversals, invoices, city ledgers |
+| `webhooks` | Pending PayPal payments with deterministic order ids (`PAYID-STGORDER…`) for webhook replay + conflict audit events |
+| `authentication` | Users for all 12 roles, `team_roles`, `user_sessions` + `refresh_tokens`, locked/inactive/unverified accounts, 2FA, portal |
+| `support` | Guest support inbox across statuses, categories, and SLA queues (`at_risk`/`breached`, unassigned, portal) |
+| `audit` | Booking and room-status history, PayPal conflict markers, night-audit runs, all 11 worker job runs |
+| `notifications` | Actionable Notifications v2 inbox across `derive_meta()` kinds, read markers, email delivery states, suppressions |
 | `edge-cases` | Adjacent, one-night and long stays, max occupancy, aging hold, sold-out date, retry-after-failure, anonymous flows |
 | `operations` | Housekeeping board, maintenance tickets, room events, night-audit history |
-| `marketing` | Promotions in every status, vouchers and redemptions, segments, email campaigns |
-| `loyalty` | Members, tiers, points ledger, reward catalog, redemptions, complimentary credits |
+| `seasonal-themes` | Seasonal theme calendar windows (completed, overlapping upcoming priority, draft; keeps today `normal`) |
+| `marketing` | Promotions, vouchers/allocations, multi-locale transactional email templates, segment campaigns, email deliveries |
+| `loyalty` | Members (incl. `guest_portal`), tiers, points ledger, reward catalog, all 4 redemption states, comp credits |
 | `guest-access` | Anonymous bookings with access tokens, guest-portal sessions, user–guest links |
-| `ekyc` *(opt-in)* | Synthetic dev eKYC applications (`STG-SYNTH-*`), notes, and decision history across review states (excluded from `full`/`--all`) |
+| `ekyc` *(opt-in)* | Synthetic dev eKYC applications (`STG-SYNTH-*`) across lifecycle states incl. PDPA s.42 erasure, access events, sensitive reveals |
 | `scale` *(opt-in)* | High-volume benchmark dataset in `850000-899999`: 1k guests, 2.5k bookings/payments, 500 invoices, 400 ledgers, 1k HK tasks, 2k audits (excluded from `full`/`--all`) |
+| `showcase` *(opt-in)* | Complete demo dataset: every standard `full` module plus synthetic opt-in `ekyc` fixtures |
 | `full` | Everything standard. Bare `seed` and `--all` mean `full` (excludes opt-in `ekyc` and `scale`). |
 
 Safety (`guard.rs`): every run refuses when `APP_ENV`/`ENVIRONMENT` resolves to
@@ -245,19 +246,20 @@ is recorded inside `details`.
 
 ## Compatible V1 patching
 
-The catalog is live and actively used for post-fold iterations: V1 convergence
-patches (versions 2–23 originally, and versions 2–38 on `2026-11-29`) were folded
-into `migrations/0001_v1_baseline.sql` and `seed.sql`, after which iterative
-patches resumed at version 2 (`patches/manifest.tsv` is the catalog of record,
-currently at `0002_seasonal_theme.sql` and `0003_security_hardening.sql` — do
-not hardcode its contents elsewhere). Whenever the catalog is non-empty, fresh
-installs already carry every patched object from the baseline, so each patch body
-is a no-op there — but the patch still runs and records its revision row, keeping
-fresh and patched-forward databases on the same supported revision. `deploy/deploy.sh`
-and `deploy/deploy-staging.sh` automatically retire verified pre-fold `1.2..1.37/38`
-lineages before running `apply-patches.sh`; local/manual databases that still
-record pre-fold 1.2+ revisions hit the checksum-mismatch guard and converge by
-the one-time lineage reset in `docs/guides/deployment.md`; unversioned or legacy
+The catalog is live and supports post-fold iterations: V1 convergence
+patches (versions 2–23 originally, versions 2–38 on `2026-11-29`, and versions
+2–6 on `2026-12-05`) were folded into `migrations/0001_v1_baseline.sql` and
+`seed.sql`, resetting `patches/manifest.tsv` to empty at `1.1` so future
+iterative patches resume at version 2 (`patches/manifest.tsv` is the catalog of
+record — do not hardcode its contents elsewhere). Whenever the catalog is
+non-empty, fresh installs already carry every patched object from the baseline,
+so each patch body is a no-op there — but the patch still runs and records its
+revision row, keeping fresh and patched-forward databases on the same supported
+revision. `deploy/deploy.sh` and `deploy/deploy-staging.sh` automatically
+converge and retire verified pre-fold `1.2..1.37/38` and `1.2..1.6` lineages
+before running `apply-patches.sh`; local/manual databases that still record
+pre-fold 1.2+ revisions hit the checksum-mismatch guard and converge by the
+one-time lineage reset in `docs/guides/deployment.md`; unversioned or legacy
 layouts converge by rebuild, not patching. Future additive changes append to
 the catalog as described below.
 
@@ -409,7 +411,7 @@ on `hotel_schema_revisions`, and `UPDATE`/`DELETE`/`TRUNCATE` revoked on
 `audit_logs`, all its partitions, and six compliance/forensic tables:
 `ekyc_access_events`, `ekyc_decision_history`, `ekyc_sensitive_reveals`,
 `consent_records`, `notification_consent_events`, and `booking_history`,
-converged for existing databases in `0003_security_hardening.sql`). All
+converged for existing databases in folded `0003_security_hardening.sql`). All
 user-defined `public` functions pin `search_path = pg_catalog, public, pg_temp`,
 and runtime DDL needs run exclusively through two allowlisted `SECURITY DEFINER`
 functions (`public.transfer_import_ddl` and `public.maintain_audit_partition`).

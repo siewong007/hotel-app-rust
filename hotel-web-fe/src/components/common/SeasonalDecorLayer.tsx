@@ -31,7 +31,7 @@ export function SeasonalDecorLayer({ season, isLight }: SeasonalDecorLayerProps)
         position: 'fixed',
         inset: 0,
         pointerEvents: 'none',
-        zIndex: 1249,
+        zIndex: -1,
         overflow: 'hidden',
       }}
     >

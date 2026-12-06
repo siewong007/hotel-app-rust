@@ -50,6 +50,7 @@ const COUNTED_TABLES: &[(&str, &str)] = &[
     ("support conversations", "support_conversations"),
     ("ekyc verifications", "ekyc_verifications"),
     ("staff notifications", "staff_notifications"),
+    ("theme schedules", "seasonal_theme_schedules"),
     ("audit events", "audit_logs"),
 ];
 
@@ -65,6 +66,7 @@ async fn run_section(key: &str, tx: &mut Tx<'_>) -> Result<(), sqlx::Error> {
         "availability" => sections::availability::seed(tx).await,
         "booking_groups" => sections::booking_groups::seed(tx).await,
         "operations" => sections::operations::seed(tx).await,
+        "themes" => sections::themes::seed(tx).await,
         "night_audit" => sections::night_audit::seed(tx).await,
         "finance" => sections::finance::seed(tx).await,
         "marketing" => sections::marketing::seed(tx).await,
@@ -300,6 +302,21 @@ pub const RESYNC_SEQUENCES: &[(&str, &str)] = &[
     ("ekyc_verifications", "ekyc_verifications_id_seq"),
     ("ekyc_notes", "ekyc_notes_id_seq"),
     ("ekyc_decision_history", "ekyc_decision_history_id_seq"),
+    ("ekyc_access_events", "ekyc_access_events_id_seq"),
+    ("ekyc_sensitive_reveals", "ekyc_sensitive_reveals_id_seq"),
+    (
+        "channel_room_type_mappings",
+        "channel_room_type_mappings_id_seq",
+    ),
+    (
+        "channel_rate_plan_mappings",
+        "channel_rate_plan_mappings_id_seq",
+    ),
+    (
+        "seasonal_theme_schedules",
+        "seasonal_theme_schedules_id_seq",
+    ),
+    ("user_sessions", "user_sessions_id_seq"),
 ];
 
 /// Transactional sequence resync (`ALTER SEQUENCE ... RESTART WITH N` rolls back

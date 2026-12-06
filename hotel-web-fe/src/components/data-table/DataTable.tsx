@@ -323,7 +323,7 @@ export function DataTable<TData extends RowData>({
             aria-label={t('pagination.previous')}
             onClick={() => table.previousPage()}
             disabled={!table.getCanPreviousPage()}
-            sx={{ minWidth: 40, minHeight: 40, '@media (pointer: coarse)': { minWidth: 44, minHeight: 44 }, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', px: 1, py: 0.5, cursor: 'pointer', border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', '&:disabled': { opacity: 0.4, cursor: 'default' } }}
+            sx={{ minWidth: 40, minHeight: 40, '@media (pointer: coarse)': { minWidth: 44, minHeight: 44 }, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', px: 1, py: 0.5, cursor: 'pointer', border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', color: 'text.primary', '&:disabled': { opacity: 0.4, cursor: 'default' } }}
           >
             ‹
           </Box>
@@ -332,7 +332,7 @@ export function DataTable<TData extends RowData>({
             aria-label={t('pagination.next')}
             onClick={() => table.nextPage()}
             disabled={!table.getCanNextPage()}
-            sx={{ minWidth: 40, minHeight: 40, '@media (pointer: coarse)': { minWidth: 44, minHeight: 44 }, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', px: 1, py: 0.5, cursor: 'pointer', border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', '&:disabled': { opacity: 0.4, cursor: 'default' } }}
+            sx={{ minWidth: 40, minHeight: 40, '@media (pointer: coarse)': { minWidth: 44, minHeight: 44 }, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', px: 1, py: 0.5, cursor: 'pointer', border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', color: 'text.primary', '&:disabled': { opacity: 0.4, cursor: 'default' } }}
           >
             ›
           </Box>

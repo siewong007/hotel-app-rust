@@ -99,4 +99,4 @@ HOTEL_E2E_BASE_URL=http://127.0.0.1:13039 \
 
 ### GitHub Actions CI
 
-[`.github/workflows/android-ci.yml`](../../.github/workflows/android-ci.yml) triggers on `main`/`master` pushes and PRs touching `hotel-android/**` or the workflow itself and runs JDK 17 (`actions/setup-java@v6.3.0`) + Gradle (`gradle/actions/setup-gradle@v6.4.1`) `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease bundleRelease --no-daemon --console=plain`.
+[`.github/workflows/android-ci.yml`](../../.github/workflows/android-ci.yml) triggers on `main`/`master` pushes and PRs touching `hotel-android/**` or the workflow itself (`workflow_dispatch` also enabled). It runs JDK 17 (`actions/setup-java@v6.3.0`) + Gradle (`gradle/actions/setup-gradle@v6.4.1` with caching enabled in `gradle.properties`) `./gradlew testDebugUnitTest lintDebug assembleDebug --console=plain` on all runs, and runs `assembleRelease bundleRelease -PciSkipReleaseLint=true` on `main`/`master`/manual runs or PRs touching Gradle/ProGuard/workflow configuration.

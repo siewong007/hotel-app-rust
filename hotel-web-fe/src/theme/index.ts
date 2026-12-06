@@ -233,21 +233,29 @@ const componentOverrides = (t: DesignTokens): ThemeOptions['components'] => ({
   MuiCssBaseline: {
     styleOverrides: {
       ':root': cssVarDeclarations(t),
-      'html, body, #root': {
+      html: {
         minHeight: '100%',
         backgroundColor: t.surfaces.app,
         color: t.text.primary,
       },
+      'html[data-season-transitioning="true"], html[data-season-transitioning="true"] .MuiPaper-root, html[data-season-transitioning="true"] .MuiCard-root, html[data-season-transitioning="true"] .MuiAppBar-root, html[data-season-transitioning="true"] .MuiDrawer-paper': {
+        transition:
+          'background-color 220ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease-out, border-color 220ms ease-out',
+      },
       body: {
+        minHeight: '100%',
         visibility: 'visible',
-        backgroundColor: t.surfaces.app,
+        backgroundColor: 'transparent',
         color: t.text.primary,
         // Hotel ops = numbers everywhere (rates, IDs, dates); tabular figures
         // keep columns aligned and scannable.
         fontVariantNumeric: 'tabular-nums',
       },
       '#root': {
-        backgroundColor: t.surfaces.app,
+        minHeight: '100%',
+        position: 'relative',
+        isolation: 'isolate',
+        backgroundColor: 'transparent',
       },
       'body :focus-visible': {
         outline: `2px solid ${t.focusRing}`,

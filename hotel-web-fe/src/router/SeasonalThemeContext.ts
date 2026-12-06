@@ -28,6 +28,8 @@ export interface SeasonalThemeContextValue {
   onEffectsEnabledChange: (enabled: boolean) => void;
   /** Effective intensity on this device (local override or hotel default). */
   effectsIntensity?: SeasonalIntensity;
+  /** Published hotel-wide default intensity stored in backend settings. */
+  hotelIntensity?: SeasonalIntensity;
   onEffectsIntensityChange?: (intensity: SeasonalIntensity) => void;
   onHotelIntensityChange?: (intensity: SeasonalIntensity) => Promise<void>;
   surfaces?: SeasonalSurfaceConfig;
@@ -45,6 +47,7 @@ const FALLBACK_CONTEXT: SeasonalThemeContextValue = {
   effectsEnabled: true,
   onEffectsEnabledChange: () => undefined,
   effectsIntensity: DEFAULT_SEASONAL_INTENSITY,
+  hotelIntensity: DEFAULT_SEASONAL_INTENSITY,
   surfaces: { ...DEFAULT_SEASONAL_SURFACES },
   promoBanner: { ...DEFAULT_SEASONAL_PROMO_BANNER },
 };

@@ -175,7 +175,7 @@ make db-baseline DATABASE_URL="$DATABASE_URL"
 
 ### Patching an Installed V1 Database
 
-`make db-baseline` finishes by applying the catalog, so fresh databases are already at head (`manifest.tsv`, generation 1, currently `1.3` — `0002_seasonal_theme.sql` and `0003_security_hardening.sql` — after the `2026-11-29` fold of `0002–0038` into baseline+seed). To converge an installed database, always take and verify a backup first, then run the catalog:
+`make db-baseline` finishes by applying the catalog, so fresh databases are already at head (`manifest.tsv`, generation 1, currently empty at `1.1` after folding `0002–0038` on `2026-11-29` and `0002–0006` on `2026-12-05` into baseline+seed; future iterative patches resume at `1.2`). To converge an installed database, always take and verify a backup first, then run the catalog:
 
 ```bash
 set -e
@@ -209,9 +209,9 @@ Both URLs must be distinct. Exit `0` = identical schema, `2` = drift diff printe
 
 ### One-Time Reset: Stale Pre-Fold Patch Lineage
 
-Production and staging deploys (`deploy.sh` / `deploy-staging.sh`) **automatically** retire the `2026-11-29` folded `1.2..1.38` lineage (`retire_folded_v1_patch_lineage()`, applying `0038` inline first if the DB is at `1.37`) before running `apply-patches.sh`. Manual reset is only needed for local dev/desktop databases or older dumps whose `hotel_schema_revisions` still holds pre-fold names like `1.2 google-subject` or `1.2 deposit-forfeited` (`patch 1.2 checksum mismatch` on boot):
+Production and staging deploys (`deploy.sh` / `deploy-staging.sh`) **automatically** converge and retire the `2026-11-29` (`1.2..1.38`) and `2026-12-05` (`1.2..1.6`) folded lineages (`retire_folded_v1_patch_lineage()`, applying `0038` and/or `0002..0006` inline as needed) before running `apply-patches.sh`. Manual reset is only needed for local dev/desktop databases or older dumps whose `hotel_schema_revisions` still holds pre-fold names like `1.2 google-subject`, `1.2 deposit-forfeited`, or `1.2 seasonal-theme` (`patch 1.2 checksum mismatch` on boot):
 
-1. Inspect `SELECT version, name, checksum FROM public.hotel_schema_revisions WHERE generation = 1 ORDER BY version;` (do **not** run step 3 if `1.2 seasonal-theme` is already present).
+1. Inspect `SELECT version, name, checksum FROM public.hotel_schema_revisions WHERE generation = 1 ORDER BY version;` (do **not** run step 3 if the database already matches the active `manifest.tsv`).
 2. Take a verified `pg_dump` + `pg_restore --list` backup.
 3. Delete only `version > 1` rows (keep `version = 1`, the frozen baseline lineage token):
 

@@ -4,12 +4,12 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val envVersionCode = System.getenv("ANDROID_VERSION_CODE")?.trim()?.toIntOrNull()?.takeIf { it > 0 }
-val envVersionName = System.getenv("ANDROID_VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() }
-val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.trim()?.takeIf { it.isNotEmpty() }
-val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
-val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")?.trim()?.takeIf { it.isNotEmpty() }
-val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val envVersionCode = providers.environmentVariable("ANDROID_VERSION_CODE").orNull?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+val envVersionName = providers.environmentVariable("ANDROID_VERSION_NAME").orNull?.trim()?.takeIf { it.isNotEmpty() }
+val releaseKeystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull?.trim()?.takeIf { it.isNotEmpty() }
+val releaseKeystorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull?.takeIf { it.isNotBlank() }
+val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull?.trim()?.takeIf { it.isNotEmpty() }
+val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull?.takeIf { it.isNotBlank() }
 val releaseKeystoreFile = releaseKeystorePath?.let { rootProject.file(it) }?.takeIf { it.isFile }
 val hasReleaseSigning = releaseKeystoreFile != null &&
     releaseKeystorePassword != null &&
@@ -87,6 +87,13 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+
+    lint {
+        // CI runs `lintDebug` explicitly; passing `-PciSkipReleaseLint=true` skips
+        // redundant `lintVitalRelease` analysis (~3.5m) during release packaging
+        // while preserving full release lint checks for local release builds.
+        checkReleaseBuilds = providers.gradleProperty("ciSkipReleaseLint").orNull != "true"
     }
 }
 

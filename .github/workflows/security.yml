@@ -11,7 +11,65 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      js_ts: ${{ steps.filter.outputs.js_ts }}
+      rust: ${{ steps.filter.outputs.rust }}
+      rust_be_deps: ${{ steps.filter.outputs.rust_be_deps }}
+      rust_desktop_deps: ${{ steps.filter.outputs.rust_desktop_deps }}
+      js_fe_deps: ${{ steps.filter.outputs.js_fe_deps }}
+      js_desktop_deps: ${{ steps.filter.outputs.js_desktop_deps }}
+    steps:
+      - name: Filter changed paths
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            js_ts:
+              - 'hotel-web-fe/**'
+              - 'hotel-desktop/scripts/**'
+              - 'scripts/**/*.mjs'
+              - '.github/workflows/security.yml'
+              - '.github/codeql/**'
+            rust:
+              - 'hotel-app-be/**/*.rs'
+              - 'hotel-app-be/Cargo.*'
+              - 'hotel-app-be/build.rs'
+              - 'hotel-desktop/src-tauri/**/*.rs'
+              - 'hotel-desktop/src-tauri/Cargo.*'
+              - 'hotel-desktop/src-tauri/build.rs'
+              - 'proto/**'
+              - 'rust-toolchain.toml'
+              - '.github/workflows/security.yml'
+              - '.github/codeql/**'
+            rust_be_deps:
+              - 'hotel-app-be/Cargo.toml'
+              - 'hotel-app-be/Cargo.lock'
+              - '.github/workflows/security.yml'
+            rust_desktop_deps:
+              - 'hotel-desktop/src-tauri/Cargo.toml'
+              - 'hotel-desktop/src-tauri/Cargo.lock'
+              - '.github/workflows/security.yml'
+            js_fe_deps:
+              - 'hotel-web-fe/package.json'
+              - 'hotel-web-fe/bun.lock'
+              - '.github/workflows/security.yml'
+            js_desktop_deps:
+              - 'hotel-desktop/package.json'
+              - 'hotel-desktop/bun.lock'
+              - '.github/workflows/security.yml'
+
   secrets:
     name: Secret scanning
     runs-on: ubuntu-latest
@@ -23,26 +81,37 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  codeql:
-    name: Static analysis
+  codeql-js:
+    name: Static analysis (javascript-typescript, none)
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.js_ts == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - language: javascript-typescript
-            build-mode: none
-          - language: rust
-            build-mode: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          languages: javascript-typescript
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+
+  codeql-rust:
+    name: Static analysis (rust, none)
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          languages: rust
+          build-mode: none
           config-file: ./.github/codeql/codeql-config.yml
       - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
 
@@ -54,32 +123,62 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
 
-  rust-advisories:
-    name: Rust advisory database
+  rust-advisories-be:
+    name: Rust advisory database (hotel-app-be)
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.rust_be_deps == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        workspace: [hotel-app-be, hotel-desktop/src-tauri]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
-      - name: Check dependency advisories (${{ matrix.workspace }})
-        working-directory: ${{ matrix.workspace }}
+        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
+        with:
+          tool: cargo-audit
+      - name: Check dependency advisories (hotel-app-be)
+        working-directory: hotel-app-be
         run: cargo audit
 
-  js-advisories:
-    name: JS advisory database
+  rust-advisories-desktop:
+    name: Rust advisory database (hotel-desktop/src-tauri)
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.rust_desktop_deps == 'true'
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        workspace: [hotel-web-fe, hotel-desktop]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
+        with:
+          tool: cargo-audit
+      - name: Check dependency advisories (hotel-desktop/src-tauri)
+        working-directory: hotel-desktop/src-tauri
+        run: cargo audit
+
+  js-advisories-fe:
+    name: JS advisory database (hotel-web-fe)
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.js_fe_deps == 'true'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.3.14"
-      - name: Check dependency advisories (${{ matrix.workspace }})
-        working-directory: ${{ matrix.workspace }}
+      - name: Check dependency advisories (hotel-web-fe)
+        working-directory: hotel-web-fe
+        # GHSA-fc5q-39xc-vjpf has no published fix yet on npm (first_patched_version: null) and only affects dev tooling (vite/vitest).
+        run: bun audit --ignore=GHSA-fc5q-39xc-vjpf
+
+  js-advisories-desktop:
+    name: JS advisory database (hotel-desktop)
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.js_desktop_deps == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.3.14"
+      - name: Check dependency advisories (hotel-desktop)
+        working-directory: hotel-desktop
         # GHSA-fc5q-39xc-vjpf has no published fix yet on npm (first_patched_version: null) and only affects dev tooling (vite/vitest).
         run: bun audit --ignore=GHSA-fc5q-39xc-vjpf

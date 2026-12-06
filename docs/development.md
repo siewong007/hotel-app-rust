@@ -77,12 +77,12 @@ registered in `patches/manifest.tsv` + `deploy/deploy.sh` +
 `deploy/deploy-staging.sh` + both deploy workflows — a loose `000N_*.sql`
 file is never executed. The catalog publishes converge-style patches
 registered in `patches/manifest.tsv` (the pre-fold `1.2–1.38` lineage was
-folded into the baseline on `2026-11-29` and post-fold iterative patches
-resumed at version 2 — read `patches/manifest.tsv` for current entries). Production
-and staging deploys automatically retire verified pre-fold `2..38` lineages; a
-local/manual database that still records pre-fold names/checksums aborts on
-`patch 1.N checksum mismatch` — the one-time lineage reset runbook is in
-`docs/guides/deployment.md`.
+folded on `2026-11-29` and `1.2–1.6` on `2026-12-05`, leaving the catalog empty
+at `1.1` so future iterative patches resume at version 2 — read `patches/manifest.tsv`
+for current entries). Production and staging deploys automatically converge and
+retire verified pre-fold `2..38` and `2..6` lineages; a local/manual database
+that still records pre-fold names/checksums aborts on `patch 1.N checksum mismatch` —
+the one-time lineage reset runbook is in `docs/guides/deployment.md`.
 
 ## Validate
 

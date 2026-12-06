@@ -9,29 +9,7 @@ import {
   type SeasonalTheme,
 } from '../../theme/seasons';
 import { SeasonalDecorLayer, type FestiveSeason } from './SeasonalDecorLayer';
-import {
-  drawVolumetricAurora,
-  spawnSkyLantern,
-  spawnWillowBurst,
-  stepFlashesAndCrackles,
-  stepMeteors,
-  stepRockets,
-  stepSkyLanterns,
-  stepWillowSparks,
-} from './seasonal/effects/shared';
-import {
-  INTENSITY_SCALE,
-  type ActiveEffect,
-  type BurstFlash,
-  type BurstSpark,
-  type CrackleSpark,
-  type EffectRenderer,
-  type MeteorStreak,
-  type Particle,
-  type PointerState,
-  type RocketTrail,
-  type SkyLantern,
-} from './seasonal/effects/types';
+import { INTENSITY_SCALE, type ActiveEffect, type EffectRenderer, type Particle, type PointerState } from './seasonal/effects/types';
 
 async function loadEffectRenderer(effect: ActiveEffect): Promise<EffectRenderer> {
   switch (effect) {
@@ -56,8 +34,8 @@ function initialQualityFactor(): number {
     deviceMemory?: number;
     connection?: { saveData?: boolean };
   };
-  if (nav.connection?.saveData) return 0.45;
-  if (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 2) return 0.65;
+  if (nav.connection?.saveData) return 0.5;
+  if (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 2) return 0.7;
   return 1;
 }
 
@@ -83,10 +61,11 @@ function useFestiveGreeting(seasonalTheme: SeasonalTheme, activeEffect: ActiveEf
 }
 
 /**
- * Luxury multi-layer festive celebration layer:
- * lazy per-season SVG corner/edge ornaments (`SeasonalDecorLayer`),
- * lazy Canvas 2D particle renderers, 3-stage fireworks, aurora/sky lanterns,
- * intensity tier scaling, and adaptive frame-time degradation.
+ * Minimalist, high-resolution (up to 3x Retina DPR) seasonal background layer:
+ * renders strictly behind all UI (`zIndex: -1` inside `#root`'s isolated stack)
+ * with lazy per-season vector washes (`SeasonalDecorLayer`) and calm Canvas 2D
+ * particles (falling snowballs, champagne effervescence, pelita motes, diya
+ * embers), plus a non-blocking bottom-corner toast on live season switches.
  */
 export function SeasonalAmbientOverlay() {
   const { seasonalTheme, effectsEnabled, effectsIntensity } = useOptionalSeasonalTheme();
@@ -94,7 +73,6 @@ export function SeasonalAmbientOverlay() {
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const prevThemeRef = useRef<SeasonalTheme>(seasonalTheme);
-  const burstOnThemeRef = useRef<SeasonalTheme>(seasonalTheme);
   const [greetingSeason, setGreetingSeason] = useState<FestiveSeason | null>(null);
 
   const effect = SEASONAL_THEME_REGISTRY[seasonalTheme].effect;
@@ -125,10 +103,7 @@ export function SeasonalAmbientOverlay() {
   }, [seasonalTheme, activeEffect]);
 
   useEffect(() => {
-    if (!activeEffect) {
-      burstOnThemeRef.current = seasonalTheme;
-      return;
-    }
+    if (!activeEffect) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -138,16 +113,10 @@ export function SeasonalAmbientOverlay() {
     let renderer: EffectRenderer | null = null;
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, 3);
     let adaptiveScale = initialQualityFactor();
     let slowFrameStreak = 0;
     let particles: Particle[] = [];
-    let lanterns: SkyLantern[] = [];
-    const rockets: RocketTrail[] = [];
-    const flashes: BurstFlash[] = [];
-    const burstSparks: BurstSpark[] = [];
-    const crackles: CrackleSpark[] = [];
-    const meteors: MeteorStreak[] = [];
     const pointer: PointerState = { active: false, x: 0, y: 0, vx: 0, vy: 0, lastMoveAt: 0 };
 
     const effectiveParticleCount = (r: EffectRenderer) =>
@@ -159,7 +128,7 @@ export function SeasonalAmbientOverlay() {
     const syncSize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, adaptiveScale < 0.7 ? 1 : 2);
+      dpr = Math.min(window.devicePixelRatio || 1, adaptiveScale < 0.7 ? 2 : 3);
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -177,17 +146,6 @@ export function SeasonalAmbientOverlay() {
           particles.length = targetCount;
         }
       }
-
-      if (activeEffect === 'raya' || activeEffect === 'cny') {
-        const lanternTarget = Math.max(2, Math.round(5 * intensityMultiplier));
-        if (lanterns.length !== lanternTarget) {
-          lanterns = Array.from({ length: lanternTarget }, () =>
-            spawnSkyLantern(width, height, true),
-          );
-        }
-      } else {
-        lanterns = [];
-      }
     };
 
     syncSize();
@@ -197,8 +155,8 @@ export function SeasonalAmbientOverlay() {
       const now = performance.now();
       const elapsedMs = Math.max(16, now - pointer.lastMoveAt);
       if (pointer.active) {
-        pointer.vx = Math.max(-450, Math.min(450, ((e.clientX - pointer.x) / elapsedMs) * 1000));
-        pointer.vy = Math.max(-450, Math.min(450, ((e.clientY - pointer.y) / elapsedMs) * 1000));
+        pointer.vx = Math.max(-320, Math.min(320, ((e.clientX - pointer.x) / elapsedMs) * 1000));
+        pointer.vy = Math.max(-320, Math.min(320, ((e.clientY - pointer.y) / elapsedMs) * 1000));
       }
       pointer.x = e.clientX;
       pointer.y = e.clientY;
@@ -216,19 +174,11 @@ export function SeasonalAmbientOverlay() {
     let rafId = 0;
     let lastTime = performance.now();
     let elapsed = 0;
-    let nextMomentAt = activeEffect === 'new_year' ? 1.8 : 3.2 + Math.random() * 2.5;
 
     void loadEffectRenderer(activeEffect).then((loaded) => {
       if (cancelled) return;
       renderer = loaded;
       syncSize();
-      const palette = loaded.burstPalette(isLight);
-      if (burstOnThemeRef.current !== seasonalTheme) {
-        burstOnThemeRef.current = seasonalTheme;
-        const count = Math.max(16, Math.round(32 * intensityMultiplier * adaptiveScale));
-        spawnWillowBurst(burstSparks, flashes, width * 0.2, height * 0.24, palette, count, 1.18);
-        spawnWillowBurst(burstSparks, flashes, width * 0.8, height * 0.24, palette, count, 1.18);
-      }
     });
 
     const frame = (now: number) => {
@@ -243,8 +193,8 @@ export function SeasonalAmbientOverlay() {
 
       if (rawFrameMs > 24) {
         slowFrameStreak += 1;
-        if (slowFrameStreak >= 3 && adaptiveScale > 0.35) {
-          adaptiveScale = adaptiveScale > 0.7 ? 0.65 : 0.35;
+        if (slowFrameStreak >= 3 && adaptiveScale > 0.4) {
+          adaptiveScale = adaptiveScale > 0.7 ? 0.68 : 0.4;
           slowFrameStreak = 0;
           syncSize();
         }
@@ -255,83 +205,17 @@ export function SeasonalAmbientOverlay() {
       pointer.vx *= 1 - 4 * dt;
       pointer.vy *= 1 - 4 * dt;
 
-      if (renderer && elapsed >= nextMomentAt) {
-        const palette = renderer.burstPalette(isLight);
-        if (activeEffect === 'snow') {
-          if (meteors.length < 2) {
-            const fromLeft = Math.random() < 0.5;
-            meteors.push({
-              x: fromLeft ? width * 0.1 : width * 0.9,
-              y: height * (0.06 + Math.random() * 0.16),
-              vx: (fromLeft ? 1 : -1) * (360 + Math.random() * 140),
-              vy: 108 + Math.random() * 68,
-              length: 84 + Math.random() * 48,
-              life: 0,
-              maxLife: 0.92,
-            });
-          }
-          nextMomentAt = elapsed + (5.5 + Math.random() * 3.5) / Math.max(0.6, intensityMultiplier);
-        } else {
-          const salvoCount = activeEffect === 'new_year' && intensity !== 'subtle' ? 2 : 1;
-          for (let s = 0; s < salvoCount; s++) {
-            const leftCorner = s === 0 ? Math.random() < 0.5 : true;
-            const launchX =
-              width *
-              (salvoCount === 2
-                ? s === 0
-                  ? 0.14 + Math.random() * 0.1
-                  : 0.76 + Math.random() * 0.1
-                : leftCorner
-                  ? 0.14 + Math.random() * 0.12
-                  : 0.74 + Math.random() * 0.12);
-            rockets.push({
-              x: launchX,
-              y: height * 0.58,
-              targetY: height * (0.14 + Math.random() * 0.16),
-              vx: (Math.random() - 0.5) * 26,
-              vy: -(360 + Math.random() * 80),
-              color: palette[0],
-              palette,
-            });
-          }
-          const cadenceBase = activeEffect === 'new_year' ? 3.2 : 4.4;
-          nextMomentAt =
-            elapsed + (cadenceBase + Math.random() * 3.0) / Math.max(0.6, intensityMultiplier);
-        }
-      }
-
       ctx.clearRect(0, 0, width, height);
-
-      if ((activeEffect === 'snow' || activeEffect === 'new_year') && !isLight && adaptiveScale > 0.4) {
-        drawVolumetricAurora(ctx, width, height, elapsed);
-      }
-
-      if (lanterns.length > 0) {
-        stepSkyLanterns(ctx, lanterns, dt, elapsed, width, height, isLight, activeEffect === 'raya');
-      }
 
       if (renderer) {
         ctx.save();
         ctx.globalCompositeOperation = isLight ? 'source-over' : 'lighter';
         for (const particle of particles) {
-          renderer.updateAndDraw(ctx, particle, dt, elapsed, width, height, isLight, pointer);
+          renderer.updateAndDraw(ctx, particle, dt, elapsed, width, height, isLight, pointer, dpr);
         }
         ctx.restore();
       }
 
-      const burstSparkCount = Math.max(14, Math.round(28 * intensityMultiplier * adaptiveScale));
-      stepRockets(ctx, rockets, burstSparks, flashes, dt, isLight, burstSparkCount);
-      stepWillowSparks(
-        ctx,
-        burstSparks,
-        crackles,
-        dt,
-        elapsed,
-        isLight,
-        adaptiveScale > 0.5,
-      );
-      stepFlashesAndCrackles(ctx, flashes, crackles, dt, isLight);
-      stepMeteors(ctx, meteors, dt, isLight);
       rafId = window.requestAnimationFrame(frame);
     };
 
@@ -386,34 +270,36 @@ export function SeasonalAmbientOverlay() {
           width: '100%',
           height: '100%',
           pointerEvents: 'none',
-          zIndex: 1250,
+          zIndex: -1,
         }}
       />
       {greetingText && (
         <Box
+          key={greetingSeason}
           className="seasonal-greeting-toast"
           data-testid="seasonal-greeting-toast"
           role="status"
           aria-live="polite"
           sx={{
             position: 'fixed',
-            top: 68,
-            left: '50%',
-            transform: 'translateX(-50%)',
+            bottom: { xs: 'calc(76px + var(--sab, 0px))', sm: 20 },
+            right: { xs: 'auto', sm: 24 },
+            left: { xs: '50%', sm: 'auto' },
+            transform: { xs: 'translateX(-50%)', sm: 'none' },
             display: 'flex',
             alignItems: 'center',
             gap: 1.25,
-            px: 2.5,
-            py: 0.9,
+            px: 2.25,
+            py: 0.85,
             borderRadius: 999,
-            bgcolor: 'color-mix(in srgb, var(--hotel-surface-overlay) 82%, transparent)',
+            bgcolor: 'color-mix(in srgb, var(--hotel-surface-overlay) 88%, transparent)',
             backdropFilter: 'blur(14px)',
             WebkitBackdropFilter: 'blur(14px)',
             color: 'var(--hotel-primary-text)',
-            border: '1px solid color-mix(in srgb, var(--hotel-primary) 55%, transparent)',
+            border: '1px solid var(--hotel-primary-border)',
             boxShadow: 'var(--hotel-shadow-lg)',
             pointerEvents: 'none',
-            zIndex: 1260,
+            zIndex: 1280,
             maxWidth: 'calc(100vw - 32px)',
             textAlign: 'center',
           }}

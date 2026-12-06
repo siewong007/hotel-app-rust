@@ -1,9 +1,17 @@
 import { expect, test } from '@playwright/test';
-import { futureDateOffset, loginAsStaff, projectSlotOffset, syncStaffSessionCookies } from './helpers';
+import {
+  attachErrorGuards,
+  futureDateOffset,
+  gotoStaffPage,
+  loginAsStaff,
+  projectSlotOffset,
+  syncStaffSessionCookies,
+} from './helpers';
 
 test('group booking view and unified group payment', async ({ page }, testInfo) => {
+  const guard = attachErrorGuards(page);
   const token = await loginAsStaff(page);
-  const offset = 45 + projectSlotOffset(testInfo);
+  const offset = 180 + projectSlotOffset(testInfo);
   const checkIn = futureDateOffset(offset);
   const checkOut = futureDateOffset(offset + 2);
 
@@ -55,7 +63,7 @@ test('group booking view and unified group payment', async ({ page }, testInfo) 
   };
   expect(groupData.bookings.length).toBe(2);
 
-  await page.goto(`/bookings/${groupData.bookings[0].id}`);
+  await gotoStaffPage(page, `/bookings/${groupData.bookings[0].id}`);
   const groupSection = page.getByTestId('staff-booking-group');
   await expect(groupSection).toBeVisible();
   await expect(groupSection).toContainText(groupData.group.group_number);
@@ -74,4 +82,5 @@ test('group booking view and unified group payment', async ({ page }, testInfo) 
   await expect(dialog).toBeHidden();
   await expect(groupSection).toContainText(/Payment recorded/i);
   await syncStaffSessionCookies(page);
+  guard.assertNoRuntimeErrors();
 });

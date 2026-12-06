@@ -38,8 +38,8 @@ export function SeasonalPreviewBanner() {
         gap: 1.5,
         px: { xs: 2, sm: 3 },
         py: 1,
-        bgcolor: 'var(--hotel-primary-subtle)',
-        borderBottom: '1px solid var(--hotel-primary-subtle-border)',
+        bgcolor: 'color-mix(in srgb, var(--hotel-primary) 12%, var(--hotel-surface))',
+        borderBottom: '1px solid var(--hotel-primary-border)',
         '@media print': { display: 'none' },
       }}
     >

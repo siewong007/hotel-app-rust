@@ -1,42 +1,64 @@
-export const FAIRY_SPANS = [
-  42, 118, 206, 304, 412, 526, 646, 720, 794, 914, 1028, 1136, 1234, 1322, 1398,
-];
+import { Box } from '@mui/material';
 
-export function VolumetricFairyStrip({
-  colors,
-  yAt,
-  gradIdPrefix,
-}: {
-  colors: readonly string[];
-  yAt: (index: number) => number;
-  gradIdPrefix: string;
-}) {
+interface MinimalistAtmosphereProps {
+  topGlow: string;
+  bottomGlow?: string;
+  hairlineStops: readonly [string, string, string];
+  gradId: string;
+}
+
+/**
+ * Shared ultra-lightweight vector atmospheric backdrop rendered behind all UI
+ * (`zIndex: -1` inside `SeasonalDecorLayer`). Uses resolution-independent CSS
+ * gradients and a 1px vector hairline with zero opaque shapes.
+ */
+export function MinimalistAtmosphere({
+  topGlow,
+  bottomGlow,
+  hairlineStops,
+  gradId,
+}: MinimalistAtmosphereProps) {
   return (
     <>
-      <defs>
-        {colors.map((color, idx) => (
-          <radialGradient key={color} id={`${gradIdPrefix}-bulb-${idx}`} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
-            <stop offset="22%" stopColor={color} stopOpacity="0.88" />
-            <stop offset="55%" stopColor={color} stopOpacity="0.28" />
-            <stop offset="100%" stopColor={color} stopOpacity="0" />
-          </radialGradient>
-        ))}
-      </defs>
-      {FAIRY_SPANS.map((x, idx) => {
-        const y = yAt(idx);
-        const gradIdx = idx % colors.length;
-        return (
-          <g
-            key={x}
-            className="seasonal-bulb"
-            style={{ animationDelay: `${((idx * 0.31) % 2.6).toFixed(2)}s` }}
-          >
-            <circle cx={x} cy={y} r={14} fill={`url(#${gradIdPrefix}-bulb-${gradIdx})`} />
-            <circle cx={x} cy={y} r={2.2} fill="#fffdf7" opacity={0.95} />
-          </g>
-        );
-      })}
+      <Box
+        sx={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 120,
+          background: `radial-gradient(ellipse 75% 100% at 50% 0%, ${topGlow} 0%, rgba(0, 0, 0, 0) 100%)`,
+        }}
+      />
+      <Box
+        component="svg"
+        viewBox="0 0 1440 4"
+        preserveAspectRatio="none"
+        sx={{ position: 'absolute', top: 0, left: 0, width: '100%', height: 2 }}
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={hairlineStops[0]} stopOpacity="0" />
+            <stop offset="30%" stopColor={hairlineStops[0]} stopOpacity="0.45" />
+            <stop offset="50%" stopColor={hairlineStops[1]} stopOpacity="0.65" />
+            <stop offset="70%" stopColor={hairlineStops[2]} stopOpacity="0.45" />
+            <stop offset="100%" stopColor={hairlineStops[2]} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <rect x="0" y="0" width="1440" height="2" fill={`url(#${gradId})`} />
+      </Box>
+      {bottomGlow && (
+        <Box
+          sx={{
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: 72,
+            background: `linear-gradient(0deg, ${bottomGlow} 0%, rgba(0, 0, 0, 0) 100%)`,
+          }}
+        />
+      )}
     </>
   );
 }

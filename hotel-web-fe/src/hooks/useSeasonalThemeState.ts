@@ -92,6 +92,7 @@ export function useSeasonalThemeState(
   const confirmedSeasonRef = useRef<SeasonalTheme>(liveSeasonalTheme);
   const optimisticInFlightRef = useRef<number>(0);
   const lastRefreshAtRef = useRef<number>(0);
+  const prevEffectiveSeasonRef = useRef<SeasonalTheme | null>(null);
 
   const effectsIntensity = localIntensity ?? hotelIntensity;
   const seasonalTheme: SeasonalTheme =
@@ -99,9 +100,24 @@ export function useSeasonalThemeState(
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    document.documentElement.dataset.season = seasonalTheme;
-    document.documentElement.dataset.seasonEffects = effectsEnabled ? 'on' : 'off';
-    document.documentElement.dataset.seasonIntensity = effectsIntensity;
+    const root = document.documentElement;
+    const prevSeason = prevEffectiveSeasonRef.current;
+    prevEffectiveSeasonRef.current = seasonalTheme;
+    root.dataset.season = seasonalTheme;
+    root.dataset.seasonEffects = effectsEnabled ? 'on' : 'off';
+    root.dataset.seasonIntensity = effectsIntensity;
+
+    const reduceMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prevSeason !== null && prevSeason !== seasonalTheme && !reduceMotion) {
+      root.dataset.seasonTransitioning = 'true';
+      const timer = window.setTimeout(() => {
+        delete root.dataset.seasonTransitioning;
+      }, 260);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
   }, [seasonalTheme, effectsEnabled, effectsIntensity]);
 
   useEffect(() => {
@@ -317,13 +333,14 @@ export function useSeasonalThemeState(
       liveSeasonalTheme,
       previewSeason,
       startPreview: enableAdminMutation ? startPreview : undefined,
-      clearPreview: enableAdminMutation ? clearPreview : undefined,
+      clearPreview: previewSeason ? clearPreview : undefined,
       publishPreview: enableAdminMutation ? publishPreview : undefined,
       onSeasonalThemeChange: enableAdminMutation ? handleSeasonalThemeChange : undefined,
       isUpdatingSeason,
       effectsEnabled,
       onEffectsEnabledChange: handleEffectsEnabledChange,
       effectsIntensity,
+      hotelIntensity,
       onEffectsIntensityChange: handleEffectsIntensityChange,
       onHotelIntensityChange: enableAdminMutation ? handleHotelIntensityChange : undefined,
       surfaces,
@@ -344,6 +361,7 @@ export function useSeasonalThemeState(
       effectsEnabled,
       handleEffectsEnabledChange,
       effectsIntensity,
+      hotelIntensity,
       handleEffectsIntensityChange,
       handleHotelIntensityChange,
       surfaces,

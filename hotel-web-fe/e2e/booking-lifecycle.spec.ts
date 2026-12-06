@@ -1,7 +1,15 @@
 import { expect, test } from '@playwright/test';
-import { futureDateOffset, loginAsStaff, projectSlotOffset, syncStaffSessionCookies } from './helpers';
+import {
+  attachErrorGuards,
+  futureDateOffset,
+  gotoStaffPage,
+  loginAsStaff,
+  projectSlotOffset,
+  syncStaffSessionCookies,
+} from './helpers';
 
-test('booking create, check-in, payment, and checkout invoice modal', async ({ page }, testInfo) => {
+test('booking create, payment, check-in, and full checkout invoice flow', async ({ page }, testInfo) => {
+  const guard = attachErrorGuards(page);
   const token = await loginAsStaff(page);
   const offset = 120 + projectSlotOffset(testInfo);
   const checkIn = futureDateOffset(offset);
@@ -24,11 +32,8 @@ test('booking create, check-in, payment, and checkout invoice modal', async ({ p
   const targetGuest = guestsPayload.data?.[0];
   expect(targetGuest).toBeTruthy();
 
-  // Create a confirmed reservation directly for today-eligible check-in or future stay,
-  // then exercise the full Check-In -> Record Payment -> Invoice UI flow on its detail page.
   const todayStr = futureDateOffset(0);
   const tomorrowStr = futureDateOffset(1);
-  // Use a dedicated unoccupied room for today-check-in if possible, else future stay.
   const freeTodayRoom =
     rooms.find((r) => r.status === 'available' && r.id >= 800305 && r.id <= 800310) ?? targetRoom;
   const useToday = freeTodayRoom.status === 'available';
@@ -50,8 +55,7 @@ test('booking create, check-in, payment, and checkout invoice modal', async ({ p
   const created = (await createRes.json()) as { id: number; booking_number?: string };
   expect(created.id).toBeGreaterThan(0);
 
-  // Navigate to the booking detail page.
-  await page.goto(`/bookings/${created.id}`);
+  await gotoStaffPage(page, `/bookings/${created.id}`);
   await expect(page.getByRole('heading', { level: 1, name: targetGuest!.nick_name })).toBeVisible();
 
   // Record payment via UI dialog
@@ -64,7 +68,7 @@ test('booking create, check-in, payment, and checkout invoice modal', async ({ p
   await paymentDialog.getByRole('button', { name: 'Accept Payment' }).click();
   await expect(paymentDialog).toBeHidden();
 
-  // If today-eligible, complete Check-In via UI modal and inspect Checkout Invoice modal.
+  // Complete Check-In and full 2-step Checkout Invoice flow if today-eligible.
   const checkInBtn = page.getByRole('button', { name: /Early check-in|Check in/i });
   if (await checkInBtn.isVisible()) {
     await checkInBtn.click();
@@ -80,9 +84,31 @@ test('booking create, check-in, payment, and checkout invoice modal', async ({ p
     const checkOutBtn = page.getByRole('button', { name: 'Check out', exact: true });
     await expect(checkOutBtn).toBeVisible();
     await checkOutBtn.click();
+
     const invoiceDialog = page.getByRole('dialog');
     await expect(invoiceDialog).toBeVisible();
+    await expect(invoiceDialog).toContainText(/Invoice Preview/i);
+
+    const proceedBtn = invoiceDialog.getByRole('button', { name: 'Proceed to Checkout' });
+    // Check-in collects a default keycard deposit, which must be resolved before checkout is enabled.
+    const refundRadio = invoiceDialog.getByRole('radio', { name: /Refund deposit/i });
+    await invoiceDialog.getByText(/Security deposit|Deposit/i).first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    if (await refundRadio.isVisible().catch(() => false)) {
+      await refundRadio.click();
+      await invoiceDialog.getByRole('button', { name: /^Refund\b/i }).click();
+    }
+
+    await expect(proceedBtn).toBeEnabled({ timeout: 15_000 });
+    await proceedBtn.click();
+
+    const confirmBtn = invoiceDialog.getByRole('button', { name: 'Confirm Checkout' });
+    await expect(confirmBtn).toBeVisible();
+    await confirmBtn.click();
+
+    await expect(invoiceDialog).toBeHidden({ timeout: 20_000 });
+    await expect(page.getByText(/Checked out/i).first()).toBeVisible();
   }
 
   await syncStaffSessionCookies(page);
+  guard.assertNoRuntimeErrors();
 });

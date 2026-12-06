@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { loginAsStaffViaUi } from './helpers';
+import { attachErrorGuards, loginAsStaffViaUi } from './helpers';
 
 test('staff login, command palette route jump, and logout', async ({ page, isMobile }) => {
+  const guard = attachErrorGuards(page);
   await loginAsStaffViaUi(page);
 
   await expect(page.getByRole('main')).toBeVisible();
@@ -30,4 +31,5 @@ test('staff login, command palette route jump, and logout', async ({ page, isMob
   await expect(
     page.getByRole('link', { name: 'Sign in' }).or(page.getByRole('button', { name: 'Login' })).first(),
   ).toBeVisible();
+  guard.assertNoRuntimeErrors();
 });

@@ -69,9 +69,23 @@ export const StatCard = React.memo(function StatCard({
   const isGradient = appearance === 'gradient';
   const cardBackground = 'var(--hotel-surface-raised)';
   const valueColor = color.includes('gradient') ? 'text.primary' : color;
-  const defaultIconBackground = color.startsWith('#')
-    ? `${color}15`
-    : `color-mix(in srgb, ${color} 8%, transparent)`;
+  const cssTintColor =
+    color === 'primary.main'
+      ? 'var(--hotel-primary)'
+      : color === 'secondary.main'
+        ? 'var(--hotel-secondary)'
+        : color === 'success.main'
+          ? 'var(--hotel-success)'
+          : color === 'warning.main'
+            ? 'var(--hotel-warning)'
+            : color === 'info.main'
+              ? 'var(--hotel-info)'
+              : color === 'error.main'
+                ? 'var(--hotel-danger)'
+                : color;
+  const defaultIconBackground = cssTintColor.startsWith('#')
+    ? `${cssTintColor}15`
+    : `color-mix(in srgb, ${cssTintColor} 10%, transparent)`;
   const trendColor = trend && trend.value >= 0 ? 'success.main' : 'error.main';
   const trendValue = trend
     ? `${showPositiveTrendSign && trend.value >= 0 ? '+' : ''}${showPositiveTrendSign ? trend.value : Math.abs(trend.value)}%`

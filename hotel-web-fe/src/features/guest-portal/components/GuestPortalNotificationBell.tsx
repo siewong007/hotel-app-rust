@@ -19,7 +19,8 @@ import NotificationsNoneOutlinedIcon from '@mui/icons-material/NotificationsNone
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import { LogoLoader } from '../../../components';
 import { GuestPortalDashboardService } from '../api/guestPortalDashboard.service';
-import { GUEST_BRAND } from '../theme/guestPortalTheme';
+import { useOptionalSeasonalTheme } from '../../../router/SeasonalThemeContext';
+import { resolveGuestBrandAccent } from '../../../theme';
 import { guestErrorMessage } from '../utils/feedback';
 import { useTranslation } from '../../../i18n';
 import type { GuestPortalBookingSummary } from '../../../types';
@@ -39,6 +40,8 @@ export function GuestPortalNotificationBell({
   token,
 }: GuestPortalNotificationBellProps) {
   const { t } = useTranslation('guestPortal');
+  const { seasonalTheme } = useOptionalSeasonalTheme();
+  const brand = resolveGuestBrandAccent(seasonalTheme);
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [bookings, setBookings] = useState<GuestPortalBookingSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -164,10 +167,10 @@ export function GuestPortalNotificationBell({
             flexShrink: 0,
             width: 44,
             height: 44,
-            color: 'var(--hotel-text)',
-            border: pendingCount > 0 ? '1px solid var(--hotel-danger-border)' : '1px solid var(--hotel-border-strong)',
-            bgcolor: pendingCount > 0 ? 'var(--hotel-danger-bg)' : 'var(--hotel-hover)',
-            '&:hover': { bgcolor: pendingCount > 0 ? 'color-mix(in srgb, var(--hotel-danger) 24%, transparent)' : 'var(--hotel-active)' },
+            color: brand.text,
+            border: pendingCount > 0 ? '1px solid var(--hotel-danger-border)' : `1px solid ${brand.border}`,
+            bgcolor: pendingCount > 0 ? 'var(--hotel-danger-bg)' : brand.hover,
+            '&:hover': { bgcolor: pendingCount > 0 ? 'color-mix(in srgb, var(--hotel-danger) 24%, transparent)' : brand.active },
             '@media (prefers-reduced-motion: no-preference)': pendingCount > 0 ? {
               animation: 'guest-notification-pulse 2.4s ease-in-out infinite',
               '@keyframes guest-notification-pulse': {
@@ -182,7 +185,7 @@ export function GuestPortalNotificationBell({
             color="error"
             max={99}
             overlap="circular"
-            sx={{ '& .MuiBadge-badge': { fontWeight: 800, border: `2px solid ${GUEST_BRAND.bg}` } }}
+            sx={{ '& .MuiBadge-badge': { fontWeight: 800, border: `2px solid ${brand.bg}` } }}
           >
             {pendingCount > 0
               ? <NotificationsActiveOutlinedIcon aria-hidden="true" />

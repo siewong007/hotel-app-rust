@@ -346,12 +346,12 @@ const GuestRelationsFollowUpsPage: React.FC = () => {
                   fontSize: 12.5,
                   fontWeight: 600,
                   cursor: 'pointer',
-                  border: active ? `1px solid ${GUEST_DESIGN.ink}` : `1px solid ${GUEST_DESIGN.rule}`,
-                  bgcolor: active ? GUEST_DESIGN.ink : 'background.paper',
-                  color: active ? '#fff' : GUEST_DESIGN.ink2,
+                  border: active ? '1px solid var(--hotel-primary)' : `1px solid ${GUEST_DESIGN.rule}`,
+                  bgcolor: active ? 'var(--hotel-primary)' : 'background.paper',
+                  color: active ? 'var(--hotel-on-primary)' : GUEST_DESIGN.ink2,
                   fontFamily: 'inherit',
                   transition: 'background-color 120ms',
-                  '&:hover': { bgcolor: active ? GUEST_DESIGN.ink : GUEST_DESIGN.paper2 },
+                  '&:hover': { bgcolor: active ? 'var(--hotel-primary-hover)' : GUEST_DESIGN.paper2 },
                 }}
               >
                 {t(labelKey)}
@@ -497,7 +497,7 @@ const GuestRelationsFollowUpsPage: React.FC = () => {
               showLastButton={!isPhone}
               sx={{
                 '& .MuiPaginationItem-root': { fontSize: 12, fontWeight: 600 },
-                '& .Mui-selected': { bgcolor: `${GUEST_DESIGN.green700} !important`, color: '#fff' },
+                '& .Mui-selected': { bgcolor: `${GUEST_DESIGN.green700} !important`, color: 'var(--hotel-on-primary)' },
               }}
             />
           </Box>

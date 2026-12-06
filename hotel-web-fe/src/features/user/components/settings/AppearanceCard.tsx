@@ -58,6 +58,7 @@ interface AppearanceCardProps {
   glassBlur: number;
   onGlassBlurChange: (px: number) => void;
   seasonalTheme?: SeasonalTheme;
+  previewSeason?: SeasonalTheme | null;
   onSeasonalThemeChange?: (season: SeasonalTheme) => Promise<void> | void;
   onPreviewSeason?: (season: SeasonalTheme) => void;
   isUpdatingSeason?: boolean;
@@ -66,6 +67,7 @@ interface AppearanceCardProps {
   onEffectsEnabledChange?: (enabled: boolean) => void;
   effectsIntensity?: SeasonalIntensity;
   onEffectsIntensityChange?: (intensity: SeasonalIntensity) => void;
+  onHotelIntensityChange?: (intensity: SeasonalIntensity) => Promise<void>;
   surfaces?: SeasonalSurfaceConfig;
   onSurfacesChange?: (surfaces: SeasonalSurfaceConfig) => Promise<void>;
   promoBanner?: SeasonalPromoBannerConfig;
@@ -94,6 +96,7 @@ export function AppearanceCard({
   glassBlur,
   onGlassBlurChange,
   seasonalTheme = DEFAULT_SEASONAL_THEME,
+  previewSeason = null,
   onSeasonalThemeChange,
   onPreviewSeason,
   isUpdatingSeason = false,
@@ -102,6 +105,7 @@ export function AppearanceCard({
   onEffectsEnabledChange,
   effectsIntensity = DEFAULT_SEASONAL_INTENSITY,
   onEffectsIntensityChange,
+  onHotelIntensityChange,
   surfaces = DEFAULT_SEASONAL_SURFACES,
   onSurfacesChange,
   promoBanner = DEFAULT_SEASONAL_PROMO_BANNER,
@@ -187,6 +191,7 @@ export function AppearanceCard({
           {SEASONAL_THEMES.map((seasonId) => {
             const def = SEASONAL_THEME_REGISTRY[seasonId];
             const selected = seasonalTheme === seasonId;
+            const previewing = previewSeason === seasonId;
             return (
               <Box
                 key={seasonId}
@@ -197,7 +202,7 @@ export function AppearanceCard({
                   flexDirection: 'column',
                   borderRadius: 2,
                   border: '1px solid',
-                  borderColor: selected ? 'primary.main' : 'divider',
+                  borderColor: selected || previewing ? 'primary.main' : 'divider',
                   bgcolor: selected ? 'var(--hotel-primary-subtle)' : 'var(--hotel-surface-raised)',
                   backgroundImage: `radial-gradient(circle at 92% 16%, color-mix(in srgb, ${def.swatch.primary} ${selected ? '22%' : '11%'}, transparent), transparent 58%)`,
                   boxShadow: selected ? `0 6px 20px -6px color-mix(in srgb, ${def.swatch.primary} 38%, transparent)` : 'none',
@@ -275,17 +280,23 @@ export function AppearanceCard({
                   <Box
                     sx={{
                       display: 'flex',
-                      justifyContent: 'flex-end',
+                      alignItems: 'center',
+                      justifyContent: previewing ? 'space-between' : 'flex-end',
                       px: 1.5,
                       pb: 1,
                     }}
                   >
+                    {previewing && (
+                      <Typography variant="caption" sx={{ color: 'primary.main', fontWeight: 700 }}>
+                        {t('settings.seasonalPreview.badge')}
+                      </Typography>
+                    )}
                     <Button
                       size="small"
                       variant="text"
                       startIcon={<VisibilityOutlinedIcon fontSize="small" />}
                       onClick={() => onPreviewSeason(seasonId)}
-                      sx={{ minHeight: 28, px: 1, fontSize: '0.75rem' }}
+                      sx={{ minHeight: { xs: 44, sm: 32 }, px: 1, fontSize: '0.75rem' }}
                     >
                       {t('settings.seasonalPreview.previewButton')}
                     </Button>
@@ -325,7 +336,11 @@ export function AppearanceCard({
               exclusive
               value={effectsIntensity}
               onChange={(_, val: SeasonalIntensity | null) => {
-                if (val) onEffectsIntensityChange(val);
+                if (!val) return;
+                onEffectsIntensityChange(val);
+                if (canSwitchSeason && onHotelIntensityChange) {
+                  void onHotelIntensityChange(val);
+                }
               }}
               aria-label={t('settings.seasonalIntensity.label')}
             >

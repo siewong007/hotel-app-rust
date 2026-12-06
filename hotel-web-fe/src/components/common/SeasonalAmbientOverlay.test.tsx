@@ -101,7 +101,7 @@ describe('SeasonalAmbientOverlay', () => {
     'new_year',
     'merdeka',
   ] as const)(
-    'mounts non-interactive ambient canvas and event decor layer for %s without initial toast',
+    'mounts non-interactive ambient canvas and event decor layer behind content for %s without initial toast',
     (season) => {
       renderOverlay(season, true);
       const canvas = screen.getByTestId('seasonal-ambient-overlay');
@@ -111,6 +111,8 @@ describe('SeasonalAmbientOverlay', () => {
       expect(canvas.getAttribute('aria-hidden')).toBe('true');
       expect(decor.getAttribute('data-season')).toBe(season);
       expect(decor.getAttribute('aria-hidden')).toBe('true');
+      expect(window.getComputedStyle(canvas).pointerEvents).toBe('none');
+      expect(window.getComputedStyle(decor).pointerEvents).toBe('none');
       expect(screen.queryByTestId('seasonal-greeting-toast')).toBeNull();
     },
   );

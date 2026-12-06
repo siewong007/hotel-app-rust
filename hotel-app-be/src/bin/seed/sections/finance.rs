@@ -101,13 +101,41 @@ OVERRIDING SYSTEM VALUE VALUES
     (804124, 802111, 97.20, 'MYR', 'online_payment', 'booking', 'TXN-STG-1027', '4242', 'visa', 'stripe', 'void', NULL, NULL, NULL, NULL, NULL, 'Duplicate submission voided', (SELECT today-1 FROM staging_ref)::timestamptz, 800006, 'stg-pay-124', 800006, (SELECT today-1 FROM staging_ref)::timestamptz),
     -- Anonymous booking 802202 settled online (pairs with its access token).
     (804125, 802202, 194.40, 'MYR', 'online_payment', 'booking', 'TXN-STG-1028', NULL, NULL, 'stripe', 'completed', NULL, NULL, NULL, NULL, NULL, 'Anonymous prepay — B-STG-0202', (SELECT today-2 FROM staging_ref)::timestamptz, 800006, 'stg-pay-125', 800006, (SELECT today-2 FROM staging_ref)::timestamptz),
-    (804126, 802203, 194.40, 'MYR', 'online_payment', 'booking', 'TXN-STG-1029', NULL, NULL, 'stripe', 'completed', NULL, NULL, NULL, NULL, NULL, 'Anonymous prepay — B-STG-0203', (SELECT today-1 FROM staging_ref)::timestamptz, 800006, 'stg-pay-126', 800006, (SELECT today-1 FROM staging_ref)::timestamptz);
+    (804126, 802203, 194.40, 'MYR', 'online_payment', 'booking', 'TXN-STG-1029', NULL, NULL, 'stripe', 'completed', NULL, NULL, NULL, NULL, NULL, 'Anonymous prepay — B-STG-0203', (SELECT today-1 FROM staging_ref)::timestamptz, 800006, 'stg-pay-126', 800006, (SELECT today-1 FROM staging_ref)::timestamptz),
+    -- Guest-submitted pending bank transfers (created_by IS NULL) for /payment-approvals.
+    (804161, 802111, 97.20, 'MYR', 'bank_transfer', 'booking', 'TT-STG-GUEST-01', NULL, NULL, NULL, 'pending', NULL, NULL, NULL, NULL, NULL, 'Guest bank-transfer claim awaiting receipt slip', ((SELECT today FROM staging_ref)::timestamptz + interval '7 hours'), NULL, 'stg-pay-161', NULL, ((SELECT today FROM staging_ref)::timestamptz + interval '7 hours')),
+    (804162, 802131, 194.40, 'MYR', 'bank_transfer', 'booking', 'TT-STG-GUEST-02', NULL, NULL, NULL, 'pending', NULL, NULL, NULL, NULL, NULL, 'Guest bank-transfer claim with uploaded slip ready for approval', ((SELECT today FROM staging_ref)::timestamptz + interval '8 hours'), NULL, 'stg-pay-162', NULL, ((SELECT today FROM staging_ref)::timestamptz + interval '8 hours')),
+    -- Forfeited deposit on no-show (802114) & room damage recovery (802104).
+    (804163, 802114, 50.00, 'MYR', 'credit_card', 'deposit_forfeited', 'TXN-STG-DEP-FORF', '4111', 'visa', 'stripe', 'completed', NULL, NULL, NULL, NULL, NULL, 'No-show deposit forfeited per policy', (SELECT today-1 FROM staging_ref)::timestamptz + interval '12 hours', 800006, 'stg-pay-163', 800006, (SELECT today-1 FROM staging_ref)::timestamptz + interval '12 hours'),
+    (804164, 802104, 150.00, 'MYR', 'credit_card', 'damage', 'TXN-STG-DMG-104', '1005', 'mastercard', 'stripe', 'completed', NULL, NULL, NULL, NULL, NULL, 'Broken desk lamp replacement charge', (SELECT today FROM staging_ref)::timestamptz + interval '10 hours', 800002, 'stg-pay-164', 800002, (SELECT today FROM staging_ref)::timestamptz + interval '10 hours'),
+    -- Closed-day voided settlement carrying explicit void_reversal_date.
+    (804165, 802105, 172.00, 'MYR', 'online_payment', 'booking', 'TXN-STG-VOID-105', NULL, NULL, 'stripe', 'void', NULL, NULL, NULL, NULL, NULL, 'Closed-day duplicate online settlement reversed after audit close', (SELECT today-3 FROM staging_ref)::timestamptz + interval '14 hours', 800001, 'stg-pay-165', 800006, (SELECT today-3 FROM staging_ref)::timestamptz + interval '14 hours'),
+    -- Settlements backing newly added bookings 802133..802136.
+    (804166, 802133, 1188.00, 'MYR', 'credit_card', 'booking', 'TXN-STG-1033', '5544', 'mastercard', 'stripe', 'completed', NULL, NULL, NULL, NULL, NULL, 'Full stay settlement — B-STG-1033', (SELECT today-2 FROM staging_ref)::timestamptz + interval '15 hours', 800002, 'stg-pay-166', 800002, (SELECT today-2 FROM staging_ref)::timestamptz + interval '15 hours'),
+    (804167, 802134, 540.00, 'MYR', 'online_payment', 'booking', 'TXN-STG-1034', NULL, NULL, 'stripe', 'completed', NULL, NULL, NULL, NULL, NULL, 'Online prepay — B-STG-1034', (SELECT today-3 FROM staging_ref)::timestamptz + interval '12 hours', 800006, 'stg-pay-167', 800002, (SELECT today-3 FROM staging_ref)::timestamptz + interval '12 hours'),
+    (804168, 802135, 324.00, 'MYR', 'online_payment', 'booking', 'TXN-STG-1035', NULL, NULL, 'stripe', 'completed', NULL, NULL, NULL, NULL, NULL, 'Portal stay settlement — B-STG-1035', (SELECT today-18 FROM staging_ref)::timestamptz + interval '15 hours', 800006, 'stg-pay-168', 800013, (SELECT today-18 FROM staging_ref)::timestamptz + interval '15 hours'),
+    (804169, 802136, 324.00, 'MYR', 'online_payment', 'booking', 'TXN-STG-1036', NULL, NULL, 'stripe', 'completed', NULL, NULL, NULL, NULL, NULL, 'Portal upcoming prepay — B-STG-1036', (SELECT today-2 FROM staging_ref)::timestamptz + interval '12 hours', 800006, 'stg-pay-169', 800013, (SELECT today-2 FROM staging_ref)::timestamptz + interval '12 hours');
 
--- Receipt-upload requests against two payments.
-INSERT INTO public.payment_receipt_requests (payment_id, requested_by, request_message, requested_at, uploaded_at)
+UPDATE public.payments
+SET void_reason = 'Duplicate online capture voided before settlement',
+    voided_at = (SELECT today - 1 FROM staging_ref)::timestamptz + interval '2 hours',
+    voided_by = 800006
+WHERE id = 804124;
+
+UPDATE public.payments
+SET void_reason = 'Closed-day duplicate settlement reversal',
+    voided_at = (SELECT today - 1 FROM staging_ref)::timestamptz + interval '10 hours',
+    voided_by = 800001,
+    void_reversal_date = (SELECT today - 2 FROM staging_ref)
+WHERE id = 804165;
+
+-- Receipt-upload requests against payments (awaiting slip vs uploaded slip).
+INSERT INTO public.payment_receipt_requests (payment_id, requested_by, request_message, requested_at, uploaded_at, receipt_path, receipt_content_type)
 VALUES
-    (804109, 800006, 'Please upload the bank transfer slip for reconciliation', (SELECT today-1 FROM staging_ref)::timestamptz, NULL),
-    (804114, 800006, 'Receipt required for instalment 1', (SELECT today-19 FROM staging_ref)::timestamptz, (SELECT today-18 FROM staging_ref)::timestamptz);
+    (804109, 800006, 'Please upload the bank transfer slip for reconciliation', (SELECT today-1 FROM staging_ref)::timestamptz, NULL, NULL, NULL),
+    (804114, 800006, 'Receipt required for instalment 1', (SELECT today-19 FROM staging_ref)::timestamptz, (SELECT today-18 FROM staging_ref)::timestamptz, 'receipts/stg-instalment-804114.pdf', 'application/pdf'),
+    (804161, 800006, 'Upload your Maybank2u transfer reference slip', (SELECT today FROM staging_ref)::timestamptz + interval '7 hours', NULL, NULL, NULL),
+    (804162, 800006, 'Bank transfer slip uploaded — ready for finance approval', (SELECT today FROM staging_ref)::timestamptz + interval '8 hours', (SELECT today FROM staging_ref)::timestamptz + interval '9 hours', 'receipts/stg-bank-transfer-804162.pdf', 'application/pdf');
 
 -- One unconsumed retry capability for the failed payment on 802112.
 INSERT INTO public.payment_retry_capabilities (id, booking_id, payment_id, token_hash, expires_at)
@@ -163,7 +191,12 @@ OVERRIDING SYSTEM VALUE VALUES
     (804508, 'INV-2026-STG-008', 802115, 801003, NULL, 'Emily Wilson', 'London, UK', 'emily.wilson@staging.hotel-app.test', NULL,
         (SELECT today-9 FROM staging_ref), (SELECT today-2 FROM staging_ref), 450.00, 36.00, 0.00, 486.00, 486.00, 'MYR',
         '[{"description":"Standard Room x 3 nights","quantity":3,"unit_price":150.00,"amount":450.00},{"description":"Service tax 8%","quantity":1,"unit_price":36.00,"amount":36.00}]'::jsonb,
-        'refunded', 'booking', 450.00, 0.00, 800006, (SELECT today-9 FROM staging_ref)::timestamptz, (SELECT today-8 FROM staging_ref)::timestamptz, 'Fully refunded — booking voided');
+        'refunded', 'booking', 450.00, 0.00, 800006, (SELECT today-9 FROM staging_ref)::timestamptz, (SELECT today-8 FROM staging_ref)::timestamptz, 'Fully refunded — booking voided'),
+    -- Invoice linked to a partially settled city ledger (804806 / 804902).
+    (804509, 'INV-2026-STG-009', 802125, NULL, '80000000-0000-4000-8000-000000000001', 'TechCorp Solutions Sdn Bhd', 'Level 14, Menara Maxis, Kuala Lumpur', 'ap@techcorp.staging.hotel-app.test', 'C-TC-442',
+        (SELECT today-6 FROM staging_ref), (SELECT today+24 FROM staging_ref), 1960.00, 156.80, 0.00, 2116.80, 960.00, 'MYR',
+        '[{"description":"TechCorp executive block balance — B-STG-1025","quantity":4,"unit_price":490.00,"amount":1960.00},{"description":"Service tax 8%","quantity":1,"unit_price":156.80,"amount":156.80}]'::jsonb,
+        'issued', 'booking', 1960.00, 0.00, 800006, (SELECT today-6 FROM staging_ref)::timestamptz, NULL, 'Linked city-ledger invoice with part settlement');
 "#;
 
 const SQL_LEDGERS: &str = r#"
@@ -196,11 +229,18 @@ OVERRIDING SYSTEM VALUE VALUES
     (804805, 'Initech Events', 'SA-2019-00788', NULL, 'events@initech.staging.hotel-app.test',
         'Event deposit — voided duplicate', 'accommodation', 1500.00, 'MYR', 'void', 0.00,
         NULL, NULL, (SELECT today-30 FROM staging_ref), NULL, 'advance_deposit', 'debit',
-        'city_ledger', (SELECT today-30 FROM staging_ref), (SELECT today-30 FROM staging_ref), false, NULL, 800006);
+        'city_ledger', (SELECT today-30 FROM staging_ref), (SELECT today-30 FROM staging_ref), false, NULL, 800006),
+    -- Invoice-linked TechCorp city ledger partially settled via 804902.
+    (804806, 'TechCorp Solutions Sdn Bhd', 'SA-2011-00442', 'Diana Lim', 'ap@techcorp.staging.hotel-app.test',
+        'Executive block invoice — INV-2026-STG-009', 'accommodation', 2116.80, 'MYR', 'partial', 960.00,
+        802125, NULL, (SELECT today-6 FROM staging_ref), (SELECT today+24 FROM staging_ref), 'room_charge', 'debit',
+        'city_ledger', (SELECT today-6 FROM staging_ref), (SELECT today-6 FROM staging_ref), true, (SELECT today-6 FROM staging_ref)::timestamptz + interval '23 hours', 800006);
 
 UPDATE public.customer_ledgers SET void_at = (SELECT today-29 FROM staging_ref)::timestamptz, void_by = 800006, void_reason = 'Duplicate posting' WHERE id = 804805;
+UPDATE public.customer_ledgers SET invoice_number = 'INV-2026-STG-009', payment_method = 'bank_transfer', payment_reference = 'TT-STG-3302', payment_date = (SELECT today-2 FROM staging_ref)::timestamptz WHERE id = 804806;
 
 INSERT INTO public.customer_ledger_payments (id, ledger_id, payment_amount, payment_method, payment_reference, payment_date, receipt_number, notes, processed_by)
 OVERRIDING SYSTEM VALUE VALUES
-    (804901, 804801, 2400.00, 'bank_transfer', 'TT-STG-3301', (SELECT today-8 FROM staging_ref)::timestamptz, 'RCP-STG-0001', 'Part settlement', 800006);
+    (804901, 804801, 2400.00, 'bank_transfer', 'TT-STG-3301', (SELECT today-8 FROM staging_ref)::timestamptz, 'RCP-STG-0001', 'Part settlement', 800006),
+    (804902, 804806, 960.00, 'bank_transfer', 'TT-STG-3302', (SELECT today-2 FROM staging_ref)::timestamptz, 'RCP-STG-0002', 'Invoice-linked partial settlement', 800006);
 "#;

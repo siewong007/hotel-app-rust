@@ -31,7 +31,7 @@ export function RoomMedia({ offer }: { offer: GuestBookingOffer }) {
     const track = trackRef.current;
     track?.scrollTo?.({ left: n * track.clientWidth, behavior: 'smooth' });
   };
-  const navSx = { position: 'absolute', top: '50%', transform: 'translateY(-50%)', width: 44, height: 44, bgcolor: 'rgba(6,17,14,0.55)', color: '#fff', '&:hover': { bgcolor: 'rgba(6,17,14,0.75)' } } as const;
+  const navSx = { position: 'absolute', top: '50%', transform: 'translateY(-50%)', width: 44, height: 44, bgcolor: 'var(--hotel-scrim)', color: '#fff', '&:hover': { bgcolor: 'color-mix(in srgb, var(--hotel-scrim) 85%, #000)' } } as const;
 
   return (
     <Box sx={{ position: 'relative', height: ROOM_MEDIA_HEIGHT, overflow: 'hidden', bgcolor: 'var(--hotel-surface-raised)' }} data-testid="room-media">
@@ -72,7 +72,7 @@ export function RoomMedia({ offer }: { offer: GuestBookingOffer }) {
             if (e.key === 'ArrowLeft') go(current - 1);
             if (e.key === 'ArrowRight') go(current + 1);
           }}
-          slotProps={{ paper: { sx: { bgcolor: '#06110e', color: '#fff' } } }}
+          slotProps={{ paper: { sx: { bgcolor: 'var(--hotel-bg)', color: 'var(--hotel-text)' } } }}
         >
           <Box sx={{ position: 'relative', height: '100%', display: 'grid', placeItems: 'center', p: { xs: 1, sm: 4 } }}>
             <Box component="img" src={photos[current]} data-testid="room-lightbox-image"

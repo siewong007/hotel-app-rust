@@ -42,6 +42,7 @@ export const AppTopbar: React.FC = () => {
       component="header"
       data-seasonal-header="true"
       sx={{
+        position: 'relative',
         height: 56,
         px: { xs: 1, sm: 2.5 },
         display: 'flex',

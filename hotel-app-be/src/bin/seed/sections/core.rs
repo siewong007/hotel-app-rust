@@ -52,7 +52,10 @@ VALUES
     -- Role-complete admin pair: the bootstrap admin/superadmin rows carry a
     -- non-recoverable placeholder password, so these are the dev logins.
     (800017, 'admin_stg',      'admin.stg@staging.hotel-app.test',       (SELECT staff_password_hash FROM staging_ref), 'Admin Seed',     '+60-12-555-0115','staff', true,  true, false, 0, false, ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '1 hour',     ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '90 days'),
-    (800018, 'super_stg',      'super.stg@staging.hotel-app.test',       (SELECT staff_password_hash FROM staging_ref), 'Super Seed',     '+60-12-555-0116','staff', true,  true, false, 0, true,  ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '1 hour',     ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '90 days');
+    (800018, 'super_stg',      'super.stg@staging.hotel-app.test',       (SELECT staff_password_hash FROM staging_ref), 'Super Seed',     '+60-12-555-0116','staff', true,  true, false, 0, true,  ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '1 hour',     ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '90 days'),
+    -- Complete role coverage: compliance_admin & senior_reviewer dev logins.
+    (800021, 'compliance_stg', 'compliance.stg@staging.hotel-app.test',  (SELECT staff_password_hash FROM staging_ref), 'Puan Laila PDPA', '+60-12-555-0121', 'staff', true, true, false, 0, false, ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '4 hours', ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '60 days'),
+    (800022, 'senior_rev_stg', 'senior.rev@staging.hotel-app.test',      (SELECT staff_password_hash FROM staging_ref), 'Encik Hafiz Reviewer', '+60-12-555-0122', 'staff', true, true, false, 0, false, ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '3 hours', ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '60 days');
 
 INSERT INTO public.user_roles (user_id, role_id)
 SELECT u.id, r.id
@@ -74,7 +77,9 @@ FROM (VALUES
     (800015, 'staff'),
     (800016, 'staff'),
     (800017, 'admin'),
-    (800018, 'super_admin')
+    (800018, 'super_admin'),
+    (800021, 'compliance_admin'),
+    (800022, 'senior_reviewer')
 ) AS m(user_id, role_name)
 JOIN public.users u ON u.id = m.user_id
 JOIN public.roles r ON r.name = m.role_name;
@@ -101,6 +106,19 @@ FROM (VALUES
     ('maintenance', 800008, false), ('maintenance', 800001, true)
 ) AS m(team_code, user_id, is_lead)
 JOIN public.teams t ON t.code = m.team_code;
+
+INSERT INTO public.team_roles (team_id, role_id, granted_at, granted_by)
+SELECT t.id, r.id,
+       ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '60 days',
+       800001
+FROM (VALUES
+    ('front_desk',   'receptionist'),
+    ('housekeeping', 'housekeeping'),
+    ('maintenance',  'staff')
+) AS tr(team_code, role_name)
+JOIN public.teams t ON t.code = tr.team_code
+JOIN public.roles r ON r.name = tr.role_name
+ON CONFLICT (team_id, role_id) DO NOTHING;
 "#;
 
 // ---------------------------------------------------------------------------
@@ -126,15 +144,20 @@ OVERRIDING SYSTEM VALUE VALUES
 INSERT INTO public.room_types (
     id, name, code, description, max_occupancy, base_price, size_sqm,
     bed_type, bed_count, allows_extra_bed, max_extra_beds, extra_bed_charge,
-    keycard_deposit_amount, service_charge_percentage, sort_order
+    keycard_deposit_amount, service_charge_percentage, sort_order, images
 )
 OVERRIDING SYSTEM VALUE VALUES
-    (800201, 'Economy Single', 'ECO', 'Compact solo-traveller room', 1, 90.00, 18.0, 'Single', 1, false, 0, 0.00, 30.00, 10.00, 5),
-    (800202, 'Premier Suite',  'PRE', 'Top-floor suite with lounge access', 4, 550.00, 68.0, 'King', 1, true, 1, 90.00, 50.00, 10.00, 0),
+    (800201, 'Economy Single', 'ECO', 'Compact solo-traveller room', 1, 90.00, 18.0, 'Single', 1, false, 0, 0.00, 30.00, 10.00, 5, '[]'::jsonb),
+    (800202, 'Premier Suite',  'PRE', 'Top-floor suite with lounge access', 4, 550.00, 68.0, 'King', 1, true, 1, 90.00, 50.00, 10.00, 0,
+     '["/salim-inn/rooms/family-suite.jpg","/salim-inn/rooms/deluxe-king.jpg","/salim-inn/gallery/bathroom-blue.jpg","/salim-inn/gallery/bathroom-towels.jpg"]'::jsonb),
     -- Inactive type kept for filter/dropdown coverage.
-    (800203, 'Retired Pod',    'POD', 'Former capsule pilot, offline', 1, 60.00, 10.0, 'Single', 1, false, 0, 0.00, 0.00, 0.00, 99);
+    (800203, 'Retired Pod',    'POD', 'Former capsule pilot, offline', 1, 60.00, 10.0, 'Single', 1, false, 0, 0.00, 0.00, 0.00, 99, '[]'::jsonb);
 
 UPDATE public.room_types SET is_active = false WHERE id = 800203;
+UPDATE public.room_types SET images = '["/salim-inn/gallery/guest-room.jpg"]'::jsonb WHERE code = 'STD';
+UPDATE public.room_types SET images = '["/salim-inn/rooms/deluxe-king.jpg","/salim-inn/gallery/bathroom-blue.jpg"]'::jsonb WHERE code = 'DLX';
+UPDATE public.room_types SET images = '["/salim-inn/rooms/family-suite.jpg","/salim-inn/rooms/superior-twin.jpg","/salim-inn/gallery/bathroom-towels.jpg"]'::jsonb WHERE code = 'STE';
+UPDATE public.room_types SET images = '["/salim-inn/rooms/family-room.jpg","/salim-inn/rooms/superior-twin.jpg"]'::jsonb WHERE code = 'FAM';
 
 INSERT INTO public.room_type_amenities (room_type_id, amenity_id, is_complimentary)
 SELECT rt.id, a.id, a.is_paid IS DISTINCT FROM true
@@ -265,6 +288,26 @@ FROM (VALUES
        gtype, ttype, discount, stays, spend, rating, tags, notes, requests,
        blacklisted, blacklist_reason, created_by);
 
+-- PDPA retention lifecycle guests:
+--   801021: already anonymized under PDPA inactive-guest retention (is_active=false, PII stripped).
+--   801022: dormant inactive guest aged >90d with 0 active bookings / ledgers, eligible for PDPA preview.
+INSERT INTO public.guests (
+    id, nick_name, first_name, last_name, email, phone, nationality,
+    language_preference, communication_preference, marketing_opt_in, is_active,
+    guest_type, total_stays, total_spend, anonymized_at, created_by, created_at, updated_at
+)
+OVERRIDING SYSTEM VALUE VALUES
+    (801021, 'Anonymized Guest #801021', NULL, NULL, NULL, NULL, NULL,
+     'en', 'email', false, false, 'non_member', 1, 320.00,
+     (SELECT today - 14 FROM staging_ref)::timestamptz, 800001,
+     (SELECT today - 400 FROM staging_ref)::timestamptz,
+     (SELECT today - 14 FROM staging_ref)::timestamptz),
+    (801022, 'Lim Kok Wai', 'Kok Wai', 'Lim', 'kokwai.lim@staging.hotel-app.test', '+60-12-600-1022', 'Malaysian',
+     'zh', 'email', false, true, 'non_member', 1, 270.00,
+     NULL, 800002,
+     (SELECT today - 200 FROM staging_ref)::timestamptz,
+     (SELECT today - 150 FROM staging_ref)::timestamptz);
+
 -- Bulk filler for pagination/search coverage: 30 more guests, deterministic
 -- mix of local/foreign, member/non-member, with realistic name rotation.
 INSERT INTO public.guests (
@@ -325,7 +368,9 @@ INSERT INTO public.guest_preferences (guest_id, category, preference_key, prefer
     (801003, 'comfort', 'pillow', 'firm'),
     (801006, 'room', 'floor', 'top'),
     (801006, 'transport', 'airport_pickup', 'required'),
-    (801007, 'room', 'connecting_rooms', 'preferred');
+    (801007, 'room', 'connecting_rooms', 'preferred'),
+    (801020, 'room', 'quiet_wing', 'preferred'),
+    (801020, 'dining', 'breakfast_option', 'included');
 
 INSERT INTO public.guest_notes (id, guest_id, note_type, subject, content, is_alert, is_private, interaction_type, booking_id, follow_up_at, assigned_to, created_by)
 OVERRIDING SYSTEM VALUE VALUES
@@ -334,20 +379,23 @@ OVERRIDING SYSTEM VALUE VALUES
     (809303, 801014, 'request', 'Honeymoon setup', 'Flowers and card in room before arrival; arranged with housekeeping.', false, false, 'follow_up', NULL, (SELECT today FROM staging_ref)::timestamptz + interval '2 days', 800004, 800002),
     (809304, 801005, 'complaint', 'Slow room service', 'Waited 55 minutes for in-room dining on last stay; offered dessert voucher.', false, false, 'call', NULL, NULL, 800002, 800002),
     (809305, 801009, 'billing', 'PO required on invoices', 'TechCorp invoices must quote PO number TC-2026-Q3.', false, false, 'note', NULL, NULL, 800006, 800006),
-    (809306, 801015, 'general', NULL, 'Prefers WhatsApp over phone calls.', false, true, 'note', NULL, NULL, NULL, 800003);
+    (809306, 801015, 'general', NULL, 'Prefers WhatsApp over phone calls.', false, true, 'note', NULL, NULL, NULL, 800003),
+    (809307, 801001, 'request', 'Overdue late-checkout confirmation', 'Confirm complimentary 2pm late checkout with duty manager before departure.', true, false, 'follow_up', NULL, (SELECT today FROM staging_ref)::timestamptz - interval '2 days', 800002, 800001);
 
 INSERT INTO public.guest_documents (id, guest_id, document_type, document_number, is_verified, verified_at, verified_by)
 OVERRIDING SYSTEM VALUE VALUES
     (809501, 801003, 'passport', 'STG-PP-UK-3303', true, ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '20 days', 800002),
     (809502, 801006, 'passport', 'STG-PP-CN-6606', true, ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '15 days', 800002),
-    (809503, 801012, 'passport', 'STG-PP-PH-7712', false, NULL, NULL);
+    (809503, 801012, 'passport', 'STG-PP-PH-7712', false, NULL, NULL),
+    (809504, 801020, 'national_id', 'STG-IC-880120', true, ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '10 days', 800002);
 
 INSERT INTO public.guest_reviews (id, guest_id, booking_id, overall_rating, cleanliness_rating, service_rating, comfort_rating, location_rating, value_rating, title, content, response, response_at, response_by, is_published)
 OVERRIDING SYSTEM VALUE VALUES
     (809601, 801001, NULL, 5.00, 5.00, 5.00, 4.50, 5.00, 4.50, 'Consistently excellent', 'Third stay this year; the team remembered my preferences.', 'Thank you, Aisha — see you next visit.', ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '30 days', 800001, true),
     (809602, 801005, NULL, 3.50, 4.00, 3.00, 4.00, 4.50, 3.00, 'Good room, slow dining', 'Room was spotless but room service took nearly an hour.', 'Apologies for the delay — we have briefed the F&B team.', ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '18 days', 800001, true),
     (809603, 801013, NULL, 4.00, NULL, NULL, NULL, NULL, NULL, 'Short stay, smooth check-in', 'In and out for a conference. No complaints.', NULL, NULL, NULL, true),
-    (809604, 801011, NULL, 2.50, 2.00, 3.00, 2.00, 4.00, 3.00, 'Aircon too loud', 'Unit in the economy room rattled all night.', NULL, NULL, NULL, false);
+    (809604, 801011, NULL, 2.50, 2.00, 3.00, 2.00, 4.00, 3.00, 'Aircon too loud', 'Unit in the economy room rattled all night.', NULL, NULL, NULL, false),
+    (809605, 801020, NULL, 4.50, 5.00, 4.50, 4.50, 4.50, 4.50, 'Seamless portal check-in', 'Pre-check-in via portal worked effortlessly and room was ready on arrival.', 'Glad the portal flow saved you time!', ((SELECT today FROM staging_ref)::timestamptz + interval '12 hours') - interval '12 days', 800002, true);
 
 INSERT INTO public.guest_segments (id, name, slug, description, rules, is_active, created_by)
 OVERRIDING SYSTEM VALUE VALUES
@@ -370,21 +418,32 @@ OVERRIDING SYSTEM VALUE VALUES
     (809802, 801001, 'email', 'announcement', true, 'guest_portal', 'v1.2'),
     (809803, 801003, 'email', 'promotion', true, 'online_booking', 'v1.2'),
     (809804, 801007, 'email', 'birthday_voucher', true, 'front_desk', 'v1.2'),
-    (809805, 801006, 'email', 'promotion', false, 'guest_portal', 'v1.2');
+    (809805, 801006, 'email', 'promotion', false, 'guest_portal', 'v1.2'),
+    (809806, 801020, 'email', 'promotion', true, 'guest_portal', 'v1.2');
 
 INSERT INTO public.notification_consent_events (id, guest_id, channel, topic, action, source, policy_version, actor_type, actor_user_id)
 OVERRIDING SYSTEM VALUE VALUES
     (809901, 801001, 'email', 'promotion', 'opt_in', 'guest_portal', 'v1.2', 'guest', NULL),
     (809902, 801001, 'email', 'announcement', 'opt_in', 'guest_portal', 'v1.2', 'guest', NULL),
     (809903, 801006, 'email', 'promotion', 'opt_out', 'guest_portal', 'v1.2', 'guest', NULL),
-    (809904, 801007, 'email', 'birthday_voucher', 'opt_in', 'front_desk', 'v1.2', 'staff', 800002);
+    (809904, 801007, 'email', 'birthday_voucher', 'opt_in', 'front_desk', 'v1.2', 'staff', 800002),
+    (809905, 801020, 'email', 'promotion', 'opt_in', 'guest_portal', 'v1.2', 'guest', NULL);
 
-INSERT INTO public.consent_records (id, subject_type, user_id, guest_id, document_type, document_version, locale, granted, source)
+INSERT INTO public.consent_records (id, subject_type, user_id, guest_id, document_type, document_version, locale, granted, source, withdrawn_at, created_at)
 OVERRIDING SYSTEM VALUE VALUES
-    (809851, 'guest', NULL, 801001, 'privacy_notice', '2025-06', 'en', true, 'registration'),
-    (809852, 'guest', NULL, 801003, 'privacy_notice', '2025-06', 'en', true, 'online_booking'),
-    (809853, 'guest', NULL, 801003, 'terms_of_service', '2025-06', 'en', true, 'online_booking'),
-    (809854, 'guest', NULL, 801006, 'payment_terms', '2025-06', 'en', true, 'payment'),
-    (809855, 'guest', NULL, 801014, 'privacy_notice', '2025-06', 'en', true, 'guest_portal'),
-    (809856, 'user', 800013, NULL, 'privacy_notice', '2025-06', 'en', true, 'registration');
+    (809851, 'guest', NULL, 801001, 'privacy_notice',   '2026-11-18', 'en',    true,  'registration',   NULL, (SELECT today - 30 FROM staging_ref)::timestamptz),
+    (809852, 'guest', NULL, 801003, 'privacy_notice',   '2026-11-18', 'en',    true,  'online_booking', NULL, (SELECT today - 20 FROM staging_ref)::timestamptz),
+    (809853, 'guest', NULL, 801003, 'terms_of_service', '2026-11-18', 'en',    true,  'online_booking', NULL, (SELECT today - 20 FROM staging_ref)::timestamptz),
+    (809854, 'guest', NULL, 801006, 'payment_terms',    '2026-11-18', 'zh',    true,  'payment',        NULL, (SELECT today - 15 FROM staging_ref)::timestamptz),
+    (809855, 'guest', NULL, 801014, 'privacy_notice',   '2026-11-18', 'en',    true,  'guest_portal',   NULL, (SELECT today - 10 FROM staging_ref)::timestamptz),
+    (809856, 'user',  800013, NULL, 'privacy_notice',   '2026-11-18', 'en',    true,  'registration',   NULL, (SELECT today - 45 FROM staging_ref)::timestamptz),
+    (809857, 'guest', NULL, 801007, 'terms_of_service', '2026-11-18', 'ms',    true,  'front_desk',     NULL, (SELECT today - 12 FROM staging_ref)::timestamptz),
+    (809858, 'guest', NULL, 801007, 'privacy_notice',   '2026-11-18', 'ms',    true,  'front_desk',     NULL, (SELECT today - 12 FROM staging_ref)::timestamptz),
+    (809859, 'guest', NULL, 801006, 'ekyc_biometric',   '2026-11-18', 'zh',    true,  'ekyc',           NULL, (SELECT today - 10 FROM staging_ref)::timestamptz),
+    (809860, 'guest', NULL, 801002, 'terms_of_service', '2026-11-18', 'zh-TW', true,  'online_booking', NULL, (SELECT today - 8  FROM staging_ref)::timestamptz),
+    (809861, 'guest', NULL, 801020, 'terms_of_service', '2026-11-18', 'en',    true,  'guest_portal',   NULL, (SELECT today - 40 FROM staging_ref)::timestamptz),
+    (809862, 'guest', NULL, 801020, 'payment_terms',    '2026-11-18', 'en',    true,  'payment',        NULL, (SELECT today - 18 FROM staging_ref)::timestamptz),
+    (809863, 'guest', NULL, 801001, 'ekyc_biometric',   '2026-11-18', 'en',    true,  'ekyc',           NULL, (SELECT today - 7  FROM staging_ref)::timestamptz),
+    (809864, 'guest', NULL, 801005, 'privacy_notice',   '2026-11-18', 'en',    false, 'guest_portal',
+     (SELECT today - 3 FROM staging_ref)::timestamptz, (SELECT today - 25 FROM staging_ref)::timestamptz);
 "#;

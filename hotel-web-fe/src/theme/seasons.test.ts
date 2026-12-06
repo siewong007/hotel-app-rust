@@ -105,11 +105,22 @@ describe('seasonal theme registry', () => {
         expect(contrastRatio(staff.primary.onSurface, staff.surfaces.base)).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(staff.primary.onSurface, staff.surfaces.overlay)).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(staff.secondary.contrastText, staff.secondary.main)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(staff.text.primary, staff.chart.tooltipBg)).toBeGreaterThanOrEqual(4.5);
+        if (mode === 'dark') {
+          expect(contrastRatio(staff.status.danger.fg, worstStaffSurface)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(staff.status.violet.fg, worstStaffSurface)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(staff.status.orange.fg, worstStaffSurface)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(staff.status.neutral.fg, worstStaffSurface)).toBeGreaterThanOrEqual(4.5);
+        }
 
         const guest = resolveGuestTokens(mode, season);
         const worstGuestSurface = mode === 'dark' ? guest.surfaces.overlay : guest.surfaces.app;
         expect(contrastRatio(guest.text.primary, worstGuestSurface)).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(guest.text.secondary, worstGuestSurface)).toBeGreaterThanOrEqual(4.5);
+        if (mode === 'dark' && season !== 'normal') {
+          expect(contrastRatio(guest.text.muted, worstGuestSurface)).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(contrastRatio(guest.text.primary, guest.chart.tooltipBg)).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(guest.primary.contrastText, guest.primary.main)).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(guest.primary.onSurface, guest.surfaces.base)).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(guest.primary.onSurface, guest.surfaces.overlay)).toBeGreaterThanOrEqual(4.5);

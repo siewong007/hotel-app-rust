@@ -184,7 +184,7 @@ export const RootLayout: React.FC = () => {
 
   return (
     <Box
-      sx={{ display: 'flex', minHeight: ['100vh', '100dvh'], backgroundColor: 'background.default' }}
+      sx={{ display: 'flex', minHeight: ['100vh', '100dvh'], backgroundColor: 'transparent' }}
     >
       <CommandPaletteProvider>
         <AppSidebar />

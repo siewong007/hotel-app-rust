@@ -74,8 +74,8 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
       aria-live="polite"
       data-testid="urgent-staff-alerts-banner"
       sx={{
-        bgcolor: 'error.dark',
-        color: 'error.contrastText',
+        bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#991B1B' : 'error.dark'),
+        color: '#FFFFFF',
         px: { xs: 1.25, sm: 2.5 },
         py: { xs: 0.75, sm: 0.75 },
         display: 'flex',
@@ -93,7 +93,7 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
         sx={{
           '& .MuiBadge-badge': {
             bgcolor: 'common.white',
-            color: 'error.dark',
+            color: (theme) => (theme.palette.mode === 'dark' ? '#991B1B' : 'error.dark'),
             fontWeight: 700,
           },
         }}
@@ -138,7 +138,7 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
         onClick={handleAction}
         sx={{
           bgcolor: 'common.white',
-          color: 'error.dark',
+          color: (theme) => (theme.palette.mode === 'dark' ? '#991B1B' : 'error.dark'),
           fontWeight: 700,
           textTransform: 'none',
           '&:hover': { bgcolor: 'grey.100' },

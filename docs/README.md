@@ -19,6 +19,7 @@ Canonical documentation map (`2026-12-05`). **One canonical file owns each subje
 |---|---|
 | Project overview, quick start, stack summary | [`../README.md`](../README.md) |
 | System architecture, flows, gRPC-Web & Guest Relations | [`architecture/overview.md`](architecture/overview.md) |
+| Landing page (`salim-inn`) 10×–1,000× performance & engine roadmap | [`architecture/landing-performance-roadmap.md`](architecture/landing-performance-roadmap.md) |
 | Architecture Decision Records (ADRs 001–017) | [`architecture/decision-records.md`](architecture/decision-records.md) |
 | Feature delivery registry | [`features.md`](features.md) |
 | API contract (REST, auth, errors, rate limits, WS, gRPC index) | [`api/README.md`](api/README.md) + [`api/openapi.json`](api/openapi.json) |

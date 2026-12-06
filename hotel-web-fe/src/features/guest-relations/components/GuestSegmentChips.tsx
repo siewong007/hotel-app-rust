@@ -71,16 +71,16 @@ const GuestSegmentChips: React.FC<GuestSegmentChipsProps> = ({ segment, counts, 
             fontSize: 12.5,
             fontWeight: 600,
             cursor: 'pointer',
-            border: active ? `1px solid ${GUEST_DESIGN.ink}` : `1px solid ${GUEST_DESIGN.rule}`,
-            bgcolor: active ? GUEST_DESIGN.ink : 'background.paper',
-            color: active ? '#fff' : GUEST_DESIGN.ink2,
+            border: active ? '1px solid var(--hotel-primary)' : `1px solid ${GUEST_DESIGN.rule}`,
+            bgcolor: active ? 'var(--hotel-primary)' : 'background.paper',
+            color: active ? 'var(--hotel-on-primary)' : GUEST_DESIGN.ink2,
             fontFamily: 'inherit',
             transition: 'background-color 120ms',
-            '&:hover': { bgcolor: active ? GUEST_DESIGN.ink : GUEST_DESIGN.paper2 },
+            '&:hover': { bgcolor: active ? 'var(--hotel-primary-hover)' : GUEST_DESIGN.paper2 },
           }}
         >
           {tone?.icon && (
-            <Box sx={{ display: 'inline-flex', color: active ? '#fff' : (tone.tone || GUEST_DESIGN.ink3) }}>
+            <Box sx={{ display: 'inline-flex', color: active ? 'var(--hotel-on-primary)' : (tone.tone || GUEST_DESIGN.ink3) }}>
               {tone.icon}
             </Box>
           )}
@@ -95,8 +95,8 @@ const GuestSegmentChips: React.FC<GuestSegmentChipsProps> = ({ segment, counts, 
               borderRadius: 999,
               minWidth: 18,
               textAlign: 'center',
-              bgcolor: active ? 'rgba(255,255,255,0.18)' : (tone?.tone ? `color-mix(in srgb, ${tone.tone} 12%, transparent)` : GUEST_DESIGN.paper3),
-              color: active ? '#fff' : (tone?.tone || GUEST_DESIGN.ink3),
+              bgcolor: active ? 'color-mix(in srgb, var(--hotel-on-primary) 16%, transparent)' : (tone?.tone ? `color-mix(in srgb, ${tone.tone} 12%, transparent)` : GUEST_DESIGN.paper3),
+              color: active ? 'var(--hotel-on-primary)' : (tone?.tone || GUEST_DESIGN.ink3),
               fontVariantNumeric: 'tabular-nums',
             }}
           >

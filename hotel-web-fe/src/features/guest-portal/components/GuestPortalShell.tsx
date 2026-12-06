@@ -39,7 +39,6 @@ import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import { Link, useLocation, useNavigate } from '../../../router';
 import { useAuth } from '../../../auth/AuthContext';
 import { GuestPortalThemeProvider } from '../theme/GuestPortalThemeProvider';
-import { GUEST_BRAND } from '../theme/guestPortalTheme';
 import { useOptionalSeasonalTheme } from '../../../router/SeasonalThemeContext';
 import { resolveGuestBrandAccent, type GuestBrandAccent } from '../../../theme';
 import { getValidPortalToken, PORTAL_TOKEN_CHANGE_EVENT } from '../api/portalTokenStore';
@@ -248,7 +247,7 @@ function GuestPortalShellInner({ children, showAccountNav = true }: GuestPortalS
 
   return (
     <GuestPortalThemeProvider>
-      <Box sx={{ minHeight: '100vh', bgcolor: 'var(--hotel-bg)', color: 'text.primary', pb: { xs: showAccountNav ? SHELL_NAV_PB : SHELL_PLAIN_PB, md: 0 } }}>
+      <Box sx={{ minHeight: '100vh', bgcolor: 'transparent', color: 'text.primary', pb: { xs: showAccountNav ? SHELL_NAV_PB : SHELL_PLAIN_PB, md: 0 } }}>
         <Box
           component="a"
           href="#guest-portal-main"

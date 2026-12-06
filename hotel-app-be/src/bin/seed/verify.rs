@@ -100,6 +100,164 @@ pub async fn verify_invariants(tx: &mut Tx<'_>) -> Result<(), anyhow::Error> {
         "post-seed check failed: {scale_collision_user_guests} user_guests row(s) encroach on 850000..899999 scale band"
     );
 
+    // Consent ledger upgrade: when seeded, enforce 2026-11-18 version and 4-locale coverage.
+    let seeded_consents: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.consent_records WHERE id BETWEEN 800000 AND 899999",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if seeded_consents > 0 {
+        let (v2026, locales): (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*) FILTER (WHERE document_version = '2026-11-18'), \
+                    COUNT(DISTINCT locale) \
+             FROM public.consent_records WHERE id BETWEEN 800000 AND 899999",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        anyhow::ensure!(
+            v2026 >= 10 && locales == 4,
+            "post-seed check failed: consent_records version/locale coverage ({v2026} v2026-11-18, {locales} locales)"
+        );
+    }
+
+    // Seasonal theme schedules must never activate on `today` (preserves default visual theme).
+    let active_today_themes: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.seasonal_theme_schedules \
+         WHERE id BETWEEN 800000 AND 899999 \
+           AND enabled = TRUE \
+           AND (SELECT today FROM staging_ref)::timestamptz >= starts_at \
+           AND (SELECT today FROM staging_ref)::timestamptz < ends_at",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    anyhow::ensure!(
+        active_today_themes == 0,
+        "post-seed check failed: {active_today_themes} seasonal theme schedule(s) overlap staging_ref.today"
+    );
+
+    // Finance scenario fixtures (pending guest bank transfers, damage/forfeited, closed-day reversal).
+    let has_enhanced_finance: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.payments WHERE id = 804161)")
+            .fetch_one(&mut **tx)
+            .await?;
+    if has_enhanced_finance {
+        let (pending_bt, forfeited, damage, void_rev): (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT \
+                COUNT(*) FILTER (WHERE status = 'pending' AND payment_method = 'bank_transfer' AND created_by IS NULL), \
+                COUNT(*) FILTER (WHERE payment_type = 'deposit_forfeited' AND status = 'completed'), \
+                COUNT(*) FILTER (WHERE payment_type = 'damage' AND status = 'completed'), \
+                COUNT(*) FILTER (WHERE status = 'void' AND void_reversal_date IS NOT NULL) \
+             FROM public.payments WHERE id BETWEEN 800000 AND 849999",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        anyhow::ensure!(
+            pending_bt >= 2 && forfeited >= 1 && damage >= 1 && void_rev >= 1,
+            "post-seed check failed: finance fixture gap (pending_bt={pending_bt}, forfeited={forfeited}, damage={damage}, void_rev={void_rev})"
+        );
+    }
+
+    // Multi-locale transactional templates when marketing is seeded.
+    let seeded_tx_templates: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.email_templates \
+         WHERE id BETWEEN 800000 AND 849999 AND category = 'transactional'",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if seeded_tx_templates > 0 {
+        let locales: i64 = sqlx::query_scalar(
+            "SELECT COUNT(DISTINCT locale) FROM public.email_templates \
+             WHERE id BETWEEN 800000 AND 849999 AND category = 'transactional'",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        anyhow::ensure!(
+            locales == 4,
+            "post-seed check failed: transactional email_templates cover {locales} of 4 locales"
+        );
+    }
+
+    // Booking lifecycle status completeness & Playwright reserved-available rooms check.
+    let has_full_bookings: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM public.bookings WHERE id = 802132) \
+            AND EXISTS (SELECT 1 FROM public.bookings WHERE id = 802133)",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if has_full_bookings {
+        let distinct_statuses: i64 = sqlx::query_scalar(
+            "SELECT COUNT(DISTINCT status) FROM public.bookings WHERE id BETWEEN 800000 AND 849999",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        anyhow::ensure!(
+            distinct_statuses == 14,
+            "post-seed check failed: expected 14 distinct booking statuses, got {distinct_statuses}"
+        );
+    }
+
+    let has_rooms_state: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.room_events WHERE id = 806801)")
+            .fetch_one(&mut **tx)
+            .await?;
+    if has_rooms_state {
+        let non_available_e2e_rooms: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM public.rooms WHERE id IN (800305, 800308, 800310) AND status <> 'available'",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        anyhow::ensure!(
+            non_available_e2e_rooms == 0,
+            "post-seed check failed: {non_available_e2e_rooms} Playwright fixture room(s) (800305/800308/800310) not 'available'"
+        );
+    }
+
+    // Loyalty redemptions cover all 4 lifecycle states when loyalty is seeded.
+    let seeded_redemptions: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.loyalty_redemptions WHERE id BETWEEN 800000 AND 849999",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if seeded_redemptions > 0 {
+        let distinct_redemption_statuses: i64 = sqlx::query_scalar(
+            "SELECT COUNT(DISTINCT status) FROM public.loyalty_redemptions WHERE id BETWEEN 800000 AND 849999",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        anyhow::ensure!(
+            distinct_redemption_statuses == 4,
+            "post-seed check failed: expected 4 loyalty_redemptions statuses, got {distinct_redemption_statuses}"
+        );
+    }
+
+    // Opt-in eKYC PDPA erasure & forensic reveal trails.
+    let seeded_ekyc: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.ekyc_verifications WHERE id BETWEEN 800000 AND 849999",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if seeded_ekyc > 0 {
+        let erased: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM public.ekyc_verifications WHERE id BETWEEN 800000 AND 849999 AND status = 'erased' AND erased_at IS NOT NULL",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        let access_events: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM public.ekyc_access_events WHERE id BETWEEN 800000 AND 849999",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        let reveals: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM public.ekyc_sensitive_reveals WHERE id BETWEEN 800000 AND 849999",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        anyhow::ensure!(
+            erased >= 1 && access_events >= 1 && reveals >= 1,
+            "post-seed check failed: eKYC PDPA/forensic coverage missing (erased={erased}, access_events={access_events}, reveals={reveals})"
+        );
+    }
+
     for (table, seq) in RESYNC_SEQUENCES {
         let max_id: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COALESCE(MAX(id), 0)::bigint FROM public.{table}"

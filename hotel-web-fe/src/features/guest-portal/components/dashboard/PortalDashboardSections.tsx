@@ -1225,7 +1225,7 @@ export function BookingsSection({ token }: { token: string }) {
                     <Fragment key={booking.booking_number}>
                     {header ? (
                       <TableRow>
-                        <TableCell colSpan={6} sx={{ bgcolor: "var(--hotel-surface-muted, rgba(0,0,0,0.03))" }}>{groupSummary(header)}</TableCell>
+                        <TableCell colSpan={6} sx={{ bgcolor: "var(--hotel-surface-sunken)" }}>{groupSummary(header)}</TableCell>
                       </TableRow>
                     ) : null}
                     <TableRow

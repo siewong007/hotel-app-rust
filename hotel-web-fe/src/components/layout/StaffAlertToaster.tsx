@@ -120,7 +120,7 @@ export const StaffAlertToaster: React.FC = () => {
             variant="outlined"
             onClick={handleOpenAction}
             sx={{
-              borderColor: 'rgba(255,255,255,0.6)',
+              borderColor: 'currentColor',
               fontWeight: 700,
               textTransform: 'none',
               whiteSpace: 'nowrap',

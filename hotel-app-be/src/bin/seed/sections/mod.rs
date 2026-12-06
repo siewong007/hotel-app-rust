@@ -23,4 +23,5 @@ pub mod operations;
 pub mod rooms_state;
 pub mod scale;
 pub mod support;
+pub mod themes;
 pub mod webhook_fixtures;

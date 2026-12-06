@@ -193,33 +193,55 @@ jobs:
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
 
-      - name: Build linux/amd64 application images
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Record build timestamp
+        id: build_meta
+        shell: bash
+        run: echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Build linux/amd64 backend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: hotel-app-be
+          platforms: linux/amd64
+          load: true
+          push: false
+          pull: true
+          tags: saliminn-backend:${{ env.DEPLOY_SHA }}
+          labels: org.opencontainers.image.revision=${{ env.DEPLOY_SHA }}
+          build-args: |
+            APP_COMMIT=${{ env.DEPLOY_SHA }}
+            APP_BUILT_AT=${{ steps.build_meta.outputs.built_at }}
+            INCLUDE_SEED_BIN=true
+          cache-from: type=gha,scope=deploy-backend
+          cache-to: type=gha,mode=max,scope=deploy-backend
+
+      - name: Build linux/amd64 frontend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: hotel-web-fe
+          platforms: linux/amd64
+          load: true
+          push: false
+          pull: true
+          tags: saliminn-frontend:${{ env.DEPLOY_SHA }}
+          labels: org.opencontainers.image.revision=${{ env.DEPLOY_SHA }}
+          build-args: |
+            VITE_API_URL=
+            VITE_GOOGLE_CLIENT_ID=${{ env.GOOGLE_CLIENT_ID }}
+            VITE_TURNSTILE_SITE_KEY=${{ env.TURNSTILE_SITE_KEY }}
+            VITE_APP_COMMIT=${{ env.DEPLOY_SHA }}
+            VITE_APP_BUILT_AT=${{ steps.build_meta.outputs.built_at }}
+            VITE_GRPC_CONTEXTS=${{ env.GRPC_CONTEXTS_STAGING }}
+          cache-from: type=gha,scope=deploy-frontend
+          cache-to: type=gha,mode=max,scope=deploy-frontend
+
+      - name: Verify linux/amd64 image architectures
         shell: bash
         run: |
           set -euo pipefail
-          BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          docker build \
-            --platform linux/amd64 \
-            --pull \
-            --build-arg APP_COMMIT="$DEPLOY_SHA" \
-            --build-arg APP_BUILT_AT="$BUILT_AT" \
-            --build-arg INCLUDE_SEED_BIN=true \
-            --label "org.opencontainers.image.revision=$DEPLOY_SHA" \
-            --tag "saliminn-backend:$DEPLOY_SHA" \
-            hotel-app-be
-          docker build \
-            --platform linux/amd64 \
-            --pull \
-            --build-arg VITE_API_URL= \
-            --build-arg VITE_GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
-            --build-arg VITE_TURNSTILE_SITE_KEY="$TURNSTILE_SITE_KEY" \
-            --build-arg VITE_APP_COMMIT="$DEPLOY_SHA" \
-            --build-arg VITE_APP_BUILT_AT="$BUILT_AT" \
-            --build-arg VITE_GRPC_CONTEXTS="$GRPC_CONTEXTS_STAGING" \
-            --label "org.opencontainers.image.revision=$DEPLOY_SHA" \
-            --tag "saliminn-frontend:$DEPLOY_SHA" \
-            hotel-web-fe
-
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' \
             "saliminn-backend:$DEPLOY_SHA")" = "linux/amd64"
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' \
@@ -254,16 +276,6 @@ jobs:
             "$bundle_dir/database/patches/_begin.sql"
           cp hotel-app-be/database/postgres/patches/_end.sql \
             "$bundle_dir/database/patches/_end.sql"
-          cp hotel-app-be/database/postgres/patches/0002_seasonal_theme.sql \
-            "$bundle_dir/database/patches/0002_seasonal_theme.sql"
-          cp hotel-app-be/database/postgres/patches/0003_security_hardening.sql \
-            "$bundle_dir/database/patches/0003_security_hardening.sql"
-          cp hotel-app-be/database/postgres/patches/0004_seasonal_theme_enhancements.sql \
-            "$bundle_dir/database/patches/0004_seasonal_theme_enhancements.sql"
-          cp hotel-app-be/database/postgres/patches/0005_notifications_v2_email_templates.sql \
-            "$bundle_dir/database/patches/0005_notifications_v2_email_templates.sql"
-          cp hotel-app-be/database/postgres/patches/0006_pdpa_retention_and_ekyc_erasure.sql \
-            "$bundle_dir/database/patches/0006_pdpa_retention_and_ekyc_erasure.sql"
           cp deploy/db-least-privilege.sql "$bundle_dir/database/db-least-privilege.sql"
           (
             cd "$bundle_dir"
@@ -280,11 +292,6 @@ jobs:
               database/patches/manifest.tsv \
               database/patches/_begin.sql \
               database/patches/_end.sql \
-              database/patches/0002_seasonal_theme.sql \
-              database/patches/0003_security_hardening.sql \
-              database/patches/0004_seasonal_theme_enhancements.sql \
-              database/patches/0005_notifications_v2_email_templates.sql \
-              database/patches/0006_pdpa_retention_and_ekyc_erasure.sql \
               database/db-least-privilege.sql \
               > SHA256SUMS
           )

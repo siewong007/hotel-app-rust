@@ -138,13 +138,16 @@ const SettingsPage: React.FC = () => {
   const {
     seasonalTheme,
     liveSeasonalTheme,
+    previewSeason,
     startPreview,
     onSeasonalThemeChange,
     isUpdatingSeason,
     effectsEnabled,
     onEffectsEnabledChange,
     effectsIntensity,
+    hotelIntensity,
     onEffectsIntensityChange,
+    onHotelIntensityChange,
     surfaces,
     onSurfacesChange,
     promoBanner,
@@ -374,10 +377,10 @@ const SettingsPage: React.FC = () => {
         currency,
         timezone,
         default_locale: defaultLocale,
-        seasonal_theme: seasonalTheme,
+        seasonal_theme: liveSeasonalTheme ?? seasonalTheme,
         seasonal_theme_surfaces: surfaces ?? getHotelSettings().seasonal_theme_surfaces,
         seasonal_effects_intensity:
-          effectsIntensity ?? getHotelSettings().seasonal_effects_intensity,
+          hotelIntensity ?? getHotelSettings().seasonal_effects_intensity,
         seasonal_promo_banner: promoBanner ?? getHotelSettings().seasonal_promo_banner,
         deposit_amount: depositAmount,
         service_tax_rate: serviceTaxRate,
@@ -448,7 +451,7 @@ const SettingsPage: React.FC = () => {
     supportEnabled, guestBookingCancellationEnabled, supportCategories,
     supportFirstResponseMinutes, supportResolutionMinutes,
     supportReopenWindowDays, rateCodes, marketCodes,
-    bookingChannels, paymentMethods, surfaces, effectsIntensity, promoBanner,
+    bookingChannels, paymentMethods, liveSeasonalTheme, surfaces, hotelIntensity, promoBanner,
   ]);
 
   // Baseline of the last loaded/saved form — the dirty check compares the
@@ -494,7 +497,7 @@ const SettingsPage: React.FC = () => {
       const settings = buildSettings();
       const result = await saveSettingsMutation.mutateAsync(settings);
       const savedSettings = result.settings;
-      setBaselineJson(JSON.stringify(settings));
+      setBaselineJson(comparableSettings(settings));
 
       // Save currency to localStorage and trigger update
       setCurrentCurrency(savedSettings.currency);
@@ -733,6 +736,7 @@ const SettingsPage: React.FC = () => {
             glassBlur={glassBlur}
             onGlassBlurChange={onGlassBlurChange}
             seasonalTheme={liveSeasonalTheme ?? seasonalTheme}
+            previewSeason={previewSeason}
             onSeasonalThemeChange={onSeasonalThemeChange}
             onPreviewSeason={startPreview}
             isUpdatingSeason={isUpdatingSeason}
@@ -741,6 +745,7 @@ const SettingsPage: React.FC = () => {
             onEffectsEnabledChange={onEffectsEnabledChange}
             effectsIntensity={effectsIntensity}
             onEffectsIntensityChange={onEffectsIntensityChange}
+            onHotelIntensityChange={onHotelIntensityChange}
             surfaces={surfaces}
             onSurfacesChange={onSurfacesChange}
             promoBanner={promoBanner}

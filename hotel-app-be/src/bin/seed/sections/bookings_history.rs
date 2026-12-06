@@ -19,7 +19,10 @@ VALUES
     (802104, 'checked_in', 'checked_out', 800002, 'Front-desk checkout', NULL),
     (802115, 'confirmed', 'voided', 800001, 'Guest requested cancellation — full refund', NULL),
     (802114, 'confirmed', 'no_show', 800003, 'Guest did not arrive', NULL),
-    (802130, 'confirmed', 'auto_checked_in', NULL, 'Self check-in kiosk flow', '{"channel":"portal"}'::jsonb);
+    (802130, 'confirmed', 'auto_checked_in', NULL, 'Self check-in kiosk flow', '{"channel":"portal"}'::jsonb),
+    (802133, 'confirmed', 'checked_in', 800002, 'Front-desk check-in', NULL),
+    (802133, 'checked_in', 'late_checkout', 800001, 'Complimentary 14:00 late checkout approved', NULL),
+    (802135, 'checked_out', 'completed', 800002, 'Night audit posted completed portal stay', NULL);
 
 -- A date-change modification and a rate adjustment.
 INSERT INTO public.booking_modifications (booking_id, modification_type, old_value, new_value, reason, price_adjustment, modified_by)
@@ -31,4 +34,10 @@ VALUES
 INSERT INTO public.room_changes (id, booking_id, from_room_id, to_room_id, guest_id, reason, changed_by)
 OVERRIDING SYSTEM VALUE VALUES
     (806701, 802101, 800319, 800321, 801001, 'VIP upgrade to skyline corner suite', 800001);
+
+-- Link CRM overdue follow-up note & published reviews now that both booking modules have run.
+UPDATE public.guest_notes SET booking_id = 802101 WHERE id = 809307;
+UPDATE public.guest_reviews SET booking_id = 802001 WHERE id = 809601;
+UPDATE public.guest_reviews SET booking_id = 802002 WHERE id = 809602;
+UPDATE public.guest_reviews SET booking_id = 802135 WHERE id = 809605;
 "#;

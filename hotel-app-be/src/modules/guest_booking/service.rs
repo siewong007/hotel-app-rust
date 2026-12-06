@@ -1957,6 +1957,7 @@ pub(super) async fn portal_booking_mail_resolved(
         ("total_amount".to_string(), total_label),
         ("cta_url".to_string(), cta_url.clone()),
     ]);
+    let season = email_layout::resolve_active_email_season(pool).await;
     crate::modules::communications::transactional_templates::resolve_override_or_default(
         pool,
         "portal_booking_received",
@@ -1970,12 +1971,20 @@ pub(super) async fn portal_booking_mail_resolved(
                 url: &cta_url,
             },
         ),
-        || portal_booking_mail(mail),
+        || portal_booking_mail_with_season(mail, season.as_deref()),
     )
     .await
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn portal_booking_mail(mail: PortalBookingMail<'_>) -> (String, String, String) {
+    portal_booking_mail_with_season(mail, None)
+}
+
+fn portal_booking_mail_with_season(
+    mail: PortalBookingMail<'_>,
+    seasonal_theme: Option<&str>,
+) -> (String, String, String) {
     let PortalBookingMail {
         guest_name,
         booking_number,
@@ -2143,14 +2152,17 @@ pub(super) fn portal_booking_mail(mail: PortalBookingMail<'_>) -> (String, Strin
             ],
         ),
     );
-    let rendered = email_layout::render(GuestEmail {
-        locale,
-        preheader: &preheader,
-        heading: &heading,
-        inner_html: &inner_html,
-        inner_text: &inner_text,
-        cta: Some(cta),
-    });
+    let rendered = email_layout::render_with_season(
+        GuestEmail {
+            locale,
+            preheader: &preheader,
+            heading: &heading,
+            inner_html: &inner_html,
+            inner_text: &inner_text,
+            cta: Some(cta),
+        },
+        seasonal_theme,
+    );
     (subject, rendered.html, rendered.text)
 }
 

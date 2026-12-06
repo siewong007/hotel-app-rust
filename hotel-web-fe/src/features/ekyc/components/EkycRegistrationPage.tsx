@@ -495,7 +495,7 @@ const EkycRegistrationPage: React.FC = () => {
                         <img
                           src={uploads.idFront}
                           alt={t('register.idFront')}
-                          style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: 8, marginBottom: 16 }}
+                          style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'var(--hotel-surface-sunken)', borderRadius: 8, marginBottom: 16 }}
                         />
                         <Button
                           fullWidth
@@ -545,7 +545,7 @@ const EkycRegistrationPage: React.FC = () => {
                           <img
                             src={uploads.idBack}
                             alt={t('register.idBack')}
-                            style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: 8, marginBottom: 16 }}
+                            style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'var(--hotel-surface-sunken)', borderRadius: 8, marginBottom: 16 }}
                           />
                           <Button
                             fullWidth
@@ -604,7 +604,7 @@ const EkycRegistrationPage: React.FC = () => {
                         <img
                           src={uploads.selfie}
                           alt={t('register.selfie')}
-                          style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: 8, marginBottom: 16 }}
+                          style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'var(--hotel-surface-sunken)', borderRadius: 8, marginBottom: 16 }}
                         />
                         <Button
                           fullWidth
@@ -662,7 +662,7 @@ const EkycRegistrationPage: React.FC = () => {
                         <img
                           src={uploads.proofOfAddress}
                           alt={t('register.proofOfAddress')}
-                          style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: 8, marginBottom: 16 }}
+                          style={{ width: '100%', maxHeight: 220, objectFit: 'contain', backgroundColor: 'var(--hotel-surface-sunken)', borderRadius: 8, marginBottom: 16 }}
                         />
                         <Button
                           fullWidth

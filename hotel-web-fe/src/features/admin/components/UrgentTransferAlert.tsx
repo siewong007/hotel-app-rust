@@ -146,8 +146,8 @@ export const UrgentTransferAlert: React.FC = () => {
         aria-live="assertive"
         data-testid="urgent-transfer-banner"
         sx={{
-          bgcolor: 'error.main',
-          color: 'error.contrastText',
+          bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#991B1B' : 'error.main'),
+          color: '#FFFFFF',
           px: { xs: 1.25, sm: 2.5 },
           py: { xs: 0.75, sm: 0.75 },
           display: 'flex',
@@ -161,7 +161,13 @@ export const UrgentTransferAlert: React.FC = () => {
         <Badge
           badgeContent={total}
           max={99}
-          sx={{ '& .MuiBadge-badge': { bgcolor: 'common.white', color: 'error.main', fontWeight: 700 } }}
+          sx={{
+            '& .MuiBadge-badge': {
+              bgcolor: 'common.white',
+              color: (theme) => (theme.palette.mode === 'dark' ? '#991B1B' : 'error.main'),
+              fontWeight: 700,
+            },
+          }}
         >
           <PriorityHighIcon />
         </Badge>
@@ -183,7 +189,12 @@ export const UrgentTransferAlert: React.FC = () => {
           size="small"
           variant="contained"
           onClick={() => setModalOpen(true)}
-          sx={{ bgcolor: 'common.white', color: 'error.main', '&:hover': { bgcolor: 'grey.100' }, flexShrink: 0 }}
+          sx={{
+            bgcolor: 'common.white',
+            color: (theme) => (theme.palette.mode === 'dark' ? '#991B1B' : 'error.main'),
+            '&:hover': { bgcolor: 'grey.100' },
+            flexShrink: 0,
+          }}
         >
           {t('urgentTransfer.review')}
         </Button>

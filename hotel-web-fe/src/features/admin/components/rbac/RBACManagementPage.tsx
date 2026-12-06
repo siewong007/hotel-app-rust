@@ -944,7 +944,7 @@ const RBACManagementPage: React.FC = () => {
               {dirty && (
                 // Phones: clear the fixed bottom nav and let the buttons wrap
                 // under the summary instead of running off a 360px screen.
-                <Box {...mobileActionBarProps} sx={{ position: 'sticky', bottom: { xs: 'calc(76px + var(--sab))', sm: 16 }, m: '14px 14px 0', bgcolor: T.ink, color: 'var(--hotel-bg)', borderRadius: '12px', p: '10px 14px 10px 18px', display: 'flex', alignItems: 'center', flexWrap: { xs: 'wrap', sm: 'nowrap' }, gap: 1.5, boxShadow: 'var(--hotel-shadow-lg)' }}>
+                <Box {...mobileActionBarProps} sx={{ position: 'sticky', bottom: { xs: 'calc(76px + var(--sab))', sm: 16 }, zIndex: 1098, m: '14px 14px 0', bgcolor: 'var(--hotel-surface-overlay)', color: 'var(--hotel-text)', border: '1px solid var(--hotel-warning-border)', borderRadius: '12px', p: '10px 14px 10px 18px', display: 'flex', alignItems: 'center', flexWrap: { xs: 'wrap', sm: 'nowrap' }, gap: 1.5, boxShadow: 'var(--hotel-shadow-lg)' }}>
                   <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: T.amber, boxShadow: `0 0 0 4px color-mix(in srgb, ${T.amber} 22%, transparent)` }} />
                   <Box sx={{ fontSize: 13, fontWeight: 600 }}>
                     <Box component="em" sx={{ fontStyle: 'normal', color: T.amber }}>{t('rbac.unsavedChanges')}</Box> —{' '}
@@ -953,11 +953,11 @@ const RBACManagementPage: React.FC = () => {
                     {t('rbac.permsModified')}
                   </Box>
                   <Box sx={{ flex: 1 }} />
-                  <Button size="small" onClick={discard} disabled={saving} sx={{ textTransform: 'none', color: 'var(--hotel-bg)', border: '1px solid color-mix(in srgb, var(--hotel-bg) 18%, transparent)', bgcolor: 'color-mix(in srgb, var(--hotel-bg) 8%, transparent)' }}>
+                  <Button size="small" onClick={discard} disabled={saving} sx={{ textTransform: 'none', color: 'var(--hotel-text)', border: '1px solid var(--hotel-border-strong)', bgcolor: 'var(--hotel-surface-raised)' }}>
                     {t('common:actions.discard')}
                   </Button>
                   <Button size="small" variant="contained" onClick={save} disabled={saving} startIcon={saving ? <CircularProgress size={14} /> : <CheckIcon />}
-                    sx={{ textTransform: 'none', bgcolor: T.emerald, '&:hover': { bgcolor: T.emeraldDeep } }}>
+                    sx={{ textTransform: 'none', bgcolor: T.emerald, color: 'var(--hotel-on-primary)', '&:hover': { bgcolor: T.emeraldDeep } }}>
                     {t('rbac.saveChanges')}
                   </Button>
                 </Box>

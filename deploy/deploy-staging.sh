@@ -93,11 +93,6 @@ required_payload=(
   database/patches/manifest.tsv
   database/patches/_begin.sql
   database/patches/_end.sql
-  database/patches/0002_seasonal_theme.sql
-  database/patches/0003_security_hardening.sql
-  database/patches/0004_seasonal_theme_enhancements.sql
-  database/patches/0005_notifications_v2_email_templates.sql
-  database/patches/0006_pdpa_retention_and_ekyc_erasure.sql
   database/db-least-privilege.sql
 )
 for payload in "${required_payload[@]}"; do
@@ -335,11 +330,6 @@ install_release_files() {
   install -m 0644 "$RELEASE_DIR/database/patches/manifest.tsv" "$APP_DIR/database/patches/manifest.tsv"
   install -m 0644 "$RELEASE_DIR/database/patches/_begin.sql" "$APP_DIR/database/patches/_begin.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/_end.sql" "$APP_DIR/database/patches/_end.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0002_seasonal_theme.sql" "$APP_DIR/database/patches/0002_seasonal_theme.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0003_security_hardening.sql" "$APP_DIR/database/patches/0003_security_hardening.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0004_seasonal_theme_enhancements.sql" "$APP_DIR/database/patches/0004_seasonal_theme_enhancements.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0005_notifications_v2_email_templates.sql" "$APP_DIR/database/patches/0005_notifications_v2_email_templates.sql"
-  install -m 0644 "$RELEASE_DIR/database/patches/0006_pdpa_retention_and_ekyc_erasure.sql" "$APP_DIR/database/patches/0006_pdpa_retention_and_ekyc_erasure.sql"
   install -m 0644 "$RELEASE_DIR/database/db-least-privilege.sql" "$APP_DIR/database/db-least-privilege.sql"
   # The backend image runs as uid/gid 1000. Bind-mounted application state must
   # stay writable by that non-root user across container replacements.
@@ -540,81 +530,366 @@ start_database_for_release() {
   wait_for_database_baseline
 }
 
-retire_folded_v1_patch_lineage() {
-  local state
-  state=$(docker exec -i saliminn-staging-db psql -X -At -v ON_ERROR_STOP=1 -U hotel_admin -d hotel_management <<'SQL'
-SELECT CASE
-  WHEN EXISTS (
-    SELECT 1 FROM public.hotel_schema_revisions
-     WHERE generation = 1
-       AND version = 2
-       AND name = 'deposit-forfeited'
-       AND checksum = 'sha256:3a2364128ce9a28292b92030cad3f35bf29afdf8b395d95569a90e6880c1b199'
-  )
-  AND EXISTS (
-    SELECT 1 FROM public.hotel_schema_revisions
-     WHERE generation = 1
-       AND version = 37
-       AND name = 'sync-invoice-paid-from-ledger'
-       AND checksum = 'sha256:1b0a81e4c7d6c627a10c2a21f559418ec2f4feb0b9d7df80152a87441415db5c'
-  )
-  AND NOT EXISTS (
-    SELECT 1 FROM public.hotel_schema_revisions
-     WHERE generation = 1 AND version > 38
-  )
-  THEN CASE
-    WHEN EXISTS (
-      SELECT 1 FROM public.hotel_schema_revisions
-       WHERE generation = 1
-         AND version = 38
-         AND name = 'audit-partition-and-transfer-fixes'
-         AND checksum = 'sha256:3f87dc599af5943888b43b83776fac0f961aa01222db0f8ce66044ea749077a6'
-    )
-    THEN 'retire_only'
-    ELSE 'apply_0038_and_retire'
-  END
-  ELSE 'none'
-END;
-SQL
-)
-  case "$state" in
-    none)
-      return 0
-      ;;
-    retire_only)
-      log "Retiring consolidated V1 patch lineage (versions 2..38) in saliminn-staging-db"
-      docker exec -i saliminn-staging-db psql -X -v ON_ERROR_STOP=1 -U hotel_admin -d hotel_management >/dev/null <<'SQL'
-BEGIN;
-SELECT pg_advisory_xact_lock(8246773601043201);
-DELETE FROM public.hotel_schema_revisions
- WHERE generation = 1 AND version BETWEEN 2 AND 38;
-COMMIT;
-SQL
-      ;;
-    apply_0038_and_retire)
-      log "Applying consolidated patch 0038 and retiring V1 patch lineage (versions 2..37) in saliminn-staging-db"
-      docker exec -i saliminn-staging-db psql -X -v ON_ERROR_STOP=1 -U hotel_admin -d hotel_management >/dev/null <<'SQL'
-BEGIN;
-SELECT pg_advisory_xact_lock(8246773601043201);
--- Audit partition UTC alignment, concurrency locks & data-transfer allowlist fixes:
---   1. Restore `'public.booking_groups'` in `public.transfer_import_ddl` (reverted by
---      patch 0036's copy of patch 0024's allowlist) while keeping the `audit_logs`
---      `triggers_off` refusal and strict `hotel_app` capability bounds.
---   2. Pin `SET TimeZone = 'UTC'` (and explicit UTC bounds) on both
---      `public.maintain_audit_partition(date)` and `public.ensure_audit_logs_partition(date)`
---      so monthly partition creation under non-UTC pool connections (`Asia/Kuala_Lumpur`)
---      matches install-time UTC partitions without overlapping bounds.
---   3. Restore `0034`'s advisory lock + `audit_logs_default` share-row-exclusive lock inside
---      `maintain_audit_partition(date)`, bound `p_month` to `[2020-01-01, 2100-12-31]`, and
---      have `ensure_audit_logs_partition(date)` revoke child partition write grants from
---      `hotel_app` when that role exists.
+emit_folded_0038_sql() {
+  cat <<'SQL'
+-- Folded patch 0038 audit-partition UTC alignment & concurrency locks
+CREATE OR REPLACE FUNCTION public.maintain_audit_partition(p_month date)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+SET TimeZone = 'UTC'
+AS $function$
+DECLARE
+    start_date date := date_trunc('month', p_month)::date;
+    end_date date := (date_trunc('month', p_month) + INTERVAL '1 month')::date;
+    start_ts timestamptz := (start_date::timestamp AT TIME ZONE 'UTC');
+    end_ts timestamptz := (end_date::timestamp AT TIME ZONE 'UTC');
+    part_name text := format('audit_logs_%s', to_char(start_date, 'YYYY_MM'));
+    late_month boolean;
+    has_hotel_app boolean := EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hotel_app');
+    partition_row record;
+BEGIN
+    IF p_month IS NULL
+       OR NOT isfinite(p_month)
+       OR p_month < DATE '2020-01-01'
+       OR p_month > DATE '2100-12-31' THEN
+        RAISE EXCEPTION 'Invalid partition month' USING ERRCODE = '22023';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtext('audit_logs_partition:' || to_char(start_date, 'YYYY_MM')));
+    LOCK TABLE public.audit_logs_default IN SHARE ROW EXCLUSIVE MODE;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_class
+        WHERE relname = part_name AND relnamespace = 'public'::regnamespace
+    ) THEN
+        late_month := EXISTS (
+            SELECT 1
+            FROM public.audit_logs_default
+            WHERE created_at >= start_ts
+              AND created_at < end_ts
+        );
+        IF late_month THEN
+            EXECUTE 'ALTER TABLE public.audit_logs DETACH PARTITION public.audit_logs_default';
+        END IF;
+        EXECUTE format(
+            'CREATE TABLE public.%I PARTITION OF public.audit_logs FOR VALUES FROM (%L) TO (%L)',
+            part_name, start_ts, end_ts
+        );
+        IF late_month THEN
+            WITH moved AS (
+                DELETE FROM public.audit_logs_default
+                WHERE created_at >= start_ts
+                  AND created_at < end_ts
+                RETURNING *
+            )
+            INSERT INTO public.audit_logs OVERRIDING SYSTEM VALUE
+            SELECT * FROM moved;
+            EXECUTE 'ALTER TABLE public.audit_logs ATTACH PARTITION public.audit_logs_default DEFAULT';
+        END IF;
+    END IF;
+    FOR partition_row IN
+        SELECT partition_schema.nspname AS schema_name,
+               partition_table.relname AS table_name,
+               partition_table.oid AS table_oid,
+               EXISTS (
+                   SELECT 1
+                   FROM pg_trigger AS guard
+                   WHERE guard.tgrelid = partition_table.oid
+                     AND guard.tgname = 'trg_audit_logs_no_truncate'
+               ) AS has_truncate_guard
+        FROM pg_inherits AS link
+        JOIN pg_class AS partition_table ON partition_table.oid = link.inhrelid
+        JOIN pg_namespace AS partition_schema
+          ON partition_schema.oid = partition_table.relnamespace
+        WHERE link.inhparent = 'public.audit_logs'::regclass
+        ORDER BY partition_table.relname
+    LOOP
+        IF NOT partition_row.has_truncate_guard THEN
+            EXECUTE format(
+                'CREATE OR REPLACE TRIGGER trg_audit_logs_no_truncate BEFORE TRUNCATE ON %I.%I FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_audit_log_mutation()',
+                partition_row.schema_name, partition_row.table_name
+            );
+        END IF;
+        IF has_hotel_app THEN
+            IF pg_catalog.has_table_privilege('hotel_app', partition_row.table_oid, 'UPDATE')
+               OR pg_catalog.has_table_privilege('hotel_app', partition_row.table_oid, 'DELETE')
+               OR pg_catalog.has_table_privilege('hotel_app', partition_row.table_oid, 'TRUNCATE') THEN
+                EXECUTE format(
+                    'REVOKE UPDATE, DELETE, TRUNCATE ON %I.%I FROM hotel_app',
+                    partition_row.schema_name, partition_row.table_name
+                );
+            END IF;
+        END IF;
+    END LOOP;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.maintain_audit_partition(date) FROM PUBLIC;
 
-CREATE OR REPLACE FUNCTION public.transfer_import_ddl(
-    p_schema text,
-    p_table text,
-    p_action text,
-    p_constraint text DEFAULT NULL
-)
+CREATE OR REPLACE FUNCTION public.ensure_audit_logs_partition(p_month date)
+RETURNS void LANGUAGE plpgsql
+SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+SET TimeZone = 'UTC'
+AS $function$
+DECLARE
+    start_date date := date_trunc('month', p_month)::date;
+    end_date   date := (date_trunc('month', p_month) + INTERVAL '1 month')::date;
+    start_ts   timestamptz := (start_date::timestamp AT TIME ZONE 'UTC');
+    end_ts     timestamptz := (end_date::timestamp AT TIME ZONE 'UTC');
+    part_name  text := format('audit_logs_%s', to_char(start_date, 'YYYY_MM'));
+    late_month boolean;
+BEGIN
+    IF p_month IS NULL
+       OR NOT isfinite(p_month)
+       OR p_month < DATE '2020-01-01'
+       OR p_month > DATE '2100-12-31' THEN
+        RAISE EXCEPTION 'Invalid partition month' USING ERRCODE = '22023';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtext('audit_logs_partition:' || to_char(start_date, 'YYYY_MM')));
+    LOCK TABLE public.audit_logs_default IN SHARE ROW EXCLUSIVE MODE;
+    -- Schema-qualify the DDL: the pinned search_path puts pg_catalog first, so
+    -- an unqualified CREATE TABLE would (illegally) target the system catalog.
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_class
+        WHERE relname = part_name AND relnamespace = 'public'::regnamespace
+    ) THEN
+        late_month := EXISTS (
+            SELECT 1
+            FROM public.audit_logs_default
+            WHERE created_at >= start_ts
+              AND created_at < end_ts
+        );
+        IF late_month THEN
+            EXECUTE 'ALTER TABLE public.audit_logs DETACH PARTITION public.audit_logs_default';
+        END IF;
+        EXECUTE format(
+            'CREATE TABLE public.%I PARTITION OF public.audit_logs FOR VALUES FROM (%L) TO (%L)',
+            part_name, start_ts, end_ts
+        );
+        IF late_month THEN
+            WITH moved AS (
+                DELETE FROM public.audit_logs_default
+                WHERE created_at >= start_ts
+                  AND created_at < end_ts
+                RETURNING *
+            )
+            INSERT INTO public.audit_logs OVERRIDING SYSTEM VALUE
+            SELECT * FROM moved;
+            EXECUTE 'ALTER TABLE public.audit_logs ATTACH PARTITION public.audit_logs_default DEFAULT';
+        END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hotel_app') THEN
+            EXECUTE format(
+                'REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM hotel_app',
+                part_name
+            );
+        END IF;
+    END IF;
+END;
+$function$;
+SQL
+}
+
+emit_folded_dec5_sql() {
+  cat <<'SQL'
+-- Folded patches 0002-0006 (2026-12-05): security hardening, seasonal theme schedules,
+-- multi-locale transactional email templates, and PDPA retention + eKYC erasure.
+
+-- 0003: refresh_token_history + hotel_app grants/revokes + 'help' guest exclusion
+CREATE TABLE IF NOT EXISTS public.refresh_token_history (
+    token_hash text NOT NULL,
+    session_id uuid NOT NULL,
+    user_id bigint NOT NULL,
+    rotated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_constraint
+        WHERE conname = 'refresh_token_history_pkey'
+          AND conrelid = 'public.refresh_token_history'::regclass
+    ) THEN
+        ALTER TABLE ONLY public.refresh_token_history
+            ADD CONSTRAINT refresh_token_history_pkey PRIMARY KEY (token_hash);
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_constraint
+        WHERE conname = 'refresh_token_history_session_id_fkey'
+          AND conrelid = 'public.refresh_token_history'::regclass
+    ) THEN
+        ALTER TABLE ONLY public.refresh_token_history
+            ADD CONSTRAINT refresh_token_history_session_id_fkey FOREIGN KEY (session_id) REFERENCES public.refresh_tokens(id) ON DELETE CASCADE;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_constraint
+        WHERE conname = 'refresh_token_history_user_id_fkey'
+          AND conrelid = 'public.refresh_token_history'::regclass
+    ) THEN
+        ALTER TABLE ONLY public.refresh_token_history
+            ADD CONSTRAINT refresh_token_history_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+    END IF;
+END;
+$$;
+
+CREATE INDEX IF NOT EXISTS idx_refresh_token_history_session_id ON public.refresh_token_history USING btree (session_id);
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'hotel_app') THEN
+        GRANT SELECT, INSERT, DELETE ON TABLE public.refresh_token_history TO hotel_app;
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE
+            public.ekyc_access_events,
+            public.ekyc_decision_history,
+            public.ekyc_sensitive_reveals,
+            public.consent_records,
+            public.notification_consent_events,
+            public.booking_history
+        FROM hotel_app;
+    END IF;
+END;
+$$;
+
+UPDATE public.route_access_policies
+SET excluded_roles = CASE
+        WHEN NOT (excluded_roles @> '["guest"]'::jsonb)
+        THEN excluded_roles || '["guest"]'::jsonb
+        ELSE excluded_roles
+    END,
+    nav_excluded_roles = CASE
+        WHEN NOT (nav_excluded_roles @> '["guest"]'::jsonb)
+        THEN nav_excluded_roles || '["guest"]'::jsonb
+        ELSE nav_excluded_roles
+    END,
+    updated_at = CURRENT_TIMESTAMP
+WHERE route_id = 'help'
+  AND (
+      NOT (excluded_roles @> '["guest"]'::jsonb)
+      OR NOT (nav_excluded_roles @> '["guest"]'::jsonb)
+  );
+
+-- 0002 + 0004: seasonal_theme_schedules, seasonal settings, transfer_import_ddl
+CREATE TABLE IF NOT EXISTS public.seasonal_theme_schedules (
+    id bigint GENERATED ALWAYS AS IDENTITY,
+    season character varying(50) NOT NULL,
+    label character varying(120) DEFAULT ''::character varying NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    ends_at timestamp with time zone NOT NULL,
+    priority integer DEFAULT 0 NOT NULL,
+    auto_revert_to character varying(50) DEFAULT 'normal'::character varying NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    created_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT seasonal_theme_schedules_auto_revert_to_check CHECK (((auto_revert_to)::text = ANY ((ARRAY['normal'::character varying, 'christmas'::character varying, 'hari_raya'::character varying, 'chinese_new_year'::character varying, 'deepavali'::character varying, 'new_year'::character varying, 'merdeka'::character varying])::text[]))),
+    CONSTRAINT seasonal_theme_schedules_season_check CHECK (((season)::text = ANY ((ARRAY['normal'::character varying, 'christmas'::character varying, 'hari_raya'::character varying, 'chinese_new_year'::character varying, 'deepavali'::character varying, 'new_year'::character varying, 'merdeka'::character varying])::text[]))),
+    CONSTRAINT seasonal_theme_schedules_window_check CHECK ((ends_at > starts_at))
+);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_constraint
+        WHERE conname = 'seasonal_theme_schedules_pkey'
+          AND conrelid = 'public.seasonal_theme_schedules'::regclass
+    ) THEN
+        ALTER TABLE ONLY public.seasonal_theme_schedules
+            ADD CONSTRAINT seasonal_theme_schedules_pkey PRIMARY KEY (id);
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_constraint
+        WHERE conname = 'seasonal_theme_schedules_created_by_fkey'
+          AND conrelid = 'public.seasonal_theme_schedules'::regclass
+    ) THEN
+        ALTER TABLE ONLY public.seasonal_theme_schedules
+            ADD CONSTRAINT seasonal_theme_schedules_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+    END IF;
+END;
+$$;
+
+CREATE INDEX IF NOT EXISTS idx_seasonal_theme_schedules_active
+    ON public.seasonal_theme_schedules USING btree (enabled, starts_at, ends_at);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_trigger
+        WHERE tgname = 'update_seasonal_theme_schedules_updated_at'
+          AND tgrelid = 'public.seasonal_theme_schedules'::regclass
+    ) THEN
+        CREATE TRIGGER update_seasonal_theme_schedules_updated_at
+            BEFORE UPDATE ON public.seasonal_theme_schedules
+            FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+    END IF;
+END;
+$$;
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'hotel_app') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.seasonal_theme_schedules TO hotel_app;
+        GRANT USAGE, SELECT, UPDATE ON SEQUENCE public.seasonal_theme_schedules_id_seq TO hotel_app;
+    END IF;
+END;
+$$;
+
+INSERT INTO system_settings (key, value, value_type, category, description, is_public, default_value)
+VALUES
+    (
+        'seasonal_theme',
+        'normal',
+        'string',
+        'general',
+        'Active hotel-wide seasonal theme across web, mobile, and email interfaces. One of: normal, christmas, hari_raya, chinese_new_year, deepavali, new_year, merdeka.',
+        true,
+        'normal'
+    ),
+    (
+        'seasonal_theme_surfaces',
+        '{"guest_landing":true,"guest_portal":true,"staff_pms":true,"android_staff":true,"guest_emails":true}',
+        'json',
+        'general',
+        'Per-surface enablement flags controlling where the active seasonal theme applies.',
+        true,
+        '{"guest_landing":true,"guest_portal":true,"staff_pms":true,"android_staff":true,"guest_emails":true}'
+    ),
+    (
+        'seasonal_effects_intensity',
+        'standard',
+        'string',
+        'general',
+        'Hotel default festive animation intensity. One of: subtle, standard, festive.',
+        true,
+        'standard'
+    ),
+    (
+        'seasonal_promo_banner',
+        '{"enabled":false,"custom_message":"","promo_code":"","cta_label":""}',
+        'json',
+        'general',
+        'Optional festive greeting and promotion strip shown on guest surfaces when a season is active.',
+        true,
+        '{"enabled":false,"custom_message":"","promo_code":"","cta_label":""}'
+    ),
+    (
+        'seasonal_schedule_active_id',
+        '',
+        'string',
+        'general',
+        'Internal tracker for the currently applied seasonal schedule window id.',
+        false,
+        ''
+    )
+ON CONFLICT (key) DO UPDATE SET
+    value_type = EXCLUDED.value_type,
+    category = EXCLUDED.category,
+    description = EXCLUDED.description,
+    is_public = EXCLUDED.is_public,
+    default_value = COALESCE(system_settings.default_value, EXCLUDED.default_value),
+    updated_at = CURRENT_TIMESTAMP
+WHERE system_settings.value_type IS DISTINCT FROM EXCLUDED.value_type
+   OR system_settings.category IS DISTINCT FROM EXCLUDED.category
+   OR system_settings.description IS DISTINCT FROM EXCLUDED.description
+   OR system_settings.is_public IS DISTINCT FROM EXCLUDED.is_public
+   OR system_settings.default_value IS NULL;
+
+CREATE OR REPLACE FUNCTION public.transfer_import_ddl(p_schema text, p_table text, p_action text, p_constraint text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $function$
@@ -708,6 +983,7 @@ BEGIN
         'public.room_types',
         'public.rooms',
         'public.route_access_policies',
+        'public.seasonal_theme_schedules',
         'public.self_checkin_events',
         'public.services',
         'public.staff_notification_reads',
@@ -757,170 +1033,278 @@ BEGIN
     END IF;
 END
 $function$;
-REVOKE ALL ON FUNCTION public.transfer_import_ddl(text, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.transfer_import_ddl(text,text,text,text) FROM PUBLIC;
 
-CREATE OR REPLACE FUNCTION public.maintain_audit_partition(p_month date)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+-- 0005: email_templates locale & category
+ALTER TABLE public.email_templates
+    ADD COLUMN IF NOT EXISTS locale character varying(10) DEFAULT 'en'::character varying NOT NULL;
+ALTER TABLE public.email_templates
+    ADD COLUMN IF NOT EXISTS category character varying(20) DEFAULT 'campaign'::character varying NOT NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = 'public' AND t.relname = 'email_templates'
+          AND c.conname = 'email_templates_category_check'
+    ) THEN
+        ALTER TABLE ONLY public.email_templates
+            ADD CONSTRAINT email_templates_category_check
+            CHECK (((category)::text = ANY ((ARRAY['campaign'::character varying, 'transactional'::character varying])::text[])));
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = 'public' AND t.relname = 'email_templates'
+          AND c.conname = 'email_templates_locale_check'
+    ) THEN
+        ALTER TABLE ONLY public.email_templates
+            ADD CONSTRAINT email_templates_locale_check
+            CHECK (((locale)::text = ANY ((ARRAY['en'::character varying, 'ms'::character varying, 'zh'::character varying, 'zh-TW'::character varying])::text[])));
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = 'public' AND t.relname = 'email_templates'
+          AND c.conname = 'email_templates_code_key'
+    ) THEN
+        ALTER TABLE ONLY public.email_templates DROP CONSTRAINT email_templates_code_key;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = 'public' AND t.relname = 'email_templates'
+          AND c.conname = 'email_templates_code_locale_key'
+    ) THEN
+        ALTER TABLE ONLY public.email_templates
+            ADD CONSTRAINT email_templates_code_locale_key UNIQUE (code, locale);
+    END IF;
+END
+$$;
+
+-- 0006: PDPA retention, eKYC erasure, audit pruning
+ALTER TABLE public.ekyc_verifications ADD COLUMN IF NOT EXISTS erased_at timestamp with time zone;
+ALTER TABLE public.ekyc_verifications ADD COLUMN IF NOT EXISTS erased_by bigint;
+ALTER TABLE public.ekyc_verifications ADD COLUMN IF NOT EXISTS erasure_reason text;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = 'public' AND t.relname = 'ekyc_verifications'
+          AND c.conname = 'ekyc_verifications_erased_by_fkey'
+    ) THEN
+        ALTER TABLE ONLY public.ekyc_verifications
+            ADD CONSTRAINT ekyc_verifications_erased_by_fkey
+            FOREIGN KEY (erased_by) REFERENCES public.users(id) ON DELETE SET NULL;
+    END IF;
+    ALTER TABLE ONLY public.ekyc_verifications DROP CONSTRAINT IF EXISTS valid_ekyc_status;
+    ALTER TABLE ONLY public.ekyc_verifications
+        ADD CONSTRAINT valid_ekyc_status CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'submitted'::character varying, 'automated_review'::character varying, 'pending_manual_review'::character varying, 'in_review'::character varying, 'additional_information_required'::character varying, 'approved'::character varying, 'rejected'::character varying, 'escalated'::character varying, 'expired'::character varying, 'void'::character varying, 'on_hold'::character varying, 'pending'::character varying, 'under_review'::character varying, 'verified'::character varying, 'erased'::character varying])::text[])));
+END
+$$;
+
+ALTER TABLE public.guests ADD COLUMN IF NOT EXISTS anonymized_at timestamp with time zone;
+
+CREATE OR REPLACE FUNCTION public.prune_audit_logs_partitions(p_keep_months integer)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 SET TimeZone = 'UTC'
 AS $function$
 DECLARE
-    start_date date := date_trunc('month', p_month)::date;
-    end_date date := (date_trunc('month', p_month) + INTERVAL '1 month')::date;
-    start_ts timestamptz := (start_date::timestamp AT TIME ZONE 'UTC');
-    end_ts timestamptz := (end_date::timestamp AT TIME ZONE 'UTC');
-    part_name text := format('audit_logs_%s', to_char(start_date, 'YYYY_MM'));
-    late_month boolean;
-    has_hotel_app boolean := EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hotel_app');
+    cutoff_month date;
     partition_row record;
+    part_year integer;
+    part_month integer;
+    part_start date;
+    dropped_count integer := 0;
 BEGIN
-    IF p_month IS NULL
-       OR NOT isfinite(p_month)
-       OR p_month < DATE '2020-01-01'
-       OR p_month > DATE '2100-12-31' THEN
-        RAISE EXCEPTION 'Invalid partition month' USING ERRCODE = '22023';
+    IF p_keep_months IS NULL OR p_keep_months < 12 THEN
+        RAISE EXCEPTION 'audit log retention floor is 12 months' USING ERRCODE = '22023';
     END IF;
-    PERFORM pg_advisory_xact_lock(hashtext('audit_logs_partition:' || to_char(start_date, 'YYYY_MM')));
-    LOCK TABLE public.audit_logs_default IN SHARE ROW EXCLUSIVE MODE;
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_class
-        WHERE relname = part_name AND relnamespace = 'public'::regnamespace
-    ) THEN
-        late_month := EXISTS (
-            SELECT 1
-            FROM public.audit_logs_default
-            WHERE created_at >= start_ts
-              AND created_at < end_ts
-        );
-        IF late_month THEN
-            EXECUTE 'ALTER TABLE public.audit_logs DETACH PARTITION public.audit_logs_default';
-        END IF;
-        EXECUTE format(
-            'CREATE TABLE public.%I PARTITION OF public.audit_logs FOR VALUES FROM (%L) TO (%L)',
-            part_name, start_ts, end_ts
-        );
-        IF late_month THEN
-            WITH moved AS (
-                DELETE FROM public.audit_logs_default
-                WHERE created_at >= start_ts
-                  AND created_at < end_ts
-                RETURNING *
-            )
-            INSERT INTO public.audit_logs OVERRIDING SYSTEM VALUE
-            SELECT * FROM moved;
-            EXECUTE 'ALTER TABLE public.audit_logs ATTACH PARTITION public.audit_logs_default DEFAULT';
-        END IF;
-    END IF;
+    cutoff_month := (date_trunc('month', now() AT TIME ZONE 'UTC') - make_interval(months => p_keep_months))::date;
     FOR partition_row IN
-        SELECT partition_schema.nspname AS schema_name,
-               partition_table.relname AS table_name,
-               partition_table.oid AS table_oid,
-               EXISTS (
-                   SELECT 1
-                   FROM pg_trigger AS guard
-                   WHERE guard.tgrelid = partition_table.oid
-                     AND guard.tgname = 'trg_audit_logs_no_truncate'
-               ) AS has_truncate_guard
-        FROM pg_inherits AS link
-        JOIN pg_class AS partition_table ON partition_table.oid = link.inhrelid
-        JOIN pg_namespace AS partition_schema
-          ON partition_schema.oid = partition_table.relnamespace
-        WHERE link.inhparent = 'public.audit_logs'::regclass
-        ORDER BY partition_table.relname
+        SELECT ns.nspname AS schema_name,
+               cls.relname AS table_name
+        FROM pg_inherits inh
+        JOIN pg_class cls ON cls.oid = inh.inhrelid
+        JOIN pg_namespace ns ON ns.oid = cls.relnamespace
+        WHERE inh.inhparent = 'public.audit_logs'::regclass
+          AND cls.relname ~ '^audit_logs_[0-9]{4}_[0-9]{2}$'
+        ORDER BY cls.relname
     LOOP
-        IF NOT partition_row.has_truncate_guard THEN
-            EXECUTE format(
-                'CREATE OR REPLACE TRIGGER trg_audit_logs_no_truncate BEFORE TRUNCATE ON %I.%I FOR EACH STATEMENT EXECUTE FUNCTION public.prevent_audit_log_mutation()',
-                partition_row.schema_name, partition_row.table_name
-            );
-        END IF;
-        IF has_hotel_app THEN
-            IF pg_catalog.has_table_privilege('hotel_app', partition_row.table_oid, 'UPDATE')
-               OR pg_catalog.has_table_privilege('hotel_app', partition_row.table_oid, 'DELETE')
-               OR pg_catalog.has_table_privilege('hotel_app', partition_row.table_oid, 'TRUNCATE') THEN
-                EXECUTE format(
-                    'REVOKE UPDATE, DELETE, TRUNCATE ON %I.%I FROM hotel_app',
-                    partition_row.schema_name, partition_row.table_name
-                );
+        part_year := substring(partition_row.table_name FROM '^audit_logs_([0-9]{4})_[0-9]{2}$')::integer;
+        part_month := substring(partition_row.table_name FROM '^audit_logs_[0-9]{4}_([0-9]{2})$')::integer;
+        IF part_month BETWEEN 1 AND 12 THEN
+            part_start := make_date(part_year, part_month, 1);
+            IF part_start < cutoff_month THEN
+                EXECUTE format('DROP TABLE %I.%I', partition_row.schema_name, partition_row.table_name);
+                dropped_count := dropped_count + 1;
             END IF;
         END IF;
     END LOOP;
+    RETURN dropped_count;
 END
 $function$;
-REVOKE ALL ON FUNCTION public.maintain_audit_partition(date) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.prune_audit_logs_partitions(integer) FROM PUBLIC;
 
-CREATE OR REPLACE FUNCTION public.ensure_audit_logs_partition(p_month date)
-RETURNS void LANGUAGE plpgsql
-SET search_path TO 'pg_catalog', 'public'
-SET TimeZone = 'UTC'
-AS $function$
-DECLARE
-    start_date date := date_trunc('month', p_month)::date;
-    end_date   date := (date_trunc('month', p_month) + INTERVAL '1 month')::date;
-    start_ts   timestamptz := (start_date::timestamp AT TIME ZONE 'UTC');
-    end_ts     timestamptz := (end_date::timestamp AT TIME ZONE 'UTC');
-    part_name  text := format('audit_logs_%s', to_char(start_date, 'YYYY_MM'));
-    late_month boolean;
-BEGIN
-    IF p_month IS NULL
-       OR NOT isfinite(p_month)
-       OR p_month < DATE '2020-01-01'
-       OR p_month > DATE '2100-12-31' THEN
-        RAISE EXCEPTION 'Invalid partition month' USING ERRCODE = '22023';
-    END IF;
-    PERFORM pg_advisory_xact_lock(hashtext('audit_logs_partition:' || to_char(start_date, 'YYYY_MM')));
-    LOCK TABLE public.audit_logs_default IN SHARE ROW EXCLUSIVE MODE;
-    -- Schema-qualify the DDL: the pinned search_path puts pg_catalog first, so
-    -- an unqualified CREATE TABLE would (illegally) target the system catalog.
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_class
-        WHERE relname = part_name AND relnamespace = 'public'::regnamespace
-    ) THEN
-        late_month := EXISTS (
-            SELECT 1
-            FROM public.audit_logs_default
-            WHERE created_at >= start_ts
-              AND created_at < end_ts
-        );
-        IF late_month THEN
-            EXECUTE 'ALTER TABLE public.audit_logs DETACH PARTITION public.audit_logs_default';
-        END IF;
-        EXECUTE format(
-            'CREATE TABLE public.%I PARTITION OF public.audit_logs FOR VALUES FROM (%L) TO (%L)',
-            part_name, start_ts, end_ts
-        );
-        IF late_month THEN
-            WITH moved AS (
-                DELETE FROM public.audit_logs_default
-                WHERE created_at >= start_ts
-                  AND created_at < end_ts
-                RETURNING *
-            )
-            INSERT INTO public.audit_logs OVERRIDING SYSTEM VALUE
-            SELECT * FROM moved;
-            EXECUTE 'ALTER TABLE public.audit_logs ATTACH PARTITION public.audit_logs_default DEFAULT';
-        END IF;
-        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hotel_app') THEN
-            EXECUTE format(
-                'REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM hotel_app',
-                part_name
-            );
-        END IF;
-    END IF;
-END;
-$function$;
+INSERT INTO public.system_settings (key, value, value_type, category, description, is_public, default_value) VALUES
+('retention_ekyc_days', '0', 'number', 'security', 'Days after terminal eKYC verification before PII and uploaded identity images are automatically scrubbed (0 disables; minimum 30 days when enabled)', false, '0'),
+('retention_inactive_guest_days', '0', 'number', 'security', 'Days of inactivity with no active bookings or open ledger balances before inactive guest profiles are anonymized (0 disables; minimum 90 days when enabled)', false, '0'),
+('retention_audit_log_months', '0', 'number', 'security', 'Months of audit log partitions kept before expired monthly partitions are pruned (0 disables; minimum 12 months when enabled)', false, '0')
+ON CONFLICT (key) DO UPDATE SET
+    default_value = COALESCE(system_settings.default_value, EXCLUDED.default_value)
+WHERE system_settings.default_value IS NULL;
 
-DO $audit_grants_0038$
+DO $audit_grants_folded$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hotel_app') THEN
         GRANT EXECUTE ON FUNCTION public.transfer_import_ddl(text, text, text, text), public.maintain_audit_partition(date), public.prune_audit_logs_partitions(integer) TO hotel_app;
     END IF;
 END
-$audit_grants_0038$;
+$audit_grants_folded$;
+
+-- 0003 part 4: pin search_path on all user-defined public functions
+DO $$
+DECLARE
+    fn record;
+BEGIN
+    FOR fn IN
+        SELECT p.oid,
+               p.proname,
+               pg_catalog.pg_get_function_identity_arguments(p.oid) AS args
+        FROM pg_catalog.pg_proc p
+        JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND p.prokind = 'f'
+          AND NOT EXISTS (
+              SELECT 1
+              FROM pg_catalog.pg_depend d
+              WHERE d.objid = p.oid
+                AND d.classid = 'pg_catalog.pg_proc'::regclass
+                AND d.deptype = 'e'
+          )
+          AND (
+              p.proconfig IS NULL
+              OR NOT ('search_path=pg_catalog, public, pg_temp' = ANY(p.proconfig))
+          )
+        ORDER BY p.proname, p.oid
+    LOOP
+        EXECUTE format(
+            'ALTER FUNCTION public.%I(%s) SET search_path = pg_catalog, public, pg_temp',
+            fn.proname,
+            fn.args
+        );
+    END LOOP;
+END;
+$$;
+SQL
+}
+
+retire_folded_v1_patch_lineage() {
+  local state
+  state=$(docker exec -i saliminn-staging-db psql -X -At -v ON_ERROR_STOP=1 -U hotel_admin -d hotel_management <<'SQL'
+SELECT CASE
+  WHEN EXISTS (
+    SELECT 1 FROM public.hotel_schema_revisions
+     WHERE generation = 1
+       AND version = 2
+       AND name = 'deposit-forfeited'
+       AND checksum = 'sha256:3a2364128ce9a28292b92030cad3f35bf29afdf8b395d95569a90e6880c1b199'
+  )
+  AND EXISTS (
+    SELECT 1 FROM public.hotel_schema_revisions
+     WHERE generation = 1
+       AND version = 37
+       AND name = 'sync-invoice-paid-from-ledger'
+       AND checksum = 'sha256:1b0a81e4c7d6c627a10c2a21f559418ec2f4feb0b9d7df80152a87441415db5c'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM public.hotel_schema_revisions
+     WHERE generation = 1 AND version > 38
+  )
+  THEN CASE
+    WHEN EXISTS (
+      SELECT 1 FROM public.hotel_schema_revisions
+       WHERE generation = 1
+         AND version = 38
+         AND name = 'audit-partition-and-transfer-fixes'
+         AND checksum = 'sha256:3f87dc599af5943888b43b83776fac0f961aa01222db0f8ce66044ea749077a6'
+    )
+    THEN 'apply_dec5_and_retire_38'
+    ELSE 'apply_0038_and_dec5_and_retire_38'
+  END
+  WHEN EXISTS (
+    SELECT 1 FROM public.hotel_schema_revisions
+     WHERE generation = 1
+       AND version = 2
+       AND name = 'seasonal-theme'
+       AND checksum = 'sha256:89427342f07d3fb51a1d89b1d552ca62acfa588d8f86b59fcdaa2d41834204a7'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM public.hotel_schema_revisions
+     WHERE generation = 1 AND version > 6
+  )
+  THEN CASE
+    WHEN EXISTS (
+      SELECT 1 FROM public.hotel_schema_revisions
+       WHERE generation = 1
+         AND version = 6
+         AND name = 'pdpa-retention-ekyc-erasure'
+         AND checksum = 'sha256:b77d67712dbf5690530b550c603d772f1a47053b03ed97f5522af62b98d17c7e'
+    )
+    THEN 'retire_dec5_only'
+    ELSE 'apply_dec5_and_retire_6'
+  END
+  ELSE 'none'
+END;
+SQL
+)
+  case "$state" in
+    none)
+      return 0
+      ;;
+    retire_dec5_only)
+      log "Retiring consolidated V1 patch lineage (versions 2..6) in saliminn-staging-db"
+      docker exec -i saliminn-staging-db psql -X -v ON_ERROR_STOP=1 -U hotel_admin -d hotel_management >/dev/null <<'SQL'
+BEGIN;
+SELECT pg_advisory_xact_lock(8246773601043201);
 DELETE FROM public.hotel_schema_revisions
- WHERE generation = 1 AND version BETWEEN 2 AND 38;
+ WHERE generation = 1 AND version BETWEEN 2 AND 6;
 COMMIT;
 SQL
+      ;;
+    apply_dec5_and_retire_6)
+      log "Converging folded patches 0002..0006 and retiring V1 patch lineage (versions 2..6) in saliminn-staging-db"
+      {
+        printf 'BEGIN;\nSELECT pg_advisory_xact_lock(8246773601043201);\n'
+        emit_folded_dec5_sql
+        printf 'DELETE FROM public.hotel_schema_revisions WHERE generation = 1 AND version BETWEEN 2 AND 6;\nCOMMIT;\n'
+      } | docker exec -i saliminn-staging-db psql -X -v ON_ERROR_STOP=1 -U hotel_admin -d hotel_management >/dev/null
+      ;;
+    apply_dec5_and_retire_38)
+      log "Converging folded patches 0002..0006 and retiring V1 patch lineage (versions 2..38) in saliminn-staging-db"
+      {
+        printf 'BEGIN;\nSELECT pg_advisory_xact_lock(8246773601043201);\n'
+        emit_folded_dec5_sql
+        printf 'DELETE FROM public.hotel_schema_revisions WHERE generation = 1 AND version BETWEEN 2 AND 38;\nCOMMIT;\n'
+      } | docker exec -i saliminn-staging-db psql -X -v ON_ERROR_STOP=1 -U hotel_admin -d hotel_management >/dev/null
+      ;;
+    apply_0038_and_dec5_and_retire_38)
+      log "Applying consolidated patches 0038 and 0002..0006 and retiring V1 patch lineage (versions 2..37) in saliminn-staging-db"
+      {
+        printf 'BEGIN;\nSELECT pg_advisory_xact_lock(8246773601043201);\n'
+        emit_folded_0038_sql
+        emit_folded_dec5_sql
+        printf 'DELETE FROM public.hotel_schema_revisions WHERE generation = 1 AND version BETWEEN 2 AND 38;\nCOMMIT;\n'
+      } | docker exec -i saliminn-staging-db psql -X -v ON_ERROR_STOP=1 -U hotel_admin -d hotel_management >/dev/null
       ;;
     *)
       die "unexpected folded patch lineage state: $state"

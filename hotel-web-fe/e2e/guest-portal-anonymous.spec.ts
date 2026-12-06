@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { futureDateOffset, projectSlotOffset } from './helpers';
+import { attachErrorGuards, futureDateOffset, projectSlotOffset } from './helpers';
 
-test('anonymous guest booking flow with PDPA consent and portal link', async ({ page }, testInfo) => {
+test('anonymous guest booking flow with PDPA consent and bank transfer submission', async ({ page }, testInfo) => {
+  const guard = attachErrorGuards(page);
   const offset = 30 + projectSlotOffset(testInfo);
   const checkIn = futureDateOffset(offset);
   const checkOut = futureDateOffset(offset + 2);
@@ -40,4 +41,20 @@ test('anonymous guest booking flow with PDPA consent and portal link', async ({ 
   await continueBtn.click();
 
   await expect(page.getByText(/Complete your payment|Booking confirmed/i)).toBeVisible({ timeout: 20_000 });
+
+  // Complete offline bank transfer submission + payment consent
+  const bankTransferRadio = page.getByRole('radio', { name: /Offline banking \(bank transfer\)/i });
+  await expect(bankTransferRadio).toBeVisible();
+  await bankTransferRadio.click();
+
+  const paymentConsentCheckbox = page.getByRole('checkbox', { name: /Payment Terms/i });
+  await expect(paymentConsentCheckbox).not.toBeChecked();
+  await paymentConsentCheckbox.check();
+
+  const submitBankBtn = page.getByRole('button', { name: /I've paid via bank transfer/i });
+  await expect(submitBankBtn).toBeVisible();
+  await submitBankBtn.click();
+
+  await expect(page.getByText('Pending payment confirmation by our team.')).toBeVisible({ timeout: 20_000 });
+  guard.assertNoRuntimeErrors();
 });

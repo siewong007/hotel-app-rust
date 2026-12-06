@@ -30,6 +30,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  useTheme,
 } from '@mui/material';
 import {
   EmojiEvents as TrophyIcon,
@@ -107,6 +108,8 @@ const CATEGORY_ICONS: Record<string, React.ReactElement> = {
 
 const LoyaltyDashboard: React.FC = () => {
   const { t, tOr } = useTranslation('loyalty');
+  const muiTheme = useTheme();
+  const colorMode = muiTheme.palette.mode;
   const isPhone = useIsPhone();
   const { hasPermission } = useAuth();
   const { symbol: currencySymbol } = useCurrency();
@@ -132,7 +135,7 @@ const LoyaltyDashboard: React.FC = () => {
   const [ekycRequired, setEkycRequired] = useState(false);
 
   const tierName = (level: number): string => {
-    const config = getTierConfig(level);
+    const config = getTierConfig(level, colorMode);
     return tOr(config.nameKey, config.name);
   };
   const categoryLabel = (category: string): string =>
@@ -483,7 +486,7 @@ const LoyaltyDashboard: React.FC = () => {
         ) : (
           <Grid container spacing={3}>
             {rewards.map((reward) => {
-              const tierConfig = getTierConfig(reward.minimum_tier_level ?? 1);
+              const tierConfig = getTierConfig(reward.minimum_tier_level ?? 1, colorMode);
 
               return (
                 <Grid key={reward.id} size={{ xs: 12, sm: 6, md: 4 }}>
@@ -725,8 +728,8 @@ const LoyaltyDashboard: React.FC = () => {
                         label={tierName(reward.minimum_tier_level ?? 1)}
                         size="small"
                         sx={{
-                          bgcolor: getTierConfig(reward.minimum_tier_level ?? 1).bgColor,
-                          color: getTierConfig(reward.minimum_tier_level ?? 1).color,
+                          bgcolor: getTierConfig(reward.minimum_tier_level ?? 1, colorMode).bgColor,
+                          color: getTierConfig(reward.minimum_tier_level ?? 1, colorMode).color,
                         }}
                       />
                     </TableCell>
@@ -877,7 +880,7 @@ const LoyaltyDashboard: React.FC = () => {
   // so at this point membership must be present.
   if (!membership) return null;
 
-  const tierConfig = getTierConfig(membership.tier_level);
+  const tierConfig = getTierConfig(membership.tier_level, colorMode);
   const tierProgress = getTierProgress(membership);
 
   return (
@@ -1097,8 +1100,9 @@ const LoyaltyDashboard: React.FC = () => {
                           label={tierName(reward.minimum_tier_level ?? 1)}
                           size="small"
                           sx={{
-                            bgcolor: 'var(--hotel-scrim)',
+                            bgcolor: 'var(--hotel-surface-sunken)',
                             color: 'var(--hotel-text)',
+                            border: '1px solid var(--hotel-border)',
                           }}
                         />
                       </Tooltip>
@@ -1128,7 +1132,7 @@ const LoyaltyDashboard: React.FC = () => {
                       height: 200,
                       background: reward.image_url
                         ? `url(${reward.image_url})`
-                        : `color-mix(in srgb, ${getTierConfig(reward.minimum_tier_level ?? 1).color} 16%, var(--hotel-surface-raised))`,
+                        : `color-mix(in srgb, ${getTierConfig(reward.minimum_tier_level ?? 1, colorMode).color} 16%, var(--hotel-surface-raised))`,
                       backgroundSize: 'cover',
                       backgroundPosition: 'center',
                       display: 'flex',
@@ -1295,7 +1299,7 @@ const LoyaltyDashboard: React.FC = () => {
                 </Typography>
                 <Grid container spacing={2}>
                   {[1, 2, 3, 4].map((tier) => {
-                    const config = getTierConfig(tier);
+                    const config = getTierConfig(tier, colorMode);
                     const isCurrent = tier === membership.tier_level;
                     const isLocked = tier > membership.tier_level;
 
@@ -1362,8 +1366,8 @@ const LoyaltyDashboard: React.FC = () => {
                       <ListItemAvatar>
                         <Avatar
                           sx={{
-                            bgcolor: isEarn ? 'success.light' : isRedeem ? 'error.light' : 'var(--hotel-neutral-bg)',
-                            color: isEarn ? 'success.dark' : isRedeem ? 'error.dark' : 'var(--hotel-text-secondary)',
+                            bgcolor: isEarn ? 'var(--hotel-success-bg)' : isRedeem ? 'var(--hotel-danger-bg)' : 'var(--hotel-neutral-bg)',
+                            color: isEarn ? 'var(--hotel-success)' : isRedeem ? 'var(--hotel-danger)' : 'var(--hotel-text-secondary)',
                           }}
                         >
                           {isEarn ? <TrendingUpIcon /> : <RedeemIcon />}

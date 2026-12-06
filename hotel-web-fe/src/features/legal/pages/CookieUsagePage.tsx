@@ -7,7 +7,7 @@ const CookieUsagePage: React.FC = () => {
   const { locale } = useLegalLocale();
 
   return (
-    <Box lang={locale} sx={{ minHeight: ['100vh', '100dvh'], py: { xs: 3, sm: 8 }, pb: { xs: 'calc(24px + var(--sab, 0px))', sm: 8 }, bgcolor: 'background.default' }}>
+    <Box lang={locale} sx={{ minHeight: ['100vh', '100dvh'], py: { xs: 3, sm: 8 }, pb: { xs: 'calc(24px + var(--sab, 0px))', sm: 8 } }}>
       <Container maxWidth="md" sx={{ px: { xs: 2, sm: 3 } }}>
         <Paper component="article" elevation={0} sx={{ p: { xs: 2.5, sm: 6 }, border: 1, borderColor: 'divider', borderRadius: 3 }}>
           <Stack spacing={{ xs: 3, sm: 4 }}>

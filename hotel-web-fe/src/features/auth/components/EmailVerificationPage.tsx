@@ -87,14 +87,11 @@ const EmailVerificationPage: React.FC = () => {
     <Box className="auth-page" sx={{ px: { xs: 1, sm: 2 } }}>
       <Container maxWidth="sm" className="auth-container" sx={{ position: 'relative', zIndex: 1 }}>
         <Paper
+          className="auth-card"
           elevation={24}
           sx={{
             p: { xs: 2.5, sm: 5 },
             width: '100%',
-            borderRadius: 3,
-            background: 'var(--hotel-surface-overlay)',
-            border: '1px solid var(--hotel-border)',
-            boxShadow: 'var(--hotel-shadow-lg)',
             textAlign: 'center',
           }}
         >
@@ -148,13 +145,7 @@ const EmailVerificationPage: React.FC = () => {
               <Button
                 variant="contained"
                 onClick={handleLoginRedirect}
-                sx={{
-                  background: 'var(--hotel-primary)',
-                  fontWeight: 600,
-                  '&:hover': {
-                    background: 'var(--hotel-primary-hover)',
-                  },
-                }}
+                sx={{ fontWeight: 600 }}
               >
                 {t('verifyEmail.goToLogin')}
               </Button>
@@ -184,13 +175,7 @@ const EmailVerificationPage: React.FC = () => {
               <Button
                 variant="contained"
                 onClick={handleLoginRedirect}
-                sx={{
-                  background: 'var(--hotel-primary)',
-                  fontWeight: 600,
-                  '&:hover': {
-                    background: 'var(--hotel-primary-hover)',
-                  },
-                }}
+                sx={{ fontWeight: 600 }}
               >
                 {t('verifyEmail.backToLogin')}
               </Button>
