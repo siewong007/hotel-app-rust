@@ -32,15 +32,17 @@ import { Lobby } from '../interiors/Lobby';
 import { ReservationCounter } from '../interiors/ReservationCounter';
 import { Corridor } from '../interiors/Corridor';
 import { RoomBuilder } from '../interiors/RoomBuilder';
-import { POINTS, salimFrame } from './layout';
+import { POINTS, SALIM_WIDTH, salimFrame, salimLocal } from './layout';
+import { DOOR_OPEN, yieldToMain } from '../cooked/constants';
+export { DOOR_OPEN, yieldToMain };
 import type { Tier } from '../config/quality';
-import type { RoomCode } from '../config/site';
 import { GLOBAL, type WindowLights } from './shaders';
 import { setTextureLimits } from './textures';
 import { bakeShadowCasters } from './ShadowCasters';
 import { mergeStatic, packGroups } from './geom';
 import { CULLED_LAYER, Visibility, pvsMeshes } from './Visibility';
-import { interiorMaterials } from '../interiors/prepare';
+import { coreInteriorMaterials, deferredRoomMaterials } from '../interiors/prepare';
+import { ROOM_ORDER } from '../interiors/roomLayouts';
 import { sceneEdits, type FrameKey } from '../experience/FrameKey';
 
 const ramp = (p: number, a: number, b: number) => THREE.MathUtils.smoothstep(p, a, b);
@@ -57,8 +59,7 @@ export function duskAt(p: number): number {
 
 export type Step = (label: string, fraction: number) => Promise<void>;
 
-/** Timeline span over which the showcase room's door swings open (ch. 6). */
-export const DOOR_OPEN: [number, number] = [0.7926, 0.803];
+/** Seasonal particles count scale etc. */
 
 /** Where each part can be seen at all — measured, not guessed: perf/probe.ts
  *  `audit` renders the film with and without each part (every zoned part
@@ -160,13 +161,6 @@ function contentOf(group: THREE.Group): THREE.Group {
   return content;
 }
 
-/** Let the browser paint and handle input between slices of loading work. */
-export const yieldToMain = (): Promise<void> => new Promise((r) => {
-  const ch = new MessageChannel();
-  ch.port1.onmessage = () => r();
-  ch.port2.postMessage(null);
-});
-
 /** A slicer for work done while the film runs: call it between steps; once
  *  `budget` ms have gone since the last pause it waits for the next frame to
  *  be drawn (rAF, then a task after it), so the work fills the gaps between
@@ -185,6 +179,56 @@ const hasLight = (o: THREE.Object3D) => {
   o.traverse((c) => { found ||= (c as THREE.Light).isLight === true; });
   return found;
 };
+
+function isLitMaterial(m: THREE.Material): boolean {
+  return Boolean(
+    (m as THREE.MeshStandardMaterial).isMeshStandardMaterial
+    || (m as THREE.MeshLambertMaterial).isMeshLambertMaterial
+    || (m as THREE.MeshPhongMaterial).isMeshPhongMaterial
+    || (m as THREE.MeshToonMaterial).isMeshToonMaterial
+    || (m as THREE.ShaderMaterial).lights === true,
+  );
+}
+
+/** True when `root` contains any layer-0 mesh/object whose shader depends on scene lights. */
+export function hasLitMaterial(root: THREE.Object3D): boolean {
+  let found = false;
+  root.traverse((o) => {
+    if (found || !o.layers.isEnabled(0)) return;
+    const mat = (o as THREE.Mesh).material;
+    if (!mat) return;
+    for (const m of Array.isArray(mat) ? mat : [mat]) {
+      if (m && isLitMaterial(m)) {
+        found = true;
+        return;
+      }
+    }
+  });
+  return found;
+}
+
+/** Guards `renderer.compileAsync` against hangs (e.g. context loss or three's
+ *  `program.isReady() === null` edge case on deleted programs). */
+export function compileWithGuard(
+  promise: Promise<unknown>,
+  gl: Pick<WebGLRenderingContext, 'isContextLost'> & { canvas?: EventTarget },
+  timeoutMs = 4000,
+): Promise<void> {
+  if (gl.isContextLost()) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      gl.canvas?.removeEventListener('webglcontextlost', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    gl.canvas?.addEventListener('webglcontextlost', finish, { once: true });
+    promise.then(finish, finish);
+  });
+}
 
 export class World {
   readonly scene = new THREE.Scene();
@@ -326,6 +370,8 @@ export class World {
     s.add(this.seasonalParticles.points);
     this.seasonalDecor = new SeasonalWorldDecor(
       still ? 0 : tier.name === 'high' ? 1 : tier.name === 'medium' ? 0.65 : 0,
+      (x, y, z) => salimLocal(x, y, z),
+      SALIM_WIDTH,
     );
     s.add(this.seasonalDecor.group);
 
@@ -373,7 +419,7 @@ export class World {
     pmrem.dispose();
     await slice();
     mark('materials');
-    for (const make of interiorMaterials()) {
+    for (const make of coreInteriorMaterials()) {
       make();
       await slice();
     }
@@ -392,12 +438,6 @@ export class World {
     const room = new RoomBuilder('DLX');
     room.corridorFace.push(corridor.frontWall);
     await slice();
-    // every type's pieces, so a room tab never builds on the click
-    const spare: THREE.Object3D[] = [];
-    for (const code of Object.keys(room.layouts) as RoomCode[]) {
-      spare.push(...room.prebuild(code));
-      await slice();
-    }
     mark('assemble');
 
     // Only the sun casts shadows, and indoors it is dimmed to a sliver (see
@@ -422,26 +462,67 @@ export class World {
     this.visibility = new Visibility(pvsMeshes(this.scene, this.pvsSkip()), 'full');
     await slice();
 
-    // Shaders for the interior's light set, the exterior's included (the
-    // interior's six lights join the scene from 0.47), a root at a time
+    // Priority compile & warm-up for the interior parts and facade shell so the
+    // visitor sees the complete lobby, stairs, and Deluxe King room right away;
+    // remaining lit exterior roots and alternate room types warm in background.
     mark('compile');
-    // the other types' pieces ride along in the room through compile, upload
-    // and the warm-up draw (the room is outside the visibility data), then
-    // wait in the pool
-    room.furniture.add(...spare);
-    for (const root of [...this.exteriorRoots, this.lobbyContent, this.corridorContent, this.roomContent]) {
-      await this.compileRoot(renderer, camera, target, root, true);
-      await slice();
+    const priorityRoots: THREE.Object3D[] = [this.lobbyContent, this.corridorContent, this.roomContent, this.salim.group];
+    const pending: Promise<unknown>[] = [];
+    for (const root of priorityRoots) {
+      pending.push(this.compileRoot(renderer, camera, target, root, true));
+      if (!urgent()) await slice();
     }
+    await Promise.all(pending);
     mark('upload');
-    await this.uploadTextures(renderer, 6, slice);
+    await this.uploadTextures(renderer, 6, slice, priorityRoots);
     mark('warm');
-    for (const root of [...this.exteriorRoots, this.lobbyContent, this.corridorContent, this.roomContent]) {
+    for (const root of priorityRoots) {
       this.warmDraw(renderer, camera, target, root, true);
       await slice();
     }
-    room.furniture.remove(...spare);
     this.interiorReady = true;
+    sceneEdits.bump();
+  }
+
+  /** Background warm-up after `interiorReady` becomes true: compiles lit
+   *  exterior roots for the 6-light indoor set and prebuilds/warms the
+   *  remaining room configurator variants without mutating visible scene state. */
+  async warmDeferredInterior(renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.WebGLRenderTarget): Promise<void> {
+    if (!this.room) return;
+    const slice = slicer(6, () => false);
+    const gl = renderer.getContext();
+
+    // 1. Remaining lit exterior roots under the 6-light interior set
+    const deferredExt = this.exteriorRoots.filter((o) => o !== this.salim.group && hasLitMaterial(o));
+    for (let i = 0; i < deferredExt.length; i += 4) {
+      if (gl.isContextLost()) return;
+      const batch = deferredExt.slice(i, i + 4);
+      await Promise.all(batch.map((root) => this.compileRoot(renderer, camera, target, root, true)));
+      for (const root of batch) {
+        this.warmDraw(renderer, camera, target, root, true);
+        await slice();
+      }
+    }
+
+    // 2. Remaining room configurator materials & variants (STDQ, SUP, FR, FS)
+    for (const make of deferredRoomMaterials()) {
+      make();
+      await slice();
+    }
+    const spare: THREE.Object3D[] = [];
+    for (const code of ROOM_ORDER) {
+      if (code === this.room.code) continue;
+      spare.push(...this.room.prebuild(code));
+      await slice();
+    }
+    if (spare.length === 0 || gl.isContextLost()) return;
+    const spareGroup = new THREE.Group();
+    spareGroup.position.copy(this.room.group.position);
+    spareGroup.add(...spare);
+    await this.compileRoot(renderer, camera, target, spareGroup, true);
+    await this.uploadTextures(renderer, 6, slice, [spareGroup]);
+    this.warmDraw(renderer, camera, target, spareGroup, true);
+    spareGroup.clear();
   }
 
   /** Compile one root's materials for the light set the film shows it under
@@ -450,25 +531,27 @@ export class World {
    *  for the screen is a different program and would be compiled again on
    *  first use. Roots holding lights would count them twice: pass lightless
    *  roots (the exterior's, the interior parts' content groups). */
-  private compileRoot(renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.WebGLRenderTarget, root: THREE.Object3D, interiorLights: boolean): Promise<unknown> {
-    const was = this.interior.visible, raining = this.rain.lines.visible, seasonal = this.seasonalParticles.points.visible;
+  private compileRoot(renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.WebGLRenderTarget, root: THREE.Object3D, interiorLights: boolean): Promise<void> {
+    const was = this.interior.visible, raining = this.rain.lines.visible, seasonal = this.seasonalParticles.points.visible, decor = this.seasonalDecor.group.visible;
     renderer.setRenderTarget(target);
     this.interior.visible = interiorLights;
     this.rain.lines.visible = true; // compiled with the rest, though it may never fall
     this.seasonalParticles.points.visible = true;
+    this.seasonalDecor.group.visible = true;
     const done = renderer.compileAsync(root, camera, this.scene);
     this.interior.visible = was;
     this.rain.lines.visible = raining;
     this.seasonalParticles.points.visible = seasonal;
+    this.seasonalDecor.group.visible = decor;
     renderer.setRenderTarget(null);
-    return done;
+    return compileWithGuard(done, renderer.getContext());
   }
 
   /** Before the first frame: the exterior's materials, without the interior
    *  (it is built later, with its lights; see buildInterior), a root per
    *  task — compile() does its own share of work on the main thread. */
   async precompile(renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.WebGLRenderTarget): Promise<void> {
-    const pending: Promise<unknown>[] = [];
+    const pending: Promise<void>[] = [];
     for (const o of this.exteriorRoots) {
       pending.push(this.compileRoot(renderer, camera, target, o, false));
       await yieldToMain();
@@ -479,17 +562,19 @@ export class World {
   /** Upload every texture before its first frame, a few milliseconds at a
    *  time: a first use uploads (and mipmaps) it inside that frame, and the
    *  interior's first frame carried fifty of them. */
-  async uploadTextures(renderer: THREE.WebGLRenderer, yieldEvery = 8, slice?: () => Promise<void>): Promise<void> {
+  async uploadTextures(renderer: THREE.WebGLRenderer, yieldEvery = 8, slice?: () => Promise<void>, roots: THREE.Object3D[] = [this.scene]): Promise<void> {
     const textures = new Set<THREE.Texture>();
     const add = (v: unknown) => { if ((v as THREE.Texture)?.isTexture && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) textures.add(v as THREE.Texture); };
-    this.scene.traverse((o) => {
-      const m = (o as THREE.Mesh).material;
-      for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
-        for (const v of Object.values(mat)) add(v);
-        const u = (mat as THREE.ShaderMaterial).uniforms;
-        if (u) for (const x of Object.values(u)) add(x?.value);
-      }
-    });
+    for (const root of roots) {
+      root.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
+          for (const v of Object.values(mat)) add(v);
+          const u = (mat as THREE.ShaderMaterial).uniforms;
+          if (u) for (const x of Object.values(u)) add(x?.value);
+        }
+      });
+    }
     // every mipmapped texture filtered at the GPU's best anisotropy (16× on
     // an iPhone and most desktops): signage, the mural and the facade read
     // sharp at the film's grazing angles, at almost no cost
@@ -523,6 +608,8 @@ export class World {
    *  frame where the interior came into view and stalled it for half a
    *  second. */
   private warmDraw(renderer: THREE.WebGLRenderer, camera: THREE.Camera, target: THREE.WebGLRenderTarget, root: THREE.Object3D, interiorLights: boolean): void {
+    const attached = !root.parent && root !== this.scene;
+    if (attached) this.interior.add(root);
     const saved: [THREE.Object3D, boolean, boolean][] = [];
     this.scene.traverse((o) => saved.push([o, o.visible, o.frustumCulled]));
     const scissor = [target.scissorTest, target.scissor.clone()] as const;
@@ -542,6 +629,7 @@ export class World {
       renderer.setRenderTarget(null);
     } finally {
       for (const [o, v, f] of saved) { o.visible = v; o.frustumCulled = f; }
+      if (attached) this.interior.remove(root);
       target.scissorTest = scissor[0];
       target.scissor.copy(scissor[1]);
       camera.layers.disable(CULLED_LAYER);
@@ -575,6 +663,16 @@ export class World {
     return this.atmosphere.clouds.visible || this.rain.lines.visible || this.seasonalParticles.points.visible || this.seasonalDecor.isAnimating() || this.room?.transitioning === true;
   }
 
+  /** True while eased world state (atmosphere look, trading hours, sky PMREM
+   *  rebake, or canopy downlight ripple) is still converging. */
+  hasPendingEase(p: number): boolean {
+    for (const k of LOOK_KEYS) if (this.look[k] !== this.lookTarget[k]) return true;
+    for (const k of TRADE_KEYS) if (this.trading[k] !== this.tradingTarget[k]) return true;
+    if (this.bakedSky !== skySignature(this.look)) return true;
+    if (p > 0.49 && this.downOn < this.salim.downlightCount + 1) return true;
+    return false;
+  }
+
   /** What the scene draws beyond the timeline and the camera, for a settled
    *  frame's key (experience/FrameKey.ts): the eased atmosphere and opening
    *  hours, the downlights' switch-on, the global uniforms (a debug dusk
@@ -590,12 +688,12 @@ export class World {
     key.add(SEASONS.indexOf(this.activeSeason)).add(this.seasonEffects ? 1 : 0).add(intensityScaleFor(this.seasonIntensity));
     key.add(this.downOn).add(shadowsLive ? 1 : 0);
     key.add(GLOBAL.uDusk.value).add(GLOBAL.uLights.value).add(GLOBAL.uCity.value).add(GLOBAL.uWet.value);
-    const { sun, hemi, fog } = this.atmosphere;
-    key.add(sun.position.x).add(sun.position.y).add(sun.position.z).add(sun.intensity).add(sun.shadow.intensity);
+    const { sun, sunDir, hemi, fog } = this.atmosphere;
+    key.add(sunDir.x).add(sunDir.y).add(sunDir.z).add(sun.intensity).add(sun.shadow.intensity);
     key.add(sun.color.r).add(sun.color.g).add(sun.color.b).add(hemi.intensity);
     key.add(hemi.color.r).add(hemi.color.g).add(hemi.color.b).add(hemi.groundColor.r).add(hemi.groundColor.g).add(hemi.groundColor.b);
     key.add(fog.density).add(fog.color.r).add(fog.color.g).add(fog.color.b).add(this.scene.environmentIntensity);
-    if (shadowsLive) key.add(sun.shadow.camera.right);
+    if (shadowsLive) key.add(sun.position.x).add(sun.position.y).add(sun.position.z).add(sun.shadow.camera.right);
   }
 
   /** Under a pixel from high above the town, and 55k triangles between them

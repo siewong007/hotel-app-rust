@@ -1,22 +1,56 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getGPUTier } from 'detect-gpu';
 import { detectTier } from './Quality';
 
-vi.mock('detect-gpu', () => ({ getGPUTier: vi.fn() }));
-
 afterEach(() => {
-  vi.clearAllMocks();
+  vi.restoreAllMocks();
+  delete (navigator as unknown as { gpu?: unknown }).gpu;
   window.history.replaceState(null, '', '/');
 });
 
-describe('landing GPU benchmarks', () => {
-  it.each(['/', '/salim-inn/index.html'])('loads the same benchmarks from %s', async (path) => {
-    window.history.replaceState(null, '', path);
-    vi.mocked(getGPUTier).mockResolvedValue({ tier: 2, type: 'BENCHMARK', gpu: 'test' });
-    await detectTier();
-    expect(getGPUTier).toHaveBeenCalledWith({
-      benchmarksURL: `${window.location.origin}/salim-inn/assets/benchmarks`,
+describe('zero-network hardware detectTier', () => {
+  it('honors ?quality= URL override immediately', async () => {
+    window.history.replaceState(null, '', '/salim-inn/?quality=medium');
+    const res = await detectTier();
+    expect(res.tier.name).toBe('medium');
+    expect(res.reason).toBe('url');
+    expect(res.blocked).toBe(false);
+  });
+
+  it('selects high tier natively for hardware WebGPU adapters', async () => {
+    Object.defineProperty(navigator, 'gpu', {
+      configurable: true,
+      value: {
+        requestAdapter: async () => ({
+          isFallbackAdapter: false,
+          info: { vendor: 'apple', architecture: 'metal-3', description: '' },
+        }),
+      },
     });
+    const res = await detectTier();
+    expect(res.tier.name).toBe('high');
+    expect(res.gpu).toBe('apple metal-3');
+    expect(res.blocked).toBe(false);
+  });
+
+  it('blocks software fallback WebGPU adapters', async () => {
+    Object.defineProperty(navigator, 'gpu', {
+      configurable: true,
+      value: {
+        requestAdapter: async () => ({
+          isFallbackAdapter: true,
+          info: { vendor: 'google', description: 'SwiftShader Device' },
+        }),
+      },
+    });
+    const res = await detectTier();
+    expect(res.blocked).toBe(true);
+    expect(res.reason).toBe('software webgpu');
+  });
+
+  it('reports blocked when neither WebGPU nor WebGL2 is available', async () => {
+    const res = await detectTier();
+    expect(res.blocked).toBe(true);
+    expect(res.reason).toBe('no gpu api');
   });
 });
 
@@ -65,11 +99,35 @@ describe('FpsGovernor', () => {
 
   it('stops raising once a raise drops straight back', async () => {
     const { g, fast, slow } = await make();
-    run(g, 60, 14); // a raise
+    run(g, 60, 14);
     const raises = fast.mock.calls.length;
-    run(g, 35, 10, 0.006); // and straight back down
+    run(g, 35, 10, 0.006);
     expect(slow).toHaveBeenCalled();
     run(g, 60, 40);
     expect(fast.mock.calls.length).toBe(raises);
+  });
+});
+
+describe('planCalibrationStep', () => {
+  it('keeps current tier and dpr when within budget', async () => {
+    const { planCalibrationStep } = await import('./Quality');
+    const { TIERS } = await import('../config/quality');
+    expect(planCalibrationStep({ tier: TIERS.high, dpr: 2, floor: 1.5, budget: 11, estMs: 10.5 })).toEqual({ action: 'keep' });
+  });
+
+  it('lowers dpr toward budget down to floor on mild overrun', async () => {
+    const { planCalibrationStep } = await import('./Quality');
+    const { TIERS } = await import('../config/quality');
+    expect(planCalibrationStep({ tier: TIERS.high, dpr: 2, floor: 1.5, budget: 11, estMs: 14 })).toEqual({ action: 'dpr', nextDpr: 1.75 });
+    expect(planCalibrationStep({ tier: TIERS.high, dpr: 2, floor: 1.5, budget: 11, estMs: 26 })).toEqual({ action: 'dpr', nextDpr: 1.5 });
+  });
+
+  it('drops tier when even the dpr floor would exceed ceiling, trims medium to 1.25 before low, and allows low down to 1.0', async () => {
+    const { planCalibrationStep } = await import('./Quality');
+    const { TIERS } = await import('../config/quality');
+    expect(planCalibrationStep({ tier: TIERS.high, dpr: 2, floor: 1.5, budget: 11, estMs: 32 })).toEqual({ action: 'tier', nextTier: TIERS.medium });
+    expect(planCalibrationStep({ tier: TIERS.medium, dpr: 1.5, floor: 1.5, budget: 11, estMs: 18 })).toEqual({ action: 'dpr', nextDpr: 1.25 });
+    expect(planCalibrationStep({ tier: TIERS.medium, dpr: 1.5, floor: 1.5, budget: 11, estMs: 26 })).toEqual({ action: 'tier', nextTier: TIERS.low });
+    expect(planCalibrationStep({ tier: TIERS.low, dpr: 1.5, floor: 1.5, budget: 11, estMs: 25 })).toEqual({ action: 'dpr', nextDpr: 1 });
   });
 });

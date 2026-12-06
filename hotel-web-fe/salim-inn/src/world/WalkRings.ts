@@ -5,9 +5,9 @@
 // fragment shader, additive gold so the tallest things still stand in front.
 import * as THREE from 'three';
 import { BRAND } from '../config/materials';
-import { ringRadius } from '../data/neighbourhood';
+import { RING_MINUTES, ringRadius } from '../data/neighbourhood';
 
-export const RING_MINUTES = [1, 3, 5] as const;
+export { RING_MINUTES };
 
 export class WalkRings {
   readonly group = new THREE.Group();

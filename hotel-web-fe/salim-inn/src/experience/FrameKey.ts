@@ -67,9 +67,16 @@ export class FrameKey {
 /** Scene changes made outside the frame loop — a room type picked, a texture
  *  that finished loading, a tier change: each bumps the count, and the next
  *  frame is drawn in full. */
+const listeners = new Set<() => void>();
+
 export const sceneEdits = {
   count: 0,
   bump(): void {
     this.count++;
+    for (const fn of listeners) fn();
+  },
+  onBump(fn: () => void): () => void {
+    listeners.add(fn);
+    return () => { listeners.delete(fn); };
   },
 };

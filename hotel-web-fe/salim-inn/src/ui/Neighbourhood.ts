@@ -9,13 +9,22 @@
 // Everything a marker or label says is also in the copy, so the floating
 // layer is aria-hidden and pointer-only. A category's marker carries its icon;
 // while its card is open the other markers step back.
-import * as THREE from 'three';
-import { groupsWith, openingText, walkLabel, type Dish, type Place, type PlaceGroup } from '../data/neighbourhood';
-import { RING_MINUTES } from '../world/WalkRings';
+import { groupsWith, openingText, RING_MINUTES, walkLabel, type Dish, type Place, type PlaceGroup } from '../data/neighbourhood';
 import { copy, count, fill } from '../content';
 import { esc } from '../utils/html';
+import { mat4Multiply, projectToNdc, smoothstep, type Vec3Like } from '../math/math';
 
-interface Placed { place: Place; world: THREE.Vector3 | null; walk: string }
+interface Placed { place: Place; world: Vec3Like | null; walk: string }
+
+export type NeighbourhoodCamera =
+  | Float32Array
+  | { projectionMatrix: { elements: ArrayLike<number> }; matrixWorldInverse: { elements: ArrayLike<number> } };
+
+const viewProjBuf = new Float32Array(16);
+function resolveViewProj(cam: NeighbourhoodCamera): ArrayLike<number> {
+  if (cam instanceof Float32Array) return cam;
+  return mat4Multiply(cam.projectionMatrix.elements, cam.matrixWorldInverse.elements, viewProjBuf);
+}
 
 // 24 px line icons for the category markers, drawn, not fetched
 const ICONS: Record<PlaceGroup, string> = {
@@ -36,22 +45,19 @@ export interface NeighbourhoodHosts { ch2: HTMLElement; ch7: HTMLElement; ch2Tit
 
 /** Where things are: `door` measures the walks, `hotel` (over the roof) holds
  *  the hotel's marker. */
-export interface NeighbourhoodGeo { door: THREE.Vector3; hotel?: THREE.Vector3; anchorOf: (p: Place) => THREE.Vector3 | null; titleFor?: (list: Place[]) => string }
+export interface NeighbourhoodGeo { door: Vec3Like; hotel?: Vec3Like; anchorOf: (p: Place) => Vec3Like | null; titleFor?: (list: Place[]) => string }
 
 export class Neighbourhood {
   private placed: Placed[];
-  private groups: { key: PlaceGroup; label: string; places: Placed[]; world: THREE.Vector3 | null }[];
+  private groups: { key: PlaceGroup; label: string; places: Placed[]; world: Vec3Like | null }[];
   private chips = new Map<PlaceGroup, HTMLButtonElement>();
   private markers = new Map<PlaceGroup, HTMLElement>();
   private card: HTMLElement;
   private layer: HTMLElement;
-  private placeLabels: { el: HTMLElement; world: THREE.Vector3 }[] = [];
+  private placeLabels: { el: HTMLElement; world: Vec3Like }[] = [];
   private ringLabels: HTMLElement[] = [];
-  private hotel: { el: HTMLElement; world: THREE.Vector3; size?: { w: number; h: number } } | null = null;
+  private hotel: { el: HTMLElement; world: Vec3Like; size?: { w: number; h: number } } | null = null;
   private open: PlaceGroup | null = null;
-  private v = new THREE.Vector3();
-  /** A ring label's point, every frame (put() copies it at once). */
-  private ringAt = new THREE.Vector3();
   private widths = new WeakMap<HTMLElement, number>();
   private menu: Dish[];
   /** Top of chapter 2's copy on a phone (markers stay above it): measured
@@ -70,9 +76,17 @@ export class Neighbourhood {
     });
     this.groups = groupsWith(list).map((g) => {
       const ps = this.placed.filter((x) => x.place.group === g.key);
-      const at = ps.map((x) => x.world).filter((w): w is THREE.Vector3 => !!w);
-      const world = at.length ? at.reduce((s, w) => s.add(w), new THREE.Vector3()).divideScalar(at.length) : null;
-      if (world) world.y = Math.max(...at.map((w) => w.y));
+      const at = ps.map((x) => x.world).filter((w): w is Vec3Like => !!w);
+      let world: Vec3Like | null = null;
+      if (at.length) {
+        let sx = 0, sz = 0, maxY = -Infinity;
+        for (const w of at) {
+          sx += w.x;
+          sz += w.z;
+          if (w.y > maxY) maxY = w.y;
+        }
+        world = { x: sx / at.length, y: maxY, z: sz / at.length };
+      }
       return { key: g.key, label: c.groups[g.key], places: ps, world };
     });
     if (hosts.ch2Title && geo.titleFor) hosts.ch2Title.textContent = geo.titleFor(list);
@@ -109,7 +123,7 @@ export class Neighbourhood {
       el.className = 'nb-hotel';
       el.innerHTML = `<div class="nb-hotel__in"><span class="nb-hotel__label">${esc(c.hotel)}</span><span class="nb-hotel__pin">${BRAND_MARK}</span></div>`;
       this.layer.appendChild(el);
-      this.hotel = { el, world: geo.hotel.clone() };
+      this.hotel = { el, world: { x: geo.hotel.x, y: geo.hotel.y, z: geo.hotel.z } };
     }
     for (const g of this.groups) {
       if (!g.world) continue;
@@ -196,17 +210,17 @@ export class Neighbourhood {
 
   /** The hotel's marker, centred over its point with the pin's tip on it;
    *  its box, or null when it is not on screen. */
-  private placeHotel(camera: THREE.PerspectiveCamera, a: number, W: number, H: number, top: number, bottom: number, left: number): Box | null {
+  private placeHotel(viewProj: ArrayLike<number>, a: number, W: number, H: number, top: number, bottom: number, left: number): Box | null {
     const h = this.hotel;
     if (!h) return null;
     const el = h.el;
     if (a < 0.01) { el.style.opacity = '0'; el.style.visibility = 'hidden'; return null; }
-    this.v.copy(h.world).project(camera);
-    const x = ((this.v.x + 1) / 2) * W, y = ((1 - this.v.y) / 2) * H;
+    const ndc = projectToNdc(h.world, viewProj);
+    const x = ((ndc.x + 1) / 2) * W, y = ((1 - ndc.y) / 2) * H;
     const inner = el.firstElementChild as HTMLElement;
     const size = h.size ?? (h.size = { w: inner.offsetWidth, h: inner.offsetHeight }); // measured once: no layout per frame
     const box = { x0: x - size.w / 2, x1: x + size.w / 2, y0: y - size.h, y1: y };
-    const on = this.v.z < 1 && box.x0 > left && box.x1 < W - 8 && box.y0 > top && y < bottom;
+    const on = ndc.z < 1 && box.x0 > left && box.x1 < W - 8 && box.y0 > top && y < bottom;
     el.style.visibility = on ? 'visible' : 'hidden';
     if (!on) return null;
     el.style.opacity = a.toFixed(3);
@@ -215,9 +229,10 @@ export class Neighbourhood {
   }
 
   /** Project the markers and labels; chapter windows decide what shows. */
-  update(camera: THREE.PerspectiveCamera, p: number, W: number, H: number, rings: { centre: THREE.Vector3; radii: readonly number[]; look: THREE.Vector3 }): void {
-    const ch2 = THREE.MathUtils.smoothstep(p, 0.15, 0.18) * (1 - THREE.MathUtils.smoothstep(p, 0.325, 0.345));
-    const ch7 = THREE.MathUtils.smoothstep(p, 0.915, 0.93) * (1 - THREE.MathUtils.smoothstep(p, 0.95, 0.956));
+  update(camera: NeighbourhoodCamera, p: number, W: number, H: number, rings: { centre: Vec3Like; radii: readonly number[]; look: Vec3Like }): void {
+    const viewProj = resolveViewProj(camera);
+    const ch2 = smoothstep(p, 0.15, 0.18) * (1 - smoothstep(p, 0.325, 0.345));
+    const ch7 = smoothstep(p, 0.915, 0.93) * (1 - smoothstep(p, 0.95, 0.956));
     this.layer.classList.toggle('is-live', ch2 > 0.01 || ch7 > 0.01);
     // keep clear of the top bar and of the copy: the lower part of a phone,
     // the left column on wider screens
@@ -226,11 +241,11 @@ export class Neighbourhood {
     const bottom = phone ? H * 0.52 : H - 40;
     // (on a phone the dot must be on screen: a label whose dot is not points nowhere)
     const left = phone ? 6 : Math.min(640, W * 0.54) * 0.92;
-    const put = (el: HTMLElement, w: THREE.Vector3, a: number, below = bottom): { x: number; y: number; width: number } | null => {
+    const put = (el: HTMLElement, w: Vec3Like, a: number, below = bottom): { x: number; y: number; width: number } | null => {
       if (a < 0.01) { el.style.opacity = '0'; el.style.visibility = 'hidden'; return null; }
-      this.v.copy(w).project(camera);
-      const x = ((this.v.x + 1) / 2) * W, y = ((1 - this.v.y) / 2) * H;
-      const on = this.v.z < 1 && x > left && x < W + 40 && y > top && y < below;
+      const ndc = projectToNdc(w, viewProj);
+      const x = ((ndc.x + 1) / 2) * W, y = ((1 - ndc.y) / 2) * H;
+      const on = ndc.z < 1 && x > left && x < W + 40 && y > top && y < below;
       el.style.visibility = on ? 'visible' : 'hidden';
       if (!on) return null;
       el.style.opacity = a.toFixed(3);
@@ -248,7 +263,7 @@ export class Neighbourhood {
     if (phone && ch2 > 0.01 && this.copyStale) this.measureCopy();
     const markerBottom = phone ? Math.min(bottom, this.copyTop - 12) : bottom;
     // the hotel first, in both chapters: whatever would cover it gives way
-    const hotelBox = this.placeHotel(camera, phone && this.open ? 0 : Math.max(ch2, ch7), W, H, top, ch2 >= ch7 ? markerBottom : bottom, left);
+    const hotelBox = this.placeHotel(viewProj, phone && this.open ? 0 : Math.max(ch2, ch7), W, H, top, ch2 >= ch7 ? markerBottom : bottom, left);
     const taken: Box[] = hotelBox ? [hotelBox] : [];
     for (const g of this.groups) {
       const m = this.markers.get(g.key);
@@ -274,7 +289,7 @@ export class Neighbourhood {
     const len = Math.hypot(dx, dz) || 1;
     this.ringLabels.forEach((el, i) => {
       const r = rings.radii[i];
-      put(el, this.ringAt.set(rings.centre.x + (dx / len) * r, 1, rings.centre.z + (dz / len) * r), r > 5 ? ch7 : 0);
+      put(el, { x: rings.centre.x + (dx / len) * r, y: 1, z: rings.centre.z + (dz / len) * r }, r > 5 ? ch7 : 0);
     });
     if (ch2 < 0.01 && this.open) this.toggle(this.open); // close the card when chapter 2 ends
   }

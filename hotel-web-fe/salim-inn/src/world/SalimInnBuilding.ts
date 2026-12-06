@@ -30,6 +30,9 @@ import { boxAt, mergeAll, metricUV, paint, rbox, rng, tube, wallWithOpenings, ty
 import { buildText } from './letters';
 import { downlightWash, GLOBAL, interiorWindows, plaster, windowLights, type Wash, type WindowLights } from './shaders';
 import { chineseNameTexture } from './signage';
+import { PLAN, SHOWCASE_WINDOW } from '../config/salimPlan';
+export { PLAN, SHOWCASE_WINDOW };
+
 import { louvres, mosaicTiles, soffitSlats, stoneCladding, wallTiles } from './textures';
 
 const S = DIM.salim;
@@ -64,7 +67,6 @@ const DOOR_LEAF = (S.entrance.x1 - S.entrance.x0) / 4 - 0.004;
 const DOOR_SWING = 0.51 * Math.PI;
 const BAND = { red: 0xc8242b, green: 0x1e9a55 };
 const TIMBER = 0xb9803f;
-const GROUPS = S.windowGroups as unknown as [number, number][];
 /** The four lots along the facade, each with its window groups (lot-relative). */
 const LOTS = (S.bayLines as readonly number[]).slice(0, -1).map((x0, i, a) => ({
   x0,
@@ -72,76 +74,7 @@ const LOTS = (S.bayLines as readonly number[]).slice(0, -1).map((x0, i, a) => ({
   groups: (i === a.length - 1 ? S.southLotGroups : S.windowGroups) as unknown as [number, number][],
 }));
 const PILASTERS = S.pilasters as readonly number[];
-
-/** The stair (the owner's walk-through video, 2026-10-12, placed by the owner
- *  on 2026-10-13: the stairs on the left as you come in, the reception on the
- *  right, chairs at the back): four carpeted steps up from the lobby floor to
- *  a brown door in the lobby's left-hand wall — the party wall with the
- *  corner lot — a landing behind it, a right turn, and one long straight
- *  flight towards the back (−z) to level 1, twenty risers in all; at its top
- *  a door in the right-hand wall. The video turns back there, so the passage
- *  from that door to the corridor is inferred. */
-const XP = BW - T / 2; // the party wall's far face, on the corner lot's side
-const FLIGHT = { z0: -9.2, risers: 16, run: 0.27 };
-const TOP_RISER = FLIGHT.z0 - (FLIGHT.risers - 1) * FLIGHT.run;
-const STAIR = {
-  /** In the lobby's left-hand wall: front jamb at z0, back jamb at z1; `h` above its sill (the landing). */
-  door: { z0: -7.9, z1: -8.8, h: 2.1 },
-  rise: (Y1 - GY) / 20,
-  /** Four risers in the lobby, rising towards the door (−x) from its floor
-   *  to the landing's level, across from z0 to z1. */
-  entry: { risers: 4, run: 0.28, z0: -7.65, z1: -8.95 },
-  /** The flight's strip between its side walls; the landing behind the door
-   *  runs from the party wall back to x0, its front edge at z0. */
-  well: { x0: XP - 1.8, x1: XP - 0.56, z0: -7.8 },
-  /** The long flight: its first riser at z0, climbing towards −z. */
-  flight: FLIGHT,
-  /** The level-1 landing at its top runs back to z1, with a door in its
-   *  right-hand wall (front jamb z0, back jamb z1) … */
-  top: { z1: TOP_RISER - 1.4, door: { z0: TOP_RISER - 0.2, z1: TOP_RISER - 1.1 } },
-  /** … into a passage that runs forward beside the well to the corridor. */
-  passage: { x0: XP - 0.36, x1: XP + 0.84 },
-};
-
-/** Interior plan shared with the interior builders and the camera (local frame). */
-export const PLAN = {
-  lobby: { x0: BW + T / 2, x1: 2 * BW - T / 2, z0: -11.6, z1: -FFW },
-  door: { x0: S.entrance.x0, x1: S.entrance.x1, h: S.entrance.head },
-  stair: STAIR,
-  corridor: { z0: -9.2, z1: -7.6 },
-  frontRoomDepth: 7.4,
-  // The configurator room: level 1, front of the lobby bay, directly above
-  // the entrance; its right-hand wall sits on the pier between the bay's two
-  // windows and each room type extends to the left.
-  showcaseBay: 1,
-  showcaseRight: BW + (GROUPS[0][1] + GROUPS[1][0]) / 2,
-  showcaseDoor: { x0: BW + 2.2, x1: BW + 3.2 },
-  // The reception (owner's photos, 2026-10-02, placed by the owner on
-  // 2026-10-13: on the right as you come in): an alcove in the lobby's
-  // right-hand wall near the front — white pillars either side, a striated
-  // laminate bulkhead over it, the painted mural on its back wall (the party
-  // wall) — with the counter across its mouth, facing across the lobby (−x).
-  // x0 is the mouth and x1 the wall; the opening runs from z0 back to z1,
-  // behind a pillar at the front corner.
-  reception: { x0: 2 * BW - T / 2 - 1.35, x1: 2 * BW - T / 2, z0: -FFW - 0.34, z1: -FFW - 0.34 - 2.35, soffit: 2.25 },
-  // across the alcove's mouth, guest side towards −x (rotY −π/2)
-  counter: { x: 2 * BW - T / 2 - 1.35 + 0.325, z: -FFW - 0.34 - 2.35 / 2, length: 2.35, depth: 0.65, rotY: -Math.PI / 2 },
-  windowSill: 0.95,
-  windowHead: 2.3,
-  /** Above the lobby floor; the level-1 slab's underside is 3.65 m up. */
-  lobbyCeiling: 2.95,
-  /** The lobby floor and the five-foot way (the lobby group stands on it). */
-  floor: GY,
-  canopy: { y: CAN_Y, top: CAN_TOP, out: CAN_OUT },
-};
-
-/** The configurator room's window (level 1, lobby bay, first group): its two
- *  middle panes stand open, which is where the chapter-7 camera exits. */
-export const SHOWCASE_WINDOW = {
-  x0: BW + GROUPS[0][0],
-  x1: BW + GROUPS[0][1],
-  get centre() { return (this.x0 + this.x1) / 2; },
-};
+const XP = PLAN.lobby.x0 - T; void XP; // derived cleanly in salimPlan.ts
 
 function placeWall(g: THREE.BufferGeometry, x: number, z: number, rotY: number): THREE.BufferGeometry {
   return g.applyMatrix4(new THREE.Matrix4().makeRotationY(rotY).setPosition(x, 0, z));

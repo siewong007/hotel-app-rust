@@ -8,7 +8,7 @@
 // CSS 100lvh (the largest viewport), so on touch screens the film keeps the
 // tallest height seen at the current width; a new width (rotation, a split
 // view) starts over.
-import { isMobileLike } from './Renderer';
+import { isMobileLike } from '../config/quality';
 
 let width = 0;
 let height = 0;

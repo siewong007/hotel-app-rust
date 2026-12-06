@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FrameKey } from './FrameKey';
+import { FrameKey, sceneEdits } from './FrameKey';
 
 describe('FrameKey (settled frames)', () => {
   it('never matches before a frame was drawn', () => {
@@ -41,5 +41,15 @@ describe('FrameKey (settled frames)', () => {
     const many = Array.from({ length: 200 }, (_, i) => i);
     key.begin().addAll(many).commit();
     expect(key.begin().addAll(many).matches()).toBe(false);
+  });
+
+  it('notifies onBump listeners when sceneEdits.bump() runs and supports unsubscribe', () => {
+    let called = 0;
+    const off = sceneEdits.onBump(() => { called++; });
+    sceneEdits.bump();
+    expect(called).toBe(1);
+    off();
+    sceneEdits.bump();
+    expect(called).toBe(1);
   });
 });

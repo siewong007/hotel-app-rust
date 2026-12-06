@@ -1,0 +1,32 @@
+{
+  "codec": "vp09.00.31.08",
+  "width": 1280,
+  "height": 720,
+  "gopSize": 8,
+  "segments": [
+    {
+      "id": "seg-0",
+      "url": "/salim-inn/cinema/seg-0.scin",
+      "pStart": 0,
+      "pEnd": 0.36,
+      "frameCount": 60,
+      "bytes": 6629753
+    },
+    {
+      "id": "seg-1",
+      "url": "/salim-inn/cinema/seg-1.scin",
+      "pStart": 0.36,
+      "pEnd": 0.795,
+      "frameCount": 72,
+      "bytes": 3724231
+    },
+    {
+      "id": "seg-2",
+      "url": "/salim-inn/cinema/seg-2.scin",
+      "pStart": 0.885,
+      "pEnd": 1,
+      "frameCount": 24,
+      "bytes": 1249046
+    }
+  ]
+}

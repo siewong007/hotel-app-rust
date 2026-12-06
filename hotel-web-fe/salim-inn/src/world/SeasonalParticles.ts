@@ -49,7 +49,7 @@ const VERT = /* glsl */ `
     vRot = seed.y * 6.2831 + t * (seed.x - 0.5) * 1.8;
     vRoll = abs(cos(t * 2.1 + seed.z * 6.2831));
     gl_Position = projectionMatrix * view;
-    gl_PointSize = clamp((uSize * (0.72 + 0.65 * seed.w) * uScale) / max(1.0, -view.z), 2.0, 24.0);
+    gl_PointSize = clamp((uSize * (0.72 + 0.65 * seed.w) * uScale) / max(1.0, -view.z), 2.0, 34.0);
   }`;
 
 const FRAG = /* glsl */ `
@@ -78,16 +78,20 @@ const FRAG = /* glsl */ `
     if (r > 1.0) discard;
 
     float mask = pow(1.0 - r, 1.55);
+    vec3 col = mix(uColorA, uColorB, vMix);
 
     if (uShape < 0.5) {
-      // Christmas: crisp 6-branch snow crystal on foreground subset, soft puff on background
-      if (vMix > 0.45) {
-        float ang = atan(p.y, p.x);
-        float arm = abs(sin(ang * 3.0));
-        float crystal = smoothstep(0.34, 0.05, arm) * smoothstep(1.0, 0.2, r);
-        float core = smoothstep(0.28, 0.0, r);
-        mask = max(core, crystal * 0.92);
-      }
+      // Christmas: sculpted minimalist 3D-lit falling snowballs across depth planes
+      float softness = mix(0.28, 0.08, smoothstep(0.0, 1.0, vMix));
+      float silhouette = smoothstep(1.0, max(0.35, 1.0 - softness), r);
+      float z = sqrt(max(0.0, 1.0 - r * r));
+      vec3 normal = normalize(vec3(uv, z));
+      vec3 lightDir = normalize(vec3(-0.35, 0.48, 0.80));
+      float diffuse = max(0.0, dot(normal, lightDir));
+      float spec = pow(max(0.0, dot(normal, normalize(lightDir + vec3(0.0, 0.0, 1.0)))), 18.0);
+      float rim = pow(max(0.0, 1.0 - z), 1.8) * 0.14;
+      col *= 0.82 + 0.28 * diffuse + spec * 0.22 + rim;
+      mask = silhouette;
     } else if (uShape < 1.5) {
       // Hari Raya: 8-point star glint + soft pelita glow
       if (vMix > 0.55) {
@@ -146,7 +150,6 @@ const FRAG = /* glsl */ `
 
     if (mask <= 0.02) discard;
     float shimmer = mix(1.0, 0.62 + 0.38 * sin(vPhase), uTwinkle);
-    vec3 col = mix(uColorA, uColorB, vMix);
     gl_FragColor = vec4(col, uOpacity * vFade * mask * shimmer);
     #include <colorspace_fragment>
   }`;
@@ -166,12 +169,12 @@ interface SeasonParticlePreset {
 const PRESETS: Record<Exclude<Season, 'normal'>, SeasonParticlePreset> = {
   christmas: {
     shape: 0,
-    speed: -1.65,
-    sway: 1.15,
-    size: 56.0,
-    opacity: 0.78,
-    twinkle: 0.25,
-    amount: 1.0,
+    speed: -1.35,
+    sway: 0.75,
+    size: 54.0,
+    opacity: 0.82,
+    twinkle: 0.12,
+    amount: 0.85,
     colorA: 0xf7fbff,
     colorB: 0x9cd8fa,
   },
@@ -316,7 +319,7 @@ export class SeasonalParticles {
     u.uCam.value.copy(camera.position);
     u.uAmount.value = Math.min(1, effective);
     if (typeof window !== 'undefined') {
-      u.uScale.value = Math.min(2, window.devicePixelRatio || 1);
+      u.uScale.value = Math.min(3, window.devicePixelRatio || 1);
     }
   }
 }

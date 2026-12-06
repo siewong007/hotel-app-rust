@@ -7,7 +7,8 @@
 // canvas, and keeps it.
 import * as THREE from 'three';
 import type { Tier } from '../config/quality';
-import { MOBILE_DPR_CAP } from '../config/quality';
+import { MOBILE_DPR_CAP, isMobileLike } from '../config/quality';
+export { isMobileLike };
 import { SHADOW_ONLY_LAYER } from '../world/ShadowCasters';
 import { filmViewport } from './viewport';
 
@@ -16,10 +17,6 @@ const rawForcedDpr = import.meta.env.DEV
   ? Number(new URLSearchParams(location.search).get('dpr')) || 0
   : 0;
 const FORCE_DPR = rawForcedDpr > 0 ? Math.min(Math.max(rawForcedDpr, 0.5), 3) : 0;
-
-export function isMobileLike(): boolean {
-  return matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
-}
 
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;

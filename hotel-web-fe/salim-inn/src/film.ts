@@ -1,67 +1,67 @@
 // Salim Inn · From Skyview to Stay — the film (loaded by main.ts once the
 // poster has painted). One pinned canvas, HTML chapters above it; smoothed
 // scroll → one master timeline → camera rig + scene state + DOM.
-import * as THREE from 'three';
 import { filmViewport } from './experience/viewport';
 import Lenis from 'lenis';
-import { Renderer } from './experience/Renderer';
-import { CameraRig } from './experience/CameraRig';
-import { PATH } from './experience/cameraPath';
 import { Timeline, CHAPTERS, chapterAt } from './experience/Timeline';
-import { Post } from './experience/Post';
+import { DemandLoop } from './experience/DemandLoop';
 import { Preloader, nextFrame } from './experience/Preloader';
-import { detectTier, FpsGovernor, higherTier, lowerTier } from './experience/Quality';
-import { DOOR_OPEN, World, yieldToMain } from './world/World';
-import { LOOK } from './world/Sky';
-import { salimLocal } from './world/layout';
+import { detectTier, FpsGovernor, higherTier, lowerTier, planCalibrationStep } from './experience/Quality';
+import { FrameKey, sceneEdits } from './experience/FrameKey';
+import { DPR_FLOOR_HIDPI, MOBILE_DPR_CAP, TIERS, isMobileLike, type Tier } from './config/quality';
+import type { RoomCode } from './config/site';
+import type { BuildStep } from './content/en';
+import { copy } from './content';
+import { roomLayouts } from './interiors/roomLayouts';
+import { ROOM_VIEWS, viewToWorldLite } from './interiors/roomViewsData';
+import { dishes, neighbourhoodTitle, places, type Place } from './data/neighbourhood';
+import { atmosphere, type Mode, type Sky } from './atmosphere';
+import { seasonController, type Season } from './atmosphere/season';
+import { seasonalAudio } from './atmosphere/seasonalAudio';
+import { tradingAt, type Trading } from './atmosphere/hours';
+import { DOOR_OPEN, LOOK_CONSTANTS, yieldToMain } from './cooked/constants';
+import { CameraRigLite } from './cooked/CameraRigLite';
+import {
+  clamp,
+  damp,
+  mat4CameraWorld,
+  mat4Invert,
+  mat4Multiply,
+  mat4PrincipalProjection,
+  smoothstep,
+  transformPoint,
+} from './math/math';
 import { Chapters } from './ui/Chapters';
-import { Configurator } from './ui/Configurator';
+import { Configurator, type ConfiguratorRoomTarget } from './ui/Configurator';
 import { BookingPanel } from './ui/BookingPanel';
 import { Neighbourhood } from './ui/Neighbourhood';
 import { startFallback } from './ui/Fallback';
 import { wireBookingCtas } from './ui/StickyCta';
-import { ROOM_VIEWS, viewToWorld } from './interiors/roomViews';
-import { ROOM_ORDER } from './interiors/roomLayouts';
-import { dishes, neighbourhoodTitle, places } from './data/neighbourhood';
-import { copy } from './content';
-import { atmosphere, type Sky } from './atmosphere';
-import { seasonController } from './atmosphere/season';
-import { seasonalAudio } from './atmosphere/seasonalAudio';
-import { tradingAt, type Trading } from './atmosphere/hours';
+import type { FilmEngine } from './engine/FilmEngine';
+import type { CookedManifest } from './cooked/types';
 
-// ('other' names no condition: the film as designed, whatever today's weather)
 const SKIES: readonly Sky[] = ['clear', 'partly', 'overcast', 'fog', 'lightRain', 'rain', 'heavyRain', 'thunder', 'other'];
-import type { BuildStep } from './content/en';
-import { placeAnchor } from './world/placeAnchors';
-import { POINTS } from './world/layout';
-import { DPR_FLOOR_HIDPI, TIERS, type Tier } from './config/quality';
-import { isMobileLike } from './experience/Renderer';
-import { FrameKey, sceneEdits } from './experience/FrameKey';
-
 const ORDER_RANK: Record<Tier['name'], number> = { high: 0, medium: 1, low: 2 };
-import type { RoomCode } from './config/site';
 
 const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
 const NO_POST = params.get('post') === '0';
-// measurement only (perf/): hold the starting tier
 const NO_GOVERNOR = params.get('governor') === '0';
-// measurement only (perf/): ?settle=0 draws every frame in full (FrameKey.ts)
 const SETTLE = params.get('settle') !== '0' && !NO_POST;
-/** A tier or pixel ratio fixed in the URL (perf/ tooling) skips the calibration. */
 const FORCED_QUALITY = params.has('quality') || params.has('dpr');
-/** Depth of field: the counter close-up (ch. 5) and the rooms (ch. 6). */
-const dofWeight = (p: number) => THREE.MathUtils.smoothstep(p, 0.6, 0.63) * (1 - THREE.MathUtils.smoothstep(p, 0.86, 0.88));
-/** The grade's cool shadows (Post) lift black to navy — the dusk look outside,
- *  but indoors they turned the black granite counter and the burgundy stair
- *  carpet blue. Eased off from the lobby door to the room door; the rooms keep
- *  the film's grade. */
-const gradeSplit = (p: number) => 1 - 0.8 * THREE.MathUtils.smoothstep(p, 0.565, 0.585) * (1 - THREE.MathUtils.smoothstep(p, DOOR_OPEN[0], DOOR_OPEN[1] + 0.012));
-// Reduced motion (brief §6.9): no camera flights — each chapter holds its
-// settled frame and chapters cross-fade (400 ms) when the scroll crosses them.
+
+const rawForcedDpr = import.meta.env.DEV ? Number(params.get('dpr')) || 0 : 0;
+const FORCE_DPR = rawForcedDpr > 0 ? Math.min(Math.max(rawForcedDpr, 0.5), 3) : 0;
+
+const dofWeight = (p: number) =>
+  smoothstep(p, 0.635, 0.665) * (1 - smoothstep(p, 0.725, 0.745))
+  + smoothstep(p, 0.81, 0.83) * (1 - smoothstep(p, 0.865, 0.88));
+
+const gradeSplit = (p: number) =>
+  1 - 0.8 * smoothstep(p, 0.565, 0.585) * (1 - smoothstep(p, DOOR_OPEN[0], DOOR_OPEN[1] + 0.012));
+
 const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FORCE_FALLBACK = params.get('fallback') === '1';
-// the owner's preview of unconfirmed places (badged); never on the live page
 const PREVIEW_PLACES = DEBUG && params.get('places') === 'all';
 if (params.get('ui') === '0') document.documentElement.classList.add('no-ui');
 
@@ -74,42 +74,103 @@ function webglAvailable(): boolean {
   }
 }
 
-/** Set once the page's DOM parts exist: switches to the still version. */
+function computeDpr(tier: Tier, maxDpr: number): number {
+  const cap = Math.min(tier.dprCap, isMobileLike() ? MOBILE_DPR_CAP : tier.dprCap);
+  return FORCE_DPR || Math.min(window.devicePixelRatio || 1, cap, maxDpr);
+}
+
 let toStill: ((why: string) => void) | null = null;
 
 async function boot(): Promise<void> {
   const pre = new Preloader();
   const chapters = new Chapters();
   pre.set(0.04, copy.preloader.loading);
-  // short tasks from here on: the page is on screen and should stay responsive
   await yieldToMain();
 
-  // The DOM-only parts come first: the still version uses them too.
   const el = (id: string) => document.getElementById(id)!;
   const placeList = places({ includeUnverified: PREVIEW_PLACES });
-  const nb = new Neighbourhood(placeList, { ch2: el('nb-ch2'), ch7: el('nb-ch7'), ch2Title: el('chapter-2-title') }, {
-    door: POINTS.lobbyDoor,
-    hotel: POINTS.pin,
-    anchorOf: placeAnchor,
-    titleFor: PREVIEW_PLACES ? (list) => neighbourhoodTitle(list, copy.neighbourhood) : undefined,
-  }, dishes({ includeUnverified: PREVIEW_PLACES }));
-  await yieldToMain();
+  const dishList = dishes({ includeUnverified: PREVIEW_PLACES });
   const panel = new BookingPanel(el('book'));
+
+  let nb: Neighbourhood | null = null;
+  const initNeighbourhoodFromCoords = (
+    door: { x: number; y: number; z: number },
+    hotel: { x: number; y: number; z: number },
+    anchorOf: (p: Place) => { x: number; y: number; z: number } | null,
+  ) => {
+    if (nb) return nb;
+    nb = new Neighbourhood(
+      placeList,
+      { ch2: el('nb-ch2'), ch7: el('nb-ch7'), ch2Title: el('chapter-2-title') },
+      {
+        door,
+        hotel,
+        anchorOf,
+        titleFor: PREVIEW_PLACES ? (list) => neighbourhoodTitle(list, copy.neighbourhood) : undefined,
+      },
+      dishList,
+    );
+    return nb;
+  };
+
   const still = (why: string) => {
+    void (async () => {
+      try {
+        const res = await fetch('/salim-inn/cooked/manifest.json');
+        if (res.ok) {
+          const m = (await res.json()) as CookedManifest;
+          initNeighbourhoodFromCoords(
+            { x: m.points.lobbyDoor[0], y: m.points.lobbyDoor[1], z: m.points.lobbyDoor[2] },
+            { x: m.points.pin[0], y: m.points.pin[1], z: m.points.pin[2] },
+            (p) => {
+              const a = m.placeAnchors[p.name];
+              return a ? { x: a[0], y: a[1], z: a[2] } : null;
+            },
+          );
+        }
+      } catch {
+        // Fallback continues cleanly even without manifest
+      }
+    })();
     startFallback(chapters, (code) => panel.preselect(code, true));
-    wireBookingCtas((room) => {
-      if (room) panel.preselect(room, true);
-      el('book').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
-      panel.focus();
-      panel.seen();
-    }, () => panel.read().room);
+    wireBookingCtas(
+      (room) => {
+        if (room) panel.preselect(room, true);
+        el('book').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
+        panel.focus();
+        panel.seen();
+      },
+      () => panel.read().room,
+    );
     document.documentElement.dataset.still = why;
     pre.done();
   };
   toStill = still;
 
-  // no WebGL 2, a low-memory device, or asked for (?fallback=1)
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const conn = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  const engineParam = params.get('engine');
+  const wantCssTier6 =
+    engineParam === 'css' ||
+    (!engineParam && (Boolean(conn?.saveData) || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g'));
+
+  if (wantCssTier6) {
+    const { startTier6Compositor } = await import('./ui/Tier6Compositor');
+    startTier6Compositor(chapters, (code) => panel.preselect(code, true));
+    wireBookingCtas(
+      (room) => {
+        if (room) panel.preselect(room, true);
+        el('book').scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
+        panel.focus();
+        panel.seen();
+      },
+      () => panel.read().room,
+    );
+    document.documentElement.dataset.backend = 'css';
+    pre.done();
+    return;
+  }
+
   if (FORCE_FALLBACK || !webglAvailable() || (memory !== undefined && memory <= 1)) {
     still(FORCE_FALLBACK ? 'url' : !webglAvailable() ? 'no-webgl2' : 'low-memory');
     return;
@@ -120,39 +181,128 @@ async function boot(): Promise<void> {
     still('gpu-blocklisted');
     return;
   }
+
   let tier: Tier = detected;
-  const canvas = document.getElementById('scene') as HTMLCanvasElement;
-  const renderer = new Renderer(canvas);
-  renderer.resize(tier);
+  let maxDpr = Infinity;
+  let dpr = computeDpr(tier, maxDpr);
   let view = filmViewport();
-  const camera = new THREE.PerspectiveCamera(50, view.w / view.h, 0.1, 50000);
+  let canvas = document.getElementById('scene') as HTMLCanvasElement;
   const timeline = new Timeline();
-  const world = new World();
 
-  performance.mark('salim:build-start');
-  await world.build(renderer.gl, tier, async (label, f) => {
-    performance.mark(`salim:build:${label}`); // perf/run.ts reads these
-    pre.set(0.08 + f * 0.72, copy.preloader.steps[label as BuildStep] ?? label);
-    await nextFrame();
-  });
-
-  const rig = new CameraRig(camera);
-  rig.setViewport(view.w, view.h);
-  // the room configurator (chapter 6) arrives with the interior, below
-  let cfg: Configurator | null = null;
-  const post = new Post(renderer.gl, world.scene, camera);
-  /** The post chain at the canvas's size, sharpened for how far the browser
-   *  stretches it to the screen. */
-  const sizePost = () => {
-    post.setSize(renderer.width, renderer.height);
-    post.setSharpen((window.devicePixelRatio || 1) / renderer.dpr);
+  // Dynamic engine routing: Cinema (?engine=cinema | low+WebCodecs+WebGPU) -> WebGPU Worker -> Main WebGPU -> WebGL2 -> poster
+  let engine: FilmEngine | null = null;
+  const forceWebgl = engineParam === 'webgl';
+  const forceSplat = engineParam === 'splat';
+  const forceCinema = engineParam === 'cinema';
+  const wantCinemaAuto =
+    !engineParam &&
+    tier.name === 'low' &&
+    typeof VideoDecoder !== 'undefined';
+  const forceMainGpu = params.get('worker') === '0';
+  const replaceCanvas = () => {
+    const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
+    canvas.parentNode?.replaceChild(fresh, canvas);
+    canvas = fresh;
   };
-  post.applyTier(tier, renderer.dpr);
-  sizePost();
+  if (!forceWebgl && typeof navigator !== 'undefined' && 'gpu' in navigator) {
+    if (forceSplat) {
+      try {
+        const { SplatEngine } = await import('./engine/splat/SplatEngine');
+        const splatEngine = new SplatEngine();
+        await splatEngine.init(canvas, tier, dpr, view.w, view.h, async (label, f) => {
+          performance.mark(`salim:build:${label}`);
+          pre.set(0.08 + f * 0.72, copy.preloader.steps[label as BuildStep] ?? label);
+          await nextFrame();
+        });
+        engine = splatEngine;
+      } catch (splatErr) {
+        console.warn('[salim-inn] Splat engine init failed, falling back to WebGPU:', splatErr);
+        replaceCanvas();
+      }
+    }
+    if (!engine && (forceCinema || wantCinemaAuto)) {
+      try {
+        const { CinemaEngine } = await import('./engine/cinema/CinemaEngine');
+        const cinEngine = new CinemaEngine();
+        await cinEngine.init(canvas, tier, dpr, view.w, view.h, async (label, f) => {
+          performance.mark(`salim:build:${label}`);
+          pre.set(0.08 + f * 0.72, copy.preloader.steps[label as BuildStep] ?? label);
+          await nextFrame();
+        });
+        engine = cinEngine;
+      } catch (cinErr) {
+        console.warn('[salim-inn] Cinema engine init failed, falling back to WebGPU:', cinErr);
+        replaceCanvas();
+      }
+    }
+    if (!engine && !forceMainGpu && typeof Worker !== 'undefined' && typeof canvas.transferControlToOffscreen === 'function') {
+      try {
+        const { WebGpuWorkerEngine } = await import('./engine/webgpu/WebGpuWorkerEngine');
+        const workerEngine = new WebGpuWorkerEngine();
+        await workerEngine.init(canvas, tier, dpr, view.w, view.h, async (label, f) => {
+          performance.mark(`salim:build:${label}`);
+          pre.set(0.08 + f * 0.72, copy.preloader.steps[label as BuildStep] ?? label);
+          await nextFrame();
+        });
+        engine = workerEngine;
+      } catch (workerErr) {
+        console.warn('[salim-inn] WebGPU Worker init failed, falling back to main thread:', workerErr);
+        // transferControlToOffscreen locks the original canvas; replace before main-thread attach
+        replaceCanvas();
+      }
+    }
+    if (!engine) {
+      try {
+        const { WebGpuEngine } = await import('./engine/webgpu/WebGpuEngine');
+        const gpuEngine = new WebGpuEngine();
+        await gpuEngine.init(canvas, tier, dpr, view.w, view.h, async (label, f) => {
+          performance.mark(`salim:build:${label}`);
+          pre.set(0.08 + f * 0.72, copy.preloader.steps[label as BuildStep] ?? label);
+          await nextFrame();
+        });
+        engine = gpuEngine;
+      } catch (gpuErr) {
+        console.warn('[salim-inn] WebGPU init failed, falling back to WebGL2:', gpuErr);
+        // Replace canvas because getContext('webgpu') locks canvas against getContext('webgl2')
+        replaceCanvas();
+      }
+    }
+  }
 
-  // Smooth scroll: Lenis drives the page; one requestAnimationFrame loop
-  // drives Lenis, the timeline, the scene and the DOM (the frame loop below).
-  const lenis = new Lenis({ lerp: REDUCED ? 1 : 0.085, smoothWheel: !REDUCED, wheelMultiplier: 0.9, touchMultiplier: 1.2 });
+  if (!engine) {
+    const { WebGlEngine } = await import('./engine/webgl/WebGlEngine');
+    const glEngine = new WebGlEngine();
+    performance.mark('salim:build-start');
+    await glEngine.init(canvas, tier, dpr, view.w, view.h, async (label, f) => {
+      performance.mark(`salim:build:${label}`);
+      pre.set(0.08 + f * 0.72, copy.preloader.steps[label as BuildStep] ?? label);
+      await nextFrame();
+    });
+    engine = glEngine;
+  }
+  const activeEngine: FilmEngine = engine;
+  void activeEngine;
+
+  const pts = engine.getPoints();
+  const neighbourhood = initNeighbourhoodFromCoords(
+    pts.lobbyDoor,
+    pts.pin,
+    (p) => engine.getPlaceAnchor(p.name),
+  );
+
+  const cameraPath = engine.getCameraPath();
+  const rig = new CameraRigLite(cameraPath);
+  rig.setViewport(view.w, view.h);
+
+  let cfg: Configurator | null = null;
+  let demand: DemandLoop | null = null;
+
+  const lenis = new Lenis({
+    lerp: REDUCED ? 1 : 0.085,
+    smoothWheel: !REDUCED,
+    wheelMultiplier: 0.9,
+    touchMultiplier: 1.2,
+  });
 
   const progressFromScroll = () => {
     const y = lenis.animatedScroll - chapters.storyTop;
@@ -160,18 +310,23 @@ async function boot(): Promise<void> {
   };
   const scrollForProgress = (p: number) => chapters.storyTop + p * chapters.scrollLength;
 
-  // Chapter jumps, and every Book button: to chapter 8's booking panel with
-  // the configurator's room type pre-selected (a room card brings its own)
   const ease = (t: number) => 1 - Math.pow(1 - t, 4);
   chapters.onJump = (p) => lenis.scrollTo(scrollForProgress(p), { duration: 2.4, easing: ease, immediate: REDUCED });
   const c8 = CHAPTERS[CHAPTERS.length - 1];
-  wireBookingCtas((room?: RoomCode) => {
-    panel.preselect(room ?? world.room?.code ?? 'DLX', !!room);
-    lenis.scrollTo(scrollForProgress(c8.settle), { duration: 3.2, easing: ease, immediate: REDUCED, onComplete: () => panel.focus() });
-    if (REDUCED) panel.focus();
-  }, () => world.room?.code ?? 'DLX');
+  wireBookingCtas(
+    (room?: RoomCode) => {
+      panel.preselect(room ?? engine.getRoomCode() ?? 'DLX', !!room);
+      lenis.scrollTo(scrollForProgress(c8.settle), {
+        duration: 3.2,
+        easing: ease,
+        immediate: REDUCED,
+        onComplete: () => panel.focus(),
+      });
+      if (REDUCED) panel.focus();
+    },
+    () => engine.getRoomCode() ?? 'DLX',
+  );
 
-  // Play film: auto-scrub the whole timeline in ~60 s.
   const playBtn = document.getElementById('play') as HTMLButtonElement;
   let playing = false;
   const setPlaying = (v: boolean) => {
@@ -179,9 +334,6 @@ async function boot(): Promise<void> {
     playBtn.textContent = v ? copy.nav.pause : timeline.progress > 0.99 ? copy.nav.replay : copy.nav.play;
     playBtn.setAttribute('aria-pressed', String(v));
   };
-  // Lenis keeps its target on the animated value while it plays a scroll, so
-  // an immediate scrollTo to where the page already is returns early and the
-  // scroll runs on: stop() halts it where it is, and start() hands it back.
   const pause = () => {
     lenis.stop();
     lenis.start();
@@ -195,180 +347,137 @@ async function boot(): Promise<void> {
     const from = timeline.progress > 0.99 ? 0 : timeline.progress;
     if (from === 0) lenis.scrollTo(scrollForProgress(0), { immediate: true });
     setPlaying(true);
-    lenis.scrollTo(scrollForProgress(1), { duration: 60 * (1 - from), easing: (t) => t, lock: false, onComplete: () => setPlaying(false) });
+    lenis.scrollTo(scrollForProgress(1), {
+      duration: 60 * (1 - from),
+      easing: (t) => t,
+      lock: false,
+      onComplete: () => setPlaying(false),
+    });
   });
   window.addEventListener('wheel', () => playing && setPlaying(false), { passive: true });
-  // A touch on the button itself is not the visitor taking over the scroll:
-  // its click pauses. Counting it here would mark the film stopped first, and
-  // that click would then start it again. Anywhere else a touch pauses, and has
-  // to halt the scroll itself: Lenis leaves a tap alone and stops only a drag.
-  window.addEventListener('touchstart', (e) => {
-    if (playing && !playBtn.contains(e.target as Node)) pause();
-  }, { passive: true });
+  window.addEventListener(
+    'touchstart',
+    (e) => {
+      if (playing && !playBtn.contains(e.target as Node)) pause();
+    },
+    { passive: true },
+  );
 
-  // Resize
-  // A phone's toolbars collapsing mid-scroll change innerHeight and fire
-  // resize; the film's viewport keeps its tallest height (experience/
-  // viewport.ts), so those are no-ops instead of a canvas and render-target
-  // reallocation and a re-layout of the chapters under the visitor's finger.
   const onResize = () => {
     const next = filmViewport();
     if (next.w === view.w && next.h === view.h) return;
     view = next;
-    renderer.resize(tier);
+    dpr = computeDpr(tier, maxDpr);
+    engine.resize(tier, dpr, view.w, view.h);
     rig.setViewport(view.w, view.h);
-    sizePost();
     chapters.layout();
     lenis.resize();
+    demand?.wake();
   };
   window.addEventListener('resize', onResize, { passive: true });
 
-  // Adaptive quality
   const governor = new FpsGovernor(tier);
-  /** A tier change, whole (start-up calibration, which times the result at once). */
   const applyTier = (t: Tier) => {
     tier = t;
-    renderer.resize(tier);
-    post.applyTier(tier, renderer.dpr);
-    sizePost();
-    world.applyTier(tier);
-    renderer.gl.shadowMap.needsUpdate = true; // a new resolution drops the old map, indoors too
+    dpr = computeDpr(tier, maxDpr);
+    engine.resize(tier, dpr, view.w, view.h);
   };
-  // The governor (experience/Quality.ts) only reacts to a sustained drop:
-  // 4 s under 40 fps. What it sheds, in order: the pixel ratio a quarter
-  // step at a time down to its floor (1.5 on a 2×/3× screen) — sharpness is
-  // what a Retina screen shows first, and lighting what the film is about —
-  // then the tier, high → medium (shadows kept, AO halved, no depth of
-  // field); only when it is dire (under 24 fps) the low tier and a ratio
-  // under the floor. A steady 55 fps gives a step back, in the reverse order,
-  // never above where the film started. A new ratio resizes the canvas and
-  // its render targets (a 100–200 ms stall, perf/probe.ts `stepdown`), which
-  // is why each step waits for a full window and grace period.
   const startTier = (): Tier => governorStart.tier;
-  const governorStart = { tier, dpr: renderer.dpr };
+  const governorStart = { tier, dpr };
   const dprFloor = () => ((window.devicePixelRatio || 1) >= 2 ? DPR_FLOOR_HIDPI : 1);
   const setDpr = (d: number) => {
-    renderer.maxDpr = d;
-    renderer.resize(tier);
-    post.applyTier(tier, renderer.dpr);
-    sizePost();
-    renderer.gl.shadowMap.needsUpdate = true;
+    maxDpr = d;
+    dpr = computeDpr(tier, maxDpr);
+    engine.resize(tier, dpr, view.w, view.h);
   };
   const setTierLive = (t: Tier) => {
     tier = t;
     governor.tier = t;
-    post.applyTier(tier, renderer.dpr);
-    world.applyTier(tier);
-    renderer.gl.shadowMap.needsUpdate = true;
+    dpr = computeDpr(tier, maxDpr);
+    engine.applyTier(tier, dpr);
   };
   const quarterDown = (d: number) => Math.round((d - 0.25) * 4) / 4;
   governor.onSlow = (dire) => {
     const floor = dprFloor();
-    if (renderer.dpr > floor + 1e-3) { setDpr(Math.max(floor, quarterDown(renderer.dpr))); return true; }
+    if (dpr > floor + 1e-3) { setDpr(Math.max(floor, quarterDown(dpr))); return true; }
     if (tier.name === 'high') { setTierLive(TIERS.medium); return true; }
     if (!dire) return false;
     const down = lowerTier(tier);
     if (down) { setTierLive(down); return true; }
-    if (renderer.dpr > 1 + 1e-3) { setDpr(Math.max(1, quarterDown(renderer.dpr))); return true; }
+    if (dpr > 1 + 1e-3) { setDpr(Math.max(1, quarterDown(dpr))); return true; }
     return false;
   };
   governor.onFast = () => {
     const floor = dprFloor();
-    if (renderer.dpr < floor - 1e-3) { setDpr(Math.min(floor, renderer.dpr + 0.25)); return true; }
+    if (dpr < floor - 1e-3) { setDpr(Math.min(floor, dpr + 0.25)); return true; }
     const up = higherTier(tier);
     if (up && ORDER_RANK[up.name] >= ORDER_RANK[startTier().name]) { setTierLive(up); return true; }
-    if (renderer.dpr < governorStart.dpr - 1e-3) { setDpr(Math.min(governorStart.dpr, renderer.dpr + 0.25)); return true; }
+    if (dpr < governorStart.dpr - 1e-3) { setDpr(Math.min(governorStart.dpr, dpr + 0.25)); return true; }
     return false;
   };
 
-  // The atmosphere (atmosphere/index.ts): Sibu's weather over the scripted
-  // dusk, or the visitor's chosen mode — taken at once for the first frame,
-  // eased in by the world after that. perf/ tooling can ask for a sky's look
-  // (?debug=1&wxlook=heavyRain), or for none (wxlook=other: the posters),
-  // while the header keeps the real reading.
   const lookAs = DEBUG ? params.get('wxlook') : null;
   if (lookAs && SKIES.includes(lookAs as Sky)) atmosphere.lookAs = lookAs as Sky;
-  world.setAtmosphere(atmosphere.look(), true);
-  // who is open on Sibu's clock lights their windows (re-read with the
-  // minute); perf/ tooling can pin it (?debug=1&hours=open|closed)
+  engine.setAtmosphere(atmosphere.look(), true);
+
   const hoursAs = DEBUG ? params.get('hours') : null;
-  const trading = (now: number): Trading => hoursAs === 'open' ? { hotel: 1, mart: 1, shops: 1 } : hoursAs === 'closed' ? { hotel: 1, mart: 0, shops: 0 } : tradingAt(now);
-  world.setTrading(trading(Date.now()), true);
+  const trading = (now: number): Trading =>
+    hoursAs === 'open'
+      ? { hotel: 1, mart: 1, shops: 1 }
+      : hoursAs === 'closed'
+        ? { hotel: 1, mart: 0, shops: 0 }
+        : tradingAt(now);
+  engine.setTrading(trading(Date.now()), true);
   atmosphere.subscribe((s) => {
-    world.setAtmosphere(s.look);
-    world.setTrading(trading(s.now));
+    engine.setAtmosphere(s.look);
+    engine.setTrading(trading(s.now));
+    demand?.wake();
   });
-  world.setSeason(seasonController.season, seasonController.effectsEnabled, seasonController.intensity);
-  seasonalAudio.sync(
-    seasonController.season,
-    seasonController.effectsEnabled && seasonController.audioEnabled,
-  );
+  engine.setSeason(seasonController.season, seasonController.effectsEnabled, seasonController.intensity);
+  seasonalAudio.sync(seasonController.season, seasonController.effectsEnabled && seasonController.audioEnabled);
   seasonController.subscribe((s) => {
-    world.setSeason(s.season, s.effectsEnabled, s.intensity);
+    engine.setSeason(s.season, s.effectsEnabled, s.intensity);
     seasonalAudio.sync(s.season, s.effectsEnabled && s.audioEnabled);
+    demand?.wake();
   });
 
-  // Precompile every material before the preloader leaves (no first-use hitches).
-  pre.set(0.84, copy.preloader.warming);
-  rig.update(0, 0);
-  world.update(0, 0, camera, rig.lookTarget, tier);
-  performance.mark('salim:precompile');
-  await world.precompile(renderer.gl, camera, post.composer.inputBuffer);
-  performance.mark('salim:textures');
-  pre.set(0.9, copy.preloader.almost);
-  await world.uploadTextures(renderer.gl);
-  performance.mark('salim:warm-up');
-  await world.warmUp(renderer.gl, camera, post.composer.inputBuffer);
-  performance.mark('salim:calibrate');
-
-  /** n frames back to back and one readback (the only real sync point): ms
-   *  per frame on the GPU, or the CPU if that is slower. */
-  const benchFrames = (n: number) => {
-    const gl = renderer.gl.getContext(), px = new Uint8Array(4);
-    const sync = () => { renderer.gl.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
-    sync();
-    const t0 = performance.now();
-    for (let i = 0; i < n; i++) post.render(1 / 60);
-    sync();
-    return (performance.now() - t0) / n;
-  };
   const stateAt = (p: number) => {
     timeline.set(p);
     rig.snap();
-    rig.subject = world.subject(p);
-    rig.update(p, 1 / 60);
-    world.update(p, 1 / 60, camera, rig.lookTarget, tier);
-    renderer.gl.toneMappingExposure = timeline.exposure() * world.exposureScale();
-    post.setDof(dofWeight(p), rig.focus);
-    post.setSplit(gradeSplit(p));
-    post.setWeather(world.look.cloud, world.look.rain, world.look.night);
+    rig.subject = engine.getRoomSubject(p);
+    const out = rig.update(p, 1 / 60);
+    const h = Math.max(0.5, out.pos.y);
+    const near = clamp((h - 20) * 0.1, 0.15, 500);
+    const far = clamp(2600 + h * 26, 2600, 52000);
+    const exp = timeline.exposure() * engine.getExposureScale();
+    engine.update(
+      p,
+      1 / 60,
+      {
+        position: out.pos,
+        target: out.target,
+        rollRad: out.rollRad,
+        principalX: out.principalX,
+        principalY: out.principalY,
+        scaleK: out.scaleK,
+        near,
+        far,
+        focusDistance: out.focusDistance,
+      },
+      tier,
+      exp,
+      dofWeight(p),
+      gradeSplit(p),
+    );
   };
-  // Start-up calibration (brief §8 tiers): detect-gpu names a tier from a
-  // benchmark table; before the preloader leaves, that tier is timed on the
-  // film's two heaviest exterior frames. Over budget, the pixel ratio comes down by the square root of
-  // the overrun — the cost here is per pixel, ~4–5 ms a megapixel on an
-  // M4 — and where that would take the high tier below 1.5, the tier steps
-  // down instead: half-res AO costs the picture less than a soft one does.
-  // The budget is 11 ms, not a frame's 16.7: the timing runs on a cool GPU,
-  // and a fanless laptop (this M4 Air; the brief's M1) slows once warm — at
-  // 13 ms this one held 60 fps for two plays of the film and dropped to
-  // 30 fps in the third minute (perf/run.ts, three loops). The interiors are built after it, and on high they cost ~1.4× these
-  // frames (full-resolution AO and depth of field indoors; perf/bench.ts), so
-  // that tier's timing counts 1.4× — or it passes here and drops to 30 fps
-  // in the lobby, where the governor's step down costs a 100 ms stall.
-  // The result is kept per device and screen (localStorage), so a return
-  // visit skips the timing; each timing is a few short tasks, not one long one.
+
+  pre.set(0.88, copy.preloader.tuning);
   const calibration: string[] = [];
-  // v3: AO at half resolution above 1.25× made every frame cheaper, so a
-  // ratio timed before it is lower than this chain needs
-  // v4: phones start on high at 2× and the floor is 1.5 on a 2×/3× screen —
-  // a result stored by the stricter v3 (often low at 1×, kept for good on an
-  // iPhone) is timed again
-  const CAL_KEY = 'salim-inn:quality:v4';
-  const calId = `${gpu}|${reason}|${window.devicePixelRatio}|${innerWidth >= 760 ? 'wide' : 'narrow'}`;
-  const applyCalibrated = (name: Tier['name'], dpr: number) => {
+  const CAL_KEY = 'salim-inn:quality:v6';
+  const calId = `${engine.backend}|${gpu}|${reason}|${window.devicePixelRatio}|${innerWidth >= 760 ? 'wide' : 'narrow'}`;
+  const applyCalibrated = (name: Tier['name'], nextDpr: number) => {
     while (tier.name !== name && lowerTier(tier)) applyTier(lowerTier(tier)!);
-    if (dpr < renderer.dpr) { renderer.maxDpr = dpr; onResize(); }
+    if (nextDpr < dpr) setDpr(nextDpr);
   };
   let stored: { id: string; tier: Tier['name']; dpr: number } | null = null;
   try { stored = JSON.parse(localStorage.getItem(CAL_KEY) ?? 'null'); } catch { stored = null; }
@@ -376,80 +485,55 @@ async function boot(): Promise<void> {
     applyCalibrated(stored.tier, stored.dpr);
     calibration.push(`kept ${stored.tier}@${stored.dpr}`);
   } else if (!FORCED_QUALITY) {
-    pre.set(0.95, copy.preloader.tuning);
-    // phones: a touch more room — the timing's readback is a full GPU sync,
-    // dearer on a tile-based GPU than any frame the film actually draws, and
-    // the governor still steps down if the film can't hold it
     const budget = isMobileLike() ? 14 : 11;
-    const indoors = (t: Tier) => (t.name === 'high' ? 1.4 : 1);
     const timeAt = async (p: number) => {
       stateAt(p);
-      benchFrames(2);
+      if (engine.benchWall) {
+        await engine.benchWall(2);
+        const r = await engine.benchWall(4);
+        return r.gpuWallMs;
+      }
+      engine.bench(2);
       await nextFrame();
-      const ms = benchFrames(4);
+      const ms = engine.bench(4);
       await nextFrame();
       return ms;
     };
     for (let step = 0; step < 4; step++) {
-      // the ring from above and the pull-back over it: the heaviest frames
-      // without the interior, which is built after the first frame
       const ms = Math.max(await timeAt(0.26), await timeAt(0.94));
-      const est = ms * indoors(tier);
-      calibration.push(`${tier.name}@${renderer.dpr.toFixed(2)} ${ms.toFixed(1)} ms${est > ms ? ` (${est.toFixed(1)} indoors)` : ''}`);
-      if (est <= budget) break;
-      const fit = renderer.dpr * Math.sqrt(budget / est);
-      const down = lowerTier(tier);
-      // a 2×/3× screen keeps at least 1.5×; the tier steps down instead only
-      // when even that would be far over (twice the budget)
-      const floor = dprFloor();
-      const atFloor = est * (floor / renderer.dpr) ** 2;
-      if (fit >= floor || !down || atFloor <= budget * 2) {
-        renderer.maxDpr = Math.max(floor, Math.floor(fit * 8) / 8);
-        if (!down && fit < floor) renderer.maxDpr = Math.max(1, Math.floor(fit * 8) / 8);
-        onResize();
-        calibration.push(`dpr ${renderer.dpr.toFixed(2)}`);
+      calibration.push(`${tier.name}@${dpr.toFixed(2)} ${ms.toFixed(1)} ms`);
+      const decision = planCalibrationStep({ tier, dpr, floor: dprFloor(), budget, estMs: ms });
+      if (decision.action === 'keep') break;
+      if (decision.action === 'dpr') {
+        setDpr(decision.nextDpr);
+        calibration.push(`dpr ${dpr.toFixed(2)}`);
         break;
       }
-      applyTier(down);
+      applyTier(decision.nextTier);
       await nextFrame();
     }
-    try { localStorage.setItem(CAL_KEY, JSON.stringify({ id: calId, tier: tier.name, dpr: renderer.dpr })); } catch { /* private mode: time it again next visit */ }
+    try { localStorage.setItem(CAL_KEY, JSON.stringify({ id: calId, tier: tier.name, dpr })); } catch { /* ignore */ }
   }
   governor.tier = tier;
   governorStart.tier = tier;
-  governorStart.dpr = renderer.dpr;
-  post.goLive();
+  governorStart.dpr = dpr;
   stateAt(0);
-  renderer.gl.shadowMap.needsUpdate = true; // the warm-up drew it piecemeal
   performance.mark('salim:ui');
 
-  // Debug overlay (dynamic import keeps stats-gl / three-mesh-bvh out of the main bundle).
-  let debug: import('./experience/Debug').Debug | null = null;
-  if (DEBUG) {
-    const mod = await import('./experience/Debug');
-    debug = new mod.Debug(renderer.gl);
-    debug.extra.tier = `${tier.name} @${renderer.dpr} (${reason}; ${gpu}${calibration.length ? `; ${calibration.join(' → ')}` : ''})`;
-  }
-
-  // Frame loop
   let booking = false;
-  let held = 1; // reduced motion: the chapter whose frame is on screen
+  let held = 1;
   let cutting = false;
   let last = performance.now();
-  /** draw calls and triangles of the last frame drawn in full */
-  const frameCalls = { calls: 0, triangles: 0 };
-  // Settled frames (experience/FrameKey.ts): a frame that would draw what the
-  // last full one drew re-runs only the post chain's final pass.
+  let interiorLoaded = false;
+  const frameCalls = { calls: 0, triangles: 0, programs: 0, textures: 0, gpuMs: undefined as number | undefined };
   const key = new FrameKey();
-  /** the interior's build adds to the scene between frames */
-  let building = false;
-  /** three's render count after the last frame: a render since (a warm-up,
-   *  a sky bake, a bench) drew into the post chain's buffers */
-  let renders = -1;
-  let lastSettled = false;
   const frames = { drawn: 0, settled: 0 };
-  // a lost context takes the post chain's buffers with it (a phone reclaiming
-  // memory): the first frame after the restore is drawn in full
+  const interiorHint = document.createElement('p');
+  interiorHint.className = 'interior-loading';
+  interiorHint.setAttribute('role', 'status');
+  interiorHint.setAttribute('aria-live', 'polite');
+  interiorHint.textContent = copy.preloader.loading;
+  document.body.appendChild(interiorHint);
   canvas.addEventListener('webglcontextrestored', () => sceneEdits.bump());
 
   let downX = 0;
@@ -471,53 +555,55 @@ async function boot(): Promise<void> {
     if (rect.width <= 0 || rect.height <= 0) return;
     const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
-    if (world.triggerSeasonalBurst(ndcX, ndcY, camera)) {
+    if (ndcY <= 0.15) return;
+    if (engine.triggerSeasonalBurst(ndcX, ndcY)) {
       seasonalAudio.playBurst(seasonController.season);
     }
   });
+
   let filmPast = false;
   let ticks = 0;
   let camP = 0;
   let camPrimed = false;
-  /** per second: ~90% of the way in 0.16 s — smooth, not floaty */
   const CAM_DAMP = 14;
   const mobileCta = document.getElementById('mobile-cta');
   let ctaShown: boolean | null = null;
-  const tick = () => {
+  const viewProjScratch = new Float32Array(16);
+
+  const tick = (now = performance.now()): boolean => {
     ticks++;
-    const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     lenis.raf(now);
-    // Past the film the page's own sections cover the canvas: stop drawing
-    // (and let the fixed film layers step aside) until the visitor scrolls back.
+
     const past = lenis.animatedScroll >= chapters.storyTop + chapters.storyHeight - 2;
     if (past !== filmPast) {
       filmPast = past;
       document.documentElement.classList.toggle('film-past', past);
     }
-    if (past) return;
+    if (past) return ticks < 2 || Boolean(lenis.isScrolling) || playing;
+
     const pScroll = progressFromScroll();
-    const reading = chapterAt(pScroll); // the copy always follows the scroll
+    const reading = chapterAt(pScroll);
     chapters.setActive(reading.id);
-    if (document.documentElement.dataset.chapter !== String(reading.id)) document.documentElement.dataset.chapter = String(reading.id);
-    // the look's brightness for the copy's scrims (main.css: a grey or daylit
-    // sky rises behind chapter 1's copy)
-    const look = world.look.day > 0.5 ? 'day' : world.look.night > 0.5 ? 'night' : world.look.cloud > 0.5 ? 'grey' : 'dusk';
-    if (document.documentElement.dataset.look !== look) document.documentElement.dataset.look = look;
-    // phones: the booking bar from the first screen until chapter 8's own panel
+    if (document.documentElement.dataset.chapter !== String(reading.id)) {
+      document.documentElement.dataset.chapter = String(reading.id);
+    }
+    const lookState = engine.getLookState();
+    const lookTag = lookState.day > 0.5 ? 'day' : lookState.night > 0.5 ? 'night' : lookState.cloud > 0.5 ? 'grey' : 'dusk';
+    if (document.documentElement.dataset.look !== lookTag) {
+      document.documentElement.dataset.look = lookTag;
+    }
     if ((pScroll < 0.95) !== ctaShown) {
       ctaShown = pScroll < 0.95;
       mobileCta?.classList.toggle('is-visible', ctaShown);
     }
-    // chapter 8: the booking panel slides in over a dimmed scene
     if ((reading.id === 8) !== booking) {
       booking = reading.id === 8;
       document.documentElement.classList.toggle('is-booking', booking);
       if (booking) panel.seen();
     }
-    // reduced motion: the camera holds each chapter's settled frame; crossing
-    // into another chapter fades the canvas out and back in (2 × 200 ms)
+
     let p = pScroll;
     if (REDUCED) {
       if (reading.id !== held && !cutting) {
@@ -532,251 +618,345 @@ async function boot(): Promise<void> {
       }
       p = CHAPTERS.find((c) => c.id === held)!.settle;
     }
-    // The camera follows the scroll through a frame-rate-independent damp.
-    // On a touch screen Lenis leaves the scroll native, so the raw position
-    // arrives in uneven steps (momentum, a dropped frame), and the camera
-    // cutting straight to each was the judder on phones; the copy above
-    // still follows the scroll itself. A long jump (a chapter button) is
-    // already an eased Lenis scroll.
+
     if (REDUCED || !camPrimed) camP = p;
-    else camP = THREE.MathUtils.damp(camP, p, CAM_DAMP, dt);
+    else camP = damp(camP, p, CAM_DAMP, dt);
     if (Math.abs(camP - p) < 1e-5) camP = p;
     camPrimed = true;
     p = camP;
     timeline.set(p);
 
-    // chapter 6 hold: the configurator is live and the camera sits at the
-    // selected type's photo-matched view; it hands back to the path for
-    // chapter 7, which leaves through the window — so an inside room (the
-    // Family Suite) swaps back to the last type with a window first
-    const cfgW = cfg ? THREE.MathUtils.smoothstep(p, 0.815, 0.835) * (1 - THREE.MathUtils.smoothstep(p, 0.872, 0.884)) : 0;
-    if (cfg && world.room) {
+    const cfgW = cfg && interiorLoaded
+      ? smoothstep(p, 0.815, 0.835) * (1 - smoothstep(p, 0.872, 0.884))
+      : 0;
+    if (cfg && interiorLoaded) {
       cfg.setActive(cfgW > 0.02);
       cfg.update(dt);
-      if (p > 0.874 && !world.room.current.window && !world.room.transitioning) cfg.select(cfg.lastWindowed);
+      if (p > 0.874 && !engine.isRoomWindowed() && !engine.isRoomTransitioning()) {
+        cfg.select(cfg.lastWindowed);
+      }
     }
-    rig.view = cfg && world.room && cfgW > 0 ? cfg.worldView(world.room.group, view.w, view.h) : null;
+    rig.view = cfg && interiorLoaded && cfgW > 0
+      ? cfg.worldView(engine.getRoomWorldMatrix(), view.w, view.h)
+      : null;
     rig.viewWeight = cfgW;
 
-    // Indoors the sun is a sliver and nothing outside moves: the shadow map
-    // keeps the frame it had at the door instead of being redrawn each frame.
-    // The low tier's map is drawn once (at start and at a tier change) and kept;
-    // the page names the tier so a scrim can stand in for the shadows it misses
-    // (main.css, chapter 4).
-    renderer.gl.shadowMap.autoUpdate = tier.shadowMap > 0 && !(p > 0.6 && p < 0.87);
-    if (document.documentElement.dataset.tier !== tier.name) document.documentElement.dataset.tier = tier.name;
+    if (document.documentElement.dataset.tier !== tier.name) {
+      document.documentElement.dataset.tier = tier.name;
+    }
 
-    const idle = REDUCED ? 0 : THREE.MathUtils.smoothstep(p, 0.965, 1);
-    rig.subject = world.subject(p);
-    rig.update(p, dt, idle);
-    world.update(p, dt, camera, rig.lookTarget, tier);
-    // a settled new sky: its reflections re-baked, and the sun's shadows
-    // redrawn once (the low tier keeps its map otherwise)
-    if (world.rebakeSky(renderer.gl)) renderer.gl.shadowMap.needsUpdate = true;
-    post.setWeather(world.look.cloud, world.look.rain, world.look.night);
-    nb.update(camera, p, view.w, view.h, { centre: POINTS.lobbyDoor, radii: world.walkRings.radii, look: rig.lookTarget });
-    renderer.gl.toneMappingExposure = timeline.exposure() * world.exposureScale();
-    const h = camera.position.y;
-    post.setAORadius(h > 150 ? 8 : h > 20 ? 3.2 : p > 0.56 && p < 0.9 ? 0.7 : 1.6);
-    post.setDof(dofWeight(p), rig.focus);
-    post.setSplit(gradeSplit(p));
+    const idle = REDUCED ? 0 : smoothstep(p, 0.965, 1);
+    rig.subject = engine.getRoomSubject(p);
+    const camOut = rig.update(p, dt, idle);
 
-    const gl = renderer.gl;
-    camera.updateMatrixWorld(); // (three does this in render; the key reads it first)
+    const h = Math.max(0.5, camOut.pos.y);
+    const near = clamp((h - 20) * 0.1, 0.15, 500);
+    const far = clamp(2600 + h * 26, 2600, 52000);
+    const exp = timeline.exposure() * engine.getExposureScale();
+    const dofW = dofWeight(p);
+    const gSplit = gradeSplit(p);
+
+    engine.update(
+      p,
+      dt,
+      {
+        position: camOut.pos,
+        target: camOut.target,
+        rollRad: camOut.rollRad,
+        principalX: camOut.principalX,
+        principalY: camOut.principalY,
+        scaleK: camOut.scaleK,
+        near,
+        far,
+        focusDistance: camOut.focusDistance,
+      },
+      tier,
+      exp,
+      dofW,
+      gSplit,
+    );
+
+    const camWorld = mat4CameraWorld(camOut.pos, camOut.target, camOut.rollRad);
+    const camView = mat4Invert(camWorld);
+    const camProj = mat4PrincipalProjection(
+      camOut.principalX,
+      camOut.principalY,
+      camOut.scaleK,
+      view.w,
+      view.h,
+      near,
+      far,
+      false,
+    );
+    mat4Multiply(camProj, camView, viewProjScratch);
+    neighbourhood.update(viewProjScratch, p, view.w, view.h, {
+      centre: pts.lobbyDoor,
+      radii: engine.getWalkRingRadii(),
+      look: rig.lookTarget,
+    });
+
     key.begin()
-      .addAll(camera.matrixWorld.elements)
-      .addAll(camera.projectionMatrix.elements)
-      .add(p).add(post.dofShown ? rig.focus : -1).add(gl.toneMappingExposure)
-      .add(renderer.width).add(renderer.height).add(renderer.dpr).add(sceneEdits.count);
-    world.settleKey(key, gl.shadowMap.autoUpdate);
-    const settled = SETTLE && !building && !world.animating() && !gl.shadowMap.needsUpdate
-      && gl.info.render.frame === renders && key.matches();
+      .addAll(camWorld)
+      .addAll(camProj)
+      .add(p)
+      .add(dofW > 0.001 && tier.dof ? camOut.focusDistance : -1)
+      .add(exp)
+      .add(view.w)
+      .add(view.h)
+      .add(dpr)
+      .add(sceneEdits.count);
+    engine.settleKey(key);
 
-    debug?.begin();
-    gl.info.reset();
-    if (NO_POST) {
-      gl.toneMapping = THREE.AgXToneMapping;
-      gl.render(world.scene, camera);
-    } else if (settled) post.renderSettled(dt);
-    else post.render(dt);
+    const settled = SETTLE && !engine.animating() && key.matches();
+    const loadingInterior = !interiorLoaded && p > 0.48 && p < 0.94;
+    if (loadingInterior) document.documentElement.dataset.interior = 'loading';
+    else if (document.documentElement.dataset.interior) delete document.documentElement.dataset.interior;
+
+    engine.render(dt, settled);
+    const stats = engine.getStats();
     if (settled) frames.settled++;
     else {
       key.commit();
       frames.drawn++;
-      frameCalls.calls = gl.info.render.calls;
-      frameCalls.triangles = gl.info.render.triangles;
+      frameCalls.calls = stats.calls;
+      frameCalls.triangles = stats.triangles;
+      frameCalls.programs = stats.programs;
+      frameCalls.textures = stats.textures;
+      frameCalls.gpuMs = stats.gpuMs;
     }
-    renders = gl.info.render.frame;
-    lastSettled = settled;
-    debug?.end(timeline, camera, frameCalls);
-    // a settled frame costs a fraction of a drawn one, so it says nothing
-    // about whether this device holds the film
-    if (!NO_GOVERNOR && !settled) governor.frame(dt);
-  };
-  performance.mark('salim:loop');
-  const loop = () => {
-    tick();
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
 
-  // Two frames under the preloader: the post chain and the shadow map compile
-  // their shaders on first use, and that should not be the first frame seen.
+    if (!NO_GOVERNOR && !settled) governor.frame(dt);
+
+    const idleNow = ticks >= 2
+      && settled
+      && !playing
+      && !cutting
+      && !lenis.isScrolling
+      && Math.abs(camP - pScroll) < 1e-5
+      && !engine.animating()
+      && !engine.hasPendingEase(p)
+      && (!cfg || !cfg.isTransitioning)
+      && idle === 0;
+    return !idleNow;
+  };
+
+  demand = new DemandLoop({
+    settleFrames: 2,
+    onWake: () => { last = performance.now(); },
+    onTick: (now) => tick(now),
+  });
+  const wake = () => demand?.wake();
+  lenis.on('scroll', wake);
+  sceneEdits.onBump(wake);
+  for (const ev of ['scroll', 'wheel', 'touchstart', 'touchmove', 'keydown', 'focus'] as const) {
+    window.addEventListener(ev, wake, { passive: true });
+  }
+  canvas.addEventListener('pointerdown', wake, { passive: true });
+  canvas.addEventListener('pointerup', wake, { passive: true });
+  chapters.onJump = (p) => {
+    wake();
+    lenis.scrollTo(scrollForProgress(p), { duration: 2.4, easing: ease, immediate: REDUCED });
+  };
+  wireBookingCtas(
+    (room?: RoomCode) => {
+      wake();
+      panel.preselect(room ?? engine.getRoomCode() ?? 'DLX', !!room);
+      lenis.scrollTo(scrollForProgress(c8.settle), {
+        duration: 3.2,
+        easing: ease,
+        immediate: REDUCED,
+        onComplete: () => panel.focus(),
+      });
+      if (REDUCED) panel.focus();
+    },
+    () => engine.getRoomCode() ?? 'DLX',
+  );
+  playBtn.addEventListener('click', wake);
+  performance.mark('salim:loop');
+  demand.wake();
+
   while (ticks < 2) await nextFrame();
   canvas.classList.add('is-live');
   performance.mark('salim:first-frame');
   pre.done();
 
-  // The interior — lobby, corridor, rooms — is built in the gaps between
-  // frames while chapters 1–3 play (World.buildInterior). It starts when the
-  // visitor first scrolls, taps or presses a key, or after 3 s on the opening
-  // shot: nothing indoors is on screen before then, and a phone that is only
-  // showing the first frame should not also be building a lobby. A visitor
-  // who gets near the door first (p > 0.38) has it finished at once.
-  await new Promise<void>((resolve) => {
-    const events = ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-    const go = () => {
-      window.clearTimeout(timer);
-      for (const e of events) window.removeEventListener(e, go);
-      resolve();
-    };
-    const timer = window.setTimeout(go, 3000);
-    for (const e of events) window.addEventListener(e, go, { passive: true });
-  });
-  governor.hold(true);
-  building = true;
-  await world.buildInterior(renderer.gl, camera, post.composer.inputBuffer, () => timeline.progress > 0.38);
-  building = false;
-  governor.hold(false);
-  performance.mark('salim:interior');
-  const room = world.room!;
-  const configurator = new Configurator(room, document.getElementById('configurator')!);
-  configurator.onPick = (code) => panel.preselect(code);
-  cfg = configurator;
-
-  if (debug && DEBUG) {
-    const mod = await import('./experience/Debug');
-    const clip = params.get('clip') !== '0'; // perf/ tooling skips it: it rebuilds the room
-    // every room type, with the room door and the curtains as the camera
-    // meets them (open), plus each type's configurator view; the Family Suite
-    // never takes the chapter-7 exit (no window — the film switches type first)
-    const path = mod.pathSamples(rig);
-    const initial = room.code;
-    const report: import('./experience/Debug').ClipReport = { samples: 0, minDistance: Infinity, hits: [] };
-    const merge = (r: import('./experience/Debug').ClipReport, tag: string) => {
-      report.samples += r.samples;
-      report.minDistance = Math.min(report.minDistance, r.minDistance);
-      report.hits.push(...r.hits.map((h) => ({ ...h, mesh: `${tag} ${h.mesh}` })));
-    };
-    for (const code of clip ? ROOM_ORDER : []) {
-      room.select(code, true);
-      room.setDoor(1);
-      world.salim.setDoor(1); // the entrance's middle pair and its glass, as the camera meets them
-      world.salim.setLobbyShown(true);
-      room.openCurtainsForExit(1);
-      merge(mod.clipCheck(path.filter((q) => code !== 'FS' || q.p < 0.874), world.solids), code);
-      const view = ROOM_VIEWS[code];
-      room.cutawayFor(new THREE.Vector3(...view.pos)); // the Family Room view stands outside
-      merge(mod.clipCheck([{ p: -1, pos: viewToWorld(view, room.group).pos, label: 'view' }], world.solids), code);
-      room.cutawayFor(null);
-    }
-    if (clip) room.select(initial, true);
-    const worst = report.hits.slice(0, 20).map((h) => `p=${h.p.toFixed(4)} d=${h.d.toFixed(3)} ${h.mesh}`);
-    console.info('[clip-check]', { samples: report.samples, minDistance: report.minDistance, hits: report.hits.length, worst });
-    debug.extra.clip = `${report.hits.length} hits (<0.3 m) · min ${report.minDistance.toFixed(2)} m over ${report.samples} samples`;
-    (window as unknown as Record<string, unknown>).__clip = report;
+  if (progressFromScroll() <= 0.15) {
+    await new Promise<void>((resolve) => {
+      const events = ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+      const go = () => {
+        window.clearTimeout(timer);
+        for (const e of events) window.removeEventListener(e, go);
+        resolve();
+      };
+      const timer = window.setTimeout(go, 400);
+      for (const e of events) window.addEventListener(e, go, { passive: true });
+    });
   }
 
-  // Test / screenshot hook: jump to a timeline position and settle.
-  (window as unknown as Record<string, unknown>).__salim = {
-    goto: async (p: number, frames = 45) => {
-      lenis.scrollTo(scrollForProgress(p), { immediate: true, force: true });
-      rig.snap();
-      for (let i = 0; i < frames; i++) await nextFrame();
-      return { progress: timeline.progress, chapter: timeline.chapter.id, calls: frameCalls.calls, triangles: frameCalls.triangles };
+  governor.hold(true);
+  try {
+    await engine.loadInterior(() => timeline.progress > 0.35 || progressFromScroll() > 0.35);
+    interiorLoaded = true;
+  } finally {
+    governor.hold(false);
+    if (interiorLoaded) {
+      delete document.documentElement.dataset.interior;
+      interiorHint.remove();
+    }
+  }
+  performance.mark('salim:interior');
+
+  const roomLayoutsMap = roomLayouts();
+  const roomTarget: ConfiguratorRoomTarget = {
+    get code() { return engine!.getRoomCode(); },
+    get current() { return roomLayoutsMap[engine!.getRoomCode()]; },
+    layouts: roomLayoutsMap,
+    get transitioning() { return engine!.isRoomTransitioning(); },
+    onChange: null,
+    select(code, instant) {
+      engine!.selectRoom(code, instant);
+      this.onChange?.(code);
     },
-    info: () => ({ tier: tier.name, gpu, reason, calibration: calibration.join(' → '), dpr: renderer.dpr, progress: timeline.progress, ...frameCalls, frames: { ...frames } }),
-    /** perf/: n frames back to back and one readback — ms per frame on the GPU (or CPU, whichever is slower). */
-    bench: (n = 24) => benchFrames(n),
-    /** How the start-up calibration settled the tier. */
-    calibration,
-    /** The film at a fixed speed, start to end (perf/run.ts; also what Play does). */
-    play: (seconds = 60) => new Promise<void>((resolve) => {
-      lenis.scrollTo(scrollForProgress(0), { immediate: true, force: true });
+    cutawayFor(local) {
+      engine!.cutawayRoomFor(local);
+    },
+  };
+
+  const configuratorHost = document.getElementById('configurator')!;
+  configuratorHost.addEventListener('click', wake);
+  const configurator = new Configurator(roomTarget, configuratorHost);
+  configurator.onPick = (code) => {
+    wake();
+    panel.preselect(code);
+  };
+  cfg = configurator;
+  void engine.warmDeferredInterior().catch((err) => {
+    console.error('[salim-inn] deferred interior warmup failed', err);
+  });
+
+  (window as unknown as Record<string, unknown>).__salim = {
+    goto: async (p: number, framesToWait = 45) => {
+      wake();
+      lenis.scrollTo(scrollForProgress(p), { immediate: true, force: true });
+      camP = p;
+      camPrimed = false;
       rig.snap();
-      lenis.scrollTo(scrollForProgress(1), { duration: seconds, easing: (t) => t, force: true, onComplete: () => resolve() });
+      for (let i = 0; i < framesToWait; i++) await nextFrame();
+      return {
+        progress: timeline.progress,
+        chapter: timeline.chapter.id,
+        calls: frameCalls.calls,
+        triangles: frameCalls.triangles,
+        backend: engine.backend,
+      };
+    },
+    info: () => ({
+      backend: engine.backend,
+      tier: tier.name,
+      gpu,
+      reason,
+      calibration: calibration.join(' → '),
+      dpr,
+      progress: timeline.progress,
+      ...frameCalls,
+      frames: { ...frames },
+      idle: !(demand?.isRunning ?? false),
+      ticks: demand?.ticks ?? ticks,
+      sleeps: demand?.sleeps ?? 0,
     }),
+    bench: (n = 24) => engine.bench(n),
+    benchWall: (n = 24) => engine.benchWall ? engine.benchWall(n) : Promise.resolve({ cpuMs: engine.bench(n), gpuWallMs: engine.bench(n) }),
+    calibration,
+    play: (seconds = 60) =>
+      new Promise<void>((resolve) => {
+        wake();
+        lenis.scrollTo(scrollForProgress(0), { immediate: true, force: true });
+        rig.snap();
+        lenis.scrollTo(scrollForProgress(1), {
+          duration: seconds,
+          easing: (t) => t,
+          force: true,
+          onComplete: () => resolve(),
+        });
+      }),
     ...(DEBUG
       ? {
-          three: THREE,
-          world,
-          renderer: renderer.gl,
-          camera,
-          post,
+          engine,
           rig,
-          /** perf/: what a settled frame shows now against a full draw of the
-           *  scene as it stands, both at dt 0 (the same grain): any pixel
-           *  that differs is a change the frame key missed (FrameKey.ts). */
-          settleCheck: () => {
-            const ctx = renderer.gl.getContext();
-            const w = ctx.drawingBufferWidth, h = ctx.drawingBufferHeight;
-            const read = () => {
-              const px = new Uint8Array(w * h * 4);
-              renderer.gl.setRenderTarget(null);
-              ctx.readPixels(0, 0, w, h, ctx.RGBA, ctx.UNSIGNED_BYTE, px);
-              return px;
-            };
-            const settled = lastSettled;
-            post.renderSettled(0);
-            const shown = read();
-            post.render(0);
-            const truth = read();
-            let diff = 0, max = 0;
-            for (let i = 0; i < shown.length; i++) {
-              const d = Math.abs(shown[i] - truth[i]);
-              if (d) { diff++; max = Math.max(max, d); }
-            }
-            return { settled, frames: { ...frames }, diff, max, w, h, key: key.values() };
-          },
-          /** perf/probe.ts `stepdown`: the governor's step down, on demand. */
           stepDown: () => {
+            wake();
             const t = lowerTier(tier);
             if (t) setTierLive(t);
             return tier.name;
           },
-          /** Pin the camera in Salim-block local metres (x along the facade, y up, z out). */
-          setCameraLocal: async (pos: number[], target: number[], fov: number, frames = 20) => {
-            rig.override = { pos: salimLocal(pos[0], pos[1], pos[2]), target: salimLocal(target[0], target[1], target[2]), fov, noShift: true };
-            for (let i = 0; i < frames; i++) await nextFrame();
+          setCameraLocal: async (pos: number[], target: number[], fov: number, nFrames = 20) => {
+            wake();
+            const m = engine.getSalimFrameMatrix();
+            rig.override = {
+              pos: transformPoint(m, pos[0], pos[1], pos[2]),
+              target: transformPoint(m, target[0], target[1], target[2]),
+              fov,
+              noShift: true,
+            };
+            for (let i = 0; i < nFrames; i++) await nextFrame();
           },
-          clearCamera: () => { rig.override = null; },
-          /** Timeline progress at which the camera passes chapter c's k-th path point. */
+          clearCamera: () => {
+            wake();
+            rig.override = null;
+          },
           pAtPoint: (c: number, k: number) => {
             let idx = 0;
-            for (const ch of PATH) { if (ch.id === c) { idx += k; break; } idx += ch.points.length; }
+            for (const ch of cameraPath) {
+              if (ch.id === c) {
+                idx += k;
+                break;
+              }
+              idx += ch.points.length;
+            }
             const t = idx / (rig.posCurve.points.length - 1);
             const def = CHAPTERS.find((d) => d.id === c)!;
-            let best = def.p0, bd = Infinity;
+            let best = def.p0;
+            let bd = Infinity;
             for (let i = 0; i <= 4000; i++) {
               const p = def.p0 + ((def.p1 - def.p0) * i) / 4000;
               const d = Math.abs(rig.paramAt(p) - t);
-              if (d < bd) { bd = d; best = p; }
+              if (d < bd) {
+                bd = d;
+                best = p;
+              }
             }
             return best;
           },
-          setDusk: (d: number | null) => { world.duskOverride = d; },
-          room: (code: string, instant = true) => { room.select(code as never, instant); },
-          /** Pin the camera to a room type's photo-matched view (side-by-sides). */
-          roomShot: async (code: string, frames = 50) => {
-            configurator.jump(code as never);
+          setDusk: (d: number | null) => {
+            wake();
+            engine.setDuskOverride(d);
+          },
+          atmo: (mode: string) => {
+            wake();
+            const m = mode.toLowerCase();
+            atmosphere.setMode((m === 'live' || m === 'auto' ? 'auto' : m) as Mode);
+            engine.setAtmosphere(atmosphere.look(), true);
+          },
+          season: (s: string, fx = true) => {
+            wake();
+            engine.setSeason(s as Season, fx, seasonController.intensity);
+          },
+          room: (code: string, instant = true) => {
+            wake();
+            if (instant) configurator.jump(code as RoomCode);
+            else configurator.select(code as RoomCode);
+          },
+          roomShot: async (code: string, nFrames = 50) => {
+            wake();
+            configurator.jump(code as RoomCode);
             const v = ROOM_VIEWS[code as keyof typeof ROOM_VIEWS];
-            const w = viewToWorld(v, room.group);
+            const w = viewToWorldLite(v, engine.getRoomWorldMatrix());
             rig.override = { pos: w.pos, target: w.target, fov: v.vfov, noShift: true, roll: v.roll };
-            for (let i = 0; i < frames; i++) await nextFrame();
+            for (let i = 0; i < nFrames; i++) await nextFrame();
             return { fov: v.vfov, roll: v.roll };
           },
           configurator,
-          look: LOOK,
+          look: LOOK_CONSTANTS,
           chapters: CHAPTERS,
         }
       : {}),
@@ -785,7 +965,6 @@ async function boot(): Promise<void> {
 }
 
 boot().catch((err) => {
-  // a 3D start-up that fails still leaves a working page: the still version
   console.error(err);
   if (toStill) toStill('error');
   else document.getElementById('preloader')?.classList.add('is-done');

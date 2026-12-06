@@ -6,9 +6,10 @@
 import { PublicMats, blossomTexture, exitTexture, glowTexture, hexArtTexture, lavenderTexture, monsteraTexture, muralTexture, noSmokingTexture, scallopWash, succulentTexture, welcomeMatTexture, wifiTexture } from './lobbyMaterials';
 import { RoomMats, chevronTextures, damaskTextures, laminateTextures, weaveNormal, woodLaminate, wrinkleNormal, type HeadStyle } from './roomMaterials';
 
-const HEADS: HeadStyle[] = ['tufted', 'goldPiping', 'whiteStripes', 'thinStripes', 'channel'];
+const DEFERRED_HEADS: HeadStyle[] = ['goldPiping', 'whiteStripes', 'thinStripes', 'channel'];
 
-export function interiorMaterials(): (() => unknown)[] {
+/** Materials needed for the lobby, stair, corridor, and initial Deluxe King showcase room. */
+export function coreInteriorMaterials(): (() => unknown)[] {
   return [
     // lobby, counter, stair and corridor
     PublicMats.porcelain, PublicMats.carpet, PublicMats.laminate, PublicMats.laminateWhite, PublicMats.granite,
@@ -18,16 +19,28 @@ export function interiorMaterials(): (() => unknown)[] {
     exitTexture, wifiTexture, noSmokingTexture, monsteraTexture, blossomTexture,
     lavenderTexture, welcomeMatTexture, succulentTexture,
     () => hexArtTexture('navy'), () => hexArtTexture('green'),
-    // rooms
+    // shared room & initial DLX / STDQ materials
     laminateTextures, damaskTextures, weaveNormal, wrinkleNormal, chevronTextures, woodLaminate,
     RoomMats.wall, RoomMats.ceiling, RoomMats.skirting, RoomMats.floor, RoomMats.sheet, RoomMats.pillow,
     RoomMats.runner, RoomMats.skirt, RoomMats.divan, RoomMats.laminate, RoomMats.gold, RoomMats.chrome,
     RoomMats.ceramic, RoomMats.mirror, RoomMats.frosted, RoomMats.tileWall, RoomMats.tileFloor,
     RoomMats.plasticGreen, RoomMats.blackGloss, RoomMats.blackMatte, RoomMats.acCream, RoomMats.phone,
     RoomMats.white, RoomMats.towel, RoomMats.bottle, RoomMats.bin,
-    ...HEADS.flatMap((h) => [() => RoomMats.headboard(h), () => RoomMats.headboardSide(h)]),
+    () => RoomMats.headboard('tufted'), () => RoomMats.headboardSide('tufted'),
     () => RoomMats.curtain('navy'), () => RoomMats.curtain('sage'),
     () => RoomMats.showerCurtain('blue'), () => RoomMats.showerCurtain('white'),
-    () => RoomMats.goldLeaf('banana'), () => RoomMats.goldLeaf('wheat'),
+    () => RoomMats.goldLeaf('banana'),
   ];
+}
+
+/** Materials only used when switching to SUP, FR, or FS in the room configurator. */
+export function deferredRoomMaterials(): (() => unknown)[] {
+  return [
+    ...DEFERRED_HEADS.flatMap((h) => [() => RoomMats.headboard(h), () => RoomMats.headboardSide(h)]),
+    () => RoomMats.goldLeaf('wheat'),
+  ];
+}
+
+export function interiorMaterials(): (() => unknown)[] {
+  return [...coreInteriorMaterials(), ...deferredRoomMaterials()];
 }

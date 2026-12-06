@@ -1,5 +1,6 @@
-// Quality tiers (brief §8). Picked at start by detect-gpu, then only ever
-// lowered at runtime by the FPS governor (never raised mid-session).
+// Quality tiers (brief §8). Picked at start by the local WebGPU/WebGL2
+// hardware probe, then only ever lowered at runtime by the FPS governor
+// (never raised mid-session).
 
 export type TierName = 'high' | 'medium' | 'low';
 
@@ -23,8 +24,8 @@ export interface Tier {
 }
 
 export const TIERS: Record<TierName, Tier> = {
-  high: { name: 'high', dprCap: 2, shadowMap: 2048, ao: 'full', bloom: 8, dof: true, smaa: true, farTrees: true, farDensity: 1, lodScale: 1, glassTransmission: true },
-  medium: { name: 'medium', dprCap: 1.5, shadowMap: 1024, ao: 'half', bloom: 5, dof: false, smaa: true, farTrees: true, farDensity: 0.7, lodScale: 0.6, glassTransmission: false },
+  high: { name: 'high', dprCap: 2, shadowMap: 2048, ao: 'full', bloom: 5, dof: true, smaa: true, farTrees: true, farDensity: 1, lodScale: 1, glassTransmission: true },
+  medium: { name: 'medium', dprCap: 1.5, shadowMap: 1024, ao: 'half', bloom: 4, dof: false, smaa: true, farTrees: true, farDensity: 0.7, lodScale: 0.6, glassTransmission: false },
   low: { name: 'low', dprCap: 1, shadowMap: 0, ao: 'off', bloom: 0, dof: false, smaa: true, farTrees: false, farDensity: 0.45, lodScale: 0.45, glassTransmission: false },
 };
 
@@ -37,6 +38,10 @@ export const MOBILE_DPR_CAP = 2;
  *  and the start-up calibration keep high-DPR devices at or above it unless
  *  the film is truly struggling (DIRE_FPS). */
 export const DPR_FLOOR_HIDPI = 1.5;
+
+export function isMobileLike(): boolean {
+  return typeof matchMedia === 'function' && (matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600);
+}
 
 export const GOVERNOR = {
   /** sustained: a 4 s average, not a hitch at a chapter's heaviest frame */

@@ -87,10 +87,9 @@ class SharpenEffect extends Effect {
   }
 }
 
-/** Above this pixel ratio AO runs at half resolution: at 2× that is still
- *  one sample per CSS pixel, which is all a soft contact shadow needs, and it
- *  takes the pass from ~10 ms to a third of that on a Retina screen. */
-const AO_FULL_RES_DPR = 1.25;
+/** Keep half-resolution AO enabled across desktop and HiDPI targets by default;
+ *  full-res AO can still be requested for measurement with `?ao=full`. */
+const DEFAULT_AO_HALF_RES = true;
 
 export class Post {
   readonly composer: EffectComposer;
@@ -124,10 +123,11 @@ export class Post {
       aoRadius: 3.0,
       distanceFalloff: 1.2,
       intensity: 2.2,
-      aoSamples: 16,
-      denoiseSamples: 8,
+      aoSamples: 12,
+      denoiseSamples: 4,
+      denoiseIterations: 1,
       denoiseRadius: 12,
-      halfRes: false,
+      halfRes: DEFAULT_AO_HALF_RES,
       gammaCorrection: false,
       screenSpaceRadius: false,
       color: new THREE.Color(0x0b0f14),
@@ -164,7 +164,9 @@ export class Post {
     this.gradePass = new EffectPass(camera, this.sharpen, this.dof, this.bloom, this.tone);
     this.composer.addPass(this.gradePass);
 
-    this.smaa = new SMAAEffect({ preset: SMAAPreset.HIGH });
+    this.smaa = new SMAAEffect({
+      preset: (window.devicePixelRatio || 1) >= 1.5 ? SMAAPreset.MEDIUM : SMAAPreset.HIGH,
+    });
     // its edge and blend-weight passes read only the graded image, which a
     // settled frame has not changed: they keep last frame's (renderSettled)
     const smaaUpdate = this.smaa.update.bind(this.smaa);
@@ -191,13 +193,13 @@ export class Post {
     this.renderPass.mainCamera = camera;
   }
 
-  /** `dpr`: the canvas's pixel ratio (AO_FULL_RES_DPR). */
-  applyTier(t: Tier, dpr = 1): void {
+  /** `dpr`: the canvas's pixel ratio. */
+  applyTier(t: Tier, _dpr = 1): void {
     // measurement only (perf/): ?ao=full|half|off and ?dof=0|1 override the tier
     const params = new URLSearchParams(location.search);
     const force = params.get('ao') as Tier['ao'] | null;
     const ao = force ?? t.ao;
-    const half = ao === 'half' || (!force && dpr > AO_FULL_RES_DPR);
+    const half = force ? force === 'half' : DEFAULT_AO_HALF_RES;
     if (ao === 'off') this.ao.enabled = false; // (its resolution left as it is: nothing to re-make)
     else if (this.live && half !== this.ao.configuration.halfRes) {
       // a step down while the film runs (high → medium): AO off, not re-made
@@ -206,6 +208,7 @@ export class Post {
     } else {
       this.ao.enabled = true;
       this.ao.configuration.halfRes = half;
+      if (!this.live) this.ao.configuration.aoSamples = t.name === 'high' ? 12 : 8;
     }
     this.bloom.blendMode.opacity.value = t.bloom ? 1 : 0;
     // rebuilding the levels makes new targets and recompiles two shaders

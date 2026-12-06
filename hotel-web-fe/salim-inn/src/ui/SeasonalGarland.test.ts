@@ -23,7 +23,9 @@ describe('SeasonalGarland', () => {
       ctrl.setSeason(season, false);
       expect(garland.hidden).toBe(false);
       expect(garland.dataset.season).toBe(season);
-      expect(garland.querySelector('svg')).toBeTruthy();
+      expect(garland.querySelector('svg.salim-garland-top')).toBeTruthy();
+      expect(garland.querySelector('.salim-garland-bulb')).toBeNull();
+      expect(garland.querySelector('.salim-garland-corner')).toBeNull();
     }
 
     ctrl.setEffectsEnabled(false);
@@ -62,6 +64,9 @@ describe('SeasonalGarland', () => {
     expect(pill.hidden).toBe(false);
     expect(pill.textContent).toContain('Countdown 2027');
     expect(pill.textContent).toContain('NY2027');
+    expect(
+      pill.querySelector<HTMLAnchorElement>('.salim-promo-pill__cta')?.getAttribute('href'),
+    ).toBe('/guest-portal?view=booking&promo=NY2027');
 
     pill.querySelector<HTMLButtonElement>('.salim-promo-pill__close')!.click();
     expect(pill.hidden).toBe(true);

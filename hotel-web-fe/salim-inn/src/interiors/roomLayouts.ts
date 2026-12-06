@@ -10,7 +10,7 @@
 // is drawn. The window is the building's own (the bay's first window group),
 // so it stays put while the walls and furniture reconfigure around it.
 import hotel from '../data/hotel.json';
-import { PLAN, SHOWCASE_WINDOW } from '../world/SalimInnBuilding';
+import { PLAN, SHOWCASE_WINDOW } from '../config/salimPlan';
 import { ROOM_DISPLAY, type RoomCode } from '../config/site';
 import type { BedSize, BedStyle } from './roomProps';
 

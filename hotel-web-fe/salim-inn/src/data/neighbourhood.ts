@@ -6,6 +6,8 @@
 // owner clears entries. `?debug=1&places=all` previews the rest, badged.
 import raw from './neighbourhood.json';
 
+export const RING_MINUTES = [1, 3, 5] as const;
+
 export type PlaceGroup = 'groceries' | 'food' | 'health' | 'services';
 
 /** What a place is, for its card line in the visitor's language (content's

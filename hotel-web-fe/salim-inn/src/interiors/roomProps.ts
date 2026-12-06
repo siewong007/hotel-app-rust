@@ -10,9 +10,9 @@ import * as THREE from 'three';
 import { RoomMats, type HeadStyle } from './roomMaterials';
 import { boxAt, mergeAll, metricUV, rbox, roundedBox } from '../world/geom';
 import { canvas, finish } from '../world/textures';
+import { BED_SIZE, type BedSize } from './roomDimensions';
 
-export const BED_SIZE = { single: [0.91, 1.9], queen: [1.52, 1.9], king: [1.83, 1.9] } as const;
-export type BedSize = keyof typeof BED_SIZE;
+export { BED_SIZE, type BedSize };
 export interface BedStyle { head: HeadStyle; base: 'skirt' | 'divan' }
 
 function mesh(g: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], name = ''): THREE.Mesh {

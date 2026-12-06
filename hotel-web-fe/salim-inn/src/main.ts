@@ -74,3 +74,12 @@ try {
   requestAnimationFrame(() => setTimeout(start, 0)); // no paint timing
 }
 setTimeout(start, 1500); // never wait longer than this
+
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  const enableSw = import.meta.env.PROD || searchParams.get('sw') === '1';
+  if (enableSw) {
+    window.addEventListener('load', () => {
+      void navigator.serviceWorker.register('/salim-inn/sw.js', { scope: '/salim-inn/' }).catch(() => {});
+    });
+  }
+}

@@ -70,6 +70,7 @@
     const img = card.querySelector('img');
     if (!img) continue;
     matchedIds.add(roomType.id);
+    for (const s of card.querySelectorAll('picture > source')) s.remove();
     img.src = resolvedCover;
   }
 

@@ -55,7 +55,7 @@ export class Chapters {
       b.className = 'chapter-dot';
       b.innerHTML = `<span class="chapter-dot__label">${String(def.id).padStart(2, '0')} · ${esc(label)}</span><span class="chapter-dot__pip"></span>`;
       b.setAttribute('aria-label', fill(copy.chapterNav.aria, { id: def.id, label }));
-      b.addEventListener('click', () => this.onJump?.(def.p0 + (def.p1 - def.p0) * (def.id === 1 ? 0 : 0.02)));
+      b.addEventListener('click', () => this.onJump?.(def.settle));
       li.appendChild(b);
       ol.appendChild(li);
       this.dots.push(b);

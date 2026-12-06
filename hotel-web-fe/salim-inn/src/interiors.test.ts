@@ -16,6 +16,8 @@ import { FRONT_DESK_FACTS, SITE } from './config/site';
 import { en } from './content/en';
 import { PATH } from './experience/cameraPath';
 import { salimFrame } from './world/layout';
+import { coreInteriorMaterials, deferredRoomMaterials, interiorMaterials } from './interiors/prepare';
+import { compileWithGuard, hasLitMaterial } from './world/World';
 
 interface Rect { x0: number; x1: number; z0: number; z1: number; name: string }
 
@@ -244,5 +246,45 @@ describe('front desk (brief §3 ch. 5)', () => {
     expect(FRONT_DESK_FACTS).toEqual([`Check-in from ${SITE.checkIn.label}`, `Check-out by ${SITE.checkOut.label}`, `Front desk ${SITE.frontDeskHours}`]);
     expect(en.chapters.find((c) => c.id === 5)!.body).toBe(FRONT_DESK_FACTS.join(' · '));
     expect([en.frontDesk.checkIn, en.frontDesk.checkOut, en.frontDesk.hours]).toEqual(FRONT_DESK_FACTS);
+  });
+});
+
+describe('interior warmup splitting and compile guards', () => {
+  it('splits core vs deferred room materials cleanly without drops', () => {
+    const core = coreInteriorMaterials();
+    const deferred = deferredRoomMaterials();
+    const all = interiorMaterials();
+    expect(core.length).toBeGreaterThan(30);
+    expect(deferred.length).toBeGreaterThan(0);
+    expect(core.length + deferred.length).toBe(all.length);
+  });
+
+  it('detects lit layer-0 materials and ignores shadow-only or unlit effects', () => {
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const stdMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+    expect(hasLitMaterial(stdMesh)).toBe(true);
+
+    const shadowOnly = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+    shadowOnly.layers.set(1);
+    expect(hasLitMaterial(shadowOnly)).toBe(false);
+
+    const basicMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial());
+    const unlitShader = new THREE.Mesh(geo, new THREE.ShaderMaterial());
+    const litShader = new THREE.Mesh(geo, new THREE.ShaderMaterial({ lights: true }));
+    expect(hasLitMaterial(basicMesh)).toBe(false);
+    expect(hasLitMaterial(unlitShader)).toBe(false);
+    expect(hasLitMaterial(litShader)).toBe(true);
+  });
+
+  it('resolves compileWithGuard cleanly on completion, context loss, or timeout', async () => {
+    const target = new EventTarget();
+    await expect(compileWithGuard(Promise.resolve('ok'), { isContextLost: () => false, canvas: target }, 50)).resolves.toBeUndefined();
+    await expect(compileWithGuard(new Promise(() => {}), { isContextLost: () => true, canvas: target }, 5000)).resolves.toBeUndefined();
+
+    const lostPromise = compileWithGuard(new Promise(() => {}), { isContextLost: () => false, canvas: target }, 5000);
+    target.dispatchEvent(new Event('webglcontextlost'));
+    await expect(lostPromise).resolves.toBeUndefined();
+
+    await expect(compileWithGuard(new Promise(() => {}), { isContextLost: () => false, canvas: target }, 15)).resolves.toBeUndefined();
   });
 });

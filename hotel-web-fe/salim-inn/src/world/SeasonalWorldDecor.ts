@@ -5,7 +5,6 @@
 import * as THREE from 'three';
 import type { Season } from '../atmosphere/season';
 import { DIM, FLOOR_Y } from '../config/dimensions';
-import { SALIM_WIDTH, salimLocal } from './layout';
 
 const LIGHT_VERT = /* glsl */ `
   attribute float aPhase;
@@ -47,6 +46,9 @@ const LIGHT_FRAG = /* glsl */ `
     float r = length(uv);
     if (r > 1.0) discard;
 
+    // Role 3 doorway diyas only belong in Deepavali (seasonIdx == 3).
+    if (vRole > 2.5 && (uSeasonIdx < 2.5 || uSeasonIdx > 3.5)) discard;
+
     vec3 col = mod(floor(vPhase * 12.0), 3.0) < 0.5 ? uColorA
              : mod(floor(vPhase * 12.0), 3.0) < 1.5 ? uColorB
              : uColorC;
@@ -56,16 +58,31 @@ const LIGHT_FRAG = /* glsl */ `
     float shape = core + halo;
     col = mix(col, vec3(1.0, 0.98, 0.92), core * 0.72);
 
-    // CNY hanging lanterns (role 2, season 2) render crimson silk lantern globes with warm candle heart
-    if (uSeasonIdx > 1.5 && uSeasonIdx < 2.5 && vRole > 1.5 && vRole < 2.5) {
-      float body = smoothstep(0.95, 0.52, length(vec2(uv.x * 1.15, uv.y * 0.85)));
-      float cap = step(0.68, abs(uv.y)) * smoothstep(0.6, 0.2, abs(uv.x));
-      col = mix(vec3(0.92, 0.14, 0.18), vec3(0.98, 0.82, 0.42), cap + smoothstep(0.36, 0.0, r) * 0.8);
-      shape = max(body, halo * 0.85);
-    } else if (uSeasonIdx < 0.5 && vRole > 1.5 && vRole < 2.5) {
-      // Frosted crystal icicle drops beneath canopy
-      float icicle = smoothstep(0.42, 0.0, abs(uv.x) + max(0.0, -uv.y) * 0.44);
-      shape = max(icicle, halo * 0.75);
+    // Role 2 hanging canopy motifs styled per festival
+    if (vRole > 1.5 && vRole < 2.5) {
+      if (uSeasonIdx < 0.5) {
+        // Christmas: frosted crystal icicle drops beneath canopy
+        float icicle = smoothstep(0.42, 0.0, abs(uv.x) + max(0.0, -uv.y) * 0.44);
+        shape = max(icicle, halo * 0.75);
+      } else if (uSeasonIdx < 1.5) {
+        // Hari Raya: soft geometric pelita diamond glow
+        float diamond = smoothstep(0.75, 0.18, abs(uv.x) * 1.15 + abs(uv.y) * 0.85);
+        shape = max(diamond, halo * 0.75);
+      } else if (uSeasonIdx < 2.5) {
+        // CNY hanging lanterns: crimson silk lantern globes with warm candle heart
+        float body = smoothstep(0.95, 0.52, length(vec2(uv.x * 1.15, uv.y * 0.85)));
+        float cap = step(0.68, abs(uv.y)) * smoothstep(0.6, 0.2, abs(uv.x));
+        col = mix(vec3(0.92, 0.14, 0.18), vec3(0.98, 0.82, 0.42), cap + smoothstep(0.36, 0.0, r) * 0.8);
+        shape = max(body, halo * 0.85);
+      } else if (uSeasonIdx > 3.5 && uSeasonIdx < 4.5) {
+        // New Year: champagne crystal drop
+        float drop = smoothstep(0.62, 0.08, length(vec2(uv.x * 1.4, uv.y * 0.95)));
+        shape = max(drop, halo * 0.8);
+      } else if (uSeasonIdx > 4.5) {
+        // Merdeka: subtle gold star pendant
+        float star = pow(max(0.0, cos(atan(uv.y, uv.x) * 3.5)), 6.0) * smoothstep(1.0, 0.15, r);
+        shape = max(core + star * 0.7, halo * 0.7);
+      }
     }
 
     gl_FragColor = vec4(col * (0.95 + 0.55 * vTwinkle), min(1.0, uIntensity * shape * (0.68 + 0.32 * vTwinkle)));
@@ -320,8 +337,14 @@ const DECOR_PRESETS: Record<Exclude<Season, 'normal'>, DecorPreset> = {
   },
 };
 
-function pushCatenaryPoint(out: number[], x: number, y: number, z: number) {
-  const w = salimLocal(x, y, z);
+function pushCatenaryPoint(
+  out: number[],
+  x: number,
+  y: number,
+  z: number,
+  toWorld: (x: number, y: number, z: number) => THREE.Vector3,
+) {
+  const w = toWorld(x, y, z);
   out.push(w.x, w.y, w.z);
 }
 
@@ -342,7 +365,11 @@ export class SeasonalWorldDecor {
   private baseFwIntensity = 0.85;
   private baseAmbIntensity = 0.42;
 
-  constructor(densityScale = 1) {
+  constructor(
+    densityScale = 1,
+    toWorld: (x: number, y: number, z: number) => THREE.Vector3 = (x, y, z) => new THREE.Vector3(x, y, z),
+    facadeWidth: number = DIM.salim.length,
+  ) {
     this.densityScale = densityScale;
     this.group.name = 'seasonal-world-decor';
     this.group.visible = false;
@@ -351,7 +378,7 @@ export class SeasonalWorldDecor {
     const canopyY = DIM.canopyHeight + 0.85;
     const canopyZ = DIM.canopyProjection + 0.06;
     const bayCount = 4;
-    const baySpan = (SALIM_WIDTH - 0.8) / bayCount;
+    const baySpan = (facadeWidth - 0.8) / bayCount;
     for (let b = 0; b < bayCount; b++) {
       const x0 = 0.4 + b * baySpan;
       const segs = 10;
@@ -360,8 +387,8 @@ export class SeasonalWorldDecor {
         const u1 = (s + 1) / segs;
         const sag0 = Math.sin(u0 * Math.PI) * 0.42;
         const sag1 = Math.sin(u1 * Math.PI) * 0.42;
-        pushCatenaryPoint(cablePts, x0 + u0 * baySpan, canopyY - sag0, canopyZ);
-        pushCatenaryPoint(cablePts, x0 + u1 * baySpan, canopyY - sag1, canopyZ);
+        pushCatenaryPoint(cablePts, x0 + u0 * baySpan, canopyY - sag0, canopyZ, toWorld);
+        pushCatenaryPoint(cablePts, x0 + u1 * baySpan, canopyY - sag1, canopyZ, toWorld);
       }
     }
     const paraY = FLOOR_Y.parapetTop - 0.25;
@@ -371,8 +398,8 @@ export class SeasonalWorldDecor {
       const u1 = (s + 1) / 16;
       const sag0 = Math.sin(u0 * Math.PI * 4) * 0.12;
       const sag1 = Math.sin(u1 * Math.PI * 4) * 0.12;
-      pushCatenaryPoint(cablePts, 0.5 + u0 * (SALIM_WIDTH - 1.0), paraY - Math.abs(sag0), paraZ);
-      pushCatenaryPoint(cablePts, 0.5 + u1 * (SALIM_WIDTH - 1.0), paraY - Math.abs(sag1), paraZ);
+      pushCatenaryPoint(cablePts, 0.5 + u0 * (facadeWidth - 1.0), paraY - Math.abs(sag0), paraZ, toWorld);
+      pushCatenaryPoint(cablePts, 0.5 + u1 * (facadeWidth - 1.0), paraY - Math.abs(sag1), paraZ, toWorld);
     }
 
     const cableGeom = new THREE.BufferGeometry();
@@ -391,7 +418,7 @@ export class SeasonalWorldDecor {
     const lightRoles: number[] = [];
 
     const addFacadePoint = (lx: number, ly: number, lz: number, phase: number, role: number) => {
-      const w = salimLocal(lx, ly, lz);
+      const w = toWorld(lx, ly, lz);
       lightPositions.push(w.x, w.y, w.z);
       lightPhases.push(phase);
       lightRoles.push(role);
@@ -400,7 +427,7 @@ export class SeasonalWorldDecor {
     const canopyBulbs = Math.max(12, Math.round(36 * Math.max(0.5, densityScale)));
     for (let i = 0; i < canopyBulbs; i++) {
       const u = i / (canopyBulbs - 1);
-      const bx = 0.5 + u * (SALIM_WIDTH - 1.0);
+      const bx = 0.5 + u * (facadeWidth - 1.0);
       const bayU = ((bx - 0.4) % baySpan) / baySpan;
       const sag = Math.sin(Math.max(0, Math.min(1, bayU)) * Math.PI) * 0.42;
       addFacadePoint(bx, canopyY - sag, canopyZ + 0.04, (i * 0.17) % 1, 0);
@@ -409,12 +436,12 @@ export class SeasonalWorldDecor {
     const paraBulbs = 24;
     for (let i = 0; i < paraBulbs; i++) {
       const u = i / (paraBulbs - 1);
-      addFacadePoint(0.6 + u * (SALIM_WIDTH - 1.2), paraY, paraZ + 0.06, (i * 0.23) % 1, 1);
+      addFacadePoint(0.6 + u * (facadeWidth - 1.2), paraY, paraZ + 0.06, (i * 0.23) % 1, 1);
     }
 
     const hangingCount = 9;
     for (let i = 0; i < hangingCount; i++) {
-      const hx = 1.4 + (i / (hangingCount - 1)) * (SALIM_WIDTH - 2.8);
+      const hx = 1.4 + (i / (hangingCount - 1)) * (facadeWidth - 2.8);
       addFacadePoint(hx, DIM.canopyHeight - 0.42, DIM.canopyProjection - 0.1, (i * 0.31) % 1, 2);
     }
 
@@ -485,10 +512,10 @@ export class SeasonalWorldDecor {
     }
 
     const burstCenters = [
-      salimLocal(-12, 34, -26),
-      salimLocal(8, 42, -32),
-      salimLocal(24, 36, -24),
-      salimLocal(36, 40, -30),
+      toWorld(-12, 34, -26),
+      toWorld(8, 42, -32),
+      toWorld(24, 36, -24),
+      toWorld(36, 40, -30),
     ];
 
     const fwGeom = new THREE.BufferGeometry();
@@ -527,7 +554,7 @@ export class SeasonalWorldDecor {
       const lx = -34 + rnd() * 90;
       const ly = 26 + rnd() * 34;
       const lz = -16 - rnd() * 36;
-      const w = salimLocal(lx, ly, lz);
+      const w = toWorld(lx, ly, lz);
       ambPos[i * 3] = w.x;
       ambPos[i * 3 + 1] = w.y;
       ambPos[i * 3 + 2] = w.z;
@@ -638,7 +665,7 @@ export class SeasonalWorldDecor {
     if (!show) return;
 
     const clampedScale = Math.max(0.25, Math.min(1.4, intensityScale));
-    const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
+    const dpr = typeof window !== 'undefined' ? Math.min(3, window.devicePixelRatio || 1) : 1;
     const lu = this.facadeLightsMat.uniforms;
     lu.uTime.value = (lu.uTime.value + dt) % 3600;
     lu.uScale.value = dpr;

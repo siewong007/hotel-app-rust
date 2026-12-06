@@ -214,8 +214,8 @@ export class CameraRig {
 
   private pullFocus(dt: number): void {
     const d = this.camera.position.distanceTo(this.subject ?? this.aim);
-    this.focus = this.focusPrimed ? THREE.MathUtils.damp(this.focus, d, 3, Math.min(dt, 0.1)) : d;
-    if (Math.abs(this.focus - d) < 1e-5) this.focus = d; // (at rest exactly: FrameKey.ts)
+    this.focus = this.focusPrimed ? THREE.MathUtils.damp(this.focus, d, 5, Math.min(dt, 0.1)) : d;
+    if (Math.abs(this.focus - d) < 5e-4) this.focus = d; // (at rest quickly: FrameKey.ts)
     this.focusPrimed = true;
   }
 
@@ -270,7 +270,7 @@ export class CameraRig {
       this.look.copy(f.target).add(change.add(temp).multiplyScalar(exp));
       // the last micrometre in one step, so a spring at rest is exactly at
       // rest and the film can reuse its frame (experience/FrameKey.ts)
-      if (this.look.distanceToSquared(f.target) < 1e-12 && this.lookVel.lengthSq() < 1e-12) {
+      if (this.look.distanceToSquared(f.target) < 1e-8 && this.lookVel.lengthSq() < 1e-8) {
         this.look.copy(f.target);
         this.lookVel.set(0, 0, 0);
       }

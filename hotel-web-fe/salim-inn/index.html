@@ -6,6 +6,10 @@
 <link rel="canonical" href="https://saliminn.my/" />
 <meta name="theme-color" content="#06110e" />
 <link rel="icon" href="/salim-inn/salim-inn-icon.svg" type="image/svg+xml" />
+<link rel="preload" as="image" type="image/avif" href="/salim-inn/posters/ch1-tall.avif?v=1" media="(max-width: 760px)" fetchpriority="high" />
+<link rel="preload" as="image" type="image/avif" href="/salim-inn/posters/ch1-wide.avif?v=1" media="(min-width: 761px)" fetchpriority="high" />
+<link rel="preload" as="font" type="font/woff2" href="/salim-inn/fonts/cormorant-garamond-wght.woff2" crossorigin />
+<link rel="preload" as="font" type="font/woff2" href="/salim-inn/fonts/inter-400.woff2" crossorigin />
 <title>Salim Inn Sibu - Cozy stays at Farley</title>
 <meta name="description" content="Explore Salim Inn at Farley Commercial Centre in Sibu, then book a clean, comfortable stay directly." />
 <!-- Link previews (WhatsApp, Facebook, X, Telegram). Their crawlers run no
@@ -57,6 +61,7 @@
   "priceRange": "RM75–RM110"
 }
 </script>
+<script src="/salim-inn/season-boot.js"></script>
 </head>
 <body>
 <a class="skip-link" href="#book" data-i18n="nav.skipLink">Skip the film and book</a>
@@ -67,13 +72,16 @@
      before any script runs — the page's largest paint — with the preloader
      over it and the canvas fading in on top once the film is ready. -->
 <picture class="poster" aria-hidden="true">
+<source media="(max-width: 760px)" type="image/avif" srcset="/salim-inn/posters/ch1-tall.avif?v=1" width="780" height="1688" />
 <source media="(max-width: 760px)" type="image/webp" srcset="/salim-inn/posters/ch1-tall.webp?v=1" width="780" height="1688" />
 <source media="(max-width: 760px)" srcset="/salim-inn/posters/ch1-tall.jpg?v=1" width="780" height="1688" />
+<source type="image/avif" srcset="/salim-inn/posters/ch1-wide.avif?v=1" width="1440" height="900" />
 <source type="image/webp" srcset="/salim-inn/posters/ch1-wide.webp?v=1" width="1440" height="900" />
 <img src="/salim-inn/posters/ch1-wide.jpg?v=1" width="1440" height="900" alt="" fetchpriority="high" />
 </picture>
 <canvas id="scene" aria-hidden="true"></canvas>
 <div class="scrim" aria-hidden="true"></div>
+<div class="scroll-rail" aria-hidden="true"></div>
 
 <header class="topbar">
 <a class="brand" href="#top">
@@ -214,15 +222,15 @@
 <section class="gallery-section" aria-labelledby="gallery-title">
 <div class="section-head"><div><p class="eyebrow" data-i18n="gallery.eyebrow">A LOOK INSIDE</p><h2 id="gallery-title" data-i18n-html="gallery.title">See where you’ll<br>settle in.</h2></div><p data-i18n="gallery.blurb">Official Salim Inn photographs show the real room layouts, bathrooms, and Farley surroundings before you book.</p></div>
 <div class="photo-grid">
-<figure class="photo-card" data-room-name="Deluxe King"><img src="/salim-inn/rooms/deluxe-king.jpg" alt="Salim Inn Deluxe King room with bed and bedside furniture" loading="lazy" data-i18n-alt="gallery.items.0.alt"><figcaption><strong data-i18n="gallery.items.0.title">Deluxe King</strong><span data-i18n="gallery.items.0.caption">A larger bed and practical floor plan</span></figcaption></figure>
-<figure class="photo-card" data-room-name="Superior Twin"><img src="/salim-inn/rooms/superior-twin.jpg" alt="Salim Inn Superior Twin room with two separate beds" loading="lazy" data-i18n-alt="gallery.items.1.alt"><figcaption><strong data-i18n="gallery.items.1.title">Superior Twin</strong><span data-i18n="gallery.items.1.caption">Separate beds for a flexible stay</span></figcaption></figure>
-<figure class="photo-card" data-room-name="Family Room"><img src="/salim-inn/rooms/family-room.jpg" alt="Salim Inn family room with multiple beds" loading="lazy" data-i18n-alt="gallery.items.2.alt"><figcaption><strong data-i18n="gallery.items.2.title">Family Room</strong><span data-i18n="gallery.items.2.caption">Space to stay together</span></figcaption></figure>
-<figure class="photo-card" data-room-name="Family Suite"><img src="/salim-inn/rooms/family-suite.jpg" alt="Salim Inn family suite with queen bed and work desk" loading="lazy" data-i18n-alt="gallery.items.3.alt"><figcaption><strong data-i18n="gallery.items.3.title">Family Suite</strong><span data-i18n="gallery.items.3.caption">Room to spread out together</span></figcaption></figure>
-<figure class="photo-card"><img src="/salim-inn/gallery/guest-room.jpg" alt="Salim Inn guest room with window, television, work desk and air-conditioning" loading="lazy" data-i18n-alt="gallery.items.4.alt"><figcaption><strong data-i18n="gallery.items.4.title">Inside your room</strong><span data-i18n="gallery.items.4.caption">TV, workspace and air-conditioning</span></figcaption></figure>
-<figure class="photo-card"><img src="/salim-inn/gallery/bathroom-towels.jpg" alt="Salim Inn bathroom with fresh towels on a chrome rack above the toilet" loading="lazy" data-i18n-alt="gallery.items.5.alt"><figcaption><strong data-i18n="gallery.items.5.title">Private bathroom</strong><span data-i18n="gallery.items.5.caption">Fresh towels, ready on arrival</span></figcaption></figure>
-<figure class="photo-card"><img src="/salim-inn/gallery/bathroom-sink.jpg" alt="Salim Inn bathroom with pedestal sink and frosted window" loading="lazy" data-i18n-alt="gallery.items.6.alt"><figcaption><strong data-i18n="gallery.items.6.title">Ensuite bathroom</strong><span data-i18n="gallery.items.6.caption">Bright, clean and practical</span></figcaption></figure>
-<figure class="photo-card"><img src="/salim-inn/gallery/bathroom-blue.jpg" alt="Salim Inn bathroom with shower curtain, pedestal sink and bidet sprayer" loading="lazy" data-i18n-alt="gallery.items.7.alt"><figcaption><strong data-i18n="gallery.items.7.title">Hot shower</strong><span data-i18n="gallery.items.7.caption">Shower, WC and bidet sprayer</span></figcaption></figure>
-<figure class="photo-card"><img src="/salim-inn/gallery/farley-building.jpg" alt="Green Farley Commercial Centre building near Salim Inn" loading="lazy" data-i18n-alt="gallery.items.8.alt"><figcaption><strong data-i18n="gallery.items.8.title">Farley at your doorstep</strong><span data-i18n="gallery.items.8.caption">Shops and food close by</span><a href="https://www.google.com/maps/search/?api=1&amp;query=2.26633,111.86231" target="_blank" rel="noopener noreferrer" data-i18n="gallery.maps">Open in Google Maps</a></figcaption></figure>
+<figure class="photo-card" data-room-name="Deluxe King"><picture><source type="image/avif" srcset="/salim-inn/rooms/deluxe-king.avif"><source type="image/webp" srcset="/salim-inn/rooms/deluxe-king.webp"><img src="/salim-inn/rooms/deluxe-king.jpg" alt="Salim Inn Deluxe King room with bed and bedside furniture" loading="lazy" decoding="async" data-i18n-alt="gallery.items.0.alt"></picture><figcaption><strong data-i18n="gallery.items.0.title">Deluxe King</strong><span data-i18n="gallery.items.0.caption">A larger bed and practical floor plan</span></figcaption></figure>
+<figure class="photo-card" data-room-name="Superior Twin"><picture><source type="image/avif" srcset="/salim-inn/rooms/superior-twin.avif"><source type="image/webp" srcset="/salim-inn/rooms/superior-twin.webp"><img src="/salim-inn/rooms/superior-twin.jpg" alt="Salim Inn Superior Twin room with two separate beds" loading="lazy" decoding="async" data-i18n-alt="gallery.items.1.alt"></picture><figcaption><strong data-i18n="gallery.items.1.title">Superior Twin</strong><span data-i18n="gallery.items.1.caption">Separate beds for a flexible stay</span></figcaption></figure>
+<figure class="photo-card" data-room-name="Family Room"><picture><source type="image/avif" srcset="/salim-inn/rooms/family-room.avif"><source type="image/webp" srcset="/salim-inn/rooms/family-room.webp"><img src="/salim-inn/rooms/family-room.jpg" alt="Salim Inn family room with multiple beds" loading="lazy" decoding="async" data-i18n-alt="gallery.items.2.alt"></picture><figcaption><strong data-i18n="gallery.items.2.title">Family Room</strong><span data-i18n="gallery.items.2.caption">Space to stay together</span></figcaption></figure>
+<figure class="photo-card" data-room-name="Family Suite"><picture><source type="image/avif" srcset="/salim-inn/rooms/family-suite.avif"><source type="image/webp" srcset="/salim-inn/rooms/family-suite.webp"><img src="/salim-inn/rooms/family-suite.jpg" alt="Salim Inn family suite with queen bed and work desk" loading="lazy" decoding="async" data-i18n-alt="gallery.items.3.alt"></picture><figcaption><strong data-i18n="gallery.items.3.title">Family Suite</strong><span data-i18n="gallery.items.3.caption">Room to spread out together</span></figcaption></figure>
+<figure class="photo-card"><picture><source type="image/avif" srcset="/salim-inn/gallery/guest-room.avif"><source type="image/webp" srcset="/salim-inn/gallery/guest-room.webp"><img src="/salim-inn/gallery/guest-room.jpg" alt="Salim Inn guest room with window, television, work desk and air-conditioning" loading="lazy" decoding="async" data-i18n-alt="gallery.items.4.alt"></picture><figcaption><strong data-i18n="gallery.items.4.title">Inside your room</strong><span data-i18n="gallery.items.4.caption">TV, workspace and air-conditioning</span></figcaption></figure>
+<figure class="photo-card"><picture><source type="image/avif" srcset="/salim-inn/gallery/bathroom-towels.avif"><source type="image/webp" srcset="/salim-inn/gallery/bathroom-towels.webp"><img src="/salim-inn/gallery/bathroom-towels.jpg" alt="Salim Inn bathroom with fresh towels on a chrome rack above the toilet" loading="lazy" decoding="async" data-i18n-alt="gallery.items.5.alt"></picture><figcaption><strong data-i18n="gallery.items.5.title">Private bathroom</strong><span data-i18n="gallery.items.5.caption">Fresh towels, ready on arrival</span></figcaption></figure>
+<figure class="photo-card"><picture><source type="image/avif" srcset="/salim-inn/gallery/bathroom-sink.avif"><source type="image/webp" srcset="/salim-inn/gallery/bathroom-sink.webp"><img src="/salim-inn/gallery/bathroom-sink.jpg" alt="Salim Inn bathroom with pedestal sink and frosted window" loading="lazy" decoding="async" data-i18n-alt="gallery.items.6.alt"></picture><figcaption><strong data-i18n="gallery.items.6.title">Ensuite bathroom</strong><span data-i18n="gallery.items.6.caption">Bright, clean and practical</span></figcaption></figure>
+<figure class="photo-card"><picture><source type="image/avif" srcset="/salim-inn/gallery/bathroom-blue.avif"><source type="image/webp" srcset="/salim-inn/gallery/bathroom-blue.webp"><img src="/salim-inn/gallery/bathroom-blue.jpg" alt="Salim Inn bathroom with shower curtain, pedestal sink and bidet sprayer" loading="lazy" decoding="async" data-i18n-alt="gallery.items.7.alt"></picture><figcaption><strong data-i18n="gallery.items.7.title">Hot shower</strong><span data-i18n="gallery.items.7.caption">Shower, WC and bidet sprayer</span></figcaption></figure>
+<figure class="photo-card"><picture><source type="image/avif" srcset="/salim-inn/gallery/farley-building.avif"><source type="image/webp" srcset="/salim-inn/gallery/farley-building.webp"><img src="/salim-inn/gallery/farley-building.jpg" alt="Green Farley Commercial Centre building near Salim Inn" loading="lazy" decoding="async" data-i18n-alt="gallery.items.8.alt"></picture><figcaption><strong data-i18n="gallery.items.8.title">Farley at your doorstep</strong><span data-i18n="gallery.items.8.caption">Shops and food close by</span><a href="https://www.google.com/maps/search/?api=1&amp;query=2.26633,111.86231" target="_blank" rel="noopener noreferrer" data-i18n="gallery.maps">Open in Google Maps</a></figcaption></figure>
 <figure class="photo-card"><img src="https://q-xx.bstatic.com/xdata/images/hotel/max500/547509676.jpg?k=3b54fcca69e430ee6f375c3f430e26d9e18c872688daf5af58f499b7b30a63c7&amp;o=" alt="Current street-facing facade of Salim Inn and cafe.cafe with cars parked outside" loading="lazy" data-i18n-alt="gallery.items.9.alt"><figcaption><strong data-i18n="gallery.items.9.title">The Salim Inn frontage</strong><span data-i18n="gallery.items.9.caption">Easy to recognise from the road</span></figcaption></figure>
 </div>
 </section>

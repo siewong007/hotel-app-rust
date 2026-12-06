@@ -1,43 +1,108 @@
-// Quality tier selection (detect-gpu, benchmarks self-hosted) plus the runtime
-// FPS governor: a sustained drop (4 s under 40 fps) sheds a step — pixel
-// ratio first, down to its floor, then the tier — and a steady 55+ fps gives
-// one back, never above where the film started.
-import { getGPUTier } from 'detect-gpu';
+// Zero-network hardware tier selection (WebGPU adapter info -> WebGL2 renderer
+// info) paired with live startup calibration and the runtime FPS governor.
 import { GOVERNOR, TIERS, type Tier, type TierName } from '../config/quality';
 
 const ORDER: TierName[] = ['high', 'medium', 'low'];
+const SW_RE = /swiftshader|llvmpipe|softpipe|basic render|software adapter/i;
+const FAST_GPU_RE = /apple|m[1-9]\b|rtx|radeon\s*rx|radeon\s*pro|\barc\b|adreno \(tm\) [78]|immortalis|mali-g7[1-9]|gtx\s*1[06]|rx\s*[567]/i;
 
-/** `blocked`: detect-gpu put the GPU at tier 0 (blocklisted, or no usable
- *  WebGL) — the page shows its still version instead (ui/Fallback.ts). */
+interface NativeGpuAdapter {
+  isFallbackAdapter?: boolean;
+  info?: { vendor?: string; architecture?: string; description?: string; device?: string };
+}
+
+/** `blocked`: adapter is software-only or neither WebGPU nor WebGL2 exists —
+ *  the page shows its still version instead (ui/Fallback.ts). */
 export async function detectTier(): Promise<{ tier: Tier; gpu: string; reason: string; blocked: boolean }> {
   const forced = new URLSearchParams(location.search).get('quality') as TierName | null;
   if (forced && forced in TIERS) return { tier: TIERS[forced], gpu: 'forced', reason: 'url', blocked: false };
+
   try {
-    const r = await getGPUTier({ benchmarksURL: new URL('/salim-inn/assets/benchmarks', document.baseURI).href.replace(/\/$/, '') });
-    const gpu = r.gpu ?? 'unknown';
-    // detect-gpu tiers: 0 (blocklisted) … 3 (fast)
-    // Tier 2 and up start on high, phones included: an iPhone's Safari names
-    // only "Apple GPU", so detect-gpu guesses from the screen and rarely says
-    // 3, and the medium tier's half-res AO, missing depth of field and 1K
-    // textures read as blurry on a Retina screen. The start-up calibration
-    // and the governor (film.ts) take it down if this device can't hold it.
-    const name: TierName = r.tier >= 2 ? 'high' : r.tier === 1 ? 'medium' : 'low';
-    return { tier: TIERS[name], gpu, reason: `detect-gpu tier ${r.tier}${r.isMobile ? ' (mobile)' : ''}${r.fps ? `, ~${Math.round(r.fps)} fps` : ''}`, blocked: r.tier === 0 };
+    const gpuApi = (navigator as unknown as { gpu?: { requestAdapter: (opts?: { powerPreference?: string }) => Promise<NativeGpuAdapter | null> } }).gpu;
+    if (gpuApi) {
+      const adapter = await gpuApi.requestAdapter({ powerPreference: 'high-performance' });
+      if (adapter) {
+        const info = adapter.info;
+        const label = [info?.vendor, info?.architecture, info?.description || info?.device]
+          .filter(Boolean)
+          .join(' ')
+          .trim() || 'webgpu';
+        if (adapter.isFallbackAdapter || SW_RE.test(label)) {
+          return { tier: TIERS.low, gpu: label, reason: 'software webgpu', blocked: true };
+        }
+        return { tier: TIERS.high, gpu: label, reason: 'webgpu native', blocked: false };
+      }
+    }
   } catch {
-    return { tier: TIERS.medium, gpu: 'unknown', reason: 'detect-gpu failed', blocked: false };
+    // Fall through to WebGL2 adapter probe cleanly
   }
+
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2');
+    if (gl) {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const raw = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : 'webgl2';
+      const gpu = raw || 'webgl2';
+      if (SW_RE.test(gpu)) {
+        return { tier: TIERS.low, gpu, reason: 'software webgl2', blocked: true };
+      }
+      const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory;
+      const cores = navigator.hardwareConcurrency;
+      if ((typeof mem === 'number' && mem <= 2) || (typeof cores === 'number' && cores <= 2)) {
+        return { tier: TIERS.low, gpu, reason: 'low-core webgl2', blocked: false };
+      }
+      if (FAST_GPU_RE.test(gpu)) {
+        return { tier: TIERS.high, gpu, reason: 'webgl2 fast gpu', blocked: false };
+      }
+      return { tier: TIERS.medium, gpu, reason: 'webgl2 native', blocked: false };
+    }
+  } catch {
+    // Ignore context errors
+  }
+
+  return { tier: TIERS.low, gpu: 'none', reason: 'no gpu api', blocked: true };
 }
 
-/** The next tier down, or null at the bottom. */
 /** The next tier up, or null at the top. */
 export function higherTier(t: Tier): Tier | null {
   const i = ORDER.indexOf(t.name);
   return i > 0 ? TIERS[ORDER[i - 1]] : null;
 }
 
+/** The next tier down, or null at the bottom. */
 export function lowerTier(t: Tier): Tier | null {
   const i = ORDER.indexOf(t.name);
   return i < ORDER.length - 1 ? TIERS[ORDER[i + 1]] : null;
+}
+
+export interface CalibrationStepInput {
+  tier: Tier;
+  dpr: number;
+  floor: number;
+  budget: number;
+  estMs: number;
+}
+
+export type CalibrationStepResult =
+  | { action: 'keep' }
+  | { action: 'dpr'; nextDpr: number }
+  | { action: 'tier'; nextTier: Tier };
+
+/** Choose the start-up calibration adjustment when a tier exceeds its frame budget. */
+export function planCalibrationStep({ tier, dpr, floor, budget, estMs }: CalibrationStepInput): CalibrationStepResult {
+  if (estMs <= budget) return { action: 'keep' };
+  const fit = dpr * Math.sqrt(budget / estMs);
+  const down = lowerTier(tier);
+  const tierFloor = tier.name === 'medium' ? Math.min(floor, 1.25) : floor;
+  const ceiling = tier.name === 'high' ? budget * 1.4 : budget * 1.5;
+  const atFloor = estMs * (tierFloor / dpr) ** 2;
+  if (fit >= tierFloor || !down || atFloor <= ceiling) {
+    const snapped = Math.floor(fit * 8) / 8;
+    const nextDpr = !down && fit < tierFloor ? Math.max(1, snapped) : Math.max(tierFloor, snapped);
+    return { action: 'dpr', nextDpr };
+  }
+  return { action: 'tier', nextTier: down };
 }
 
 export class FpsGovernor {
@@ -47,14 +112,9 @@ export class FpsGovernor {
   private sinceChange = 0;
   private fastFor = 0;
   private lastRaise = -Infinity;
-  /** a raise that dropped straight back: no more raises this session */
   private raiseLocked = false;
   private held = false;
-  /** Sustained below GOVERNOR.dropBelowFps: shed something (film.ts — the
-   *  pixel ratio down to its floor first, then the tier). `dire` when under
-   *  GOVERNOR.direFps. Returns whether anything changed. */
   onSlow: ((dire: boolean) => boolean) | null = null;
-  /** Steady above GOVERNOR.raiseAboveFps: give one step back. */
   onFast: (() => boolean) | null = null;
 
   tier: Tier;
@@ -63,9 +123,6 @@ export class FpsGovernor {
     this.tier = tier;
   }
 
-  /** Main-thread work the film does on purpose (the interior's build, in
-   *  slices between frames) is not GPU load: while held, frames don't count,
-   *  and on release the grace period starts over. */
   hold(on: boolean): void {
     this.held = on;
     if (on) return;
@@ -79,9 +136,6 @@ export class FpsGovernor {
     this.fastFor = 0;
   }
 
-  /** A browser holding the page at a steady 30 (iOS Low Power Mode, a
-   *  throttled background-ish tab) is not overloaded: fewer pixels would
-   *  only cost picture. */
   private capped(fps: number): boolean {
     if (fps < 27 || fps > 33) return false;
     const mean = this.sum / this.samples.length;
@@ -93,7 +147,7 @@ export class FpsGovernor {
   frame(dt: number): void {
     this.elapsed += dt;
     this.sinceChange += dt;
-    if (this.held || document.hidden || dt > 0.5) return; // tab switches / stalls aren't load
+    if (this.held || document.hidden || dt > 0.5) return;
     this.samples.push(dt);
     this.sum += dt;
     while (this.sum > GOVERNOR.windowSeconds && this.samples.length > 1) this.sum -= this.samples.shift()!;

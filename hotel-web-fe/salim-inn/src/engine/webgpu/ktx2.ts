@@ -1,0 +1,84 @@
+import type { GPUTextureFormat } from '../../types/webgpu';
+
+const KTX2_ID = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
+
+const VK_FORMAT_TO_WEBGPU: Record<number, { format: GPUTextureFormat; blockWidth: number; blockHeight: number; bytesPerBlock: number }> = {
+  145: { format: 'bc7-rgba-unorm', blockWidth: 4, blockHeight: 4, bytesPerBlock: 16 },
+  146: { format: 'bc7-rgba-unorm-srgb', blockWidth: 4, blockHeight: 4, bytesPerBlock: 16 },
+  157: { format: 'astc-4x4-unorm', blockWidth: 4, blockHeight: 4, bytesPerBlock: 16 },
+  158: { format: 'astc-4x4-unorm-srgb', blockWidth: 4, blockHeight: 4, bytesPerBlock: 16 },
+};
+
+export interface ParsedKtx2 {
+  width: number;
+  height: number;
+  gpuFormat: GPUTextureFormat;
+  blockWidth: number;
+  blockHeight: number;
+  bytesPerBlock: number;
+  mips: Uint8Array[];
+}
+
+export function parseKtx2(input: ArrayBuffer | Uint8Array): ParsedKtx2 {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const buf = bytes.buffer;
+  const base = bytes.byteOffset;
+  if (bytes.byteLength < 104) throw new Error('KTX2 buffer too small');
+  for (let i = 0; i < 12; i++) {
+    if (bytes[i] !== KTX2_ID[i]) throw new Error('Invalid KTX2 identifier');
+  }
+  const dv = new DataView(buf, base, bytes.byteLength);
+  const vkFormat = dv.getUint32(12, true);
+  const fmt = VK_FORMAT_TO_WEBGPU[vkFormat];
+  if (!fmt) throw new Error(`Unsupported KTX2 vkFormat: ${vkFormat}`);
+  const width = dv.getUint32(20, true);
+  const height = dv.getUint32(24, true);
+  const levelCount = Math.max(1, dv.getUint32(40, true));
+  const supercompression = dv.getUint32(44, true);
+  if (supercompression !== 0) {
+    throw new Error(`Unsupported KTX2 supercompressionScheme: ${supercompression}`);
+  }
+  if (80 + levelCount * 24 > bytes.byteLength) throw new Error('Truncated KTX2 level index');
+
+  const mips: Uint8Array[] = [];
+  for (let i = 0; i < levelCount; i++) {
+    const off = 80 + i * 24;
+    const byteOffset = Number(dv.getBigUint64(off, true));
+    const byteLength = Number(dv.getBigUint64(off + 8, true));
+    if (byteOffset + byteLength > bytes.byteLength) {
+      throw new Error(`Truncated KTX2 mip ${i}`);
+    }
+    mips.push(new Uint8Array(buf, base + byteOffset, byteLength));
+  }
+
+  return {
+    width,
+    height,
+    gpuFormat: fmt.format,
+    blockWidth: fmt.blockWidth,
+    blockHeight: fmt.blockHeight,
+    bytesPerBlock: fmt.bytesPerBlock,
+    mips,
+  };
+}
+
+const KTXP_MAGIC = 0x5058544b; // 'KTXP'
+
+export function parseKtx2Pack(buf: ArrayBuffer): Map<number, Uint8Array> {
+  if (buf.byteLength < 12) throw new Error('KTXP pack buffer too small');
+  const dv = new DataView(buf);
+  if (dv.getUint32(0, true) !== KTXP_MAGIC) throw new Error('Invalid KTXP magic');
+  if (dv.getUint32(4, true) !== 1) throw new Error('Unsupported KTXP version');
+  const count = dv.getUint32(8, true);
+  if (12 + count * 12 > buf.byteLength) throw new Error('Truncated KTXP index');
+  const out = new Map<number, Uint8Array>();
+  for (let i = 0; i < count; i++) {
+    const row = 12 + i * 12;
+    const id = dv.getUint32(row, true);
+    const offset = dv.getUint32(row + 4, true);
+    const length = dv.getUint32(row + 8, true);
+    if (offset + length > buf.byteLength) throw new Error(`Truncated KTXP entry ${id}`);
+    out.set(id, new Uint8Array(buf, offset, length));
+  }
+  return out;
+}

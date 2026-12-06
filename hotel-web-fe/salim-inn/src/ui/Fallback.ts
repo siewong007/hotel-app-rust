@@ -5,7 +5,7 @@
 // neighbourhood cards and the same booking panel. Nothing here needs WebGL.
 import { CHAPTERS } from '../experience/Timeline';
 import { ROOM_ORDER, roomLayouts } from '../interiors/roomLayouts';
-import { ROOM_VIEWS } from '../interiors/roomViews';
+import { ROOM_VIEWS } from '../interiors/roomViewsData';
 import { roomFactsHtml } from './Configurator';
 import { copy, roomName } from '../content';
 import type { Chapters } from './Chapters';
@@ -19,7 +19,7 @@ export const POSTER_DIR = '/salim-inn/posters';
  *  immutable for a year, so a changed poster needs a new URL. Chapter 1's
  *  must match the ?v= on index.html's first paint, which shares it. */
 const POSTER_REV: Partial<Record<number, number>> = { 1: 1, 2: 2, 3: 4, 4: 4, 5: 4, 6: 2, 7: 2, 8: 2 };
-const posterUrl = (id: number, shape: 'wide' | 'tall') => `${POSTER_DIR}/ch${id}-${shape}.jpg${POSTER_REV[id] ? `?v=${POSTER_REV[id]}` : ''}`;
+const posterUrl = (id: number, shape: 'wide' | 'tall', ext: 'avif' | 'webp' | 'jpg' = 'jpg') => `${POSTER_DIR}/ch${id}-${shape}.${ext}${POSTER_REV[id] ? `?v=${POSTER_REV[id]}` : ''}`;
 
 export function startFallback(chapters: Chapters, onPick: (code: RoomCode) => void): void {
   const root = document.documentElement;
@@ -32,7 +32,7 @@ export function startFallback(chapters: Chapters, onPick: (code: RoomCode) => vo
     sec.classList.add('is-active');
     const fig = document.createElement('figure');
     fig.className = 'fb-poster';
-    fig.innerHTML = `<picture><source media="(max-width: 760px)" srcset="${posterUrl(id, 'tall')}"><img src="${posterUrl(id, 'wide')}" alt="${esc(copy.fallback.alts[id - 1])}" loading="${id === 1 ? 'eager' : 'lazy'}" decoding="async"></picture>`;
+    fig.innerHTML = `<picture><source media="(max-width: 760px)" type="image/avif" srcset="${posterUrl(id, 'tall', 'avif')}"><source media="(max-width: 760px)" type="image/webp" srcset="${posterUrl(id, 'tall', 'webp')}"><source media="(max-width: 760px)" srcset="${posterUrl(id, 'tall')}"><source type="image/avif" srcset="${posterUrl(id, 'wide', 'avif')}"><source type="image/webp" srcset="${posterUrl(id, 'wide', 'webp')}"><img src="${posterUrl(id, 'wide')}" alt="${esc(copy.fallback.alts[id - 1])}" loading="${id === 1 ? 'eager' : 'lazy'}" decoding="async"></picture>`;
     sec.prepend(fig);
   });
   const note = document.createElement('p');
@@ -66,11 +66,13 @@ function roomPicker(host: HTMLElement, onPick: (code: RoomCode) => void): void {
   host.innerHTML = `
     <div class="cfg-tabs" role="tablist" aria-label="${esc(copy.configurator.tabsAria)}">${ROOM_ORDER.map((c) => `<button type="button" class="cfg-tab" role="tab" id="fb-tab-${esc(c)}" aria-controls="fb-room">${esc(roomName(c))}</button>`).join('')}</div>
     <div class="fb-room" id="fb-room" role="tabpanel">
-      <figure class="fb-room__photo"><img alt="" decoding="async"><figcaption></figcaption></figure>
+      <figure class="fb-room__photo"><picture><source type="image/avif"><source type="image/webp"><img alt="" decoding="async"></picture><figcaption></figcaption></figure>
       <div class="cfg-panel"></div>
     </div>`;
   const tabs = [...host.querySelectorAll<HTMLButtonElement>('.cfg-tab')];
   const img = host.querySelector('img')!;
+  const avifSrc = host.querySelector<HTMLSourceElement>('source[type="image/avif"]');
+  const webpSrc = host.querySelector<HTMLSourceElement>('source[type="image/webp"]');
   const cap = host.querySelector('figcaption')!;
   const panel = host.querySelector('.cfg-panel')!;
   const room = host.querySelector('.fb-room')!;
@@ -83,7 +85,11 @@ function roomPicker(host: HTMLElement, onPick: (code: RoomCode) => void): void {
     });
     room.setAttribute('aria-labelledby', `fb-tab-${code}`);
     const photo = ROOM_VIEWS[code].photo;
-    if (photo) img.src = photo;
+    if (photo) {
+      if (avifSrc) avifSrc.srcset = photo.replace(/\.jpg$/i, '.avif');
+      if (webpSrc) webpSrc.srcset = photo.replace(/\.jpg$/i, '.webp');
+      img.src = photo;
+    }
     img.alt = `${copy.configurator.photo}: ${roomName(code)}`;
     cap.textContent = `${copy.configurator.photo} · ${l.photoFlag ? copy.configurator.photoFlag : roomName(code)}`;
     panel.innerHTML = roomFactsHtml(l);

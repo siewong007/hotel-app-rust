@@ -3,14 +3,23 @@
 // which lays the owner's photo over the render in a frame matched to the
 // camera. The camera eases to each type's photo-matched view (roomViews.ts);
 // the room itself reconfigures in RoomBuilder.
-import * as THREE from 'three';
-import type { RoomBuilder } from '../interiors/RoomBuilder';
 import { ROOM_ORDER, type RoomLayout } from '../interiors/roomLayouts';
-import { BED_SIZE } from '../interiors/roomProps';
-import { ROOM_VIEWS, type RoomView } from '../interiors/roomViews';
+import { BED_SIZE } from '../interiors/roomDimensions';
+import { ROOM_VIEWS, type RoomView } from '../interiors/roomViewsData';
 import { SHOW_PRICES, WEB_RATES, type RoomCode } from '../config/site';
 import { copy, count, fill, roomName } from '../content';
 import { esc } from '../utils/html';
+import { lerp, transformPoint, type Vec3Like } from '../math/math';
+
+export interface ConfiguratorRoomTarget {
+  readonly code: RoomCode;
+  readonly current: RoomLayout;
+  readonly layouts: Record<RoomCode, RoomLayout>;
+  readonly transitioning: boolean;
+  onChange: ((code: RoomCode) => void) | null;
+  select(code: RoomCode, instant?: boolean): void;
+  cutawayFor(local: Vec3Like | null): void;
+}
 
 const DUR = 0.85;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -46,8 +55,10 @@ export class Configurator {
   private realBtn: HTMLButtonElement;
   private frame: HTMLElement;
   private img: HTMLImageElement;
+  private imgAvif: HTMLSourceElement;
+  private imgWebp: HTMLSourceElement;
   private caption: HTMLElement;
-  private room: RoomBuilder;
+  private room: ConfiguratorRoomTarget;
   private from: RoomView;
   private to: RoomView;
   private t = 1;
@@ -57,11 +68,8 @@ export class Configurator {
   lastWindowed: RoomCode;
   /** A visitor picked a type (tabs only — not the film's own switches). */
   onPick: ((code: RoomCode) => void) | null = null;
-  private tmpPos = new THREE.Vector3();
-  private tmpTgt = new THREE.Vector3();
-  private tmpLocal = new THREE.Vector3();
 
-  constructor(room: RoomBuilder, host: HTMLElement) {
+  constructor(room: ConfiguratorRoomTarget, host: HTMLElement) {
     this.room = room;
     this.host = host;
     this.from = this.to = ROOM_VIEWS[room.code];
@@ -109,11 +117,17 @@ export class Configurator {
     // its own labelled region: it sits outside the chapter's copy (it is fixed over the canvas)
     this.frame.setAttribute('role', 'region');
     this.frame.setAttribute('aria-label', copy.configurator.photoAria);
+    const pic = document.createElement('picture');
+    this.imgAvif = document.createElement('source');
+    this.imgAvif.type = 'image/avif';
+    this.imgWebp = document.createElement('source');
+    this.imgWebp.type = 'image/webp';
     this.img = document.createElement('img');
     this.img.decoding = 'async';
+    pic.append(this.imgAvif, this.imgWebp, this.img);
     this.caption = document.createElement('p');
     this.caption.className = 'real-room__caption';
-    this.frame.append(this.img, this.caption);
+    this.frame.append(pic, this.caption);
     document.body.appendChild(this.frame);
 
     room.onChange = (code) => this.render(code);
@@ -177,6 +191,8 @@ export class Configurator {
     this.panel.innerHTML = roomFactsHtml(l);
     const v = ROOM_VIEWS[code];
     if (v.photo) {
+      this.imgAvif.srcset = v.photo.replace(/\.jpg$/i, '.avif');
+      this.imgWebp.srcset = v.photo.replace(/\.jpg$/i, '.webp');
       this.img.src = v.photo;
       this.img.alt = `${copy.configurator.photo}: ${roomName(code)}`;
     }
@@ -200,6 +216,10 @@ export class Configurator {
     if (!on) this.tabs.forEach((b) => b.blur());
   }
 
+  get isTransitioning(): boolean {
+    return this.t < 1;
+  }
+
   update(dt: number): void {
     if (this.t < 1) this.t = Math.min(1, this.t + dt / DUR);
     // the photo only makes sense once the camera has arrived
@@ -210,13 +230,13 @@ export class Configurator {
   view(): RoomView {
     if (this.t >= 1) return this.to;
     const e = ease(this.t);
-    const lerp3 = (a: number[], b: number[]) => a.map((x, i) => THREE.MathUtils.lerp(x, b[i], e)) as [number, number, number];
+    const lerp3 = (a: number[], b: number[]) => a.map((x, i) => lerp(x, b[i], e)) as [number, number, number];
     return {
       pos: lerp3(this.from.pos, this.to.pos),
       target: lerp3(this.from.target, this.to.target),
-      vfov: THREE.MathUtils.lerp(this.from.vfov, this.to.vfov, e),
-      aspect: THREE.MathUtils.lerp(this.from.aspect, this.to.aspect, e),
-      roll: THREE.MathUtils.lerp(this.from.roll, this.to.roll, e),
+      vfov: lerp(this.from.vfov, this.to.vfov, e),
+      aspect: lerp(this.from.aspect, this.to.aspect, e),
+      roll: lerp(this.from.roll, this.to.roll, e),
       photo: this.to.photo,
     };
   }
@@ -240,12 +260,22 @@ export class Configurator {
   }
 
   /** World-space view for the camera rig, and the photo frame's placement. */
-  worldView(roomGroup: THREE.Object3D, W: number, H: number): { pos: THREE.Vector3; target: THREE.Vector3; rect: { x: number; y: number; w: number; h: number }; vfov: number; roll: number } {
+  worldView(
+    roomWorldMatrix: ArrayLike<number> | { matrixWorld: { elements: ArrayLike<number> }; updateMatrixWorld(force?: boolean): void },
+    W: number,
+    H: number,
+  ): { pos: Vec3Like; target: Vec3Like; rect: { x: number; y: number; w: number; h: number }; vfov: number; roll: number } {
     const v = this.view();
-    this.room.cutawayFor(this.tmpLocal.set(...v.pos));
-    roomGroup.updateMatrixWorld(true);
-    const pos = this.tmpPos.set(...v.pos).applyMatrix4(roomGroup.matrixWorld);
-    const target = this.tmpTgt.set(...v.target).applyMatrix4(roomGroup.matrixWorld);
+    this.room.cutawayFor({ x: v.pos[0], y: v.pos[1], z: v.pos[2] });
+    let mat: ArrayLike<number>;
+    if ('matrixWorld' in roomWorldMatrix) {
+      roomWorldMatrix.updateMatrixWorld(true);
+      mat = roomWorldMatrix.matrixWorld.elements;
+    } else {
+      mat = roomWorldMatrix;
+    }
+    const pos = transformPoint(mat, v.pos[0], v.pos[1], v.pos[2]);
+    const target = transformPoint(mat, v.target[0], v.target[1], v.target[2]);
     const rect = this.rect(W, H, v.aspect);
     const s = this.frame.style;
     s.left = `${rect.x}px`;

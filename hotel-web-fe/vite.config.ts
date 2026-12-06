@@ -1,7 +1,9 @@
 import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from 'vite';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
+import { brotliCompressSync, constants as zlibConst, gzipSync } from 'node:zlib';
+import * as nodeZlib from 'node:zlib';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
@@ -75,6 +77,62 @@ function inlineLandingCss(): Plugin {
         const css = bundle[file];
         return css && css.type === 'asset' ? `<style>${String(css.source)}</style>` : tag;
       });
+    },
+  };
+}
+
+const PRECOMPRESS_EXTS = new Set(['.js', '.mjs', '.css', '.html', '.json', '.svg', '.wasm', '.glb', '.bin', '.ktx2', '.pack', '.spz']);
+
+function precompressAssets(): Plugin {
+  let outDir = 'dist';
+  const zstdSync = (nodeZlib as unknown as { zstdCompressSync?: (buf: Buffer) => Buffer }).zstdCompressSync;
+  const walk = (dir: string) => {
+    let entries: string[];
+    try {
+      entries = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of entries) {
+      const full = join(dir, name);
+      const st = statSync(full);
+      if (st.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (!PRECOMPRESS_EXTS.has(extname(name)) || st.size < 1024) continue;
+      const raw = readFileSync(full);
+      const gz = gzipSync(raw, { level: 9 });
+      if (gz.length < raw.length * 0.92) {
+        writeFileSync(`${full}.gz`, gz);
+      }
+      const br = brotliCompressSync(raw, {
+        params: {
+          [zlibConst.BROTLI_PARAM_QUALITY]: 11,
+          [zlibConst.BROTLI_PARAM_SIZE_HINT]: raw.length,
+        },
+      });
+      if (br.length < raw.length * 0.92) {
+        writeFileSync(`${full}.br`, br);
+      }
+      if (typeof zstdSync === 'function') {
+        const zst = zstdSync(raw);
+        if (zst.length < raw.length * 0.92) {
+          writeFileSync(`${full}.zst`, zst);
+        }
+      }
+    }
+  };
+  return {
+    name: 'precompress-assets',
+    apply: 'build',
+    configResolved(cfg) {
+      outDir = cfg.build.outDir;
+    },
+    closeBundle() {
+      const root = resolve(import.meta.dirname, outDir);
+      walk(join(root, 'assets'));
+      walk(join(root, 'salim-inn'));
     },
   };
 }
@@ -173,6 +231,25 @@ function appVersionManifest(manifest: VersionManifest): Plugin {
   };
 }
 
+function devCookPage(): Plugin {
+  return {
+    name: 'salim-inn-dev-cook',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = (req.url ?? '').split('?')[0];
+        if (req.method === 'GET' && path === '/salim-inn/__cook.html') {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.end('<!doctype html><html><body style="margin:0;background:#000"><canvas id="c"></canvas><script type="module" src="/salim-inn/src/cooked/cookEntry.ts"></script></body></html>');
+          return;
+        }
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   const isTauri = TAURI_MODES.has(mode);
@@ -194,8 +271,10 @@ export default defineConfig(({ mode, command }) => {
     },
     plugins: [
       guestHtmlFallback(),
+      devCookPage(),
       appVersionManifest(versionManifest),
       ...(isTauri ? [] : [inlineLandingCss()]),
+      ...(isProductionBuild && !isTauri ? [precompressAssets()] : []),
       // Must come before React plugin to inject the generated route tree before TSX transform
       tanstackRouter({
         target: 'react',

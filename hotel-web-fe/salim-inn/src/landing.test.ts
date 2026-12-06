@@ -9,6 +9,7 @@ import { EXTERIOR_KEYS, FILM_FOV_C3 } from './data/keyframes';
 import { POINTS } from './world/layout';
 import { CameraRig } from './experience/CameraRig';
 import { PATH } from './experience/cameraPath';
+import { Chapters } from './ui/Chapters';
 
 describe('geo frame (brief §4.1)', () => {
   it('puts the ring centre at the origin and north at −Z', () => {
@@ -93,5 +94,43 @@ describe('camera rig', () => {
     }
     expect(rig.paramAt(0)).toBeCloseTo(0, 9);
     expect(rig.paramAt(1)).toBeCloseTo(1, 9);
+  });
+
+  it('keeps each chapter settle frame inside its range and jumps chapter 5/6 dots to counter & room', () => {
+    for (const c of CHAPTERS) {
+      expect(c.settle).toBeGreaterThanOrEqual(c.p0);
+      expect(c.settle).toBeLessThan(c.p1);
+    }
+    if (!window.matchMedia) {
+      window.matchMedia = (() => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    }
+    document.body.innerHTML = `
+      <div id="story"></div>
+      <ol id="chapter-dots"></ol>
+      <span class="footer-address"></span>
+      <span class="footer-osm"></span>
+      <span class="mobile-cta__rate"></span>
+    `;
+    const chapters = new Chapters();
+    const jumps: number[] = [];
+    chapters.onJump = (p) => jumps.push(p);
+    chapters.dots[4].click(); // Chapter 5: Reception
+    chapters.dots[5].click(); // Chapter 6: Rooms
+    expect(jumps).toEqual([0.705, 0.86]);
+    document.body.innerHTML = '';
+  });
+
+  it('settles focus within 1.8 s indoors so settled frames engage promptly', () => {
+    const cam = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 1000);
+    const rig = new CameraRig(cam, PATH);
+    rig.update(0.705, 0);
+    rig.snap();
+    rig.update(0.705, 1 / 60);
+    // Shift subject 3 m further away while holding steady at p=0.705
+    const before = rig.focus;
+    const target = cam.position.clone().add(new THREE.Vector3(0, 0, before + 3));
+    rig.subject = target;
+    for (let i = 0; i < 108; i++) rig.update(0.705, 1 / 60);
+    expect(rig.focus).toBe(cam.position.distanceTo(target));
   });
 });
