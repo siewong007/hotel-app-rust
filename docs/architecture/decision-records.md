@@ -241,3 +241,17 @@ Cross-cutting globals stay in `core/`, `routes/mod.rs`, `services/{audit,account
 **Consequences:**
 - ✅ All audit gaps (Phases 3A–3E) shipped and verified across Rust (`29/29`), TypeScript/ESLint/Vitest (`380` files / `2,923` tests), `hotel-desktop` (`34/34`), strict-CSP Playwright Chromium (`14,962 B` QR CJK PDF in `87.7 ms`, `1.1 ms` 50k zero-copy SSCN view), `0` `/guest` initial `.wasm` requests, and `0` `jspdf` chunks
 - ❌ `check-wasm-mirror.sh` now validates 9 artifacts across 3 WASM packages; `packWebGpu*View` linear-memory views must be consumed synchronously before the next scratch write
+
+---
+
+## ADR 022: Wave 4 WebAssembly Core/PDF Runtime Split, Guest Cold-Boot Trim & Zstd KTX2 Packs
+
+**Status:** Accepted (2026-12-06) — Full record in [adr-022-wasm-wave4-core-pdf-split-and-zstd-packs.md](adr-022-wasm-wave4-core-pdf-split-and-zstd-packs.md)
+
+**Context:** After Wave 3 ([ADR 021](adr-021-wasm-wave3-platform-enhancements.md)), non-PDF ERP features still downloaded the heavyweight `krilla`/`skrifa` PDF binary (~694 KiB brotli), Salim Inn's cooked BC7/ASTC KTX2 packs (`27.88 MB` each) remained uncompressed (`supercompressionScheme = 0`), and `guest.html` preloaded `useSettingsQueries` / `admin.service`.
+
+**Decision:** Zstd-19 supercompress Salim Inn's KTX2 packs (`27.88 MB -> 6.88 MB` BC7 / `6.75 MB` ASTC), split interactive compute kernels into [`hotel-erp-core-wasm`](../../hotel-wasm/crates/hotel-erp-core-wasm/Cargo.toml) (`99.35 KiB` brotli) behind dual-lazy [`pdf.worker.ts`](../../hotel-web-fe/src/wasm/pdf.worker.ts), and extract [`publicHotelSettings.ts`](../../hotel-web-fe/src/utils/publicHotelSettings.ts) + dynamic `admin.service` imports.
+
+**Consequences:**
+- ✅ Non-PDF worker flows load only `hotel-erp-core-wasm` (`0` `hotel_erp_wasm` requests until PDF export), `dist/guest.html` preloads exclude `useSettingsQueries`/`admin.service` and load `0` `.wasm` bytes, and live Chromium decodes all 73 Zstd BC7 textures cleanly (`380` files / `2,924` tests pass)
+- ❌ `check-wasm-mirror.sh` now validates 12 artifacts across 4 crates (`hotel-erp-wasm`, `hotel-erp-core-wasm`, `salim-splat-wasm`, `salim-ktx2-zstd-wasm`)

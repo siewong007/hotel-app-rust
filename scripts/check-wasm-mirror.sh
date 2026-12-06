@@ -8,6 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ERP_CORE_DIR="$ROOT/hotel-web-fe/src/wasm/core-pkg"
 ERP_DIR="$ROOT/hotel-web-fe/src/wasm/pkg"
 SPLAT_DIR="$ROOT/hotel-web-fe/salim-inn/src/wasm/pkg"
 KTX2_DIR="$ROOT/hotel-web-fe/salim-inn/src/wasm/ktx2-pkg"
@@ -20,6 +21,9 @@ fail() {
 }
 
 required_files=(
+  "$ERP_CORE_DIR/hotel_erp_core_wasm_bg.wasm"
+  "$ERP_CORE_DIR/hotel_erp_core_wasm.js"
+  "$ERP_CORE_DIR/hotel_erp_core_wasm.d.ts"
   "$ERP_DIR/hotel_erp_wasm_bg.wasm"
   "$ERP_DIR/hotel_erp_wasm.js"
   "$ERP_DIR/hotel_erp_wasm.d.ts"
@@ -37,13 +41,9 @@ for f in "${required_files[@]}"; do
   fi
 done
 
-erp_dts="$ERP_DIR/hotel_erp_wasm.d.ts"
-if [ -f "$erp_dts" ]; then
+erp_core_dts="$ERP_CORE_DIR/hotel_erp_core_wasm.d.ts"
+if [ -f "$erp_core_dts" ]; then
   for sym in \
-    render_table_report_pdf_cached \
-    render_folio_pdf \
-    render_folio_pdf_cached \
-    render_image_pdf \
     calculate_charges_json \
     calculate_promotion_pricing_json \
     calculate_stay_quote_json \
@@ -56,13 +56,29 @@ if [ -f "$erp_dts" ]; then
     assess_luma_sharpness \
     analyze_document_image_metrics_json \
     search_help_documents_json; do
+    if ! grep -q "export function ${sym}(" "$erp_core_dts"; then
+      fail "hotel_erp_core_wasm.d.ts missing export: $sym"
+    fi
+  done
+  if ! grep -q "export class HelpSearchIndex" "$erp_core_dts"; then
+    fail "hotel_erp_core_wasm.d.ts missing export class: HelpSearchIndex"
+  fi
+fi
+
+erp_dts="$ERP_DIR/hotel_erp_wasm.d.ts"
+if [ -f "$erp_dts" ]; then
+  for sym in \
+    register_pdf_font \
+    has_pdf_font \
+    render_table_report_pdf_cached \
+    render_table_report_pdf \
+    render_folio_pdf_cached \
+    render_folio_pdf \
+    render_image_pdf; do
     if ! grep -q "export function ${sym}(" "$erp_dts"; then
       fail "hotel_erp_wasm.d.ts missing export: $sym"
     fi
   done
-  if ! grep -q "export class HelpSearchIndex" "$erp_dts"; then
-    fail "hotel_erp_wasm.d.ts missing export class: HelpSearchIndex"
-  fi
 fi
 
 splat_dts="$SPLAT_DIR/salim_splat_wasm.d.ts"
@@ -102,10 +118,10 @@ if [ "$failures" -ne 0 ]; then
 
 WASM bindings are missing, stale, or jspdf was reintroduced.
 Fix: run `./scripts/build-wasm.sh` (or `make wasm-build`) and commit the
-updated bindings under hotel-web-fe/src/wasm/pkg/ and
-hotel-web-fe/salim-inn/src/wasm/pkg/.
+updated bindings under hotel-web-fe/src/wasm/{core-pkg,pkg}/ and
+hotel-web-fe/salim-inn/src/wasm/{pkg,ktx2-pkg}/.
 REMEDY
   exit 1
 fi
 
-printf 'wasm mirror OK (9 artifacts present, all exported symbols verified, jspdf absent)\n'
+printf 'wasm mirror OK (12 artifacts present across 4 crates, all exported symbols verified, jspdf absent)\n'

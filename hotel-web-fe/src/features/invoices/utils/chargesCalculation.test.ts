@@ -404,7 +404,7 @@ describe('WASM rust_decimal parity', () => {
       calculateChargesFromInputs(s.booking, s.roomPrice, s.settings, s.editableDailyRates),
     );
 
-    const wasmBytes = readWasmBinary('src/wasm/pkg/hotel_erp_wasm_bg.wasm');
+    const wasmBytes = readWasmBinary('src/wasm/core-pkg/hotel_erp_core_wasm_bg.wasm');
     initPricingWasmSync(wasmBytes);
 
     scenarios.forEach((s, idx) => {
@@ -419,7 +419,7 @@ describe('WASM rust_decimal parity', () => {
   });
 
   it('allocates fixed & capped percentage promotion discounts cleanly via rust_decimal', () => {
-    const wasmBytes = readWasmBinary('src/wasm/pkg/hotel_erp_wasm_bg.wasm');
+    const wasmBytes = readWasmBinary('src/wasm/core-pkg/hotel_erp_core_wasm_bg.wasm');
     initPricingWasmSync(wasmBytes);
 
     const fixedSplit = calculatePromotionPricingWasm({

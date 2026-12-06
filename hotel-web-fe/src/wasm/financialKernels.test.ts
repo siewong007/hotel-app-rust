@@ -15,7 +15,7 @@ describe('Wave 2 Phase C financial WASM kernels vs JS parity', () => {
   let wasmBytes: Uint8Array<ArrayBuffer>;
 
   beforeAll(() => {
-    wasmBytes = readWasmBinary('src/wasm/pkg/hotel_erp_wasm_bg.wasm');
+    wasmBytes = readWasmBinary('src/wasm/core-pkg/hotel_erp_core_wasm_bg.wasm');
   });
 
   afterEach(() => {

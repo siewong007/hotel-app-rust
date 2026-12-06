@@ -1,7 +1,7 @@
 import { HELP_SEARCH_MAX_RESULTS } from '../constants';
 import { articleBodyText, HELP_SYNONYMS, searchArticles } from '../utils';
 import type { HelpArticle, HelpSearchHit } from '../types';
-import { HelpSearchIndex } from '../../../wasm/pkg/hotel_erp_wasm';
+import { HelpSearchIndex } from '../../../wasm/core-pkg/hotel_erp_core_wasm';
 import { isErpWasmReady, preloadErpWasm } from '../../../wasm/erpWasmRuntime';
 
 interface WasmSearchResultRow {

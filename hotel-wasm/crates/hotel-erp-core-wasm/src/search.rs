@@ -184,11 +184,9 @@ pub fn tokenize_multilingual(input: &str) -> Vec<String> {
         } else if is_cjk(ch) {
             flush_ascii(&mut ascii_buf, &mut tokens);
             cjk_chars.push(ch);
-        } else if ch.is_alphabetic() || ch.is_numeric() {
+        } else if !ch.is_ascii() && !ch.is_whitespace() {
             flush_cjk(&mut cjk_chars, &mut tokens);
-            for lc in ch.to_lowercase() {
-                ascii_buf.push(lc);
-            }
+            ascii_buf.push(ch);
         } else {
             flush_ascii(&mut ascii_buf, &mut tokens);
             flush_cjk(&mut cjk_chars, &mut tokens);
@@ -304,7 +302,7 @@ impl BuiltSearchIndex {
                 role_group: item.role_group.clone(),
                 weighted_len: w_len.max(1.0),
                 tf,
-                title_lower: item.title.to_lowercase(),
+                title_lower: item.title.to_ascii_lowercase(),
             });
         }
 
@@ -403,7 +401,7 @@ impl BuiltSearchIndex {
             }
         }
 
-        let query_lower = query_trimmed.to_lowercase();
+        let query_lower = query_trimmed.to_ascii_lowercase();
         let mut hits = Vec::new();
 
         for doc in &self.docs {

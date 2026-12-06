@@ -11,7 +11,7 @@ import {
 
 describe('promotion campaign live simulator via WASM pricing kernel', () => {
   beforeAll(() => {
-    const bytes = readWasmBinary('src/wasm/pkg/hotel_erp_wasm_bg.wasm');
+    const bytes = readWasmBinary('src/wasm/core-pkg/hotel_erp_core_wasm_bg.wasm');
     initPricingWasmSync(bytes);
   });
 

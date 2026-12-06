@@ -60,7 +60,7 @@ async function bootstrap() {
   // timeout, so an unreachable backend cannot hold up the boot.
   const [{ default: App }] = await Promise.all([
     import('./App'),
-    import('./features/user/hooks/useSettingsQueries').then(module =>
+    import('./utils/publicHotelSettings').then(module =>
       module.applyPublicHotelSettings()
     ),
     // Only English ships in the main bundle; every other locale is its own

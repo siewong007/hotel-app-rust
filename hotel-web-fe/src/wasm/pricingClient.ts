@@ -6,7 +6,7 @@ import {
   calculate_promotion_pricing_json,
   calculate_stay_quote_json,
   project_bulk_inventory_json,
-} from './pkg/hotel_erp_wasm';
+} from './core-pkg/hotel_erp_core_wasm';
 import {
   initErpWasmSync,
   isErpWasmReady,

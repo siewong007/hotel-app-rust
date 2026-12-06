@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { getAccessToken } from '../auth/tokenStore';
 import { apiUrl } from '../desktop/runtimeApi';
 import { invalidateDomain, type ApiDomain } from '../api/queryInvalidation';
-import { applyPublicHotelSettings } from '../features/user/hooks/useSettingsQueries';
+import { applyPublicHotelSettings } from '../utils/publicHotelSettings';
 import { requestWebVersionCheck } from '../utils/appVersion';
 
 const RECONNECT_BASE_MS = 3_000;

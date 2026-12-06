@@ -1,5 +1,5 @@
-import initWasm, { initSync } from './pkg/hotel_erp_wasm';
-import erpWasmUrl from './pkg/hotel_erp_wasm_bg.wasm?url';
+import initWasm, { initSync } from './core-pkg/hotel_erp_core_wasm';
+import erpCoreWasmUrl from './core-pkg/hotel_erp_core_wasm_bg.wasm?url';
 
 let wasmReady = false;
 let preloadPromise: Promise<boolean> | null = null;
@@ -11,7 +11,7 @@ export function isErpWasmReady(): boolean {
 export function preloadErpWasm(): Promise<boolean> {
   if (wasmReady) return Promise.resolve(true);
   if (!preloadPromise) {
-    preloadPromise = initWasm({ module_or_path: erpWasmUrl })
+    preloadPromise = initWasm({ module_or_path: erpCoreWasmUrl })
       .then(() => {
         wasmReady = true;
         return true;

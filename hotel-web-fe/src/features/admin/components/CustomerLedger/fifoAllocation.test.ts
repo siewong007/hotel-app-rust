@@ -22,7 +22,7 @@ const makeLedger = (id: number, invoice: string, due: number, created: string): 
 
 describe('company payment FIFO allocation preview', () => {
   beforeAll(() => {
-    const bytes = readWasmBinary('src/wasm/pkg/hotel_erp_wasm_bg.wasm');
+    const bytes = readWasmBinary('src/wasm/core-pkg/hotel_erp_core_wasm_bg.wasm');
     initPricingWasmSync(bytes);
   });
 

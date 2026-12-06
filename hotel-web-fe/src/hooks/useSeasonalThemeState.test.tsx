@@ -19,7 +19,7 @@ vi.mock('../api/admin.service', () => ({
   },
 }));
 
-vi.mock('../features/user/hooks/useSettingsQueries', () => ({
+vi.mock('../utils/publicHotelSettings', () => ({
   applyPublicHotelSettings: () => mocks.applyPublicHotelSettings(),
 }));
 

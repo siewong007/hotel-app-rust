@@ -1,17 +1,9 @@
 /// <reference lib="webworker" />
 import type { LocaleCode } from '../i18n/locales';
 import { getPdfFontKeys, loadPdfFontsForLocale } from '../utils/pdfFont';
-import initWasm, {
-  analyze_document_image_metrics_json,
-  build_safe_csv_bytes,
-  has_pdf_font,
-  register_pdf_font,
-  render_folio_pdf_cached,
-  render_image_pdf,
-  render_table_report_pdf_cached,
-  strip_jpeg_exif,
-} from './pkg/hotel_erp_wasm';
-import erpWasmUrl from './pkg/hotel_erp_wasm_bg.wasm?url';
+
+type ErpCoreWasmModule = typeof import('./core-pkg/hotel_erp_core_wasm');
+type ErpPdfWasmModule = typeof import('./pkg/hotel_erp_wasm');
 
 type WorkerRequest =
   | {
@@ -51,33 +43,59 @@ type WorkerRequest =
       height: number;
     };
 
-let wasmReadyPromise: Promise<void> | null = null;
+let coreReadyPromise: Promise<ErpCoreWasmModule> | null = null;
+let pdfReadyPromise: Promise<ErpPdfWasmModule> | null = null;
 
-const ensureWasm = (): Promise<void> => {
-  wasmReadyPromise ??= initWasm({ module_or_path: erpWasmUrl })
-    .then(() => undefined)
+const ensureCoreWasm = (): Promise<ErpCoreWasmModule> => {
+  coreReadyPromise ??= Promise.all([
+    import('./core-pkg/hotel_erp_core_wasm'),
+    import('./core-pkg/hotel_erp_core_wasm_bg.wasm?url'),
+  ])
+    .then(async ([mod, urlMod]) => {
+      await mod.default({ module_or_path: urlMod.default });
+      return mod;
+    })
     .catch((err) => {
-      wasmReadyPromise = null;
+      coreReadyPromise = null;
       throw err;
     });
-  return wasmReadyPromise;
+  return coreReadyPromise;
 };
 
-const ensureLocaleFontsRegistered = async (locale: LocaleCode): Promise<{ regularKey: string; boldKey?: string }> => {
+const ensurePdfWasm = (): Promise<ErpPdfWasmModule> => {
+  pdfReadyPromise ??= Promise.all([
+    import('./pkg/hotel_erp_wasm'),
+    import('./pkg/hotel_erp_wasm_bg.wasm?url'),
+  ])
+    .then(async ([mod, urlMod]) => {
+      await mod.default({ module_or_path: urlMod.default });
+      return mod;
+    })
+    .catch((err) => {
+      pdfReadyPromise = null;
+      throw err;
+    });
+  return pdfReadyPromise;
+};
+
+const ensureLocaleFontsRegistered = async (
+  pdfMod: ErpPdfWasmModule,
+  locale: LocaleCode,
+): Promise<{ regularKey: string; boldKey?: string }> => {
   const keys = getPdfFontKeys(locale);
-  const needRegular = !has_pdf_font(keys.regularKey);
-  const needBold = Boolean(keys.boldKey && !has_pdf_font(keys.boldKey));
+  const needRegular = !pdfMod.has_pdf_font(keys.regularKey);
+  const needBold = Boolean(keys.boldKey && !pdfMod.has_pdf_font(keys.boldKey));
 
   if (!needRegular && !needBold) {
     return keys;
   }
 
   const bundle = await loadPdfFontsForLocale(locale);
-  if (!has_pdf_font(bundle.regularKey)) {
-    register_pdf_font(bundle.regularKey, bundle.regularBytes);
+  if (!pdfMod.has_pdf_font(bundle.regularKey)) {
+    pdfMod.register_pdf_font(bundle.regularKey, bundle.regularBytes);
   }
-  if (bundle.boldKey && bundle.boldBytes && !has_pdf_font(bundle.boldKey)) {
-    register_pdf_font(bundle.boldKey, bundle.boldBytes);
+  if (bundle.boldKey && bundle.boldBytes && !pdfMod.has_pdf_font(bundle.boldKey)) {
+    pdfMod.register_pdf_font(bundle.boldKey, bundle.boldBytes);
   }
   return { regularKey: bundle.regularKey, boldKey: bundle.boldKey };
 };
@@ -85,32 +103,9 @@ const ensureLocaleFontsRegistered = async (locale: LocaleCode): Promise<{ regula
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
   try {
-    await ensureWasm();
-
-    if (req.kind === 'table-report') {
-      const { regularKey, boldKey } = await ensureLocaleFontsRegistered(req.locale);
-      const pdfBytes = render_table_report_pdf_cached(req.specJson, regularKey, boldKey ?? null);
-      const out = pdfBytes.slice();
-      self.postMessage(
-        { id: req.id, ok: true, buffer: out.buffer },
-        [out.buffer],
-      );
-      return;
-    }
-
-    if (req.kind === 'folio-pdf') {
-      const { regularKey, boldKey } = await ensureLocaleFontsRegistered(req.locale);
-      const pdfBytes = render_folio_pdf_cached(req.specJson, regularKey, boldKey ?? null);
-      const out = pdfBytes.slice();
-      self.postMessage(
-        { id: req.id, ok: true, buffer: out.buffer },
-        [out.buffer],
-      );
-      return;
-    }
-
     if (req.kind === 'csv-export') {
-      const csvBytes = build_safe_csv_bytes(req.rowsJson, req.includeBom);
+      const core = await ensureCoreWasm();
+      const csvBytes = core.build_safe_csv_bytes(req.rowsJson, req.includeBom);
       const out = csvBytes.slice();
       self.postMessage(
         { id: req.id, ok: true, buffer: out.buffer },
@@ -120,7 +115,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     }
 
     if (req.kind === 'strip-jpeg-exif') {
-      const stripped = strip_jpeg_exif(new Uint8Array(req.jpegBytes));
+      const core = await ensureCoreWasm();
+      const stripped = core.strip_jpeg_exif(new Uint8Array(req.jpegBytes));
       const out = stripped.slice();
       self.postMessage(
         { id: req.id, ok: true, buffer: out.buffer },
@@ -130,7 +126,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     }
 
     if (req.kind === 'analyze-image-quality') {
-      const text = analyze_document_image_metrics_json(
+      const core = await ensureCoreWasm();
+      const text = core.analyze_document_image_metrics_json(
         new Uint8Array(req.rgbaBuffer),
         req.width,
         req.height,
@@ -139,7 +136,39 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       return;
     }
 
-    const pdfBytes = render_image_pdf(new Uint8Array(req.imageBytes), req.mimeType);
+    const pdfMod = await ensurePdfWasm();
+
+    if (req.kind === 'table-report') {
+      const { regularKey, boldKey } = await ensureLocaleFontsRegistered(pdfMod, req.locale);
+      const pdfBytes = pdfMod.render_table_report_pdf_cached(
+        req.specJson,
+        regularKey,
+        boldKey ?? null,
+      );
+      const out = pdfBytes.slice();
+      self.postMessage(
+        { id: req.id, ok: true, buffer: out.buffer },
+        [out.buffer],
+      );
+      return;
+    }
+
+    if (req.kind === 'folio-pdf') {
+      const { regularKey, boldKey } = await ensureLocaleFontsRegistered(pdfMod, req.locale);
+      const pdfBytes = pdfMod.render_folio_pdf_cached(
+        req.specJson,
+        regularKey,
+        boldKey ?? null,
+      );
+      const out = pdfBytes.slice();
+      self.postMessage(
+        { id: req.id, ok: true, buffer: out.buffer },
+        [out.buffer],
+      );
+      return;
+    }
+
+    const pdfBytes = pdfMod.render_image_pdf(new Uint8Array(req.imageBytes), req.mimeType);
     const out = pdfBytes.slice();
     self.postMessage(
       { id: req.id, ok: true, buffer: out.buffer },

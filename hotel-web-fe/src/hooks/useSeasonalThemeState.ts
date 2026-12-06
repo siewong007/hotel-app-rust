@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AdminService } from '../api/admin.service';
 import { queryKeys } from '../api/queryKeys';
-import { applyPublicHotelSettings } from '../features/user/hooks/useSettingsQueries';
+import { applyPublicHotelSettings } from '../utils/publicHotelSettings';
 import type { SeasonalThemeContextValue } from '../router/SeasonalThemeContext';
 import {
   DEFAULT_SEASONAL_PROMO_BANNER,
@@ -238,6 +237,7 @@ export function useSeasonalThemeState(
 
       setIsUpdatingSeason(true);
       try {
+        const { AdminService } = await import('../api/admin.service');
         await AdminService.updateSystemSetting('seasonal_theme', next);
         confirmedSeasonRef.current = next;
         await queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
@@ -270,6 +270,7 @@ export function useSeasonalThemeState(
       window.dispatchEvent(new CustomEvent('hotelSettingsChange', { detail: getHotelSettings() }));
       setIsUpdatingSeason(true);
       try {
+        const { AdminService } = await import('../api/admin.service');
         await AdminService.updateSystemSetting('seasonal_theme_surfaces', JSON.stringify(next));
         await queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
       } catch {
@@ -292,6 +293,7 @@ export function useSeasonalThemeState(
       window.dispatchEvent(new CustomEvent('hotelSettingsChange', { detail: getHotelSettings() }));
       setIsUpdatingSeason(true);
       try {
+        const { AdminService } = await import('../api/admin.service');
         await AdminService.updateSystemSetting('seasonal_effects_intensity', next);
         await queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
       } catch {
@@ -314,6 +316,7 @@ export function useSeasonalThemeState(
       window.dispatchEvent(new CustomEvent('hotelSettingsChange', { detail: getHotelSettings() }));
       setIsUpdatingSeason(true);
       try {
+        const { AdminService } = await import('../api/admin.service');
         await AdminService.updateSystemSetting('seasonal_promo_banner', JSON.stringify(next));
         await queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
       } catch {

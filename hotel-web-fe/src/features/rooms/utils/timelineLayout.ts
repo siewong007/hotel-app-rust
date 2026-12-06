@@ -1,6 +1,6 @@
 import { addLocalDays, formatLocalDate, parseLocalDate } from '../../../utils/date';
 import { isErpWasmReady } from '../../../wasm/erpWasmRuntime';
-import { layout_reservation_timeline_json } from '../../../wasm/pkg/hotel_erp_wasm';
+import { layout_reservation_timeline_json } from '../../../wasm/core-pkg/hotel_erp_core_wasm';
 
 export interface TimelineLayoutRoomInput {
   id: string;

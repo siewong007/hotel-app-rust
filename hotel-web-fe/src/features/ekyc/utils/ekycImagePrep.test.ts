@@ -33,7 +33,7 @@ function buildSyntheticJpegWithExifAndIcc(): Uint8Array<ArrayBuffer> {
 
 describe('ekycImagePrep WASM pipeline', () => {
   beforeAll(() => {
-    const wasmBytes = readWasmBinary('src/wasm/pkg/hotel_erp_wasm_bg.wasm');
+    const wasmBytes = readWasmBinary('src/wasm/core-pkg/hotel_erp_core_wasm_bg.wasm');
     initEkycWasmSync(wasmBytes);
   });
 

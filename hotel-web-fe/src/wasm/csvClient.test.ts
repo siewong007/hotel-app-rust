@@ -2,11 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readWasmBinary } from '../test/loadWasm';
 import { initErpWasmSync, resetErpWasmForTests } from './erpWasmRuntime';
 import { buildSafeCsvBytesFallback, exportSafeCsvBytes } from './csvClient';
-import { build_safe_csv_bytes } from './pkg/hotel_erp_wasm';
+import { build_safe_csv_bytes } from './core-pkg/hotel_erp_core_wasm';
 
 describe('Wave 2 Phase E formula-safe RFC-4180 CSV WASM kernel', () => {
   beforeAll(() => {
-    const wasmBytes = readWasmBinary('src/wasm/pkg/hotel_erp_wasm_bg.wasm');
+    const wasmBytes = readWasmBinary('src/wasm/core-pkg/hotel_erp_core_wasm_bg.wasm');
     initErpWasmSync(wasmBytes);
   });
 

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/hotel-erp-core-wasm",
     "crates/hotel-erp-wasm",
     "crates/salim-splat-wasm",
     "crates/salim-ktx2-zstd-wasm",

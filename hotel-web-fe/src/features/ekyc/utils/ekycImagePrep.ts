@@ -2,7 +2,7 @@ import {
   analyze_document_image_metrics_json,
   assess_luma_sharpness,
   strip_jpeg_exif,
-} from '../../../wasm/pkg/hotel_erp_wasm';
+} from '../../../wasm/core-pkg/hotel_erp_core_wasm';
 import {
   initErpWasmSync,
   isErpWasmReady,

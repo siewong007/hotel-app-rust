@@ -45,7 +45,7 @@ const SAMPLE_ARTICLES: HelpArticle[] = [
 
 describe('WASM multilingual fuzzy BM25 help search', () => {
   beforeAll(() => {
-    const bytes = readWasmBinary('src/wasm/pkg/hotel_erp_wasm_bg.wasm');
+    const bytes = readWasmBinary('src/wasm/core-pkg/hotel_erp_core_wasm_bg.wasm');
     initErpWasmSync(bytes);
   });
 
@@ -75,6 +75,6 @@ describe('WASM multilingual fuzzy BM25 help search', () => {
     resetErpWasmForTests();
     const fallbackHits = searchArticlesFast(SAMPLE_ARTICLES, 'night audit');
     expect(fallbackHits[0]?.article.slug).toBe('night-audit-close');
-    initErpWasmSync(readWasmBinary('src/wasm/pkg/hotel_erp_wasm_bg.wasm'));
+    initErpWasmSync(readWasmBinary('src/wasm/core-pkg/hotel_erp_core_wasm_bg.wasm'));
   });
 });

@@ -26,7 +26,7 @@ async function bootstrap() {
   // alongside the settings call so the guest's first render is already in
   // their language.
   await Promise.all([
-    import('../features/user/hooks/useSettingsQueries').then(module =>
+    import('../utils/publicHotelSettings').then(module =>
       module.applyPublicHotelSettings(),
     ),
     ensureLocaleLoaded(getActiveLocale()),
