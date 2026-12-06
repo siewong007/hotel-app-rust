@@ -20,6 +20,7 @@ import {
   Edit as EditIcon,
   Payment as PaymentIcon,
   Print as PrintIcon,
+  PictureAsPdf as PictureAsPdfIcon,
   Search as SearchIcon,
   Block as VoidIcon,
   OpenInNew as OpenInNewIcon,
@@ -55,6 +56,7 @@ interface LedgerEntriesTabProps {
   onViewInvoice: (entry: CustomerLedger) => void;
   onEdit: (entry: CustomerLedger) => void;
   onPrintReceipt: (entry: CustomerLedger) => void;
+  onDownloadReceiptPdf?: (entry: CustomerLedger) => void;
   onVoid: (entry: CustomerLedger) => void;
   formatCurrency: (value: number) => string;
 }
@@ -104,6 +106,7 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
   onViewInvoice,
   onEdit,
   onPrintReceipt,
+  onDownloadReceiptPdf,
   onVoid,
   formatCurrency,
 }) => {
@@ -300,6 +303,17 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
                   <PrintIcon sx={{ fontSize: 16 }} />
                 </IconButton>
               </Tooltip>
+              {onDownloadReceiptPdf && (
+                <Tooltip title={t('common:actions.downloadPdf')} arrow>
+                  <IconButton
+                    size="small"
+                    aria-label={t('common:actions.downloadPdf')}
+                    onClick={() => onDownloadReceiptPdf(entry)}
+                  >
+                    <PictureAsPdfIcon sx={{ fontSize: 16 }} />
+                  </IconButton>
+                </Tooltip>
+              )}
               {canVoid(entry) && (
                 <Tooltip title={t('ledger.entries.voidEntry')} arrow>
                   <IconButton
@@ -317,7 +331,7 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
         },
       },
     ],
-    [formatCurrency, loadingInvoice, onEdit, onPrintReceipt, onRecordPayment, onViewInvoice, onVoid, payments, t],
+    [formatCurrency, loadingInvoice, onDownloadReceiptPdf, onEdit, onPrintReceipt, onRecordPayment, onViewInvoice, onVoid, payments, t],
   );
 
   // Phone card footer: Record Payment keeps a dedicated button; the other
@@ -362,6 +376,16 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
             icon: <PrintIcon fontSize="small" />,
             onClick: () => onPrintReceipt(entry),
           },
+          ...(onDownloadReceiptPdf
+            ? [
+                {
+                  id: 'download-pdf',
+                  label: t('common:actions.downloadPdf'),
+                  icon: <PictureAsPdfIcon fontSize="small" />,
+                  onClick: () => onDownloadReceiptPdf(entry),
+                },
+              ]
+            : []),
           {
             id: 'void',
             label: t('ledger.entries.voidEntry'),

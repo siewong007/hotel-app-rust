@@ -32,14 +32,25 @@ object InvoicePdfPrinter {
     private const val PAGE_WIDTH = 595
     private const val PAGE_HEIGHT = 842
 
+    internal fun isValidPdfBytes(bytes: ByteArray?): Boolean =
+        bytes != null &&
+            bytes.size >= 5 &&
+            bytes[0] == '%'.code.toByte() &&
+            bytes[1] == 'P'.code.toByte() &&
+            bytes[2] == 'D'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte() &&
+            bytes[4] == '-'.code.toByte()
+
     fun printInvoice(
         context: Context,
         hotelName: String,
         invoice: InvoiceDto,
+        serverPdfBytes: ByteArray? = null,
     ): Result<Unit> = runCatching {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
             ?: error("Android Print service is unavailable on this device.")
         val safeNumber = invoice.invoiceNumber.ifBlank { "Booking-${invoice.bookingId}" }
+        val validatedServerPdf = serverPdfBytes?.takeIf { isValidPdfBytes(it) }
         val adapter = object : PrintDocumentAdapter() {
             override fun onLayout(
                 oldAttributes: PrintAttributes?,
@@ -52,11 +63,14 @@ object InvoicePdfPrinter {
                     callback?.onLayoutCancelled()
                     return
                 }
-                val info = PrintDocumentInfo.Builder("Invoice_$safeNumber.pdf")
+                val builder = PrintDocumentInfo.Builder("Invoice_$safeNumber.pdf")
                     .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
-                    .setPageCount(1)
-                    .build()
-                callback?.onLayoutFinished(info, true)
+                if (validatedServerPdf == null) {
+                    builder.setPageCount(1)
+                } else {
+                    builder.setPageCount(PrintDocumentInfo.PAGE_COUNT_UNKNOWN)
+                }
+                callback?.onLayoutFinished(builder.build(), true)
             }
 
             override fun onWrite(
@@ -72,6 +86,17 @@ object InvoicePdfPrinter {
                 val fd = destination?.fileDescriptor
                 if (fd == null) {
                     callback?.onWriteFailed("Destination file descriptor missing")
+                    return
+                }
+                if (validatedServerPdf != null) {
+                    try {
+                        FileOutputStream(fd).use { out ->
+                            out.write(validatedServerPdf)
+                        }
+                        callback?.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                    } catch (t: Throwable) {
+                        callback?.onWriteFailed(t.message ?: "Failed to write invoice PDF")
+                    }
                     return
                 }
                 val doc = buildPdfDocument(hotelName, invoice)
@@ -94,7 +119,9 @@ object InvoicePdfPrinter {
         context: Context,
         hotelName: String,
         invoice: InvoiceDto,
+        serverPdfBytes: ByteArray? = null,
     ): Result<Unit> = runSuspendCatching {
+        val validatedServerPdf = serverPdfBytes?.takeIf { isValidPdfBytes(it) }
         val uri = withContext(Dispatchers.IO) {
             val invoicesRoot = File(context.cacheDir, "invoices").apply { mkdirs() }
             val staleBeforeMs = System.currentTimeMillis() - 10 * 60 * 1000L
@@ -108,13 +135,19 @@ object InvoicePdfPrinter {
                 .ifBlank { "invoice-${invoice.bookingId}" }
                 .replace(Regex("[^A-Za-z0-9._-]"), "_")
             val file = File(dir, "$safeName.pdf")
-            val doc = buildPdfDocument(hotelName, invoice)
-            try {
+            if (validatedServerPdf != null) {
                 FileOutputStream(file).use { out ->
-                    doc.writeTo(out)
+                    out.write(validatedServerPdf)
                 }
-            } finally {
-                doc.close()
+            } else {
+                val doc = buildPdfDocument(hotelName, invoice)
+                try {
+                    FileOutputStream(file).use { out ->
+                        doc.writeTo(out)
+                    }
+                } finally {
+                    doc.close()
+                }
             }
             file.setReadable(false, false)
             file.setReadable(true, true)

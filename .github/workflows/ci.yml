@@ -811,6 +811,7 @@ jobs:
           install -D /dev/null pgsql/bin/placeholder
           install -D /dev/null pgsql/lib/placeholder
           install -D /dev/null pgsql/share/placeholder
+          install -D /dev/null assets/fonts/NotoSansCJKsc-Regular.ttf
 
       - name: Cargo clippy
         run: cargo clippy -- -D warnings
@@ -859,6 +860,7 @@ jobs:
           New-Item -ItemType File -Force -Path "pgsql/bin/placeholder" | Out-Null
           New-Item -ItemType File -Force -Path "pgsql/lib/placeholder" | Out-Null
           New-Item -ItemType File -Force -Path "pgsql/share/placeholder" | Out-Null
+          New-Item -ItemType File -Force -Path "assets/fonts/NotoSansCJKsc-Regular.ttf" | Out-Null
 
       - name: Cargo check
         run: cargo check

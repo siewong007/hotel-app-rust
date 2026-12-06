@@ -458,14 +458,16 @@ pub struct PasskeyRegistrationFinish {
 }
 
 /// Start passkey login
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct PasskeyLoginStart {
+    #[serde(default)]
     pub username: String,
 }
 
 /// Finish passkey login
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PasskeyLoginFinish {
+    #[serde(default)]
     pub username: String,
     pub credential_id: String,
     pub authenticator_data: String,

@@ -10,7 +10,6 @@ use axum::{
     response::{Json, Response},
     routing::{get, post},
 };
-use std::fs;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -343,7 +342,7 @@ async fn export_admin_applications(
     Query(params): Query<models::EkycListQuery>,
 ) -> Result<Response, ApiError> {
     let actor_id = require_permission_helper(&pool, &headers, "ekyc:export").await?;
-    let csv = service::export_admin_applications_csv(
+    let body = service::export_admin_applications_csv_stream(
         &pool,
         actor_id,
         params,
@@ -359,7 +358,7 @@ async fn export_admin_applications(
             "attachment; filename=\"ekyc_applications.csv\"",
         )
         .header(header::CACHE_CONTROL, "private, no-store")
-        .body(Body::from(csv))
+        .body(body)
         .map_err(|e| ApiError::Internal(format!("Failed to build CSV response: {}", e)))
 }
 
@@ -424,18 +423,19 @@ async fn get_document(
         return Err(ApiError::NotFound("Document not found".to_string()));
     }
 
-    let root = PathBuf::from(validation::EKYC_UPLOAD_DIR)
-        .canonicalize()
+    let root = tokio::fs::canonicalize(PathBuf::from(validation::EKYC_UPLOAD_DIR))
+        .await
         .map_err(|_| ApiError::NotFound("Document not found".to_string()))?;
-    let file_path = PathBuf::from(validation::EKYC_UPLOAD_DIR)
-        .join(filename)
-        .canonicalize()
-        .map_err(|_| ApiError::NotFound("Document not found".to_string()))?;
+    let file_path =
+        tokio::fs::canonicalize(PathBuf::from(validation::EKYC_UPLOAD_DIR).join(filename))
+            .await
+            .map_err(|_| ApiError::NotFound("Document not found".to_string()))?;
     if !file_path.starts_with(&root) {
         return Err(ApiError::NotFound("Document not found".to_string()));
     }
-    let bytes =
-        fs::read(&file_path).map_err(|_| ApiError::NotFound("Document not found".to_string()))?;
+    let bytes = tokio::fs::read(&file_path)
+        .await
+        .map_err(|_| ApiError::NotFound("Document not found".to_string()))?;
     let content_type = match validation::image_extension(&bytes) {
         Some("jpg") => "image/jpeg",
         Some("png") => "image/png",

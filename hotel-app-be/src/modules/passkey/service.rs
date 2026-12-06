@@ -125,6 +125,17 @@ pub async fn register_start(
 
     let rp_name = settings_cache::get_hotel_display_name(pool, "passkey_relying_party_name").await;
 
+    let passkeys = PasskeyRepository::active_passkeys(pool, user.id).await?;
+    let exclude_credentials: Vec<serde_json::Value> = passkeys
+        .iter()
+        .map(|passkey| {
+            json!({
+                "id": base64url_encode(&passkey.credential_id),
+                "type": "public-key"
+            })
+        })
+        .collect();
+
     Ok(json!({
         "challenge": challenge_b64,
         "rp": {
@@ -132,9 +143,19 @@ pub async fn register_start(
             "id": rp_id(),
         },
         "user": {
-            "id": general_purpose::STANDARD.encode(user.id.to_string()),
+            "id": base64url_encode(&user.id.to_string().into_bytes()),
             "name": user.username,
             "displayName": user.full_name.as_ref().unwrap_or(&user.username),
+        },
+        "pubKeyCredParams": [
+            { "type": "public-key", "alg": -7 },
+            { "type": "public-key", "alg": -257 },
+            { "type": "public-key", "alg": -8 }
+        ],
+        "excludeCredentials": exclude_credentials,
+        "authenticatorSelection": {
+            "residentKey": "preferred",
+            "userVerification": "required"
         }
     }))
 }
@@ -255,14 +276,32 @@ pub async fn login_start(
     pool: &DbPool,
     req: PasskeyLoginStart,
 ) -> Result<serde_json::Value, ApiError> {
-    let Some(user) = PasskeyRepository::find_active_user_by_username(pool, &req.username).await?
-    else {
+    let trimmed = req.username.trim();
+    if trimmed.is_empty() {
+        let challenge_bytes: [u8; 32] = rand::rng().random();
+        let challenge_b64 = general_purpose::STANDARD.encode(challenge_bytes);
+        PasskeyRepository::insert_discoverable_challenge(
+            pool,
+            &challenge_bytes,
+            "authentication",
+            chrono::Utc::now() + chrono::Duration::minutes(5),
+        )
+        .await?;
+        return Ok(json!({
+            "challenge": challenge_b64,
+            "allowCredentials": [],
+            "rpId": rp_id(),
+            "userVerification": "required"
+        }));
+    }
+
+    let Some(user) = PasskeyRepository::find_active_user_by_username(pool, trimmed).await? else {
         return Err(ApiError::Unauthorized(
             "Invalid credentials or no passkeys configured".to_string(),
         ));
     };
 
-    issue_assertion_challenge(pool, user.id)
+    issue_assertion_challenge(pool, user.id, "required")
         .await
         .map_err(|err| match err {
             ApiError::NotFound(_) => {
@@ -279,6 +318,7 @@ pub async fn login_start(
 async fn issue_assertion_challenge(
     pool: &DbPool,
     user_id: i64,
+    user_verification: &'static str,
 ) -> Result<serde_json::Value, ApiError> {
     let passkeys = PasskeyRepository::active_passkeys(pool, user_id).await?;
     if passkeys.is_empty() {
@@ -311,6 +351,8 @@ async fn issue_assertion_challenge(
 
     Ok(json!({
         "challenge": challenge_b64,
+        "rpId": rp_id(),
+        "userVerification": user_verification,
         "allowCredentials": allow_credentials
     }))
 }
@@ -324,24 +366,43 @@ struct AssertionResponse<'a> {
     challenge: &'a str,
 }
 
+struct PasskeyVerifyPolicy {
+    require_uv: bool,
+    discoverable: bool,
+}
+
 /// Verify a WebAuthn assertion for `user_id`: spends the user's pending
 /// authentication challenge (single-use, so a replay or race fails), checks the
 /// credential belongs to this user, the client data, RP id, sign counter and
 /// signature, and records the new counter. `username` is only the audit label.
-async fn verify_assertion(
+async fn verify_assertion_with_policy(
     pool: &DbPool,
     user_id: i64,
     username: &str,
     assertion: AssertionResponse<'_>,
     ip_address: Option<&str>,
     user_agent: Option<&str>,
+    policy: PasskeyVerifyPolicy,
 ) -> Result<(), ApiError> {
+    let PasskeyVerifyPolicy {
+        require_uv,
+        discoverable,
+    } = policy;
     let expected_challenge = decode_standard_b64(assertion.challenge, "challenge")?;
     // Single-use, consumed atomically — a replayed or raced assertion finds
     // the row already spent. A rejected attempt burns the challenge.
-    if !PasskeyRepository::consume_challenge(pool, user_id, &expected_challenge, "authentication")
+    let consumed = if discoverable {
+        PasskeyRepository::consume_discoverable_challenge(
+            pool,
+            &expected_challenge,
+            "authentication",
+        )
         .await?
-    {
+    } else {
+        PasskeyRepository::consume_challenge(pool, user_id, &expected_challenge, "authentication")
+            .await?
+    };
+    if !consumed {
         let _ = AuditLog::log_login_failure(
             pool,
             username,
@@ -390,7 +451,7 @@ async fn verify_assertion(
         &expected_challenge,
         &rp_id,
     )?;
-    let counter = validate_auth_data_prefix(&authenticator_data, &rp_id, false)?;
+    let counter = validate_auth_data_prefix(&authenticator_data, &rp_id, false, require_uv)?;
 
     if passkey.counter > 0 && i64::from(counter) <= passkey.counter {
         return Err(ApiError::Unauthorized(
@@ -402,9 +463,7 @@ async fn verify_assertion(
     signed_data.extend_from_slice(&authenticator_data);
     signed_data.extend_from_slice(&client_data_hash);
 
-    signature::UnparsedPublicKey::new(&signature::ECDSA_P256_SHA256_ASN1, &passkey.public_key)
-        .verify(&signed_data, &signature_bytes)
-        .map_err(|_| ApiError::Unauthorized("Invalid passkey signature".to_string()))?;
+    verify_stored_public_key(&passkey.public_key, &signed_data, &signature_bytes)?;
 
     let advanced =
         PasskeyRepository::update_last_used(pool, passkey.id, i64::from(counter)).await?;
@@ -416,9 +475,9 @@ async fn verify_assertion(
     Ok(())
 }
 
-/// Completes a passkey login. Like the password `login`, returns the
-/// `AuthResponse` plus the refresh token as a separate `String` so the route
-/// handler can set it on an `HttpOnly` cookie instead of the JSON body.
+/// Completes a passkey login. Supports both explicit `username` challenges and
+/// discoverable (resident-key) login where `username` is empty and the user is
+/// resolved from `credential_id`.
 pub async fn login_finish(
     pool: &DbPool,
     req: PasskeyLoginFinish,
@@ -426,14 +485,30 @@ pub async fn login_finish(
     user_agent: Option<&str>,
     client_timezone: Option<&str>,
 ) -> Result<(AuthResponse, String), ApiError> {
-    let user = PasskeyRepository::find_active_user_by_username(pool, &req.username)
-        .await?
-        .ok_or_else(|| ApiError::Unauthorized("Invalid credentials".to_string()))?;
+    let trimmed = req.username.trim();
+    let (user, discoverable) = if trimmed.is_empty() {
+        let credential_id_bytes = decode_base64url(&req.credential_id)
+            .map_err(|e| ApiError::BadRequest(format!("Invalid credential ID format: {}", e)))?;
+        let passkey =
+            PasskeyRepository::find_active_passkey_only_by_credential(pool, &credential_id_bytes)
+                .await?
+                .ok_or_else(|| ApiError::Unauthorized("Invalid credentials".to_string()))?;
+        let user = AuthRepository::find_user_by_id(pool, passkey.user_id)
+            .await?
+            .filter(|u| u.is_active)
+            .ok_or_else(|| ApiError::Unauthorized("Invalid credentials".to_string()))?;
+        (user, true)
+    } else {
+        let user = PasskeyRepository::find_active_user_by_username(pool, trimmed)
+            .await?
+            .ok_or_else(|| ApiError::Unauthorized("Invalid credentials".to_string()))?;
+        (user, false)
+    };
 
-    verify_assertion(
+    verify_assertion_with_policy(
         pool,
         user.id,
-        &req.username,
+        &user.username,
         AssertionResponse {
             credential_id: &req.credential_id,
             authenticator_data: &req.authenticator_data,
@@ -443,6 +518,10 @@ pub async fn login_finish(
         },
         ip_address,
         user_agent,
+        PasskeyVerifyPolicy {
+            require_uv: true,
+            discoverable,
+        },
     )
     .await?;
 
@@ -513,7 +592,7 @@ pub async fn second_factor_start(
     req: PasskeySecondFactorStart,
 ) -> Result<serde_json::Value, ApiError> {
     let user = second_factor_user(pool, &req.mfa_token).await?;
-    issue_assertion_challenge(pool, user.id).await
+    issue_assertion_challenge(pool, user.id, "preferred").await
 }
 
 /// Finish a password sign-in with a passkey as its second factor. The
@@ -538,7 +617,7 @@ pub async fn second_factor_finish(
     )
     .await?;
 
-    verify_assertion(
+    verify_assertion_with_policy(
         pool,
         user.id,
         &user.username,
@@ -551,6 +630,10 @@ pub async fn second_factor_finish(
         },
         ip_address,
         user_agent,
+        PasskeyVerifyPolicy {
+            require_uv: false,
+            discoverable: false,
+        },
     )
     .await?;
 
@@ -580,15 +663,8 @@ pub async fn second_factor_finish(
 }
 
 fn decode_base64url(input: &str) -> Result<Vec<u8>, String> {
-    let standard_b64 = input.replace('-', "+").replace('_', "/");
-    let padded = match standard_b64.len() % 4 {
-        2 => format!("{}==", standard_b64),
-        3 => format!("{}=", standard_b64),
-        _ => standard_b64,
-    };
-
-    general_purpose::STANDARD
-        .decode(&padded)
+    general_purpose::URL_SAFE_NO_PAD
+        .decode(input.trim_end_matches('='))
         .map_err(|e| format!("Base64 decode error: {}", e))
 }
 
@@ -599,12 +675,7 @@ fn decode_standard_b64(input: &str, label: &str) -> Result<Vec<u8>, ApiError> {
 }
 
 fn base64url_encode(bytes: &[u8]) -> String {
-    general_purpose::STANDARD
-        .encode(bytes)
-        .replace('+', "-")
-        .replace('/', "_")
-        .trim_end_matches('=')
-        .to_string()
+    general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
 fn json_byte_array(value: &Value, label: &str) -> Result<Vec<u8>, ApiError> {
@@ -933,7 +1004,50 @@ fn extract_auth_data_from_attestation(attestation_object: &[u8]) -> Result<Vec<u
     auth_data.ok_or_else(|| ApiError::BadRequest("Missing WebAuthn authData".to_string()))
 }
 
-fn parse_cose_es256_public_key(cose_key: &[u8]) -> Result<Vec<u8>, ApiError> {
+fn der_len(buf: &mut Vec<u8>, len: usize) {
+    if len < 0x80 {
+        buf.push(len as u8);
+    } else if len <= 0xFF {
+        buf.push(0x81);
+        buf.push(len as u8);
+    } else {
+        buf.push(0x82);
+        buf.push((len >> 8) as u8);
+        buf.push((len & 0xFF) as u8);
+    }
+}
+
+fn der_integer(buf: &mut Vec<u8>, bytes: &[u8]) {
+    let trimmed = match bytes.iter().position(|&b| b != 0) {
+        Some(idx) => &bytes[idx..],
+        None => &[0u8],
+    };
+    let needs_pad = trimmed[0] >= 0x80;
+    buf.push(0x02);
+    der_len(buf, trimmed.len() + usize::from(needs_pad));
+    if needs_pad {
+        buf.push(0x00);
+    }
+    buf.extend_from_slice(trimmed);
+}
+
+fn cose_rsa_to_pkcs1_der(n: &[u8], e: &[u8]) -> Result<Vec<u8>, ApiError> {
+    if n.len() < 128 || e.is_empty() {
+        return Err(ApiError::BadRequest(
+            "Invalid RS256 passkey parameters".to_string(),
+        ));
+    }
+    let mut inner = Vec::with_capacity(n.len() + e.len() + 16);
+    der_integer(&mut inner, n);
+    der_integer(&mut inner, e);
+    let mut seq = Vec::with_capacity(inner.len() + 4);
+    seq.push(0x30);
+    der_len(&mut seq, inner.len());
+    seq.extend_from_slice(&inner);
+    Ok(seq)
+}
+
+fn parse_cose_public_key(cose_key: &[u8]) -> Result<Vec<u8>, ApiError> {
     let mut reader = CborReader::new(cose_key);
     let entries = reader.read_map_len()?;
     let mut kty = None;
@@ -947,38 +1061,97 @@ fn parse_cose_es256_public_key(cose_key: &[u8]) -> Result<Vec<u8>, ApiError> {
         match key {
             1 => kty = Some(reader.read_int()?),
             3 => alg = Some(reader.read_int()?),
-            -1 => crv = Some(reader.read_int()?),
-            -2 => x = Some(reader.read_bytes()?.to_vec()),
+            -1 => {
+                // EC2/OKP curve (int) or RSA modulus n (bytes)
+                let first_major = reader.data.get(reader.pos).map(|b| b >> 5);
+                if first_major == Some(2) {
+                    x = Some(reader.read_bytes()?.to_vec());
+                } else {
+                    crv = Some(reader.read_int()?);
+                }
+            }
+            -2 => {
+                // EC2/OKP x or RSA exponent e (bytes)
+                let first_major = reader.data.get(reader.pos).map(|b| b >> 5);
+                if kty == Some(3) || x.is_some() && y.is_none() && crv.is_none() {
+                    y = Some(reader.read_bytes()?.to_vec());
+                } else if first_major == Some(2) {
+                    x = Some(reader.read_bytes()?.to_vec());
+                } else {
+                    reader.skip()?;
+                }
+            }
             -3 => y = Some(reader.read_bytes()?.to_vec()),
             _ => reader.skip()?,
         }
     }
 
-    if kty != Some(2) || alg != Some(-7) || crv != Some(1) {
-        return Err(ApiError::BadRequest(
-            "Only ES256 passkeys are supported".to_string(),
-        ));
+    match (kty, alg) {
+        (Some(2), Some(-7)) if crv == Some(1) => {
+            let x =
+                x.ok_or_else(|| ApiError::BadRequest("Missing passkey public key x".to_string()))?;
+            let y =
+                y.ok_or_else(|| ApiError::BadRequest("Missing passkey public key y".to_string()))?;
+            if x.len() != 32 || y.len() != 32 {
+                return Err(ApiError::BadRequest(
+                    "Invalid ES256 public key length".to_string(),
+                ));
+            }
+            let mut public_key = Vec::with_capacity(65);
+            public_key.push(0x04);
+            public_key.extend_from_slice(&x);
+            public_key.extend_from_slice(&y);
+            Ok(public_key)
+        }
+        (Some(1), Some(-8)) if crv == Some(6) => {
+            let x =
+                x.ok_or_else(|| ApiError::BadRequest("Missing Ed25519 public key".to_string()))?;
+            if x.len() != 32 {
+                return Err(ApiError::BadRequest(
+                    "Invalid Ed25519 public key length".to_string(),
+                ));
+            }
+            Ok(x)
+        }
+        (Some(3), Some(-257)) => {
+            let n = x.ok_or_else(|| ApiError::BadRequest("Missing RS256 modulus".to_string()))?;
+            let e = y.ok_or_else(|| ApiError::BadRequest("Missing RS256 exponent".to_string()))?;
+            cose_rsa_to_pkcs1_der(&n, &e)
+        }
+        _ => Err(ApiError::BadRequest(
+            "Unsupported passkey algorithm (expected ES256, RS256, or Ed25519)".to_string(),
+        )),
     }
+}
 
-    let x = x.ok_or_else(|| ApiError::BadRequest("Missing passkey public key x".to_string()))?;
-    let y = y.ok_or_else(|| ApiError::BadRequest("Missing passkey public key y".to_string()))?;
-    if x.len() != 32 || y.len() != 32 {
-        return Err(ApiError::BadRequest(
-            "Invalid passkey public key length".to_string(),
-        ));
-    }
+fn verify_stored_public_key(
+    public_key: &[u8],
+    signed_data: &[u8],
+    signature_bytes: &[u8],
+) -> Result<(), ApiError> {
+    let alg: &dyn signature::VerificationAlgorithm =
+        if public_key.len() == 65 && public_key[0] == 0x04 {
+            &signature::ECDSA_P256_SHA256_ASN1
+        } else if public_key.len() == 32 {
+            &signature::ED25519
+        } else if public_key.len() > 70 && public_key[0] == 0x30 {
+            &signature::RSA_PKCS1_2048_8192_SHA256
+        } else {
+            return Err(ApiError::Unauthorized(
+                "Unsupported passkey public key format".to_string(),
+            ));
+        };
 
-    let mut public_key = Vec::with_capacity(65);
-    public_key.push(0x04);
-    public_key.extend_from_slice(&x);
-    public_key.extend_from_slice(&y);
-    Ok(public_key)
+    signature::UnparsedPublicKey::new(alg, public_key)
+        .verify(signed_data, signature_bytes)
+        .map_err(|_| ApiError::Unauthorized("Invalid passkey signature".to_string()))
 }
 
 fn validate_auth_data_prefix(
     auth_data: &[u8],
     rp_id: &str,
     require_attested: bool,
+    require_uv: bool,
 ) -> Result<u32, ApiError> {
     if auth_data.len() < 37 {
         return Err(ApiError::BadRequest(
@@ -994,9 +1167,14 @@ fn validate_auth_data_prefix(
     }
 
     let flags = auth_data[32];
-    if flags & 0x01 == 0 || flags & 0x04 == 0 {
+    if flags & 0x01 == 0 {
         return Err(ApiError::Unauthorized(
-            "Passkey user presence and verification are required".to_string(),
+            "Passkey user presence is required".to_string(),
+        ));
+    }
+    if require_uv && flags & 0x04 == 0 {
+        return Err(ApiError::Unauthorized(
+            "Passkey user verification is required".to_string(),
         ));
     }
     if require_attested && flags & 0x40 == 0 {
@@ -1017,7 +1195,7 @@ fn parse_attested_credential(
     auth_data: &[u8],
     rp_id: &str,
 ) -> Result<(Vec<u8>, Vec<u8>, u32), ApiError> {
-    let counter = validate_auth_data_prefix(auth_data, rp_id, true)?;
+    let counter = validate_auth_data_prefix(auth_data, rp_id, true, true)?;
     let mut pos = 37usize;
 
     pos += 16;
@@ -1039,15 +1217,21 @@ fn parse_attested_credential(
     }
 
     let credential_id = auth_data[pos..credential_end].to_vec();
-    let public_key = parse_cose_es256_public_key(&auth_data[credential_end..])?;
+    let public_key = parse_cose_public_key(&auth_data[credential_end..])?;
     Ok((credential_id, public_key, counter))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CborReader, origin_allowed, origin_allowed_with};
+    use super::{
+        CborReader, base64url_encode, decode_base64url, origin_allowed, origin_allowed_with,
+        parse_cose_public_key, validate_auth_data_prefix, verify_stored_public_key,
+    };
     use crate::core::config::{AllowedOrigins, Environment};
     use axum::http::HeaderValue;
+    use ring::rand::SystemRandom;
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    use sha2::{Digest, Sha256};
 
     #[test]
     fn cbor_skip_rejects_excessive_nesting_depth() {
@@ -1099,5 +1283,36 @@ mod tests {
             false,
             &allowed,
         ));
+    }
+
+    #[test]
+    fn supports_ed25519_cose_key_and_flow_aware_uv() {
+        let rng = SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).expect("ed25519 keygen");
+        let kp = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).expect("ed25519 kp");
+        let pub_bytes = kp.public_key().as_ref();
+
+        // Build COSE OKP Ed25519 key: { 1: 1, 3: -8, -1: 6, -2: bstr(32) }
+        let mut cose = vec![0xa4, 0x01, 0x01, 0x03, 0x27, 0x20, 0x06, 0x21, 0x58, 0x20];
+        cose.extend_from_slice(pub_bytes);
+
+        let parsed = parse_cose_public_key(&cose).expect("ed25519 cose parses");
+        assert_eq!(parsed, pub_bytes);
+
+        let msg = b"webauthn-challenge-payload";
+        let sig = kp.sign(msg);
+        assert!(verify_stored_public_key(&parsed, msg, sig.as_ref()).is_ok());
+
+        // Base64url round-trip uses URL_SAFE_NO_PAD
+        let b64 = base64url_encode(sig.as_ref());
+        assert!(!b64.contains('='));
+        assert_eq!(decode_base64url(&b64).expect("b64 decode"), sig.as_ref());
+
+        // UV flag check: UP-only (0x01) passes step-up (require_uv=false), fails login (require_uv=true)
+        let mut auth_data = Vec::from(Sha256::digest(b"localhost").as_slice());
+        auth_data.push(0x01); // UP only
+        auth_data.extend_from_slice(&1u32.to_be_bytes());
+        assert!(validate_auth_data_prefix(&auth_data, "localhost", false, false).is_ok());
+        assert!(validate_auth_data_prefix(&auth_data, "localhost", false, true).is_err());
     }
 }

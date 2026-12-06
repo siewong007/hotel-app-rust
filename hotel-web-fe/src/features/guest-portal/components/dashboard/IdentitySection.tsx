@@ -193,7 +193,18 @@ export function IdentitySection({
     setUploading(key);
     setFormError(null);
     try {
-      const result = await GuestPortalDashboardService.uploadEkycDocument(file, key, token);
+      let uploadFile = file;
+      try {
+        const { prepareEkycImageUpload } = await import('../../../ekyc/utils/ekycImagePrep');
+        const prepared = await prepareEkycImageUpload(file);
+        if (prepared.previewUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(prepared.previewUrl);
+        }
+        uploadFile = prepared.file;
+      } catch {
+        // Fall back to original file when canvas/worker prep is unavailable.
+      }
+      const result = await GuestPortalDashboardService.uploadEkycDocument(uploadFile, key, token);
       setPaths((prev) => ({ ...prev, [key]: result.file_path }));
     } catch (error) {
       // Surface what the server actually said. A rate-limit (429), a

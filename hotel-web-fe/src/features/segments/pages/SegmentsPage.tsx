@@ -30,7 +30,10 @@ import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import { useConfirm } from '../../../components/common/ConfirmProvider';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useAuth } from '../../../auth/AuthContext';
-import { formatHotelDate } from '../../../utils/date';
+import { formatHotelDate, formatLocalDate } from '../../../utils/date';
+import { getHotelSettings } from '../../../utils/hotelSettings';
+import { downloadCsvBlob, exportSafeCsvBytes } from '../../../wasm/csvClient';
+import { downloadPdfBlob, renderTableReportPdf } from '../../../wasm/pdfClient';
 import { SegmentsApi } from '../api';
 import { segmentFieldMeta, NO_VALUE_OPS } from '../constants';
 import type { SegmentCondition, SegmentSummary } from '../types';
@@ -104,6 +107,53 @@ const SegmentsPage = () => {
     onError: (e) => setError(e instanceof Error ? e.message : t('page.deleteFailed')),
   });
 
+  const segmentItems = segments.data?.items ?? [];
+
+  const handleExportCsv = async () => {
+    if (segmentItems.length === 0) return;
+    const rows: string[][] = [
+      [t('common:field.name'), t('page.colRules'), t('page.colMembers'), t('common:field.status')],
+      ...segmentItems.map((s) => [
+        s.name,
+        describeRules(t, s),
+        String(s.member_count ?? 0),
+        s.is_active ? t('page.filterActive') : t('page.filterInactive'),
+      ]),
+    ];
+    const bytes = await exportSafeCsvBytes(rows, { includeBom: true });
+    downloadCsvBlob(bytes, `segments-${formatLocalDate()}.csv`);
+  };
+
+  const handleExportPdf = async () => {
+    if (segmentItems.length === 0) return;
+    const hotelName = getHotelSettings().hotel_name || t('page.title');
+    const bytes = await renderTableReportPdf({
+      orientation: 'portrait',
+      title: t('page.title'),
+      subtitle_lines: [{ text: `${hotelName} · ${formatLocalDate()}`, size: 9 }],
+      sections: [
+        {
+          show_head: true,
+          head: [t('common:field.name'), t('page.colRules'), t('page.colMembers'), t('common:field.status')],
+          body: segmentItems.map((s) => [
+            s.name,
+            describeRules(t, s),
+            String(s.member_count ?? 0),
+            s.is_active ? t('page.filterActive') : t('page.filterInactive'),
+          ]),
+          columns: [
+            { width_mm: 40, align: 'left' },
+            { align: 'left' },
+            { width_mm: 24, align: 'right' },
+            { width_mm: 24, align: 'left' },
+          ],
+        },
+      ],
+      footer_template: `${hotelName} · {page} / {total}`,
+    });
+    downloadPdfBlob(bytes, `segments-${formatLocalDate()}.pdf`);
+  };
+
   return (
     <Box>
       <PageHeader
@@ -111,15 +161,27 @@ const SegmentsPage = () => {
         title={t('page.title')}
         subtitle={t('page.subtitle')}
         actions={
-          canManage ? (
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={() => setEditor({ open: true, segment: null })}
-            >
-              {t('page.newSegment')}
-            </Button>
-          ) : undefined
+          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+            {segmentItems.length > 0 && (
+              <>
+                <Button variant="outlined" size="small" onClick={() => void handleExportCsv()}>
+                  {t('common:actions.exportCsv')}
+                </Button>
+                <Button variant="outlined" size="small" onClick={() => void handleExportPdf()}>
+                  {t('common:actions.exportPdf')}
+                </Button>
+              </>
+            )}
+            {canManage ? (
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={() => setEditor({ open: true, segment: null })}
+              >
+                {t('page.newSegment')}
+              </Button>
+            ) : null}
+          </Stack>
         }
       />
       {error && (

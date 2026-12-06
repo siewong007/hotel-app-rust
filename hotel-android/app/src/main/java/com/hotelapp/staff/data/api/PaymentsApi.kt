@@ -19,6 +19,7 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 
 interface PaymentsApi {
     @GET("/api/payments/all-payments/{bookingId}")
@@ -59,6 +60,10 @@ interface PaymentsApi {
 
     @POST("/api/invoices/generate/{bookingId}")
     suspend fun generateInvoice(@Path("bookingId") bookingId: Long): InvoiceDto
+
+    @GET("/api/invoices/{bookingId}/pdf")
+    @Streaming
+    suspend fun downloadInvoicePdf(@Path("bookingId") bookingId: Long): ResponseBody
 
     @POST("/api/payments/refund-deposit/{bookingId}")
     suspend fun refundDeposit(

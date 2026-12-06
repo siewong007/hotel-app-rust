@@ -1,5 +1,6 @@
 package com.hotelapp.staff.data.dto
 
+import com.hotelapp.staff.core.network.DecimalNumberSerializer
 import com.hotelapp.staff.core.network.FlexibleDecimalSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -275,7 +276,8 @@ data class CheckInGuestUpdateDto(
 
 @Serializable
 data class CheckInPaymentRecordDto(
-    val amount: Double,
+    @Serializable(with = DecimalNumberSerializer::class)
+    val amount: BigDecimal,
     @SerialName("payment_method") val paymentMethod: String,
     @SerialName("payment_type") val paymentType: String? = null,
     val notes: String? = null,

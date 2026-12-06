@@ -1,33 +1,78 @@
 use axum::extract::ws::{Message, WebSocket};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 use tokio::sync::broadcast;
 
-#[derive(Debug, Clone, Serialize)]
+use crate::core::db::DbPool;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoyaltyMemberUpdatedEvent {
-    pub event_type: &'static str,
+    pub event_type: String,
     pub member_id: i64,
     pub guest_id: i64,
+}
+
+static LOYALTY_FANOUT: OnceLock<broadcast::Sender<LoyaltyMemberUpdatedEvent>> = OnceLock::new();
+
+pub fn fanout_sender() -> Option<broadcast::Sender<LoyaltyMemberUpdatedEvent>> {
+    LOYALTY_FANOUT.get().cloned()
+}
+
+pub fn publish_remote_json(raw: &str) {
+    if let Ok(event) = serde_json::from_str::<LoyaltyMemberUpdatedEvent>(raw)
+        && let Some(tx) = fanout_sender()
+    {
+        let _ = tx.send(event);
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct LoyaltyHub {
     sender: broadcast::Sender<LoyaltyMemberUpdatedEvent>,
+    pool: Option<DbPool>,
 }
 
 impl Default for LoyaltyHub {
     fn default() -> Self {
         let (sender, _) = broadcast::channel(256);
-        Self { sender }
+        let _ = LOYALTY_FANOUT.set(sender.clone());
+        Self { sender, pool: None }
     }
 }
 
 impl LoyaltyHub {
+    pub fn new(pool: DbPool) -> Self {
+        let hub = Self::default();
+        Self {
+            sender: hub.sender,
+            pool: Some(pool),
+        }
+    }
+
     pub fn publish_member_updated(&self, member_id: i64, guest_id: i64) {
-        let _ = self.sender.send(LoyaltyMemberUpdatedEvent {
-            event_type: "loyalty_member_updated",
+        let event = LoyaltyMemberUpdatedEvent {
+            event_type: "loyalty_member_updated".to_string(),
             member_id,
             guest_id,
-        });
+        };
+        let _ = self.sender.send(event.clone());
+        if let Some(pool) = &self.pool
+            && let Ok(json) = serde_json::to_string(&event)
+        {
+            let pool = pool.clone();
+            let payload = format!(
+                "{}:hub:loyalty:{json}",
+                crate::core::cache_bus::instance_id()
+            );
+            tokio::spawn(async move {
+                let _ = sqlx::query("SELECT pg_notify($1, $2)")
+                    .bind(crate::core::cache_bus::DATA_CHANNEL)
+                    .bind(payload)
+                    .execute(&pool)
+                    .await
+                    .inspect_err(|e| log::warn!("loyalty hub notify failed: {e}"));
+            });
+        }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<LoyaltyMemberUpdatedEvent> {

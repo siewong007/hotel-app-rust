@@ -39,6 +39,10 @@ import {
   Upload as UploadIcon,
   Warning as WarningIcon,
 } from '@mui/icons-material';
+import {
+  inspectBackupHeaderAsync,
+  type BackupHeaderInspectionResult,
+} from '../../../../wasm/erpToolsClient';
 import type { ImportPreview, UploadResponse } from '../../../../types';
 import { invalidateImportedData } from '../../../../api/queryInvalidation';
 import { queryKeys } from '../../../../api/queryKeys';
@@ -139,6 +143,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({ notify, onFinished, pollInt
 
   const [step, setStep] = useState<WizardStep>('select');
   const [file, setFile] = useState<File | null>(null);
+  const [headerInspection, setHeaderInspection] = useState<BackupHeaderInspectionResult | null>(null);
   const [upload, setUpload] = useState<UploadResponse | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [mode, setMode] = useState<BackupImportMode>('merge');
@@ -187,6 +192,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({ notify, onFinished, pollInt
 
   const reset = () => {
     setFile(null);
+    setHeaderInspection(null);
     setUpload(null);
     setPreview(null);
     setJobId(null);
@@ -214,8 +220,14 @@ const ImportWizard: React.FC<ImportWizardProps> = ({ notify, onFinished, pollInt
 
   const processUpload = async (picked: File) => {
     setFile(picked);
+    setHeaderInspection(null);
     setStep('processing');
     try {
+      const headSlice = new Uint8Array(await picked.slice(0, 65536).arrayBuffer());
+      const inspected = await inspectBackupHeaderAsync(headSlice).catch(() => null);
+      if (inspected) {
+        setHeaderInspection(inspected);
+      }
       const staged = await uploadMutation.mutateAsync(picked);
       setUpload(staged);
       if (staged.detectedFormat === 'encrypted') {

@@ -25,10 +25,12 @@ import { useReportsModel, Kpi, KpiKind, Unit, CompareMode, RangeDays, ReportsQue
 import { OutstandingDrawer, OccupancyDrawer, RevenueDrawer, FlowDrawer, DrawerState } from './drawers';
 import { NewReservationsStrip } from '../NewReservationsStrip';
 import { useTranslation, type UseTranslationResult } from '../../../../i18n';
+import { useNavigate } from '../../../../router';
 import { formatStatusLabel } from '../../../../utils/formatters';
 import {
   downloadReportsAnalyticsCsv,
   downloadReportsAnalyticsPdf,
+  printReportsAnalyticsPdf,
 } from './reportsExport';
 import './reports.css';
 
@@ -202,6 +204,7 @@ const MiniList: React.FC<{ rows: { name: string; sub: string; side: string; side
 // ---------- main ----------
 const ReportsAnalyticsInner: React.FC = () => {
   const { t, tOr } = useTranslation('dashboard');
+  const navigate = useNavigate();
   const { hasPermission, hasRole } = useAuth();
   const { fmtMoney, fmtMoneyK, fmtInt, fmtPct } = useReportsFormat();
   const { palette, status } = useChartTheme();
@@ -283,7 +286,7 @@ const ReportsAnalyticsInner: React.FC = () => {
           {t('common:actions.exportCsv')}
         </MuiMenuItem>
       </Menu>
-      <button className="btn icon" title={t('common:actions.print')} onClick={() => window.print()}><Icon name="print" size={15} /></button>
+      <button className="btn icon" title={t('common:actions.print')} onClick={() => void printReportsAnalyticsPdf(model, hotelName, currency, query.rangeDays)}><Icon name="print" size={15} /></button>
     </div>
   );
 
@@ -625,7 +628,7 @@ const ReportsAnalyticsInner: React.FC = () => {
 
       {/* DRAWERS */}
       <OutstandingDrawer open={drawer?.type === 'outstanding'} onClose={close} model={model} />
-      <OccupancyDrawer open={drawer?.type === 'occupancy'} onClose={close} model={model} />
+      <OccupancyDrawer open={drawer?.type === 'occupancy'} onClose={close} model={model} onOpenTimeline={() => navigate('/timeline')} />
       <RevenueDrawer open={drawer?.type === 'revenue'} onClose={close} metric={drawer?.type === 'revenue' ? drawer.metric : undefined} model={model} />
       <FlowDrawer open={drawer?.type === 'flow'} onClose={close} mode={drawer?.type === 'flow' ? drawer.mode : undefined} model={model} />
     </div>

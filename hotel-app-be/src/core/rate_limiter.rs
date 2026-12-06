@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
@@ -113,24 +113,28 @@ enum Backend {
     },
 }
 
-/// One atomic upsert against `rate_limit_buckets`. The window is computed in
-/// the database (`date_bin`) so replicas share one clock. Fails open on a
-/// database error: a dead database already fails authenticated work, and the
-/// limiter must not make the outage worse.
-async fn check_postgres(pool: &DbPool, bucket: &str, config: &RateLimitConfig) -> (bool, u64) {
+async fn add_postgres_count(
+    pool: &DbPool,
+    bucket: &str,
+    config: &RateLimitConfig,
+    increment: i32,
+) -> (bool, u64, u32) {
     let window_secs = config.window.as_secs().max(1) as f64;
+    let inc = increment.max(1);
     let result = sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO rate_limit_buckets (bucket, window_start, count) \
-         VALUES ({p1}, date_bin(make_interval(secs => {p2}), {now}, 'epoch'), 1) \
+         VALUES ({p1}, date_bin(make_interval(secs => {p2}), {now}, 'epoch'), {p3}) \
          ON CONFLICT (bucket, window_start) DO UPDATE \
-         SET count = rate_limit_buckets.count + 1 \
+         SET count = rate_limit_buckets.count + {p3} \
          RETURNING count, window_start",
         p1 = crate::param!(1),
         p2 = crate::param!(2),
+        p3 = crate::param!(3),
         now = crate::core::sql_compat::current_timestamp(),
     )))
     .bind(bucket)
     .bind(window_secs)
+    .bind(inc)
     .fetch_one(pool)
     .await;
 
@@ -138,32 +142,108 @@ async fn check_postgres(pool: &DbPool, bucket: &str, config: &RateLimitConfig) -
         Ok(row) => {
             use sqlx::Row;
             let count: i32 = row.get("count");
+            let count_u32 = count.max(0) as u32;
             let window_start: chrono::DateTime<chrono::Utc> = row.get("window_start");
-            if (count as u32) <= config.max_requests {
-                (true, 0)
+            if count_u32 <= config.max_requests {
+                (true, 0, count_u32)
             } else {
                 let window_end =
                     window_start + chrono::Duration::from_std(config.window).unwrap_or_default();
                 let secs = (window_end - chrono::Utc::now()).num_seconds().max(1) as u64;
-                (false, secs)
+                (false, secs, count_u32)
             }
         }
         Err(error) => {
             log::warn!("rate limit check failed, allowing request: {error}");
-            (true, 0)
+            (true, 0, 0)
         }
     }
 }
 
-/// Enforces the per-user gRPC RPC budget against Postgres without requiring
-/// callers to thread `RateLimiters` through every tonic service constructor.
+/// One atomic upsert against `rate_limit_buckets`. The window is computed in
+/// the database (`date_bin`) so replicas share one clock. Fails open on a
+/// database error: a dead database already fails authenticated work, and the
+/// limiter must not make the outage worse.
+async fn check_postgres(pool: &DbPool, bucket: &str, config: &RateLimitConfig) -> (bool, u64) {
+    let (allowed, retry_after, _) = add_postgres_count(pool, bucket, config, 1).await;
+    (allowed, retry_after)
+}
+
+struct GrpcCoalesceEntry {
+    pending: u32,
+    last_known_count: u32,
+    window_started: Instant,
+    last_checked: Instant,
+}
+
+static GRPC_COALESCE: LazyLock<std::sync::Mutex<HashMap<i64, GrpcCoalesceEntry>>> =
+    LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
+
+/// Enforces the per-user gRPC RPC budget (300/60s) against Postgres `rate_limit_buckets`.
+///
+/// Coalesces per-replica increments over a short local batching window (1s or 10 RPCs,
+/// flushing immediately when near the 300-request cap) to eliminate a Postgres upsert
+/// on every gRPC read while keeping cross-replica state converged within 1 second.
 pub async fn check_grpc_user_limit(pool: &DbPool, user_id: i64) -> (bool, u64) {
-    let config = RateLimitConfig::new(300, 60);
-    let outcome = check_postgres(pool, &format!("grpc_user:{user_id}"), &config).await;
-    if !outcome.0 {
+    const MAX_REQUESTS: u32 = 300;
+    const COALESCE_WINDOW: Duration = Duration::from_secs(1);
+    const COALESCE_BATCH: u32 = 10;
+    const NEAR_LIMIT_MARGIN: u32 = 10;
+
+    let delta = {
+        let mut map = GRPC_COALESCE
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let now = Instant::now();
+        if map.len() > 2048 {
+            map.retain(|_, entry| {
+                now.duration_since(entry.last_checked) < Duration::from_secs(120)
+            });
+        }
+        let entry = map.entry(user_id).or_insert_with(|| GrpcCoalesceEntry {
+            pending: 0,
+            last_known_count: 0,
+            window_started: now,
+            last_checked: now,
+        });
+        entry.last_checked = now;
+        entry.pending = entry.pending.saturating_add(1);
+
+        let window_elapsed = now.duration_since(entry.last_checked.min(entry.window_started))
+            >= COALESCE_WINDOW
+            || now.duration_since(entry.window_started) >= COALESCE_WINDOW;
+        let projected = entry.last_known_count.saturating_add(entry.pending);
+        let should_flush = entry.pending >= COALESCE_BATCH
+            || projected >= MAX_REQUESTS.saturating_sub(NEAR_LIMIT_MARGIN)
+            || window_elapsed
+            || entry.last_known_count == 0;
+
+        if !should_flush {
+            return (true, 0);
+        }
+        let take = entry.pending;
+        entry.pending = 0;
+        entry.window_started = now;
+        take
+    };
+
+    let config = RateLimitConfig::new(MAX_REQUESTS, 60);
+    let (allowed, retry_after, count) =
+        add_postgres_count(pool, &format!("grpc_user:{user_id}"), &config, delta as i32).await;
+
+    {
+        let mut map = GRPC_COALESCE
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(entry) = map.get_mut(&user_id) {
+            entry.last_known_count = count;
+        }
+    }
+
+    if !allowed {
         crate::core::metrics::incr(&crate::core::metrics::RATE_LIMIT_REJECTIONS);
     }
-    outcome
+    (allowed, retry_after)
 }
 
 /// Thread-safe rate limiter

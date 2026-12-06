@@ -277,13 +277,34 @@ try {
 
   const bc7Pack = buildKtxPack(bc7Entries);
   const astcPack = buildKtxPack(astcEntries);
-  writeFileSync(join(COOKED_DIR, 'textures-bc7.pack'), bc7Pack);
-  writeFileSync(join(COOKED_DIR, 'textures-astc.pack'), astcPack);
+  const bc7PackPath = join(COOKED_DIR, 'textures-bc7.pack');
+  const astcPackPath = join(COOKED_DIR, 'textures-astc.pack');
+  writeFileSync(bc7PackPath, bc7Pack);
+  writeFileSync(astcPackPath, astcPack);
 
-  manifest.ktx2 = { bc7: true, astc: true, pack: true, zstd: USE_ZSTD };
+  manifest.ktx2 = { bc7: true, astc: true, pack: true, splitPacks: true, zstd: USE_ZSTD };
   writeFileSync(manifestPath, JSON.stringify(manifest));
+
+  // Emit scoped split packs via salim-cook-cli and remove temporary monolithic packs
+  execFileSync(
+    'cargo',
+    [
+      'run',
+      '--release',
+      '--manifest-path',
+      join(FE_ROOT, '../tools/salim-cook-cli/Cargo.toml'),
+      '--',
+      'split-ktx2',
+      '--cooked-dir',
+      COOKED_DIR,
+    ],
+    { stdio: 'inherit' },
+  );
+  rmSync(bc7PackPath, { force: true });
+  rmSync(astcPackPath, { force: true });
+
   console.log(
-    `[cook-ktx2] Baked ${manifest.textures.length} textures -> BC7 ${(totalBc7 / 1024).toFixed(1)} kB (pack ${(bc7Pack.byteLength / 1024).toFixed(1)} kB), ASTC ${(totalAstc / 1024).toFixed(1)} kB (pack ${(astcPack.byteLength / 1024).toFixed(1)} kB), VRAM ${(totalVramBc7 / (1024 * 1024)).toFixed(2)} MiB`,
+    `[cook-ktx2] Baked ${manifest.textures.length} textures into split packs -> BC7 ${(totalBc7 / 1024).toFixed(1)} kB, ASTC ${(totalAstc / 1024).toFixed(1)} kB, VRAM ${(totalVramBc7 / (1024 * 1024)).toFixed(2)} MiB`,
   );
 } finally {
   rmSync(workDir, { recursive: true, force: true });

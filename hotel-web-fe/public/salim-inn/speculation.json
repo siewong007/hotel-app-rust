@@ -2,7 +2,7 @@
   "prerender": [
     {
       "source": "list",
-      "urls": ["/salim-inn/", "/booking"],
+      "urls": ["/salim-inn/", "/guest-portal?view=booking"],
       "eagerness": "moderate"
     }
   ]

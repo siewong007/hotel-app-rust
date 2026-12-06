@@ -19,13 +19,23 @@ export const toNumber = (value: number | string | null | undefined): number => {
 // locale-driven formatting), so 'RM 6,927.57' renders identically in every
 // interface language.
 const ZERO_DECIMAL_CURRENCIES = new Set(['JPY', 'IDR']);
+const NUMBER_FORMATTERS = new Map<number, Intl.NumberFormat>();
+
+const getCurrencyFormatter = (decimals: number): Intl.NumberFormat => {
+  let formatter = NUMBER_FORMATTERS.get(decimals);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('en-US', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    NUMBER_FORMATTERS.set(decimals, formatter);
+  }
+  return formatter;
+};
 
 const groupAmount = (amount: number | string | null | undefined, code: string): string => {
   const decimals = ZERO_DECIMAL_CURRENCIES.has(code) ? 0 : 2;
-  return new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(toMoneyNumber(amount));
+  return getCurrencyFormatter(decimals).format(toMoneyNumber(amount));
 };
 
 const spaced = (symbol: string, code: string) => (amount: number | string | null | undefined) =>
@@ -152,10 +162,7 @@ export const formatCurrencyCustom = (
   const code = currencyCode || getCurrentCurrency();
   const symbol = getCurrencySymbol(code);
   const numAmount = toMoneyNumber(amount);
-  const formattedAmount = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(numAmount);
+  const formattedAmount = getCurrencyFormatter(decimals).format(numAmount);
 
   // For currencies that use space after symbol
   if (code === 'MYR' || code === 'IDR') {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
+import WasmQrCode from '../../../components/common/WasmQrCode';
 import {
   Box,
   Card,
@@ -372,7 +372,7 @@ const TwoFactorSetup: React.FC<TwoFactorSetupProps> = ({ onSetupComplete }) => {
                   </Typography>
                   <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3 }}>
                     <Box sx={{ border: '1px solid', borderColor: 'divider', lineHeight: 0 }}>
-                      <QRCodeSVG value={setupData.qr_code_url} size={160} marginSize={4} title={t('twoFactorSetup.qrCodeTitle')} />
+                      <WasmQrCode value={setupData.qr_code_url} size={160} marginSize={4} title={t('twoFactorSetup.qrCodeTitle')} />
                     </Box>
                   </Box>
                 </>
@@ -385,7 +385,7 @@ const TwoFactorSetup: React.FC<TwoFactorSetupProps> = ({ onSetupComplete }) => {
                   <Box sx={{ display: 'flex', justifyContent: 'center', mb: 3 }}>
                     {/* Rendered locally: the otpauth URI contains the TOTP secret and must not be sent to a third-party QR service */}
                     <Box sx={{ border: '1px solid', borderColor: 'divider', lineHeight: 0 }}>
-                      <QRCodeSVG value={setupData.qr_code_url} size={200} marginSize={4} title={t('twoFactorSetup.qrCodeTitle')} />
+                      <WasmQrCode value={setupData.qr_code_url} size={200} marginSize={4} title={t('twoFactorSetup.qrCodeTitle')} />
                     </Box>
                   </Box>
 

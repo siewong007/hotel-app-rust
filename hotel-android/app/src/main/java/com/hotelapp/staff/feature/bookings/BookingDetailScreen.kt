@@ -996,14 +996,18 @@ fun BookingDetailScreen(
             onDismiss = { viewModel.dismissInvoicePreview() },
             onGenerateOfficial = { viewModel.generateOfficialInvoice() },
             onPrint = {
-                InvoicePdfPrinter.printInvoice(context, config.hotelName, invoice)
-                    .onFailure { err ->
-                        viewModel.reportInvoiceError(err.message ?: "Unable to print invoice.")
-                    }
+                scope.launch {
+                    val serverPdf = viewModel.downloadInvoicePdfOrNull()
+                    InvoicePdfPrinter.printInvoice(context, config.hotelName, invoice, serverPdf)
+                        .onFailure { err ->
+                            viewModel.reportInvoiceError(err.message ?: "Unable to print invoice.")
+                        }
+                }
             },
             onSharePdf = {
                 scope.launch {
-                    InvoicePdfPrinter.shareInvoicePdf(context, config.hotelName, invoice)
+                    val serverPdf = viewModel.downloadInvoicePdfOrNull()
+                    InvoicePdfPrinter.shareInvoicePdf(context, config.hotelName, invoice, serverPdf)
                         .onFailure { err ->
                             viewModel.reportInvoiceError(err.message ?: "Unable to share invoice PDF.")
                         }

@@ -28,8 +28,7 @@ use uuid::Uuid;
 
 use super::crypto::{DecryptingReader, ENVELOPE_MAGIC, is_encrypted_backup};
 use super::repository::{
-    DataTransferRepository, ForeignKeyRef, InsertRowOutcome, PkLookup, QualifiedTable,
-    TransferTable, transfer_order,
+    DataTransferRepository, ForeignKeyRef, PkLookup, QualifiedTable, TransferTable, transfer_order,
 };
 use super::service::{
     AUDIT_USER_FK_COLUMNS, EXCLUDED_TABLES, TransferTier, backup_environment,
@@ -223,7 +222,8 @@ pub async fn stage_backup_upload_for_user(
     body: Body,
 ) -> Result<UploadResponse, StageUploadError> {
     let dir = staged_upload_dir();
-    sweep_staged_uploads(&dir);
+    let dir_for_sweep = dir.clone();
+    let _ = tokio::task::spawn_blocking(move || sweep_staged_uploads(&dir_for_sweep)).await;
     {
         let mut owners = lock_upload_owners();
         owners.retain(|id, _| staged_upload_path(*id).exists());
@@ -238,7 +238,11 @@ pub async fn stage_backup_upload_for_user(
             ));
         }
     }
-    if total_staged_bytes(&dir) >= MAX_TOTAL_STAGED_BYTES {
+    let dir_for_bytes = dir.clone();
+    let staged_total = tokio::task::spawn_blocking(move || total_staged_bytes(&dir_for_bytes))
+        .await
+        .unwrap_or(0);
+    if staged_total >= MAX_TOTAL_STAGED_BYTES {
         return Err(StageUploadError::BadRequest(
             "Backup upload staging capacity is full. Please try again after existing uploads are processed or cleared."
                 .to_string(),
@@ -259,7 +263,8 @@ pub async fn stage_backup_upload_to(
     tokio::fs::create_dir_all(dir)
         .await
         .map_err(|error| stage_internal("create staging dir", error))?;
-    sweep_staged_uploads(dir);
+    let dir_for_sweep = dir.to_path_buf();
+    let _ = tokio::task::spawn_blocking(move || sweep_staged_uploads(&dir_for_sweep)).await;
 
     let upload_id = Uuid::new_v4();
     let part_path = staged_part_path(dir, upload_id);
@@ -411,29 +416,33 @@ pub async fn stage_backup_upload_to(
 /// unlink share one lock scope so `start_import_job`'s registration cannot
 /// slip between them.
 pub async fn delete_staged_upload(upload_id: Uuid) -> Result<(), ApiError> {
-    let path = staged_upload_path(upload_id);
-    let mut jobs = lock_registry();
-    prune_finished_jobs(&mut jobs);
-    if upload_has_running_job(&jobs, upload_id) {
-        return Err(ApiError::Conflict(
-            "a running import job is still reading this upload".to_string(),
-        ));
-    }
-    match fs::remove_file(&path) {
-        Ok(()) => {
-            remove_upload_owner(upload_id);
-            Ok(())
+    tokio::task::spawn_blocking(move || {
+        let path = staged_upload_path(upload_id);
+        let mut jobs = lock_registry();
+        prune_finished_jobs(&mut jobs);
+        if upload_has_running_job(&jobs, upload_id) {
+            return Err(ApiError::Conflict(
+                "a running import job is still reading this upload".to_string(),
+            ));
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(ApiError::NotFound(
-            "staged upload not found or already consumed".to_string(),
-        )),
-        Err(error) => {
-            log::error!("could not delete staged upload {upload_id}: {error}");
-            Err(ApiError::Internal(
-                "could not delete the staged upload".to_string(),
-            ))
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                remove_upload_owner(upload_id);
+                Ok(())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(ApiError::NotFound(
+                "staged upload not found or already consumed".to_string(),
+            )),
+            Err(error) => {
+                log::error!("could not delete staged upload {upload_id}: {error}");
+                Err(ApiError::Internal(
+                    "could not delete the staged upload".to_string(),
+                ))
+            }
         }
-    }
+    })
+    .await
+    .map_err(|error| ApiError::Internal(format!("delete staged upload task failed: {error}")))?
 }
 
 /// Owner-scoped discard used by `DELETE /data-transfer/import/uploads/{uploadId}`.
@@ -1522,9 +1531,11 @@ async fn preview_table_map(
     let mut outgoing_refs: HashMap<(String, String, String, String), HashMap<String, u64>> =
         HashMap::new();
     for (key, rows) in transferable {
-        let descriptor = descriptor_by_name
-            .get(&key)
-            .expect("transferable keys were filtered against the catalog");
+        let Some(descriptor) = descriptor_by_name.get(&key) else {
+            return Err(ApiError::Internal(format!(
+                "Transferable entity {key} missing from catalog descriptor map"
+            )));
+        };
         let mut entity = ImportPreviewEntity {
             name: key.clone(),
             rows: rows.len() as u64,
@@ -2492,40 +2503,92 @@ async fn import_structured_backup(
             continue;
         };
 
+        let row_conflict = if table.table.schema == "public" && table.table.name == "audit_logs" {
+            ConflictPolicy::Skip
+        } else {
+            on_conflict
+        };
+        let mut pending: Vec<(usize, serde_json::Map<String, Value>)> = Vec::with_capacity(500);
+
         for (index, object) in rows_into_objects(rows, &name).enumerate() {
             let mut object = object.map_err(|error| row_error(&name, index, &error))?;
             if let Some((column, parent)) = scan.apply(&name, &mut object) {
+                if !pending.is_empty() {
+                    let first_idx = pending[0].0;
+                    let batch: Vec<_> = pending.drain(..).map(|(_, row)| row).collect();
+                    match DataTransferRepository::insert_transfer_rows_batch(
+                        &mut tx,
+                        table,
+                        &batch,
+                        row_conflict,
+                    )
+                    .await
+                    {
+                        Ok((ins, upd, skp)) => {
+                            outcome.inserted += ins;
+                            outcome.updated += upd;
+                            outcome.skipped += skp;
+                        }
+                        Err(error) => {
+                            let _ = tx.rollback().await;
+                            return Err(row_error(&name, first_idx, &error));
+                        }
+                    }
+                }
                 outcome.skipped += 1;
                 *problems
                     .entry((name.clone(), relationship_problem_reason(&column, &parent)))
                     .or_default() += 1;
             } else {
-                let row_conflict =
-                    if table.table.schema == "public" && table.table.name == "audit_logs" {
-                        ConflictPolicy::Skip
-                    } else {
-                        on_conflict
-                    };
-                match DataTransferRepository::insert_transfer_row(
-                    &mut tx,
-                    table,
-                    &object,
-                    row_conflict,
-                )
-                .await
-                {
-                    Ok(InsertRowOutcome::Inserted) => outcome.inserted += 1,
-                    Ok(InsertRowOutcome::Updated) => outcome.updated += 1,
-                    Ok(InsertRowOutcome::Skipped) => outcome.skipped += 1,
-                    Err(error) => {
-                        let _ = tx.rollback().await;
-                        return Err(row_error(&name, index, &error));
+                pending.push((index, object));
+                if pending.len() >= 500 {
+                    let first_idx = pending[0].0;
+                    let batch: Vec<_> = pending.drain(..).map(|(_, row)| row).collect();
+                    match DataTransferRepository::insert_transfer_rows_batch(
+                        &mut tx,
+                        table,
+                        &batch,
+                        row_conflict,
+                    )
+                    .await
+                    {
+                        Ok((ins, upd, skp)) => {
+                            outcome.inserted += ins;
+                            outcome.updated += upd;
+                            outcome.skipped += skp;
+                        }
+                        Err(error) => {
+                            let _ = tx.rollback().await;
+                            return Err(row_error(&name, first_idx, &error));
+                        }
                     }
                 }
             }
             rows_applied += 1;
             if rows_applied.is_multiple_of(PROGRESS_UPDATE_EVERY) {
                 set_job_progress(job_id, Some(name.clone()), rows_applied, total_rows);
+            }
+        }
+        if !pending.is_empty() {
+            let first_idx = pending[0].0;
+            let batch: Vec<_> = pending.drain(..).map(|(_, row)| row).collect();
+            match DataTransferRepository::insert_transfer_rows_batch(
+                &mut tx,
+                table,
+                &batch,
+                row_conflict,
+            )
+            .await
+            {
+                Ok((ins, upd, skp)) => {
+                    outcome.inserted += ins;
+                    outcome.updated += upd;
+                    outcome.skipped += skp;
+                }
+                Err(error) => {
+                    let _ = tx.rollback().await;
+                    return Err(row_error(&name, first_idx, &error));
+                }
             }
         }
         report.entities.push(outcome);

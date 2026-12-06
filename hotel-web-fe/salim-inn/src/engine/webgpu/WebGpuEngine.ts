@@ -11,7 +11,7 @@ import {
   WebGpuDevice,
   type CanvasLike,
 } from './WebGpuDevice';
-import { parseKtx2Async, parseKtx2Pack } from './ktx2';
+import { parseAndUploadKtx2Async, parseKtx2Pack } from './ktx2';
 import type {
   GPUBindGroup,
   GPUBindGroupLayout,
@@ -336,6 +336,9 @@ export class WebGpuEngine implements FilmEngine {
   private roomCentrePos: Vec3Like = { x: 0, y: 0, z: 0 };
   private salimFrameMat = new Float32Array(16);
   private keyCardParentMat = new Float32Array(16);
+  private tmpMatA = new Float32Array(16);
+  private tmpMatB = new Float32Array(16);
+  private tmpMatC = new Float32Array(16);
   private walkRadii = [0, 0, 0];
   private walkMaxR = ringRadius(RING_MINUTES[RING_MINUTES.length - 1]) + 12;
   private simTime = 0;
@@ -344,6 +347,10 @@ export class WebGpuEngine implements FilmEngine {
   private lastCalls = 0;
   private lastTriangles = 0;
   private curWeatherFlags = { rainAmount: 0, cloudsVisible: false, seasonalActive: false, pinReveal: 0, walkAlpha: 0 };
+  private cachedDofQueryFlag: boolean | null = null;
+  private cachedPostQueryFlag = true;
+  private cachedSharpenQueryFlag = true;
+  private cachedGrainQueryFlag = true;
 
   onDeviceLost: ((msg: string) => void) | null = null;
 
@@ -362,6 +369,11 @@ export class WebGpuEngine implements FilmEngine {
     this.height = Math.max(1, height);
     this.aspect = this.width / this.height;
     this.initOpts = opts;
+    const searchParams = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+    this.cachedDofQueryFlag = searchParams?.has('dof') ? searchParams.get('dof') !== '0' : null;
+    this.cachedPostQueryFlag = searchParams?.get('post') !== '0';
+    this.cachedSharpenQueryFlag = searchParams?.get('sharpen') !== '0';
+    this.cachedGrainQueryFlag = searchParams?.get('grain') !== '0';
     this.roomOnly = Boolean(opts.roomOnly);
     this.ownsGpu = !opts.sharedGpu;
 
@@ -404,7 +416,7 @@ export class WebGpuEngine implements FilmEngine {
         if (d.normalMapId >= 0) texIds.add(d.normalMapId);
         if (d.roughnessMapId >= 0) texIds.add(d.roughnessMapId);
       }
-      await this.loadTextures([...texIds]);
+      await this.loadTextures([...texIds], 'rooms');
       this.rebuildFrameBindGroup();
       this.rebuildBloomAndCompBindGroups();
       this.roomController = new RoomController(
@@ -453,7 +465,7 @@ export class WebGpuEngine implements FilmEngine {
       if (d.normalMapId >= 0) texIds.add(d.normalMapId);
       if (d.roughnessMapId >= 0) texIds.add(d.roughnessMapId);
     }
-    await this.loadTextures([...texIds]);
+    await this.loadTextures([...texIds], 'exterior');
 
     this.rebuildFrameBindGroup();
     this.rebuildBloomAndCompBindGroups();
@@ -848,16 +860,24 @@ export class WebGpuEngine implements FilmEngine {
     return p;
   }
 
-  private async loadTextures(ids: number[]): Promise<void> {
+  private async loadTextures(
+    ids: number[],
+    packScope?: 'exterior' | 'interior' | 'rooms',
+  ): Promise<void> {
     const missing = ids.filter((id) => id >= 0 && !this.texViews.has(id));
     if (!missing.length) return;
     const gsId = this.manifest.groundShadow.textureId;
     const useBc7 = Boolean(this.manifest.ktx2?.bc7 && this.gpu.hasBc7);
     const useAstc = !useBc7 && Boolean(this.manifest.ktx2?.astc && this.gpu.hasAstc);
-    const dir = useBc7 ? 'textures-bc7' : 'textures-astc';
+    const fmtName = useBc7 ? 'bc7' : 'astc';
+    const dir = `textures-${fmtName}`;
+    const packName =
+      this.manifest.ktx2?.splitPacks && packScope
+        ? `textures-${packScope}-${fmtName}`
+        : dir;
     const packMap =
       (useBc7 || useAstc) && this.manifest.ktx2?.pack
-        ? await this.fetchKtx2Pack(dir)
+        ? await this.fetchKtx2Pack(packName)
         : null;
     await Promise.all(
       missing.map(async (id) => {
@@ -865,15 +885,24 @@ export class WebGpuEngine implements FilmEngine {
         if (!desc) return;
         const packedBytes = packMap?.get(id);
         if (packedBytes) {
-          this.texViews.set(id, this.gpu.uploadKtx2Texture(await parseKtx2Async(packedBytes), desc.label));
+          this.texViews.set(
+            id,
+            await parseAndUploadKtx2Async(packedBytes, (parsed) =>
+              this.gpu.uploadKtx2Texture(parsed, desc.label),
+            ),
+          );
           return;
         }
         if ((useBc7 || useAstc) && !this.manifest.ktx2?.pack) {
           const url = `/salim-inn/cooked/${dir}/t-${id}.ktx2`;
           const resp = await fetch(url);
           if (resp.ok) {
-            const parsed = await parseKtx2Async(await resp.arrayBuffer());
-            this.texViews.set(id, this.gpu.uploadKtx2Texture(parsed, desc.label));
+            this.texViews.set(
+              id,
+              await parseAndUploadKtx2Async(await resp.arrayBuffer(), (parsed) =>
+                this.gpu.uploadKtx2Texture(parsed, desc.label),
+              ),
+            );
             return;
           }
         }
@@ -1113,7 +1142,7 @@ export class WebGpuEngine implements FilmEngine {
       pvsIndex: m.pvsIndex,
       baseWorldMatrix: worldMat,
       worldSphere: sphere,
-      allowFrustumCull: allowCull && !instData,
+      allowFrustumCull: allowCull,
       baseEmissive: [desc.emissive[0], desc.emissive[1], desc.emissive[2]],
       emissiveScale: desc.emissiveIntensity,
       baseColor: [desc.color[0], desc.color[1], desc.color[2]],
@@ -1250,15 +1279,38 @@ export class WebGpuEngine implements FilmEngine {
     const intChunk = decodeChunk(intBuf);
     const roomsChunk = decodeChunk(roomsBuf);
 
-    const texIds = new Set<number>();
-    for (const m of [...intChunk.meshes, ...roomsChunk.meshes]) {
-      const d = this.manifest.materials[m.materialId];
-      if (!d) continue;
-      if (d.mapId >= 0) texIds.add(d.mapId);
-      if (d.normalMapId >= 0) texIds.add(d.normalMapId);
-      if (d.roughnessMapId >= 0) texIds.add(d.roughnessMapId);
+    if (this.manifest.ktx2?.splitPacks) {
+      const intTexIds = new Set<number>();
+      for (const m of intChunk.meshes) {
+        const d = this.manifest.materials[m.materialId];
+        if (!d) continue;
+        if (d.mapId >= 0) intTexIds.add(d.mapId);
+        if (d.normalMapId >= 0) intTexIds.add(d.normalMapId);
+        if (d.roughnessMapId >= 0) intTexIds.add(d.roughnessMapId);
+      }
+      const roomTexIds = new Set<number>();
+      for (const m of roomsChunk.meshes) {
+        const d = this.manifest.materials[m.materialId];
+        if (!d) continue;
+        if (d.mapId >= 0) roomTexIds.add(d.mapId);
+        if (d.normalMapId >= 0) roomTexIds.add(d.normalMapId);
+        if (d.roughnessMapId >= 0) roomTexIds.add(d.roughnessMapId);
+      }
+      await Promise.all([
+        this.loadTextures([...intTexIds], 'interior'),
+        this.loadTextures([...roomTexIds], 'rooms'),
+      ]);
+    } else {
+      const texIds = new Set<number>();
+      for (const m of [...intChunk.meshes, ...roomsChunk.meshes]) {
+        const d = this.manifest.materials[m.materialId];
+        if (!d) continue;
+        if (d.mapId >= 0) texIds.add(d.mapId);
+        if (d.normalMapId >= 0) texIds.add(d.normalMapId);
+        if (d.roughnessMapId >= 0) texIds.add(d.roughnessMapId);
+      }
+      await this.loadTextures([...texIds]);
     }
-    await this.loadTextures([...texIds]);
     if (!onUrgent()) await yieldToMain();
 
     this.roomController = new RoomController(
@@ -1774,6 +1826,13 @@ export class WebGpuEngine implements FilmEngine {
     const doorEase = doorOpen * doorOpen * (3 - 2 * doorOpen);
     const fanE = smootherstep(ramp(p, 0.655, 0.7), 0, 1);
 
+    let dirtyMinSlot = Number.POSITIVE_INFINITY;
+    let dirtyMaxSlot = -1;
+    const markSlotDirty = (slot: number) => {
+      if (slot < dirtyMinSlot) dirtyMinSlot = slot;
+      if (slot > dirtyMaxSlot) dirtyMaxSlot = slot;
+    };
+
     for (const b of this.batches) {
       const desc = b.matDesc;
       // Material dynamic updates in uniform buffer
@@ -1835,12 +1894,12 @@ export class WebGpuEngine implements FilmEngine {
           }
         }
         if (matChanged) {
-          this.gpu.device.queue.writeBuffer(this.drawBuf, b.drawOffset + 64, this.drawF32, b.slotIndex * 64 + 16, 8);
+          markSlotDirty(b.slotIndex);
         }
         continue;
       }
 
-      // Dynamic node visibility & world matrices
+      // Dynamic node visibility & world matrices (scratch buffers avoid per-frame allocations)
       const tag = b.nodeTag;
       let vis = true;
       const bo = b.slotIndex * 64;
@@ -1848,16 +1907,18 @@ export class WebGpuEngine implements FilmEngine {
         const isL = tag === 'entranceDoorL';
         const hinge = isL ? this.manifest.doors.left.hingePos : this.manifest.doors.right.hingePos;
         const swing = (isL ? this.manifest.doors.left.swingRad : this.manifest.doors.right.swingRad) * doorEase;
-        const hm = mat4ComposeTRSY(hinge[0], hinge[1], hinge[2], swing, 1, 1, 1);
-        const wm = mat4Multiply(mat4Multiply(this.salimFrameMat, hm), b.baseWorldMatrix);
+        const hm = mat4ComposeTRSY(hinge[0], hinge[1], hinge[2], swing, 1, 1, 1, this.tmpMatA);
+        const m1 = mat4Multiply(this.salimFrameMat, hm, this.tmpMatB);
+        const wm = mat4Multiply(m1, b.baseWorldMatrix, this.tmpMatC);
         this.drawF32.set(wm, bo);
       } else if (tag.startsWith('keyCard:')) {
         vis = lobbyZoneVisible;
         if (vis) {
           const idx = Number(tag.split(':')[1] ?? '0');
           const base = this.manifest.keyCardBasePos?.[idx] ?? [0.004, 0.0045 + idx * 0.0011, 0.062];
-          const pm = mat4ComposeTRSY(base[0] + fanE * idx * 0.012, base[1], base[2], fanE * (0.28 - idx * 0.26), 1, 1, 1);
-          const wm = mat4Multiply(mat4Multiply(this.keyCardParentMat, pm), b.baseWorldMatrix);
+          const pm = mat4ComposeTRSY(base[0] + fanE * idx * 0.012, base[1], base[2], fanE * (0.28 - idx * 0.26), 1, 1, 1, this.tmpMatA);
+          const m1 = mat4Multiply(this.keyCardParentMat, pm, this.tmpMatB);
+          const wm = mat4Multiply(m1, b.baseWorldMatrix, this.tmpMatC);
           this.drawF32.set(wm, bo);
         }
       } else if (tag === 'corridorFrontWall') {
@@ -1869,7 +1930,8 @@ export class WebGpuEngine implements FilmEngine {
           const t = rc.getActivePropTransform(b.twinPoolKey);
           vis = t.visible;
           if (vis) {
-            const wm = mat4Multiply(mat4Multiply(rc.roomWorldMatrix, t.matrix), b.baseWorldMatrix);
+            const m1 = mat4Multiply(rc.roomWorldMatrix, t.matrix, this.tmpMatA);
+            const wm = mat4Multiply(m1, b.baseWorldMatrix, this.tmpMatB);
             this.drawF32.set(wm, bo);
           }
         } else if (vis) {
@@ -1877,43 +1939,52 @@ export class WebGpuEngine implements FilmEngine {
           if (vis) {
             let wm: Float32Array;
             if (tag === 'roomLeftWall' || tag === 'roomLeftWallMesh' || tag === 'roomBath' || tag.startsWith('roomShower')) {
-              wm = mat4Multiply(mat4Multiply(rc.roomWorldMatrix, rc.leftWallMatrix), b.baseWorldMatrix);
+              const m1 = mat4Multiply(rc.roomWorldMatrix, rc.leftWallMatrix, this.tmpMatA);
+              wm = mat4Multiply(m1, b.baseWorldMatrix, this.tmpMatB);
             } else if (tag === 'roomDoor') {
-              wm = mat4Multiply(mat4Multiply(rc.roomWorldMatrix, rc.doorMatrix), b.baseWorldMatrix);
+              const m1 = mat4Multiply(rc.roomWorldMatrix, rc.doorMatrix, this.tmpMatA);
+              wm = mat4Multiply(m1, b.baseWorldMatrix, this.tmpMatB);
             } else if (tag === 'roomShutter') {
-              wm = mat4Multiply(mat4Multiply(rc.roomWorldMatrix, rc.shutterMatrix), b.baseWorldMatrix);
+              const m1 = mat4Multiply(rc.roomWorldMatrix, rc.shutterMatrix, this.tmpMatA);
+              wm = mat4Multiply(m1, b.baseWorldMatrix, this.tmpMatB);
             } else if (tag.startsWith('roomScaled:')) {
-              wm = mat4Multiply(rc.roomWorldMatrix, rc.scaledMatrix);
+              wm = mat4Multiply(rc.roomWorldMatrix, rc.scaledMatrix, this.tmpMatB);
             } else if (tag.startsWith('roomFitting:')) {
               const fIdx = Number(tag.split(':')[1] ?? '0');
               const lp = fIdx === 0 ? rc.lightLocalPos : rc.fillLocalPos;
-              const fm = mat4ComposeTRSY(lp[0], ROOM_HEIGHT - 0.02, lp[2], 0, 1, 1, 1);
-              wm = mat4Multiply(rc.roomWorldMatrix, fm);
+              const fm = mat4ComposeTRSY(lp[0], ROOM_HEIGHT - 0.02, lp[2], 0, 1, 1, 1, this.tmpMatA);
+              wm = mat4Multiply(rc.roomWorldMatrix, fm, this.tmpMatB);
             } else if (tag.startsWith('roomCurtainRail:') || tag.startsWith('roomCurtainPanel:')) {
               const parts = tag.split(':');
               const tone = parts[1] as 'navy' | 'sage';
               const st = rc.getCurtainState(tone);
               vis = st.visible;
-              const baseGrp = mat4ComposeTRSY(this.manifest.rooms.railX1, 0, Z_FACADE - 0.015, Math.PI, st.scaleX, st.scaleY, 1);
+              const baseGrp = mat4ComposeTRSY(this.manifest.rooms.railX1, 0, Z_FACADE - 0.015, Math.PI, st.scaleX, st.scaleY, 1, this.tmpMatA);
               let loc = baseGrp;
               if (tag.startsWith('roomCurtainPanel:')) {
                 const idx = Number(parts[2] ?? '0');
                 const offX = idx === 1 ? st.panel1OffsetX : 0;
-                const pm = mat4ComposeTRSY(offX, 0, 0, 0, st.panelScaleX, 1, 1);
-                loc = mat4Multiply(baseGrp, pm);
+                const pm = mat4ComposeTRSY(offX, 0, 0, 0, st.panelScaleX, 1, 1, this.tmpMatB);
+                loc = mat4Multiply(baseGrp, pm, this.tmpMatC);
               }
-              wm = mat4Multiply(rc.roomWorldMatrix, loc);
+              wm = mat4Multiply(rc.roomWorldMatrix, loc, this.tmpMatB);
             } else {
-              wm = mat4Multiply(rc.roomWorldMatrix, b.baseWorldMatrix);
+              wm = mat4Multiply(rc.roomWorldMatrix, b.baseWorldMatrix, this.tmpMatB);
             }
             this.drawF32.set(wm, bo);
           }
         }
       }
       b.visible = vis;
-      if (vis) {
-        this.gpu.device.queue.writeBuffer(this.drawBuf, b.drawOffset, this.drawF32, b.slotIndex * 64, 24);
+      if (vis || matChanged) {
+        markSlotDirty(b.slotIndex);
       }
+    }
+
+    if (dirtyMaxSlot >= dirtyMinSlot) {
+      const startByte = dirtyMinSlot * DRAW_STRIDE;
+      const byteCount = (dirtyMaxSlot - dirtyMinSlot + 1) * DRAW_STRIDE;
+      this.gpu.device.queue.writeBuffer(this.drawBuf, startByte, this.drawRaw, startByte, byteCount);
     }
 
     if (this.cullMetaDirty && this.cullMetaBuf && this.cullMetaRaw) {
@@ -1976,9 +2047,16 @@ export class WebGpuEngine implements FilmEngine {
     fx[56] = this.walkRadii[0]; fx[57] = this.walkRadii[1]; fx[58] = this.walkRadii[2]; fx[59] = pinRev;
     fx[60] = gb[0]; fx[61] = gb[1]; fx[62] = gb[2]; fx[63] = this.walkMaxR;
 
+    const cloudGap = Math.abs(cam.position.y - CLOUD_ALT);
+    const cloudOp =
+      cam.position.y > 300
+        ? smoothstep(cloudGap, 60, 260) * smoothstep(cam.position.y, 300, 700)
+        : 0;
     this.curWeatherFlags = {
       rainAmount: rainAmt,
-      cloudsVisible: cam.position.y > 250,
+      cloudsVisible:
+        cloudOp > 0.002 &&
+        (this.look.cloud > 0.01 || this.look.rain > 0.01 || this.look.storm > 0.01),
       seasonalActive: sAmt > 0.01,
       pinReveal: pinRev,
       walkAlpha,
@@ -1999,11 +2077,10 @@ export class WebGpuEngine implements FilmEngine {
     const toEm = Math.max(this.look.night, 0.6 * Math.min(1, this.look.rain * 1.2));
     const sat = 1.2 * (1 - 0.12 * this.look.cloud - 0.06 * this.look.rain);
     const upscale = clamp(this.tier.dprCap / Math.max(0.5, this.dpr), 1, 2);
-    const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
-    const dofOn = (this.initOpts.dof ?? (params?.has('dof') ? params.get('dof') !== '0' : this.tier.dof)) ? dofWeight : 0;
-    const postEnabled = this.initOpts.post ?? (params?.get('post') !== '0');
-    const sharpenEnabled = this.initOpts.sharpen ?? (params?.get('sharpen') !== '0');
-    const grainEnabled = this.initOpts.grain ?? (params?.get('grain') !== '0');
+    const dofOn = (this.initOpts.dof ?? this.cachedDofQueryFlag ?? this.tier.dof) ? dofWeight : 0;
+    const postEnabled = this.initOpts.post ?? this.cachedPostQueryFlag;
+    const sharpenEnabled = this.initOpts.sharpen ?? this.cachedSharpenQueryFlag;
+    const grainEnabled = this.initOpts.grain ?? this.cachedGrainQueryFlag;
     const bloomOn = !postEnabled ? 0 : (this.tier.bloom > 0 ? 0.9 : 0);
 
     cd[0] = 1 / pxW; cd[1] = 1 / pxH;

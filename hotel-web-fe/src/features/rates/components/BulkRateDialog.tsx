@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -18,6 +18,8 @@ import {
 import { useTranslation } from '../../../i18n/useTranslation';
 import type { BulkRoomRateInput, RatePlan, RoomTypeRef } from '../types';
 import ModernDatePicker from '../../../components/common/ModernDatePicker';
+import { projectBulkRatesFast } from '../../../wasm/pricingClient';
+import { useErpWasmReady } from '../../../hooks/useErpWasmReady';
 
 export interface BulkRateDialogProps {
   open: boolean;
@@ -55,10 +57,24 @@ export const BulkRateDialog = ({
         : [...current, id],
     );
 
+  const wasmReady = useErpWasmReady();
   const rangeError =
     from !== '' && to !== '' && from > to
       ? t('bulk.rangeError')
       : null;
+
+  const projection = useMemo(() => {
+    void wasmReady;
+    const selected = roomTypes.filter((type) => typeIds.includes(type.id));
+    if (selected.length === 0 || !from || !to) return null;
+    return projectBulkRatesFast({
+      effectiveFrom: from,
+      effectiveTo: to,
+      rooms: selected.map((type) => ({ roomTypeId: type.id, currentPrice: price || 0 })),
+      mode: 'set',
+      value: price || 0,
+    });
+  }, [from, price, roomTypes, to, typeIds, wasmReady]);
 
   const valid =
     planId !== '' &&
@@ -66,7 +82,8 @@ export const BulkRateDialog = ({
     from !== '' &&
     to !== '' &&
     !rangeError &&
-    Number.parseFloat(price) > 0;
+    Number.parseFloat(price) > 0 &&
+    (projection === null || projection.valid);
 
   const submit = () => {
     if (!valid) return;

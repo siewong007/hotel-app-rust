@@ -150,6 +150,25 @@ pub async fn get_invoice_preview_handler(
     ))
 }
 
+/// Download or view an inline vector PDF folio for a booking's invoice
+pub async fn download_invoice_pdf_handler(
+    State(pool): State<DbPool>,
+    Extension(user_id): Extension<i64>,
+    Path(booking_id): Path<i64>,
+) -> Result<Response, ApiError> {
+    let (filename, bytes) = service::render_invoice_pdf_bytes(&pool, user_id, booking_id).await?;
+    Response::builder()
+        .header(header::CONTENT_TYPE, "application/pdf")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("inline; filename=\"{filename}\""),
+        )
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(bytes))
+        .map_err(|_| ApiError::Internal("Unable to return invoice PDF.".to_string()))
+}
+
 /// Get all invoices for a user
 pub async fn get_user_invoices_handler(
     State(pool): State<DbPool>,

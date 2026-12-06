@@ -45,7 +45,6 @@ export class WebGpuWorkerEngine implements FilmEngine {
   private roomCentrePos: Vec3Like = { x: 0, y: 0, z: 0 };
   private salimFrameMat = new Float32Array(16);
   private walkRadii = [0, 0, 0];
-  private inside = false;
   private cloudsVisible = false;
   private rainActive = false;
   private seasonalActive = false;
@@ -60,6 +59,7 @@ export class WebGpuWorkerEngine implements FilmEngine {
     textures: 0,
   };
   private frameF32 = new Float32Array(18);
+  private framePool: Float32Array[] = [new Float32Array(18), new Float32Array(18)];
   private hasPendingFrame = false;
 
   onDeviceLost: ((msg: string) => void) | null = null;
@@ -105,6 +105,9 @@ export class WebGpuWorkerEngine implements FilmEngine {
         void this.onStepCb?.(m.label, m.fraction);
       } else if (m.type === 'stats') {
         this.lastStats = m.stats;
+        if (m.recycledFrame && this.framePool.length < 4) {
+          this.framePool.push(m.recycledFrame);
+        }
         if (this.queuedFrame) {
           const next = this.queuedFrame;
           this.queuedFrame = null;
@@ -200,9 +203,8 @@ export class WebGpuWorkerEngine implements FilmEngine {
   }
 
   triggerSeasonalBurst(_ndcX: number, _ndcY: number): boolean {
-    if (this.inside || !this.seasonEffects || this.activeSeason === 'normal') return false;
-    sceneEdits.bump();
-    return true;
+    // WebGPU path renders minimalist ambient particles without click firework bursts.
+    return false;
   }
 
   setDuskOverride(v: number | null): void {
@@ -266,7 +268,6 @@ export class WebGpuWorkerEngine implements FilmEngine {
     if (p > 0.49) this.downOn = Math.min(this.downlightCount + 1, this.downOn + dt / 0.04);
     else if (p < 0.47) this.downOn = 0;
 
-    this.inside = p > 0.585 && p < 0.892;
     if (this.interiorReady) {
       this.roomController.update(dt);
       this.roomController.setDoor(ramp(p, DOOR_OPEN[0], DOOR_OPEN[1]) * (1 - ramp(p, 0.95, 0.96)));
@@ -288,7 +289,14 @@ export class WebGpuWorkerEngine implements FilmEngine {
     const seasonAmt = this.activeSeason !== 'normal' && this.seasonEffects && tier.name !== 'low'
       ? (1 - indoors) * belowCloud * intensityScaleFor(this.seasonIntensity) * tierScale
       : 0;
-    this.cloudsVisible = cam.position.y > 250;
+    const cloudGap = Math.abs(cam.position.y - CLOUD_ALT);
+    const cloudOp =
+      cam.position.y > 300
+        ? smoothstep(cloudGap, 60, 260) * smoothstep(cam.position.y, 300, 700)
+        : 0;
+    this.cloudsVisible =
+      cloudOp > 0.002 &&
+      (this.look.cloud > 0.01 || this.look.rain > 0.01 || this.look.storm > 0.01);
     this.rainActive = tier.name !== 'low' && this.look.rain * (1 - indoors) * belowCloud > 0.005;
     this.seasonalActive = seasonAmt > 0.01;
 
@@ -318,12 +326,17 @@ export class WebGpuWorkerEngine implements FilmEngine {
     if (!this.hasPendingFrame) return;
     if (settled && this.lastStats.calls > 0) return;
     this.frameF32[1] = dt;
+    const tx = this.framePool.pop() ?? new Float32Array(18);
+    tx.set(this.frameF32);
     const cmd: Extract<WorkerCmd, { type: 'frame' }> = {
       type: 'frame',
-      f: this.frameF32.slice(),
+      f: tx,
       settled,
     };
     if (this.frameInFlight) {
+      if (this.queuedFrame && this.framePool.length < 4) {
+        this.framePool.push(this.queuedFrame.f);
+      }
       this.queuedFrame = cmd;
     } else {
       this.frameInFlight = true;

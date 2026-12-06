@@ -49,6 +49,20 @@ export function decode_and_pack_spz_v2(raw) {
 }
 
 /**
+ * @param {Uint8Array | number[]} raw
+ * @returns {number}
+ */
+export function decode_and_pack_spz_v2_into_scratch(raw) {
+    const ptr0 = passArray8ToWasm0(raw, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.decode_and_pack_spz_v2_into_scratch(ptr0, len0);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return ret[0] >>> 0;
+}
+
+/**
  * @param {Int8Array | number[]} q
  * @returns {Float32Array}
  */
@@ -123,8 +137,8 @@ export function dequantize_sscn_uvs(q, min_uv, max_uv) {
 
 /**
  * @param {Float32Array | number[]} matrices
- * @param {Uint8Array | number[] | null | undefined} colors
- * @param {Uint8Array | number[] | null | undefined} ao_sun
+ * @param {Uint8Array | number[]} colors
+ * @param {Uint8Array | number[]} ao_sun
  * @param {number} instance_count
  * @returns {Uint8Array}
  */
@@ -134,9 +148,9 @@ export function pack_sscn_webgpu_instances(matrices, colors, ao_sun, instance_co
     try {
         ptr0 = passArrayF32ToWasm0(matrices, wasm.__wbindgen_malloc);
         len0 = WASM_VECTOR_LEN;
-        ptr1 = isLikeNone(colors) ? 0 : passArray8ToWasm0(colors, wasm.__wbindgen_malloc);
+        ptr1 = passArray8ToWasm0(colors, wasm.__wbindgen_malloc);
         len1 = WASM_VECTOR_LEN;
-        ptr2 = isLikeNone(ao_sun) ? 0 : passArray8ToWasm0(ao_sun, wasm.__wbindgen_malloc);
+        ptr2 = passArray8ToWasm0(ao_sun, wasm.__wbindgen_malloc);
         len2 = WASM_VECTOR_LEN;
     } catch (e) {
         if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
@@ -155,8 +169,8 @@ export function pack_sscn_webgpu_instances(matrices, colors, ao_sun, instance_co
 
 /**
  * @param {Float32Array | number[]} matrices
- * @param {Uint8Array | number[] | null | undefined} colors
- * @param {Uint8Array | number[] | null | undefined} ao_sun
+ * @param {Uint8Array | number[]} colors
+ * @param {Uint8Array | number[]} ao_sun
  * @param {number} instance_count
  * @returns {number}
  */
@@ -166,9 +180,9 @@ export function pack_sscn_webgpu_instances_into_scratch(matrices, colors, ao_sun
     try {
         ptr0 = passArrayF32ToWasm0(matrices, wasm.__wbindgen_malloc);
         len0 = WASM_VECTOR_LEN;
-        ptr1 = isLikeNone(colors) ? 0 : passArray8ToWasm0(colors, wasm.__wbindgen_malloc);
+        ptr1 = passArray8ToWasm0(colors, wasm.__wbindgen_malloc);
         len1 = WASM_VECTOR_LEN;
-        ptr2 = isLikeNone(ao_sun) ? 0 : passArray8ToWasm0(ao_sun, wasm.__wbindgen_malloc);
+        ptr2 = passArray8ToWasm0(ao_sun, wasm.__wbindgen_malloc);
         len2 = WASM_VECTOR_LEN;
     } catch (e) {
         if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
@@ -186,10 +200,10 @@ export function pack_sscn_webgpu_instances_into_scratch(matrices, colors, ao_sun
 /**
  * @param {Uint16Array | number[]} positions
  * @param {Int8Array | number[]} normals
- * @param {Uint16Array | number[] | null | undefined} uvs
- * @param {Uint8Array | number[] | null | undefined} color_ao
- * @param {Uint8Array | number[] | null | undefined} sun_vis
- * @param {Uint8Array | number[] | null | undefined} car_kind
+ * @param {Uint16Array | number[]} uvs
+ * @param {Uint8Array | number[]} color_ao
+ * @param {Uint8Array | number[]} sun_vis
+ * @param {Uint8Array | number[]} car_kind
  * @param {number} vertex_count
  * @returns {Uint8Array}
  */
@@ -201,13 +215,13 @@ export function pack_sscn_webgpu_vertices(positions, normals, uvs, color_ao, sun
         len0 = WASM_VECTOR_LEN;
         ptr1 = passArray8ToWasm0(normals, wasm.__wbindgen_malloc);
         len1 = WASM_VECTOR_LEN;
-        ptr2 = isLikeNone(uvs) ? 0 : passArray16ToWasm0(uvs, wasm.__wbindgen_malloc);
+        ptr2 = passArray16ToWasm0(uvs, wasm.__wbindgen_malloc);
         len2 = WASM_VECTOR_LEN;
-        ptr3 = isLikeNone(color_ao) ? 0 : passArray8ToWasm0(color_ao, wasm.__wbindgen_malloc);
+        ptr3 = passArray8ToWasm0(color_ao, wasm.__wbindgen_malloc);
         len3 = WASM_VECTOR_LEN;
-        ptr4 = isLikeNone(sun_vis) ? 0 : passArray8ToWasm0(sun_vis, wasm.__wbindgen_malloc);
+        ptr4 = passArray8ToWasm0(sun_vis, wasm.__wbindgen_malloc);
         len4 = WASM_VECTOR_LEN;
-        ptr5 = isLikeNone(car_kind) ? 0 : passArray8ToWasm0(car_kind, wasm.__wbindgen_malloc);
+        ptr5 = passArray8ToWasm0(car_kind, wasm.__wbindgen_malloc);
         len5 = WASM_VECTOR_LEN;
     } catch (e) {
         if (ptr5) { wasm.__wbindgen_free(ptr5, len5 * 1, 1); }
@@ -230,10 +244,10 @@ export function pack_sscn_webgpu_vertices(positions, normals, uvs, color_ao, sun
 /**
  * @param {Uint16Array | number[]} positions
  * @param {Int8Array | number[]} normals
- * @param {Uint16Array | number[] | null | undefined} uvs
- * @param {Uint8Array | number[] | null | undefined} color_ao
- * @param {Uint8Array | number[] | null | undefined} sun_vis
- * @param {Uint8Array | number[] | null | undefined} car_kind
+ * @param {Uint16Array | number[]} uvs
+ * @param {Uint8Array | number[]} color_ao
+ * @param {Uint8Array | number[]} sun_vis
+ * @param {Uint8Array | number[]} car_kind
  * @param {number} vertex_count
  * @returns {number}
  */
@@ -245,13 +259,13 @@ export function pack_sscn_webgpu_vertices_into_scratch(positions, normals, uvs, 
         len0 = WASM_VECTOR_LEN;
         ptr1 = passArray8ToWasm0(normals, wasm.__wbindgen_malloc);
         len1 = WASM_VECTOR_LEN;
-        ptr2 = isLikeNone(uvs) ? 0 : passArray16ToWasm0(uvs, wasm.__wbindgen_malloc);
+        ptr2 = passArray16ToWasm0(uvs, wasm.__wbindgen_malloc);
         len2 = WASM_VECTOR_LEN;
-        ptr3 = isLikeNone(color_ao) ? 0 : passArray8ToWasm0(color_ao, wasm.__wbindgen_malloc);
+        ptr3 = passArray8ToWasm0(color_ao, wasm.__wbindgen_malloc);
         len3 = WASM_VECTOR_LEN;
-        ptr4 = isLikeNone(sun_vis) ? 0 : passArray8ToWasm0(sun_vis, wasm.__wbindgen_malloc);
+        ptr4 = passArray8ToWasm0(sun_vis, wasm.__wbindgen_malloc);
         len4 = WASM_VECTOR_LEN;
-        ptr5 = isLikeNone(car_kind) ? 0 : passArray8ToWasm0(car_kind, wasm.__wbindgen_malloc);
+        ptr5 = passArray8ToWasm0(car_kind, wasm.__wbindgen_malloc);
         len5 = WASM_VECTOR_LEN;
     } catch (e) {
         if (ptr5) { wasm.__wbindgen_free(ptr5, len5 * 1, 1); }
@@ -272,14 +286,22 @@ export function pack_sscn_webgpu_vertices_into_scratch(positions, normals, uvs, 
 /**
  * @returns {number}
  */
+export function salim_scratch_f32_ptr() {
+    const ret = wasm.salim_scratch_f32_ptr();
+    return ret >>> 0;
+}
+
+/**
+ * @returns {number}
+ */
 export function salim_scratch_ptr() {
     const ret = wasm.salim_scratch_ptr();
     return ret >>> 0;
 }
 
 /**
- * @param {Uint8Array | number[] | null | undefined} color_ao
- * @param {Uint8Array | number[] | null | undefined} sun_vis
+ * @param {Uint8Array | number[]} color_ao
+ * @param {Uint8Array | number[]} sun_vis
  * @param {number} vertex_count
  * @param {boolean} needs_vertex_colors
  * @returns {Uint8Array}
@@ -289,9 +311,9 @@ export function split_sscn_color_ao_sun(color_ao, sun_vis, vertex_count, needs_v
     const val4 = +needs_vertex_colors;
     let ptr0, len0, ptr1, len1;
     try {
-        ptr0 = isLikeNone(color_ao) ? 0 : passArray8ToWasm0(color_ao, wasm.__wbindgen_malloc);
+        ptr0 = passArray8ToWasm0(color_ao, wasm.__wbindgen_malloc);
         len0 = WASM_VECTOR_LEN;
-        ptr1 = isLikeNone(sun_vis) ? 0 : passArray8ToWasm0(sun_vis, wasm.__wbindgen_malloc);
+        ptr1 = passArray8ToWasm0(sun_vis, wasm.__wbindgen_malloc);
         len1 = WASM_VECTOR_LEN;
     } catch (e) {
         if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
@@ -323,9 +345,6 @@ export function spz_v2_point_count(raw) {
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
-        __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
-            throw new Error(getStringFromWasm0(arg0, arg1));
-        },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
             // Cast intrinsic for `Ref(String) -> Externref`.
             const ret = getStringFromWasm0(arg0, arg1);
@@ -383,10 +402,6 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
-}
-
-function isLikeNone(x) {
-    return x === undefined || x === null;
 }
 
 function passArray16ToWasm0(arg, malloc) {

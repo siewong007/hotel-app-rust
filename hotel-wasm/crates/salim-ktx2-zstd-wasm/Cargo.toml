@@ -1,8 +1,8 @@
 [package]
 name = "salim-ktx2-zstd-wasm"
 version = "0.1.0"
-edition = "2024"
-rust-version = "1.95.0"
+edition.workspace = true
+rust-version.workspace = true
 publish = false
 
 [lib]
@@ -14,3 +14,6 @@ workspace = true
 [dependencies]
 ruzstd = "0.9"
 wasm-bindgen = "0.2"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "--enable-sign-ext", "--enable-simd"]

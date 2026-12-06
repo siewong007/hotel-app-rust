@@ -871,6 +871,9 @@
     "/api/invoices/preview/{booking_id}": {
       "GET": {}
     },
+    "/api/invoices/{booking_id}/pdf": {
+      "GET": {}
+    },
     "/api/ledgers": {
       "GET": {},
       "POST": {}

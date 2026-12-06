@@ -446,7 +446,8 @@ pub async fn create_customer_ledger(
         }
     }
 
-    let invoice_number = crate::services::invoice_numbers::next_invoice_number(pool).await?;
+    let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    let invoice_number = crate::services::invoice_numbers::next_invoice_number_tx(&mut tx).await?;
 
     let query_str = format!(
         r#"
@@ -504,10 +505,11 @@ pub async fn create_customer_ledger(
         .bind(tax_amount)
         .bind(service_charge)
         .bind(&invoice_number)
-        .fetch_one(pool)
+        .fetch_one(&mut *tx)
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
 
+    tx.commit().await.map_err(ApiError::from)?;
     let ledger = row_to_customer_ledger(&row);
 
     Ok(ledger)
@@ -1731,12 +1733,12 @@ pub(crate) async fn create_company_ledger_payment_with_outcome(
         });
     }
 
-    let company_name = locked_ledgers
-        .values()
-        .next()
-        .expect("non-empty validated ledger ids")
-        .company_name
-        .clone();
+    let Some(first_ledger) = locked_ledgers.values().next() else {
+        return Err(ApiError::Internal(
+            "No ledgers locked for payment".to_string(),
+        ));
+    };
+    let company_name = first_ledger.company_name.clone();
     if locked_ledgers
         .values()
         .any(|ledger| ledger.company_name != company_name)
@@ -1754,9 +1756,11 @@ pub(crate) async fn create_company_ledger_payment_with_outcome(
         if remaining <= Decimal::ZERO {
             break;
         }
-        let ledger = locked_ledgers
-            .get(ledger_id)
-            .expect("every caller id was locked");
+        let Some(ledger) = locked_ledgers.get(ledger_id) else {
+            return Err(ApiError::Internal(format!(
+                "Locked ledger {ledger_id} missing from payment map"
+            )));
+        };
         let outstanding = ledger.amount - ledger.paid_amount;
         let allocation = remaining.min(outstanding);
         let allocation_values = LedgerPaymentValues {

@@ -20,6 +20,7 @@ import { PaymentRecoveryApi } from './api';
 import { useAutoFocusError } from '../../hooks/useAutoFocusError';
 import { useTranslation } from '../../i18n';
 import { formatHotelDateTime } from '../../utils/date';
+import { prepareOptionalReceiptFile } from '../guest-portal/utils/lazyReceiptPrep';
 
 /** Shows a clear reason when PayPal's own script cannot load. */
 function PayPalButtonContent(props: {
@@ -86,8 +87,10 @@ export default function PaymentRecoveryPage({ token: routeToken }: { token: stri
   });
 
   const upload = useMutation({
-    mutationFn: (file: File) =>
-      PaymentRecoveryApi.uploadReceipt(token, receiptPaymentId as number, file),
+    mutationFn: async (file: File) => {
+      const prepared = await prepareOptionalReceiptFile(file);
+      return PaymentRecoveryApi.uploadReceipt(token, receiptPaymentId as number, prepared);
+    },
   });
 
   const createOrder = useCallback(async () => {

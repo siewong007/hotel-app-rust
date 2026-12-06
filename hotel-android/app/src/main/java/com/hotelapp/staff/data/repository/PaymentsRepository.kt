@@ -55,6 +55,8 @@ interface PaymentsRepository {
         Result.failure(UnsupportedOperationException("Request receipt not supported."))
     suspend fun invoicePreview(bookingId: Long): Result<InvoicePreviewDto>
     suspend fun generateInvoice(bookingId: Long): Result<InvoiceDto>
+    suspend fun downloadInvoicePdf(bookingId: Long): Result<ByteArray> =
+        Result.failure(UnsupportedOperationException("Invoice PDF download not supported."))
     suspend fun refundDeposit(bookingId: Long, request: RefundDepositRequestDto): Result<Unit> =
         Result.failure(UnsupportedOperationException("Refund deposit not supported."))
     suspend fun forfeitDeposit(bookingId: Long, request: ForfeitDepositRequestDto): Result<Unit> =
@@ -87,6 +89,15 @@ class DefaultPaymentsRepository(
 
     override suspend fun generateInvoice(bookingId: Long): Result<InvoiceDto> =
         safeApiCall { api.generateInvoice(bookingId) }
+
+    override suspend fun downloadInvoicePdf(bookingId: Long): Result<ByteArray> =
+        safeApiCall {
+            withContext(Dispatchers.IO) {
+                api.downloadInvoicePdf(bookingId).use { body ->
+                    body.readBoundedBytes()
+                }
+            }
+        }
 
     override suspend fun refundDeposit(bookingId: Long, request: RefundDepositRequestDto): Result<Unit> =
         safeApiCall { api.refundDeposit(bookingId, request) }

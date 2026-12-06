@@ -23,6 +23,7 @@ import { useOptionalSeasonalTheme } from '../../../router/SeasonalThemeContext';
 import { resolveGuestBrandAccent } from '../../../theme';
 import { guestErrorMessage } from '../utils/feedback';
 import { useTranslation } from '../../../i18n';
+import { prepareOptionalReceiptFile } from '../utils/lazyReceiptPrep';
 import type { GuestPortalBookingSummary } from '../../../types';
 
 const URGENT = 'var(--hotel-danger)';
@@ -135,9 +136,10 @@ export function GuestPortalNotificationBell({
     setIsUploading(true);
     setUploadError(null);
     try {
+      const prepared = await prepareOptionalReceiptFile(receiptFile);
       await GuestPortalDashboardService.uploadPaymentReceipt(
         receiptRequest.receipt_request_payment_id,
-        receiptFile,
+        prepared,
         token ?? undefined,
       );
       setReceiptFile(null);

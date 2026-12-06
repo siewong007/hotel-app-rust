@@ -8,6 +8,7 @@
  * server re-quotes the whole cart before anything is booked.
  */
 import type { GroupRoomRequest, GuestBookingOffer, GuestBookingSearch } from './types';
+import { sumMoneyFast } from '../../../wasm/pricingClient';
 
 /** Mirrors the backend's `MAX_GROUP_ROOMS`. */
 export const MAX_CART_ROOMS = 5;
@@ -142,10 +143,15 @@ export function nightsOf(cart: Cart): number {
 /** Display-only estimate until the server quote arrives. */
 export function estimatedTotal(cart: Cart): number {
   const nights = nightsOf(cart);
-  return cart.rooms.reduce(
-    (sum, room) => sum + room.unit_total + room.extra_beds * room.extra_bed_charge * nights,
-    0,
-  );
+  const terms: number[] = [];
+  for (const room of cart.rooms) {
+    terms.push(room.unit_total);
+    const bedCount = room.extra_beds * nights;
+    for (let i = 0; i < bedCount; i += 1) {
+      terms.push(room.extra_bed_charge);
+    }
+  }
+  return sumMoneyFast(terms).total;
 }
 
 export function toGroupRooms(cart: Cart): GroupRoomRequest[] {

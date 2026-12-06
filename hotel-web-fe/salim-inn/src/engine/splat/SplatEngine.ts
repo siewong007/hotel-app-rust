@@ -1,7 +1,7 @@
 import splatRenderWgsl from './splatRender.wgsl?raw';
 import splatSortWgsl from './splatSort.wgsl?raw';
 import { decompressGzip } from './spzDecode';
-import { decodeAndPackSpzV2, type SpzDecodeBackend } from './spzWasm';
+import { decodeAndPackSpzV2View, type SpzDecodeBackend } from './spzWasm';
 import { GPU_BUFFER_USAGE, GPU_TEXTURE_USAGE, WebGpuDevice, type CanvasLike } from '../webgpu/WebGpuDevice';
 import type { WebGpuEngine } from '../webgpu/WebGpuEngine';
 import type {
@@ -155,14 +155,14 @@ export class SplatEngine implements FilmEngine {
     this.downlightCount = this.manifest.downlightWash.positions.length;
     this.salimFrameMat.set(this.manifest.salimFrame.matrix);
 
+    await onStep('Uploading splat buffers & indirect radix sort...', 0.65);
     const rawSpz = await decompressGzip(await spzRes.arrayBuffer());
-    const { numPoints, packed, backend, decodeMs } = await decodeAndPackSpzV2(rawSpz);
+    const { numPoints, packed, backend, decodeMs } = await decodeAndPackSpzV2View(rawSpz);
     this.numSplats = numPoints;
     this.spzDecodeBackend = backend;
     this.spzDecodeMs = decodeMs;
     this.numGroups = Math.max(1, Math.ceil(this.numSplats / 256));
 
-    await onStep('Uploading splat buffers & indirect radix sort...', 0.65);
     const dev = this.gpu.device;
     this.splatsBuf = this.gpu.createBuffer(packed, GPU_BUFFER_USAGE.STORAGE, 'splats-in');
     this.projBuf = dev.createBuffer({

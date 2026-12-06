@@ -22,7 +22,7 @@ import { formatCurrency } from '../../../utils/currency';
 import {
   downloadReportEnvelopeCsv,
   downloadReportEnvelopePdf,
-  printReportEnvelope,
+  printReportEnvelopePdf,
 } from '../utils/reportEnvelopePrint';
 import { LogoLoader } from '../../../components';
 import { CollapsibleSection } from '../../../components/common/CollapsibleSection';
@@ -132,7 +132,7 @@ export function ReportShell({ envelope, loading, error, toolbar }: ReportShellPr
               <Tooltip title={t('report.print')}>
                 <IconButton
                   size="small"
-                  onClick={() => printReportEnvelope(envelope)}
+                  onClick={() => void printReportEnvelopePdf(envelope)}
                   aria-label={t('report.print')}
                 >
                   <PrintIcon fontSize="small" />

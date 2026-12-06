@@ -270,6 +270,8 @@ export interface CookedManifest {
     bc7: boolean;
     astc: boolean;
     pack?: boolean;
+    splitPacks?: boolean;
+    zstd?: boolean;
   };
   pvs: CookedPvsSpanMap;
 }

@@ -124,6 +124,27 @@ impl PasskeyRepository {
         .map_err(ApiError::from)
     }
 
+    pub async fn insert_discoverable_challenge(
+        pool: &DbPool,
+        challenge: &[u8],
+        challenge_type: &str,
+        expires_at: DateTime<Utc>,
+    ) -> Result<(), ApiError> {
+        sqlx::query(
+            r#"
+            INSERT INTO passkey_challenges (user_id, challenge, challenge_type, expires_at)
+            VALUES (NULL, $1, $2, $3)
+            "#,
+        )
+        .bind(challenge)
+        .bind(challenge_type)
+        .bind(expires_at)
+        .execute(pool)
+        .await
+        .map(|_| ())
+        .map_err(ApiError::from)
+    }
+
     /// Atomically consumes a pending challenge: the UPDATE only matches a row
     /// that is unexpired and still unused, so `rows_affected == 0` means the
     /// challenge was invalid, expired, or already spent. Taking the row lock
@@ -142,6 +163,24 @@ impl PasskeyRepository {
                AND expires_at > CURRENT_TIMESTAMP AND used_at IS NULL",
         )
         .bind(user_id)
+        .bind(challenge)
+        .bind(challenge_type)
+        .execute(pool)
+        .await
+        .map(|result| result.rows_affected() > 0)
+        .map_err(ApiError::from)
+    }
+
+    pub async fn consume_discoverable_challenge(
+        pool: &DbPool,
+        challenge: &[u8],
+        challenge_type: &str,
+    ) -> Result<bool, ApiError> {
+        sqlx::query(
+            "UPDATE passkey_challenges SET used_at = CURRENT_TIMESTAMP \
+             WHERE user_id IS NULL AND challenge = $1 AND challenge_type = $2 \
+               AND expires_at > CURRENT_TIMESTAMP AND used_at IS NULL",
+        )
         .bind(challenge)
         .bind(challenge_type)
         .execute(pool)
@@ -235,6 +274,20 @@ impl PasskeyRepository {
              FROM passkeys WHERE user_id = $1 AND credential_id = $2 AND is_active = true",
         )
         .bind(user_id)
+        .bind(credential_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(ApiError::from)
+    }
+
+    pub async fn find_active_passkey_only_by_credential(
+        pool: &DbPool,
+        credential_id: &[u8],
+    ) -> Result<Option<Passkey>, ApiError> {
+        sqlx::query_as::<_, Passkey>(
+            "SELECT id, user_id, credential_id, public_key, counter, device_name, created_at, last_used_at \
+             FROM passkeys WHERE credential_id = $1 AND is_active = true",
+        )
         .bind(credential_id)
         .fetch_optional(pool)
         .await

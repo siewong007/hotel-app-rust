@@ -42,6 +42,7 @@ import {
   type SeasonalTheme,
 } from '../../theme/seasons';
 import { useAuth } from '../../auth/AuthContext';
+import { ManagedSearchIndex } from '../../features/help/utils/helpSearchWasm';
 import { useTranslation } from '../../i18n';
 import { storage } from '../../utils/storage';
 import { useGlobalSearch } from '../../hooks/useGlobalSearch';
@@ -112,6 +113,25 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
   const [scope, setScope] = React.useState<PaletteScope>('all');
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [helpWasmReady, setHelpWasmReady] = React.useState(() => isErpWasmReady());
+
+  const pageSearchIndex = React.useMemo(() => {
+    void helpWasmReady;
+    return new ManagedSearchIndex(
+      visibleItems.map((item) => ({
+        id: item.id,
+        title: navLabelFor(item),
+        summary: item.path,
+        category: 'pages',
+        keywords: item.path.split('/').filter(Boolean),
+      })),
+    );
+  }, [helpWasmReady, navLabelFor, visibleItems]);
+
+  React.useEffect(() => {
+    return () => {
+      pageSearchIndex.free();
+    };
+  }, [pageSearchIndex]);
 
   React.useEffect(() => {
     if (!cmdOpen || helpWasmReady) return;
@@ -483,13 +503,15 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
     });
 
     if (showClient) {
+      const wasmPageIds = lowTerm.length >= 2 ? new Set(pageSearchIndex.search(lowTerm, 12)) : null;
       const pages = visibleItems
         .filter((item) => {
           const label = navLabelFor(item);
           return (
             !lowTerm ||
             label.toLowerCase().includes(lowTerm) ||
-            item.path.toLowerCase().includes(lowTerm)
+            item.path.toLowerCase().includes(lowTerm) ||
+            Boolean(wasmPageIds?.has(item.id))
           );
         })
         .slice(0, term ? 6 : 12)
@@ -519,7 +541,7 @@ export const CommandPaletteProvider: React.FC<{ children: React.ReactNode }> = (
     }
 
     return out;
-  }, [term, lowTerm, slash, scope, visibleRecents, serverGroups, visibleItems, dot, serverGroupIcon, renderNavIcon, isGuest, navLabelFor, helpArticles, helpWasmReady, themeCtx, seasonalCtx, hasPermission, hasRole, tNav, tAdmin, tOr]);
+  }, [term, lowTerm, slash, scope, visibleRecents, serverGroups, visibleItems, pageSearchIndex, dot, serverGroupIcon, renderNavIcon, isGuest, navLabelFor, helpArticles, helpWasmReady, themeCtx, seasonalCtx, hasPermission, hasRole, tNav, tAdmin, tOr]);
 
   const flatItems = React.useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const safeActiveIndex = flatItems.length === 0 ? 0 : Math.min(activeIndex, flatItems.length - 1);

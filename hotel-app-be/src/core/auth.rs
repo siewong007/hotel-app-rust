@@ -1,8 +1,10 @@
 use super::config;
 use super::db::DbPool;
+use argon2::password_hash::SaltString;
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64URL;
-use bcrypt::{DEFAULT_COST, hash, verify};
+use bcrypt::verify;
 use chrono::{Duration, Utc};
 use hex;
 use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
@@ -345,25 +347,49 @@ impl AuthService {
         .map(|data| data.claims)
     }
 
+    /// Hash a new password using Argon2id on the blocking pool.
     pub async fn hash_password(password: &str) -> Result<String, String> {
-        // bcrypt cost 12 pins a worker thread for hundreds of milliseconds;
-        // run it on the blocking pool so login bursts cannot starve the async
-        // runtime (the cheapest CPU-exhaustion primitive once rate limits
-        // are the only thing in front of this).
         let password = password.to_owned();
-        tokio::task::spawn_blocking(move || hash(&password, DEFAULT_COST))
-            .await
-            .map_err(|join_error| format!("password hashing worker failed: {join_error}"))?
-            .map_err(|error| format!("password hashing failed: {error}"))
+        tokio::task::spawn_blocking(move || {
+            let mut salt_bytes = [0u8; 16];
+            rand::fill(&mut salt_bytes);
+            let salt = SaltString::encode_b64(&salt_bytes)
+                .map_err(|error| format!("salt encoding failed: {error}"))?;
+            Argon2::default()
+                .hash_password(password.as_bytes(), &salt)
+                .map(|ph| ph.to_string())
+                .map_err(|error| format!("password hashing failed: {error}"))
+        })
+        .await
+        .map_err(|join_error| format!("password hashing worker failed: {join_error}"))?
     }
 
+    /// Returns `true` when an existing password hash uses legacy bcrypt (or
+    /// older parameters) and should be transparently upgraded to Argon2id on
+    /// the next successful login.
+    pub fn needs_password_rehash(hash: &str) -> bool {
+        !hash.starts_with("$argon2id$")
+    }
+
+    /// Verify a candidate password against either an Argon2id PHC string or a
+    /// legacy bcrypt hash (`$2a$` / `$2b$` / `$2y$`) on the blocking pool.
     pub async fn verify_password(password: &str, hash: &str) -> Result<bool, String> {
         let password = password.to_owned();
         let hash = hash.to_owned();
-        tokio::task::spawn_blocking(move || verify(&password, &hash))
-            .await
-            .map_err(|join_error| format!("password verification worker failed: {join_error}"))?
-            .map_err(|error| format!("password verification failed: {error}"))
+        tokio::task::spawn_blocking(move || {
+            if hash.starts_with("$argon2") {
+                let parsed = PasswordHash::new(&hash)
+                    .map_err(|error| format!("invalid argon2 hash: {error}"))?;
+                Ok(Argon2::default()
+                    .verify_password(password.as_bytes(), &parsed)
+                    .is_ok())
+            } else {
+                verify(&password, &hash)
+                    .map_err(|error| format!("password verification failed: {error}"))
+            }
+        })
+        .await
+        .map_err(|join_error| format!("password verification worker failed: {join_error}"))?
     }
 
     /// Validates password complexity and returns an error message if invalid
@@ -1420,6 +1446,33 @@ mod tests {
     #[test]
     fn validate_password_accepts_strong_password() {
         assert!(AuthService::validate_password("S3cure_Rooms!").is_ok());
+    }
+
+    #[tokio::test]
+    async fn password_hashing_uses_argon2id_and_verifies_legacy_bcrypt() {
+        let hashed = AuthService::hash_password("S3cure_Rooms!")
+            .await
+            .expect("argon2id hash succeeds");
+        assert!(hashed.starts_with("$argon2id$"), "got {hashed}");
+        assert!(!AuthService::needs_password_rehash(&hashed));
+        assert!(
+            AuthService::verify_password("S3cure_Rooms!", &hashed)
+                .await
+                .expect("verify succeeds")
+        );
+        assert!(
+            !AuthService::verify_password("Wrong_Pass!", &hashed)
+                .await
+                .expect("verify mismatch")
+        );
+
+        let legacy = bcrypt::hash("LegacyPass1!", 4).expect("bcrypt hash");
+        assert!(AuthService::needs_password_rehash(&legacy));
+        assert!(
+            AuthService::verify_password("LegacyPass1!", &legacy)
+                .await
+                .expect("legacy verify succeeds")
+        );
     }
 
     #[test]

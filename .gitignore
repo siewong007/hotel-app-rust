@@ -51,6 +51,9 @@ hotel-desktop/src-tauri/pgsql.tmp/
 hotel-desktop/src-tauri/data/
 hotel-desktop/hotel-app-be.exe
 
+# Synced from hotel-app-be/assets/fonts/ by sync-desktop-resources.mjs (stubbed in CI)
+hotel-desktop/src-tauri/assets/fonts/
+
 # Logs and runtime files
 logs/
 **/logs/

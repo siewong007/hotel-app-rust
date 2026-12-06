@@ -63,6 +63,10 @@ import { errorMessage } from '../../../utils';
 import { useTranslation } from '../../../i18n/useTranslation';
 import { statusLabel } from '../../../i18n';
 import { formatStatusLabel } from '../../../utils/formatters';
+import { formatLocalDate } from '../../../utils/date';
+import { getHotelSettings } from '../../../utils/hotelSettings';
+import { downloadCsvBlob, exportSafeCsvBytes } from '../../../wasm/csvClient';
+import { downloadPdfBlob, renderTableReportPdf } from '../../../wasm/pdfClient';
 import {
   canRedeem as rewardIsRedeemable,
   formatDate,
@@ -338,6 +342,90 @@ const LoyaltyDashboard: React.FC = () => {
     : rewards.filter(r => r.category === filterCategory);
 
   const categories = Array.from(new Set(rewards.map(r => r.category)));
+
+  const handleExportLoyaltyCsv = async () => {
+    const today = formatLocalDate();
+    if (isAdmin) {
+      if (allRewards.length === 0) return;
+      const rows: string[][] = [
+        [t('dashboard.colName'), t('dashboard.colCategory'), t('dashboard.colPointsCost'), t('dashboard.colMinTier'), t('dashboard.colStock')],
+        ...allRewards.map((r) => [
+          r.name,
+          categoryLabel(r.category),
+          String(r.points_cost),
+          tierName(r.minimum_tier_level ?? 1),
+          r.stock_quantity != null ? String(r.stock_quantity) : '∞',
+        ]),
+      ];
+      const bytes = await exportSafeCsvBytes(rows, { includeBom: true });
+      downloadCsvBlob(bytes, `loyalty-rewards-${today}.csv`);
+      return;
+    }
+    const txRows = membership?.recent_transactions ?? [];
+    if (txRows.length === 0) return;
+    const rows: string[][] = [
+      [t('common:field.date'), t('common:field.type'), t('common:field.description'), t('dashboard.pointsUnit')],
+      ...txRows.map((tx) => [
+        formatDate(tx.created_at),
+        tx.transaction_type,
+        tx.description || '-',
+        String(tx.points_amount),
+      ]),
+    ];
+    const bytes = await exportSafeCsvBytes(rows, { includeBom: true });
+    downloadCsvBlob(bytes, `loyalty-history-${today}.csv`);
+  };
+
+  const handleExportLoyaltyPdf = async () => {
+    const today = formatLocalDate();
+    const hotelName = getHotelSettings().hotel_name || t('dashboard.title');
+    if (isAdmin) {
+      if (allRewards.length === 0) return;
+      const bytes = await renderTableReportPdf({
+        orientation: 'portrait',
+        title: t('dashboard.adminTitle'),
+        subtitle_lines: [{ text: `${hotelName} · ${today}`, size: 9 }],
+        sections: [
+          {
+            show_head: true,
+            head: [t('dashboard.colName'), t('dashboard.colCategory'), t('dashboard.colPointsCost'), t('dashboard.colMinTier')],
+            body: allRewards.map((r) => [
+              r.name,
+              categoryLabel(r.category),
+              formatNumber(r.points_cost),
+              tierName(r.minimum_tier_level ?? 1),
+            ]),
+            columns: [{ align: 'left' }, { width_mm: 32, align: 'left' }, { width_mm: 28, align: 'right' }, { width_mm: 28, align: 'left' }],
+          },
+        ],
+        footer_template: `${hotelName} · {page} / {total}`,
+      });
+      downloadPdfBlob(bytes, `loyalty-rewards-${today}.pdf`);
+      return;
+    }
+    const txRows = membership?.recent_transactions ?? [];
+    if (txRows.length === 0) return;
+    const bytes = await renderTableReportPdf({
+      orientation: 'portrait',
+      title: t('dashboard.title'),
+      subtitle_lines: [{ text: `${hotelName} · #${membership?.membership_number ?? ''}`, size: 9 }],
+      sections: [
+        {
+          show_head: true,
+          head: [t('common:field.date'), t('common:field.type'), t('common:field.description'), t('dashboard.pointsUnit')],
+          body: txRows.map((tx) => [
+            formatDate(tx.created_at),
+            tx.transaction_type,
+            tx.description || '-',
+            formatNumber(tx.points_amount),
+          ]),
+          columns: [{ width_mm: 32, align: 'left' }, { width_mm: 24, align: 'left' }, { align: 'left' }, { width_mm: 24, align: 'right' }],
+        },
+      ],
+      footer_template: `${hotelName} · {page} / {total}`,
+    });
+    downloadPdfBlob(bytes, `loyalty-history-${today}.pdf`);
+  };
 
   if (loading && !membership && !isAdmin) {
     return <LogoLoader variant="page" minHeight="60vh" size={72} />;
@@ -649,13 +737,25 @@ const LoyaltyDashboard: React.FC = () => {
               {t('dashboard.adminSubtitle')}
             </Typography>
           </Box>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={handleCreateClick}
-          >
-            {t('dashboard.createReward')}
-          </Button>
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+            {allRewards.length > 0 && (
+              <>
+                <Button variant="outlined" size="small" onClick={() => void handleExportLoyaltyCsv()}>
+                  {t('common:actions.exportCsv')}
+                </Button>
+                <Button variant="outlined" size="small" onClick={() => void handleExportLoyaltyPdf()}>
+                  {t('common:actions.exportPdf')}
+                </Button>
+              </>
+            )}
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={handleCreateClick}
+            >
+              {t('dashboard.createReward')}
+            </Button>
+          </Box>
         </Box>
         <Card>
           {isPhone ? (
@@ -897,15 +997,27 @@ const LoyaltyDashboard: React.FC = () => {
         </Alert>
       )}
       {/* Header */}
-      <Box sx={{ mb: { xs: 2, md: 4 } }}>
-        <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 700, color: 'primary.main' }}>
-          {t('dashboard.title')}
-        </Typography>
-        <Typography variant="body1" sx={{
-          color: "text.secondary"
-        }}>
-          {t('dashboard.memberSubtitle')}
-        </Typography>
+      <Box sx={{ mb: { xs: 2, md: 4 }, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1.5 }}>
+        <Box>
+          <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 700, color: 'primary.main' }}>
+            {t('dashboard.title')}
+          </Typography>
+          <Typography variant="body1" sx={{
+            color: "text.secondary"
+          }}>
+            {t('dashboard.memberSubtitle')}
+          </Typography>
+        </Box>
+        {membership.recent_transactions.length > 0 && (
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            <Button variant="outlined" size="small" onClick={() => void handleExportLoyaltyCsv()}>
+              {t('common:actions.exportCsv')}
+            </Button>
+            <Button variant="outlined" size="small" onClick={() => void handleExportLoyaltyPdf()}>
+              {t('common:actions.exportPdf')}
+            </Button>
+          </Box>
+        )}
       </Box>
       {/* Tier Status Card */}
       <Card

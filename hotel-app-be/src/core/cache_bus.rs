@@ -135,14 +135,21 @@ fn dispatch(channel: &str, payload: &str) {
             }
         }
         DATA_CHANNEL => {
-            if let Some((origin, domain)) = payload.split_once(':')
+            if let Some((origin, rest)) = payload.split_once(':')
                 && origin != instance_id().to_string()
-                && let Some(tx) = crate::modules::realtime::hub::fanout_sender()
             {
-                let _ = tx.send(crate::modules::realtime::hub::DataChangeEvent {
-                    event_type: "data_changed",
-                    domain: std::borrow::Cow::Owned(domain.to_string()),
-                });
+                if let Some(json) = rest.strip_prefix("hub:support:") {
+                    crate::modules::support::hub::publish_remote_json(json);
+                } else if let Some(json) = rest.strip_prefix("hub:loyalty:") {
+                    crate::modules::loyalty::hub::publish_remote_json(json);
+                } else if let Some(json) = rest.strip_prefix("hub:availability:") {
+                    crate::modules::guest_booking::availability::publish_remote_json(json);
+                } else if let Some(tx) = crate::modules::realtime::hub::fanout_sender() {
+                    let _ = tx.send(crate::modules::realtime::hub::DataChangeEvent {
+                        event_type: "data_changed",
+                        domain: std::borrow::Cow::Owned(rest.to_string()),
+                    });
+                }
             }
         }
         _ => {}

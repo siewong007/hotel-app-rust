@@ -27,6 +27,8 @@ import { validateEkycCreateFormKey } from '../utils/ekycCreateValidation';
 import { errorMessage } from '../../../utils/errorMessage';
 import { useTranslation } from '../../../i18n';
 import { useResetOnChange } from '../../../hooks/useResetOnChange';
+import { prepareEkycImageUpload } from '../utils/ekycImagePrep';
+import { validateMrzFast, validateMykadFast } from '../../../wasm/erpToolsClient';
 
 const ID_TYPES = [
   { value: 'passport', labelKey: 'idTypes.passport' },
@@ -221,8 +223,13 @@ const EkycCreateDialog: React.FC<EkycCreateDialogProps> = ({
       return;
     }
     try {
-      const upload = async (file: File, type: string) =>
-        (await EkycService.uploadEkycDocument(file, type)).file_path;
+      const upload = async (file: File, type: string) => {
+        const prepared = await prepareEkycImageUpload(file);
+        if (prepared.previewUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(prepared.previewUrl);
+        }
+        return (await EkycService.uploadEkycDocument(prepared.file, type)).file_path;
+      };
 
       const idFrontPath = await upload(idFront!, 'id_front');
       const selfiePath = await upload(selfie!, 'selfie');
@@ -368,7 +375,31 @@ const EkycCreateDialog: React.FC<EkycCreateDialogProps> = ({
             </TextField>
           </Grid>
           <Grid size={{ xs: 12, sm: 6 }}>
-            <TextField label={t('create.idNumber')} fullWidth value={form.idNumber} onChange={(e) => set('idNumber', e.target.value)} />
+            {(() => {
+              const rawId = form.idNumber.trim();
+              const mykadCheck =
+                form.idType === 'national_id' &&
+                (!form.idIssuingCountry || /malaysia|^my$/i.test(form.idIssuingCountry.trim())) &&
+                rawId.replace(/[-\s]/g, '').length === 12
+                  ? validateMykadFast(rawId)
+                  : null;
+              const mrzLines = rawId.includes('\n') ? rawId.split(/\r?\n/) : null;
+              const mrzCheck = form.idType === 'passport' && mrzLines ? validateMrzFast(mrzLines) : null;
+              const advisoryText = mykadCheck?.valid && mykadCheck.formatted
+                ? `✓ ${mykadCheck.formatted}`
+                : mrzCheck?.valid && mrzCheck.documentNumber
+                  ? `✓ ${mrzCheck.format} ${mrzCheck.documentNumber}`
+                  : undefined;
+              return (
+                <TextField
+                  label={t('create.idNumber')}
+                  fullWidth
+                  value={form.idNumber}
+                  onChange={(e) => set('idNumber', e.target.value)}
+                  helperText={advisoryText}
+                />
+              );
+            })()}
           </Grid>
           <Grid size={{ xs: 12, sm: 4 }}>
             <TextField label={t('create.issuingCountry')} fullWidth value={form.idIssuingCountry} onChange={(e) => set('idIssuingCountry', e.target.value)} />

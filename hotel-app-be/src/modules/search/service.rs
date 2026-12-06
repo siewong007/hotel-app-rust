@@ -38,50 +38,70 @@ pub async fn global_search(
         "%{}%",
         crate::utils::sanitization::Sanitizer::escape_like_pattern(&query)
     );
+    let want_bookings = wants_type(&wanted_types, "bookings");
+    let want_guests = wants_type(&wanted_types, "guests");
+    let want_ledgers = wants_type(&wanted_types, "ledgers");
+    let want_rooms = wants_type(&wanted_types, "rooms");
+
+    let (bookings_res, guests_res, ledgers_res, rooms_res) = tokio::try_join!(
+        async {
+            if want_bookings && can_read(pool, user_id, "bookings:read").await {
+                SearchRepository::search_bookings(pool, &pattern, limit).await
+            } else {
+                Ok(Vec::new())
+            }
+        },
+        async {
+            if want_guests && can_read(pool, user_id, "guests:read").await {
+                SearchRepository::search_guests(pool, &pattern, limit).await
+            } else {
+                Ok(Vec::new())
+            }
+        },
+        async {
+            if want_ledgers && can_read(pool, user_id, "ledgers:read").await {
+                SearchRepository::search_ledgers(pool, &pattern, limit).await
+            } else {
+                Ok(Vec::new())
+            }
+        },
+        async {
+            if want_rooms && can_read(pool, user_id, "rooms:read").await {
+                SearchRepository::search_rooms(pool, &pattern, limit).await
+            } else {
+                Ok(Vec::new())
+            }
+        },
+    )?;
+
     let mut groups = Vec::new();
-
-    if wants_type(&wanted_types, "bookings") && can_read(pool, user_id, "bookings:read").await {
-        let results = SearchRepository::search_bookings(pool, &pattern, limit).await?;
-        if !results.is_empty() {
-            groups.push(SearchGroup {
-                r#type: "bookings".into(),
-                label: "Bookings".into(),
-                results,
-            });
-        }
+    if !bookings_res.is_empty() {
+        groups.push(SearchGroup {
+            r#type: "bookings".into(),
+            label: "Bookings".into(),
+            results: bookings_res,
+        });
     }
-
-    if wants_type(&wanted_types, "guests") && can_read(pool, user_id, "guests:read").await {
-        let results = SearchRepository::search_guests(pool, &pattern, limit).await?;
-        if !results.is_empty() {
-            groups.push(SearchGroup {
-                r#type: "guests".into(),
-                label: "Guests".into(),
-                results,
-            });
-        }
+    if !guests_res.is_empty() {
+        groups.push(SearchGroup {
+            r#type: "guests".into(),
+            label: "Guests".into(),
+            results: guests_res,
+        });
     }
-
-    if wants_type(&wanted_types, "ledgers") && can_read(pool, user_id, "ledgers:read").await {
-        let results = SearchRepository::search_ledgers(pool, &pattern, limit).await?;
-        if !results.is_empty() {
-            groups.push(SearchGroup {
-                r#type: "ledgers".into(),
-                label: "Ledger".into(),
-                results,
-            });
-        }
+    if !ledgers_res.is_empty() {
+        groups.push(SearchGroup {
+            r#type: "ledgers".into(),
+            label: "Ledger".into(),
+            results: ledgers_res,
+        });
     }
-
-    if wants_type(&wanted_types, "rooms") && can_read(pool, user_id, "rooms:read").await {
-        let results = SearchRepository::search_rooms(pool, &pattern, limit).await?;
-        if !results.is_empty() {
-            groups.push(SearchGroup {
-                r#type: "rooms".into(),
-                label: "Rooms".into(),
-                results,
-            });
-        }
+    if !rooms_res.is_empty() {
+        groups.push(SearchGroup {
+            r#type: "rooms".into(),
+            label: "Rooms".into(),
+            results: rooms_res,
+        });
     }
 
     Ok(SearchResponse { query, groups })

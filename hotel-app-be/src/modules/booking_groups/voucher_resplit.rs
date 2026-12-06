@@ -146,7 +146,11 @@ pub async fn release_room_share_tx(
         audit_tx(tx, actor_user_id, group_id, booking_id, share, &[], share).await?;
         return Ok(ShareRelease::Dropped { share });
     }
-    let kind = kind.expect("fixed or percentage voucher requires voucher kind");
+    let Some(kind) = kind else {
+        return Err(ApiError::Internal(
+            "fixed or percentage voucher missing voucher kind".to_string(),
+        ));
+    };
     let remaining = load_remaining_rooms_tx(
         tx,
         group_id,
@@ -202,6 +206,11 @@ pub async fn release_room_share_tx(
     }
 
     if capped_percentage {
+        let Some(max_discount) = kind.max_discount_amount else {
+            return Err(ApiError::Internal(
+                "capped percentage voucher missing max discount amount".to_string(),
+            ));
+        };
         return apply_capped_percentage_resplit_tx(
             tx,
             group_id,
@@ -209,8 +218,7 @@ pub async fn release_room_share_tx(
             actor_user_id,
             share,
             kind.discount_value,
-            kind.max_discount_amount
-                .expect("capped percentage has a cap"),
+            max_discount,
             &remaining,
         )
         .await;

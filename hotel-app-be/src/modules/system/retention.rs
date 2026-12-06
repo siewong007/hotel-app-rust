@@ -250,7 +250,7 @@ async fn sweep_ekyc(pool: &DbPool, retention_days: i32) -> Result<usize, ApiErro
             )
             .await?;
             tx.commit().await.map_err(ApiError::from)?;
-            let _ = ekyc_validation::unlink_ekyc_files(&paths);
+            let _ = ekyc_validation::unlink_ekyc_files(&paths).await;
             erased += 1;
         }
     }

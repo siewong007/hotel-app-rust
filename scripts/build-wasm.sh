@@ -36,6 +36,7 @@ wasm-pack build "$WASM_ROOT/crates/salim-splat-wasm" \
   --out-name salim_splat_wasm
 
 # Build lazy KTX2 Zstd mip decompressor separately so salim_splat_wasm stays < 15 KiB brotli
+RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+simd128" \
 wasm-pack build "$WASM_ROOT/crates/salim-ktx2-zstd-wasm" \
   --target web \
   --release \

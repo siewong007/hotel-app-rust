@@ -1,6 +1,5 @@
 //! eKYC validation helpers extracted from the service layer.
 
-use std::fs;
 use std::path::PathBuf;
 
 use base64::{Engine as _, engine::general_purpose};
@@ -114,8 +113,8 @@ pub fn sanitize_erasure_reason(raw: &str) -> Result<String, ApiError> {
 /// Removes stored eKYC upload files strictly within [`EKYC_UPLOAD_DIR`].
 /// Canonicalizes both the upload root and target path before deleting so
 /// traversal or symlink escapes cannot escape the eKYC storage directory.
-pub fn unlink_ekyc_files(paths: &[String]) -> usize {
-    let Ok(root) = PathBuf::from(EKYC_UPLOAD_DIR).canonicalize() else {
+pub async fn unlink_ekyc_files(paths: &[String]) -> usize {
+    let Ok(root) = tokio::fs::canonicalize(PathBuf::from(EKYC_UPLOAD_DIR)).await else {
         return 0;
     };
     let prefix = format!("{EKYC_UPLOAD_DIR}/");
@@ -133,7 +132,7 @@ pub fn unlink_ekyc_files(paths: &[String]) -> usize {
             continue;
         }
         let candidate = PathBuf::from(EKYC_UPLOAD_DIR).join(filename);
-        let canon = match candidate.canonicalize() {
+        let canon = match tokio::fs::canonicalize(&candidate).await {
             Ok(p) => p,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
             Err(err) => {
@@ -145,7 +144,7 @@ pub fn unlink_ekyc_files(paths: &[String]) -> usize {
             log::warn!("Refusing to unlink path outside eKYC root: {path}");
             continue;
         }
-        match fs::remove_file(&canon) {
+        match tokio::fs::remove_file(&canon).await {
             Ok(()) => removed += 1,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(err) => log::warn!("Failed unlinking eKYC file {path}: {err}"),
@@ -154,7 +153,7 @@ pub fn unlink_ekyc_files(paths: &[String]) -> usize {
     removed
 }
 
-pub fn prepare_ekyc_image_reference(
+pub async fn prepare_ekyc_image_reference(
     value: &str,
     user_id: i64,
     image_type: &str,
@@ -166,17 +165,18 @@ pub fn prepare_ekyc_image_reference(
             "Public upload paths are not accepted for eKYC images".to_string(),
         ))
     } else {
-        save_base64_image(value, user_id, image_type)
+        save_base64_image(value, user_id, image_type).await
     }
 }
 
-pub fn save_base64_image(
+pub async fn save_base64_image(
     base64_data: &str,
     user_id: i64,
     image_type: &str,
 ) -> Result<String, ApiError> {
     let upload_dir = PathBuf::from(EKYC_UPLOAD_DIR);
-    fs::create_dir_all(&upload_dir)
+    tokio::fs::create_dir_all(&upload_dir)
+        .await
         .map_err(|e| ApiError::Internal(format!("Failed to create upload directory: {}", e)))?;
 
     let parts: Vec<&str> = base64_data.split(',').collect();
@@ -190,10 +190,13 @@ pub fn save_base64_image(
         .decode(data)
         .map_err(|e| ApiError::BadRequest(format!("Invalid base64 data: {}", e)))?;
     let extension = validate_image_bytes(&bytes)?;
+    let sanitized = crate::utils::image_sanitize::sanitize_uploaded_image(&bytes)
+        .map_err(ApiError::BadRequest)?;
     let filename = build_ekyc_filename(user_id, image_type, extension)?;
     let file_path = upload_dir.join(&filename);
 
-    fs::write(&file_path, bytes)
+    tokio::fs::write(&file_path, sanitized)
+        .await
         .map_err(|e| ApiError::Internal(format!("Failed to save image: {}", e)))?;
 
     Ok(format!("{EKYC_UPLOAD_DIR}/{}", filename))

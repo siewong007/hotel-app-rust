@@ -255,3 +255,17 @@ Cross-cutting globals stay in `core/`, `routes/mod.rs`, `services/{audit,account
 **Consequences:**
 - ✅ Non-PDF worker flows load only `hotel-erp-core-wasm` (`0` `hotel_erp_wasm` requests until PDF export), `dist/guest.html` preloads exclude `useSettingsQueries`/`admin.service` and load `0` `.wasm` bytes, and live Chromium decodes all 73 Zstd BC7 textures cleanly (`380` files / `2,924` tests pass)
 - ❌ `check-wasm-mirror.sh` now validates 12 artifacts across 4 crates (`hotel-erp-wasm`, `hotel-erp-core-wasm`, `salim-splat-wasm`, `salim-ktx2-zstd-wasm`)
+
+---
+
+## ADR 023: Full-Stack Rust & WebAssembly Platform Upgrades (Waves 4A–4C & Waves 5–6)
+
+**Status:** Accepted (2026-12-06) — Full record in [adr-023-rust-wasm-platform-upgrades.md](adr-023-rust-wasm-platform-upgrades.md)
+
+**Context:** Remaining precision, bundle, blocking-FS, security, multi-replica parity, and maintainability gaps spanned `hotel-wasm/`, `hotel-web-fe/` (incl. `salim-inn/`), `hotel-app-be/`, `hotel-desktop/`, and `hotel-android/` (inline `19 MB` CJK PDF font in backend binary, synchronous `std::fs` on async handlers, bcrypt-only hashes, ES256-only passkeys, missing official invoice PDF API & Android fallback, monolithic Desktop `postgres.rs`, and `Double` outgoing DTOs on Android).
+
+**Decision:** Stabilize all 4 `hotel-wasm/` crates (`hotel_erp_core_wasm` `130,394 B` brotli-11, `salim_splat_wasm` `14,603 B` brotli-11), wire all Wave 4B ERP/Portal WASM kernels (`<WasmQrCode />`, off-thread PDF iframe prints, cached `Intl.NumberFormat`, EXIF/PNG/WebP sanitization, exports), ship `tools/salim-cook-cli` & WebGPU optimizations (`salim-inn/`), harden [`hotel-app-be`](../../hotel-app-be/Cargo.toml) (runtime CJK font + `GET /api/invoices/{booking_id}/pdf`, `argon2` transparent upgrade, ES256/RS256/Ed25519 discoverable passkeys, `tokio::fs`, batched `jsonb_populate_recordset` restores, streaming CSV exports, `pg_notify` hub sync, coalesced gRPC rate limiting, image sanitization), modularize Desktop `postgres/` + daily log rotation + `set_window_theme`, and adopt [`DecimalNumberSerializer`](../../hotel-android/app/src/main/java/com/hotelapp/staff/core/network/FlexibleDecimalSerializer.kt) + server invoice PDF download in [`hotel-android`](../../hotel-android/app/src/main/java/com/hotelapp/staff/core/print/InvoicePdfPrinter.kt).
+
+**Consequences:**
+- ✅ All 5 projects verified (`hotel-app-be` 710 lib tests + OpenAPI drift + clippy, `hotel-desktop` 49 Rust + 4 sync tests, `hotel-android` 125/127 executed unit tests + lint + APK, `hotel-wasm` 44 tests, `tools/salim-cook-cli` 2 tests, `hotel-web-fe` typecheck + strict ESLint + build + Vitest suites)
+- ❌ Backend runtime requires `NotoSansCJKsc-Regular.ttf` at `HOTEL_PDF_FONT_PATH` / `./assets/fonts` (bundled in Docker and Tauri desktop resources); live-PostgreSQL backend integration suites still require `DATABASE_URL`

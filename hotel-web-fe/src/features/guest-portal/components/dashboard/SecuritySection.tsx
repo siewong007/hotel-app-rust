@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
+import WasmQrCode from '../../../../components/common/WasmQrCode';
 import {
   Alert,
   Box,
@@ -670,7 +670,7 @@ function AuthenticatorCard({
                 {/* Rendered locally: the otpauth URI contains the shared secret
                     and must not be sent to a third-party QR service. */}
                 <Box sx={{ border: '1px solid', borderColor: 'divider', lineHeight: 0 }}>
-                  <QRCodeSVG
+                  <WasmQrCode
                     value={setupData.qr_code_url}
                     size={200}
                     marginSize={4}

@@ -43,6 +43,7 @@ import { formatStatusLabel } from '../../../utils/formatters';
 import { emitApiNotification } from '../../../utils/apiNotifications';
 import { LogoLoader } from '../../../components';
 import EmptyState from '../../../components/common/EmptyState';
+import { diffLinesFast } from '../../../wasm/erpToolsClient';
 import { FilterSheet } from '../../../components/common/FilterSheet';
 import {
   useAuditActions,
@@ -1066,6 +1067,35 @@ const AuditLogPage: React.FC = () => {
                                   <Box sx={{ color: 'var(--hotel-success)', fontWeight: 700, wordBreak: 'break-word' }}><Box component="span" sx={{ color: T.ink4, pr: 0.5, pl: { xs: 0, sm: 0.5 } }}>→</Box>{d.to}</Box>
                                 </Box>
                               ))}
+                              {(() => {
+                                const det = isRecord(r.details) ? r.details : null;
+                                const oldRec = det && (isRecord(det.old_values) ? det.old_values : isRecord(det.before) ? det.before : null);
+                                const newRec = det && (isRecord(det.new_values) ? det.new_values : isRecord(det.after) ? det.after : null);
+                                if (!oldRec || !newRec) return null;
+                                const lineDiff = diffLinesFast(
+                                  JSON.stringify(oldRec, null, 2),
+                                  JSON.stringify(newRec, null, 2),
+                                );
+                                const changedLines = lineDiff.lines.filter((l) => l.kind !== 'equal');
+                                if (changedLines.length === 0) return null;
+                                return (
+                                  <Box sx={{ borderTop: `1px dashed ${T.border}`, p: '6px 10px', bgcolor: T.surface }}>
+                                    {changedLines.slice(0, 12).map((line, idx) => (
+                                      <Box
+                                        key={idx}
+                                        sx={{
+                                          color: line.kind === 'add' ? 'var(--hotel-success)' : T.rose,
+                                          whiteSpace: 'pre-wrap',
+                                          wordBreak: 'break-word',
+                                        }}
+                                      >
+                                        {line.kind === 'add' ? '+ ' : '- '}
+                                        {line.text}
+                                      </Box>
+                                    ))}
+                                  </Box>
+                                );
+                              })()}
                             </Box>
                           ) : (
                             <Box sx={{ fontSize: 12, color: T.ink3, p: '10px 12px', bgcolor: T.surface2, border: `1px solid ${T.border}`, borderRadius: '9px', display: 'flex', gap: 0.75, alignItems: 'center' }}>

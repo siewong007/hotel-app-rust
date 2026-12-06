@@ -393,6 +393,7 @@ class FakePaymentsRepository : PaymentsRepository {
     var approveResult: Result<PaymentActionResponseDto> = Result.success(PaymentActionResponseDto(1L, "completed", "confirmed"))
     var rejectResult: Result<PaymentActionResponseDto> = Result.success(PaymentActionResponseDto(1L, "rejected", "cancelled"))
     var downloadReceiptResult: Result<PaymentReceiptFile> = Result.failure(UnsupportedOperationException("Not configured"))
+    var downloadInvoicePdfResult: Result<ByteArray> = Result.failure(UnsupportedOperationException("Not configured"))
     var requestReceiptResult: Result<Unit> = Result.success(Unit)
     val approvedIds = mutableListOf<Long>()
     val rejectedCalls = mutableListOf<Pair<Long, String>>()
@@ -417,6 +418,7 @@ class FakePaymentsRepository : PaymentsRepository {
     }
     override suspend fun invoicePreview(bookingId: Long) = Result.failure<com.hotelapp.staff.data.dto.InvoicePreviewDto>(UnsupportedOperationException())
     override suspend fun generateInvoice(bookingId: Long) = Result.failure<com.hotelapp.staff.data.dto.InvoiceDto>(UnsupportedOperationException())
+    override suspend fun downloadInvoicePdf(bookingId: Long): Result<ByteArray> = downloadInvoicePdfResult
     override suspend fun refundDeposit(bookingId: Long, request: RefundDepositRequestDto) = Result.success(Unit)
     override suspend fun forfeitDeposit(bookingId: Long, request: ForfeitDepositRequestDto) = Result.success(Unit)
 }

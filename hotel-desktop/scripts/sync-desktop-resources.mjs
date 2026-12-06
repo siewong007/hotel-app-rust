@@ -87,10 +87,18 @@ const syncFiles = [
     label: `PostgreSQL patch ${filename}`,
     source,
     target,
+    optional: false,
   })),
+  {
+    label: 'PDF CJK font',
+    source: join(repoRoot, 'hotel-app-be', 'assets', 'fonts', 'NotoSansCJKsc-Regular.ttf'),
+    target: join(desktopRoot, 'src-tauri', 'assets', 'fonts', 'NotoSansCJKsc-Regular.ttf'),
+    optional: true,
+  },
 ];
 
-for (const { source } of syncFiles) {
+for (const { source, optional } of syncFiles) {
+  if (optional && !existsSync(source)) continue;
   if (!existsSync(source) || !statSync(source).isFile()) {
     throw new Error(`Source file not found: ${source}`);
   }
@@ -98,7 +106,8 @@ for (const { source } of syncFiles) {
 
 removeStalePatchResources(new Set([...CONTROL_FILENAMES, ...patchFiles.map(({ filename }) => filename)]));
 
-for (const { label, source, target } of syncFiles) {
+for (const { label, source, target, optional } of syncFiles) {
+  if (optional && !existsSync(source)) continue;
   mkdirSync(dirname(target), { recursive: true });
   if (!force && sameFileContent(source, target)) {
     console.log(`Skipped ${label}; already up to date.`);

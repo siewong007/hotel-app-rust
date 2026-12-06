@@ -57,6 +57,7 @@ import { isPositiveMoney, toMoneyNumber } from '../../../utils/money';
 import { errorMessage } from '../../../utils/errorMessage';
 import { CreatedByStaffIcon } from './CreatedByStaffIcon';
 import { preloadErpWasm } from '../../../wasm/erpWasmRuntime';
+import { useErpWasmReady } from '../../../hooks/useErpWasmReady';
 import { layoutReservationTimeline } from '../utils/timelineLayout';
 
 // ── Layout ────────────────────────────────────────────────────────────────
@@ -174,6 +175,8 @@ const RoomReservationTimeline: React.FC = () => {
     return d;
   });
 
+  const wasmReady = useErpWasmReady();
+
   useEffect(() => {
     void preloadErpWasm();
   }, []);
@@ -285,6 +288,7 @@ const RoomReservationTimeline: React.FC = () => {
       });
     }
 
+    void wasmReady;
     const layoutOut = layoutReservationTimeline({
       rooms: roomsData.map((r: Room) => ({
         id: gridRoomKey(r.id) ?? String(r.id),
@@ -368,7 +372,7 @@ const RoomReservationTimeline: React.FC = () => {
         vacant,
       },
     };
-  }, [bookingsQuery.data, daysToShow, roomsById, roomsQuery.data, startDate, t]);
+  }, [bookingsQuery.data, daysToShow, roomsById, roomsQuery.data, startDate, t, wasmReady]);
 
   const showAgenda = isPhone && view === 'agenda';
 

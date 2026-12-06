@@ -4,8 +4,6 @@
 
 use axum::extract::Multipart;
 use chrono::Utc;
-use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 
 use super::validation;
@@ -82,7 +80,8 @@ pub async fn store_document_upload(
     user_id: i64,
 ) -> Result<serde_json::Value, ApiError> {
     let upload_dir = PathBuf::from(validation::EKYC_UPLOAD_DIR);
-    fs::create_dir_all(&upload_dir)
+    tokio::fs::create_dir_all(&upload_dir)
+        .await
         .map_err(|e| ApiError::Internal(format!("Failed to create upload directory: {}", e)))?;
 
     let mut file_path = String::new();
@@ -147,12 +146,13 @@ pub async fn store_document_upload(
                 data.extend_from_slice(&chunk);
             }
             let extension = validation::validate_image_bytes(&data)?;
+            let sanitized = crate::utils::image_sanitize::sanitize_uploaded_image(&data)
+                .map_err(ApiError::BadRequest)?;
             let filename = validation::build_ekyc_filename(user_id, &document_type, extension)?;
             let full_path = upload_dir.join(&filename);
 
-            let mut file = fs::File::create(&full_path)
-                .map_err(|e| ApiError::Internal(format!("Failed to create file: {}", e)))?;
-            file.write_all(&data)
+            tokio::fs::write(&full_path, &sanitized)
+                .await
                 .map_err(|e| ApiError::Internal(format!("Failed to write file: {}", e)))?;
 
             file_path = format!("{}/{}", validation::EKYC_UPLOAD_DIR, filename);
@@ -257,26 +257,30 @@ pub async fn submit_ekyc(
     // Self-service submissions may only reference documents already stored via
     // the upload endpoint, which is rate limited and body capped. See
     // `SubmissionChannel::allows_inline_base64`.
-    let resolve_image = |value: &str, image_type: &str| -> Result<String, ApiError> {
-        if channel.allows_inline_base64() {
-            validation::prepare_ekyc_image_reference(value, user_id, image_type)
-        } else {
-            validation::validate_existing_ekyc_path(value, user_id)
-        }
+    let id_front_path = if channel.allows_inline_base64() {
+        validation::prepare_ekyc_image_reference(&req.id_front_image, user_id, "id_front").await?
+    } else {
+        validation::validate_existing_ekyc_path(&req.id_front_image, user_id)?
     };
-
-    let id_front_path = resolve_image(&req.id_front_image, "id_front")?;
-    let id_back_path = req
-        .id_back_image
-        .as_ref()
-        .map(|img| resolve_image(img, "id_back"))
-        .transpose()?;
-    let selfie_path = resolve_image(&req.selfie_image, "selfie")?;
-    let proof_path = req
-        .proof_of_address
-        .as_ref()
-        .map(|img| resolve_image(img, "proof"))
-        .transpose()?;
+    let id_back_path = match req.id_back_image.as_ref() {
+        Some(img) if channel.allows_inline_base64() => {
+            Some(validation::prepare_ekyc_image_reference(img, user_id, "id_back").await?)
+        }
+        Some(img) => Some(validation::validate_existing_ekyc_path(img, user_id)?),
+        None => None,
+    };
+    let selfie_path = if channel.allows_inline_base64() {
+        validation::prepare_ekyc_image_reference(&req.selfie_image, user_id, "selfie").await?
+    } else {
+        validation::validate_existing_ekyc_path(&req.selfie_image, user_id)?
+    };
+    let proof_path = match req.proof_of_address.as_ref() {
+        Some(img) if channel.allows_inline_base64() => {
+            Some(validation::prepare_ekyc_image_reference(img, user_id, "proof").await?)
+        }
+        Some(img) => Some(validation::validate_existing_ekyc_path(img, user_id)?),
+        None => None,
+    };
 
     let verification = EkycRepository::insert_verification(
         pool,
@@ -375,19 +379,19 @@ pub async fn admin_create_verification(
     // Images are uploaded by the admin via /ekyc/upload-document, so the stored
     // path is tied to the admin's (actor) user id.
     let id_front_path =
-        validation::prepare_ekyc_image_reference(&req.id_front_image, actor_id, "id_front")?;
-    let id_back_path = req
-        .id_back_image
-        .as_ref()
-        .map(|img| validation::prepare_ekyc_image_reference(img, actor_id, "id_back"))
-        .transpose()?;
+        validation::prepare_ekyc_image_reference(&req.id_front_image, actor_id, "id_front").await?;
+    let id_back_path = match req.id_back_image.as_ref() {
+        Some(img) => {
+            Some(validation::prepare_ekyc_image_reference(img, actor_id, "id_back").await?)
+        }
+        None => None,
+    };
     let selfie_path =
-        validation::prepare_ekyc_image_reference(&req.selfie_image, actor_id, "selfie")?;
-    let proof_path = req
-        .proof_of_address
-        .as_ref()
-        .map(|img| validation::prepare_ekyc_image_reference(img, actor_id, "proof"))
-        .transpose()?;
+        validation::prepare_ekyc_image_reference(&req.selfie_image, actor_id, "selfie").await?;
+    let proof_path = match req.proof_of_address.as_ref() {
+        Some(img) => Some(validation::prepare_ekyc_image_reference(img, actor_id, "proof").await?),
+        None => None,
+    };
 
     validation::validate_common_text_fields(validation::CommonEkycTextFields {
         full_name: &req.full_name,
@@ -960,7 +964,7 @@ pub async fn erase_application(
     .await?;
     tx.commit().await.map_err(ApiError::from)?;
 
-    let _removed = validation::unlink_ekyc_files(&paths_to_unlink);
+    let _removed = validation::unlink_ekyc_files(&paths_to_unlink).await;
 
     crate::modules::system::notifications::publish_notifications_changed(pool);
     crate::modules::system::notifications::publish_domain_changed(pool, "ekyc");
@@ -1102,6 +1106,97 @@ pub async fn export_admin_applications_csv(
         ]));
     }
     Ok(csv)
+}
+
+/// Stream eKYC applications CSV export in 256-row chunks via `Body::from_stream`.
+pub async fn export_admin_applications_csv_stream(
+    pool: &DbPool,
+    actor_id: i64,
+    params: EkycListQuery,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+) -> Result<axum::body::Body, ApiError> {
+    check_permission(pool, actor_id, "ekyc:export").await?;
+    let can_reveal_sensitive =
+        AuthService::check_permission(pool, actor_id, "ekyc:reveal_sensitive")
+            .await
+            .unwrap_or(false);
+    let (_total, rows) = EkycRepository::list_admin(
+        pool,
+        &params,
+        "e.submitted_at",
+        "DESC",
+        10_000,
+        0,
+        can_reveal_sensitive,
+    )
+    .await?;
+    EkycRepository::insert_access_event(
+        pool,
+        None,
+        actor_id,
+        "applications_exported",
+        serde_json::json!({ "format": "csv", "max_rows": 10000 }),
+        ip_address.clone(),
+        user_agent.clone(),
+    )
+    .await?;
+    AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(actor_id),
+            action: "ekyc_exported",
+            resource_type: "ekyc_verification",
+            resource_id: None,
+            details: Some(serde_json::json!({ "format": "csv" })),
+            ip_address,
+            user_agent,
+        },
+    )
+    .await?;
+
+    let header = "application_id,status,risk_level,risk_score,full_name,email_masked,phone_masked,id_type,id_number_masked,nationality,country,provider_result,assigned_reviewer,submitted_at,updated_at\n";
+    let stream = async_stream::stream! {
+        yield Ok::<axum::body::Bytes, std::convert::Infallible>(axum::body::Bytes::from_static(header.as_bytes()));
+        let mut iter = rows.into_iter();
+        loop {
+            let mut chunk = String::new();
+            let mut count = 0usize;
+            for row in iter.by_ref() {
+                let summary = summary_from_row(row);
+                chunk.push_str(&validation::csv_row(&[
+                    summary.application_id,
+                    summary.status,
+                    summary.risk_level,
+                    summary.risk_score.to_string(),
+                    summary.full_name.unwrap_or_default(),
+                    summary.email_masked.unwrap_or_default(),
+                    summary.phone_masked.unwrap_or_default(),
+                    summary.id_type.unwrap_or_default(),
+                    summary.id_number_masked.unwrap_or_default(),
+                    summary.nationality.unwrap_or_default(),
+                    summary.country.unwrap_or_default(),
+                    summary.provider_verification_result.unwrap_or_default(),
+                    summary.assigned_reviewer_name.unwrap_or_default(),
+                    summary
+                        .submitted_at
+                        .map(|value| value.to_rfc3339())
+                        .unwrap_or_default(),
+                    summary.updated_at.to_rfc3339(),
+                ]));
+                count += 1;
+                if count >= 256 {
+                    break;
+                }
+            }
+            if count == 0 {
+                break;
+            }
+            yield Ok::<axum::body::Bytes, std::convert::Infallible>(axum::body::Bytes::from(chunk));
+        }
+    };
+
+    Ok(axum::body::Body::from_stream(stream))
 }
 
 pub async fn self_checkin(

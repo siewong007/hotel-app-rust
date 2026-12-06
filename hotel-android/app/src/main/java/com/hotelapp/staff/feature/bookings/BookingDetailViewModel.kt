@@ -236,7 +236,7 @@ class BookingDetailViewModel(
                 repo!!.recordPayment(
                     RecordPaymentRequestDto(
                         bookingId = targetId,
-                        amount = parsedAmount!!.toDouble(),
+                        amount = parsedAmount!!,
                         paymentMethod = method,
                         paymentType = normalizedType,
                         transactionReference = reference.trim().takeIf { it.isNotEmpty() },
@@ -284,7 +284,7 @@ class BookingDetailViewModel(
             repo.refundDeposit(
                 bookingId = targetId,
                 request = RefundDepositRequestDto(
-                    amount = amount.toDouble(),
+                    amount = amount,
                     paymentMethod = method,
                     note = trimmedNote,
                     transactionReference = reference.trim().takeIf { it.isNotEmpty() },
@@ -325,7 +325,7 @@ class BookingDetailViewModel(
             repo.forfeitDeposit(
                 bookingId = targetId,
                 request = ForfeitDepositRequestDto(
-                    amount = amount.toDouble(),
+                    amount = amount,
                     reason = trimmedReason,
                     notes = notes.trim().takeIf { it.isNotEmpty() },
                 ),
@@ -389,6 +389,9 @@ class BookingDetailViewModel(
         }
     }
 
+    suspend fun downloadInvoicePdfOrNull(): ByteArray? =
+        paymentsRepository?.downloadInvoicePdf(bookingId)?.getOrNull()
+
     fun checkIn(
         firstName: String,
         lastName: String,
@@ -425,7 +428,7 @@ class BookingDetailViewModel(
 
             val paymentRecord = parsedAmount?.let {
                 CheckInPaymentRecordDto(
-                    amount = it.toDouble(),
+                    amount = it,
                     paymentMethod = paymentMethod,
                     paymentType = "booking",
                 )

@@ -622,6 +622,130 @@ pub async fn export_audit_logs_csv(
     Ok((filename, csv_content))
 }
 
+/// Stream audit logs CSV export in 256-row chunks using `Body::from_stream`.
+pub async fn export_audit_logs_csv_stream(
+    pool: &DbPool,
+    user_id: i64,
+    params: AuditLogQuery,
+) -> Result<(String, axum::body::Body), ApiError> {
+    let category = category_bind(params.category.as_deref());
+    let rows = AuditRepository::list_logs_for_export(
+        pool,
+        &params,
+        category.as_ref().map(|bind| bind.types.as_slice()),
+        category.as_ref().is_some_and(|bind| bind.invert),
+    )
+    .await?;
+    let truncated = rows.len() as i64 >= 10_000;
+    let row_count = rows.len();
+    let exported_by = AuditRepository::username_by_id(pool, user_id)
+        .await?
+        .unwrap_or_else(|| format!("user:{user_id}"));
+    let exported_at = Utc::now();
+    let details = serde_json::json!({
+        "user_id": params.user_id,
+        "action": params.action,
+        "resource_type": params.resource_type,
+        "resource_id": params.resource_id,
+        "category": params.category,
+        "start_date": params.start_date,
+        "end_date": params.end_date,
+        "search": params.search,
+        "row_count": row_count,
+        "truncated": truncated,
+        "exported_by": exported_by,
+    });
+
+    let header_lines = [
+        format!(
+            "# Exported by {exported_by} (user_id={user_id}) at {}",
+            exported_at.to_rfc3339()
+        ),
+        "# Times: UTC".to_string(),
+        format!(
+            "# Filters: user_id={:?} action={:?} resource_type={:?} resource_id={:?} category={:?} start_date={:?} end_date={:?} search={:?}",
+            params.user_id,
+            params.action,
+            params.resource_type,
+            params.resource_id,
+            params.category,
+            params.start_date,
+            params.end_date,
+            params.search,
+        ),
+        format!("# Rows: {row_count}; truncated={truncated}"),
+    ];
+    let mut preamble: String = header_lines
+        .iter()
+        .map(|line| format!("{}\n", crate::utils::sanitization::csv_cell(line)))
+        .collect();
+    preamble.push_str(
+        "ID,Timestamp (UTC),User ID,Username,Action,Category,Resource Type,Resource ID,Display Ref,Change Kind,IP Address,User Agent,Details\n",
+    );
+
+    let filename = format!("audit_logs_{}.csv", Utc::now().format("%Y%m%d_%H%M%S"));
+
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "audit_logs_exported",
+            resource_type: "export",
+            resource_id: None,
+            details: Some(details),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let stream = async_stream::stream! {
+        yield Ok::<axum::body::Bytes, std::convert::Infallible>(axum::body::Bytes::from(preamble));
+        let mut iter = rows.into_iter().map(row_to_entry);
+        loop {
+            let mut chunk = String::new();
+            let mut count = 0usize;
+            for row in iter.by_ref() {
+                let details_str = row
+                    .details
+                    .map(|details| serde_json::to_string(&details).unwrap_or_default())
+                    .unwrap_or_default();
+                let cells = [
+                    row.id.to_string(),
+                    row.created_at.to_rfc3339(),
+                    row.user_id.map(|id| id.to_string()).unwrap_or_default(),
+                    row.username.unwrap_or_default(),
+                    row.action,
+                    row.category,
+                    row.resource_type,
+                    row.resource_id.map(|id| id.to_string()).unwrap_or_default(),
+                    row.display_ref.clone().unwrap_or_default(),
+                    row.change_kind,
+                    row.ip_address.unwrap_or_default(),
+                    row.user_agent.unwrap_or_default(),
+                    details_str,
+                ];
+                let escaped = cells
+                    .iter()
+                    .map(|cell| crate::utils::sanitization::csv_cell(cell))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                chunk.push_str(&escaped);
+                chunk.push('\n');
+                count += 1;
+                if count >= 256 {
+                    break;
+                }
+            }
+            if count == 0 {
+                break;
+            }
+            yield Ok::<axum::body::Bytes, std::convert::Infallible>(axum::body::Bytes::from(chunk));
+        }
+    };
+
+    Ok((filename, axum::body::Body::from_stream(stream)))
+}
+
 pub async fn export_audit_logs_json(
     pool: &DbPool,
     user_id: i64,

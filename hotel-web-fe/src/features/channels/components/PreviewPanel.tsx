@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -23,6 +23,8 @@ import { formatCurrency, toNumber } from '../../../utils/currency';
 import { addLocalDays, formatLocalDate } from '../../../utils/date';
 import { useRatePlans, useRateRoomTypes } from '../../rates/hooks/useRatePlans';
 import { useChannelPreview } from '../hooks/useChannels';
+import { simulateChannelPricingFast } from '../../../wasm/pricingClient';
+import { useErpWasmReady } from '../../../hooks/useErpWasmReady';
 
 interface Props {
   channelId: number;
@@ -38,6 +40,7 @@ export const PreviewPanel = ({ channelId }: Props) => {
   const roomTypes = useRateRoomTypes();
   const plans = useRatePlans();
   const preview = useChannelPreview();
+  const wasmReady = useErpWasmReady();
 
   const [roomTypeId, setRoomTypeId] = useState('');
   const [ratePlanId, setRatePlanId] = useState('');
@@ -59,6 +62,27 @@ export const PreviewPanel = ({ channelId }: Props) => {
   };
 
   const result = preview.data;
+  const wasmSim = useMemo(() => {
+    void wasmReady;
+    if (!result?.nights?.length) return null;
+    return simulateChannelPricingFast({
+      nights: result.nights.map((n) => ({
+        date: n.date,
+        sourceRate: n.source_rate,
+        sellingPrice: n.selling_price,
+        netRate: n.net_rate,
+      })),
+    });
+  }, [result, wasmReady]);
+  const displaySellingSubtotal =
+    optNum(result?.selling_subtotal) ??
+    (wasmSim && wasmSim.totalSelling > 0 ? wasmSim.totalSelling : null);
+  const displayCommission =
+    optNum(result?.commission_amount) ??
+    (wasmSim && wasmSim.totalCommission > 0 ? wasmSim.totalCommission : null);
+  const displayNet =
+    optNum(result?.net_revenue) ??
+    (wasmSim && wasmSim.totalNet > 0 ? wasmSim.totalNet : null);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -194,24 +218,24 @@ export const PreviewPanel = ({ channelId }: Props) => {
             <Typography variant="body2">
               {t('preview.sellingSubtotal')}:{' '}
               <strong>
-                {optNum(result.selling_subtotal) !== null
-                  ? formatCurrency(toNumber(result.selling_subtotal), result.currency)
+                {displaySellingSubtotal !== null
+                  ? formatCurrency(displaySellingSubtotal, result.currency)
                   : t('preview.channelManaged')}
               </strong>
             </Typography>
             <Typography variant="body2">
               {t('preview.estimatedCommission')}:{' '}
               <strong>
-                {optNum(result.commission_amount) !== null
-                  ? formatCurrency(toNumber(result.commission_amount), result.currency)
+                {displayCommission !== null
+                  ? formatCurrency(displayCommission, result.currency)
                   : '—'}
               </strong>
             </Typography>
             <Typography variant="body2">
               {t('preview.estimatedNet')}:{' '}
               <strong>
-                {optNum(result.net_revenue) !== null
-                  ? formatCurrency(toNumber(result.net_revenue), result.currency)
+                {displayNet !== null
+                  ? formatCurrency(displayNet, result.currency)
                   : '—'}
               </strong>
             </Typography>

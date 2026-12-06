@@ -18,6 +18,7 @@ import { dateFormatter } from '../../../../i18n/format';
 import GuestSelector, { NewGuestForm, GuestWithCredits, emptyNewGuestForm } from '../GuestSelector';
 import { canCoverRoomsWithCredits, type RoomCreditBucket } from '../../utils/roomManagementUtils';
 import { preloadErpWasm } from '../../../../wasm/erpWasmRuntime';
+import { useErpWasmReady } from '../../../../hooks/useErpWasmReady';
 import { calculateStayQuote } from '../../../bookings/utils/stayQuote';
 import { useCreditFilteredOptions } from './useCreditFilteredOptions';
 import { buildBookingTokens } from './bookingTokens';
@@ -942,6 +943,7 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
   };
 
   // For hourly bookings, billable nights is always 1
+  useErpWasmReady();
   const stayQuote = calculateStayQuote({
     checkInDate: checkInDate || '2026-01-01',
     checkOutDate: checkOutDate || formatLocalDate(addLocalDays(checkInDate || '2026-01-01', Math.max(1, numberOfNights))),

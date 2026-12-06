@@ -3,6 +3,7 @@ import { readWasmBinary } from '../test/loadWasm';
 import { decodeSpzV2, packSplatsForGpu } from '../../salim-inn/src/engine/splat/spzDecode';
 import {
   decodeAndPackSpzV2,
+  decodeAndPackSpzV2View,
   initSpzWasmSync,
   resetSpzWasmForTests,
 } from '../../salim-inn/src/engine/splat/spzWasm';
@@ -89,6 +90,14 @@ describe('salim-splat-wasm parity', () => {
     expect(wasmResult.packed.length).toBe(jsPacked.length);
     for (let i = 0; i < jsPacked.length; i++) {
       expect(Math.abs(wasmResult.packed[i] - jsPacked[i])).toBeLessThan(1e-5);
+    }
+
+    const viewResult = await decodeAndPackSpzV2View(rawBuf);
+    expect(viewResult.backend).toBe('wasm-simd');
+    expect(viewResult.numPoints).toBe(jsDecoded.numPoints);
+    expect(viewResult.packed.length).toBe(jsPacked.length);
+    for (let i = 0; i < jsPacked.length; i++) {
+      expect(Math.abs(viewResult.packed[i] - jsPacked[i])).toBeLessThan(1e-5);
     }
   });
 });

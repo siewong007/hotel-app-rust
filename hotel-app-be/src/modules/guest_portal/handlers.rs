@@ -455,6 +455,11 @@ pub(crate) async fn receipt_upload_bytes(mut multipart: Multipart) -> Result<Vec
                 }
                 bytes.extend_from_slice(&chunk);
             }
+            if !bytes.starts_with(b"%PDF")
+                && let Ok(sanitized) = crate::utils::image_sanitize::sanitize_uploaded_image(&bytes)
+            {
+                return Ok(sanitized);
+            }
             return Ok(bytes);
         }
     }

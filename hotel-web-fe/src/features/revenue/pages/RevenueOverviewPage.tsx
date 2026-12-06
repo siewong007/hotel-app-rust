@@ -86,6 +86,32 @@ const RevenueOverviewPage: React.FC = () => {
           ],
           columns: [{ align: 'left' as const }, { width_mm: 40, align: 'right' as const, bold: true }],
         },
+        ...(data.daily.length > 0
+          ? [
+              {
+                heading: t('chart.title'),
+                show_head: true,
+                head: [
+                  t('common:field.date'),
+                  t('channels.colNetRevenue'),
+                  t('kpi.occupancy'),
+                  t('kpi.adr'),
+                ],
+                body: data.daily.map((d) => [
+                  formatHotelDate(d.date),
+                  `${data.currency} ${d.room_revenue}`,
+                  `${d.occupancy_rate}%`,
+                  `${d.room_nights_sold}`,
+                ]),
+                columns: [
+                  { align: 'left' as const },
+                  { width_mm: 36, align: 'right' as const, bold: true },
+                  { width_mm: 24, align: 'right' as const },
+                  { width_mm: 24, align: 'right' as const },
+                ],
+              },
+            ]
+          : []),
         ...(data.channels.length > 0
           ? [
               {

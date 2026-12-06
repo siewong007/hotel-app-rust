@@ -72,6 +72,180 @@ pub fn strip_jpeg_exif(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Reads the TIFF EXIF Orientation tag (`0x0112`, values `1..=8`) from a JPEG `APP1` segment.
+/// Returns `1` when absent or malformed.
+pub fn read_jpeg_exif_orientation(bytes: &[u8]) -> u8 {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return 1;
+    }
+    let mut pos = 2usize;
+    while pos + 4 <= bytes.len() {
+        if bytes[pos] != 0xFF {
+            break;
+        }
+        while pos < bytes.len() && bytes[pos] == 0xFF {
+            pos += 1;
+        }
+        if pos >= bytes.len() {
+            break;
+        }
+        let marker = bytes[pos];
+        pos += 1;
+        if marker == 0x00 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) || marker == 0xD9 {
+            continue;
+        }
+        if marker == 0xDA || pos + 2 > bytes.len() {
+            break;
+        }
+        let seg_len = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
+        if seg_len < 2 || pos + seg_len > bytes.len() {
+            break;
+        }
+        let payload = &bytes[pos + 2..pos + seg_len];
+        if marker == 0xE1 && payload.starts_with(b"Exif\0\0") && payload.len() >= 14 {
+            let tiff = &payload[6..];
+            let le = match &tiff[0..2] {
+                b"II" => true,
+                b"MM" => false,
+                _ => return 1,
+            };
+            let read_u16 = |b: &[u8]| -> u16 {
+                if le {
+                    u16::from_le_bytes([b[0], b[1]])
+                } else {
+                    u16::from_be_bytes([b[0], b[1]])
+                }
+            };
+            let read_u32 = |b: &[u8]| -> u32 {
+                if le {
+                    u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+                } else {
+                    u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+                }
+            };
+            if tiff.len() < 8 || read_u16(&tiff[2..4]) != 0x002A {
+                return 1;
+            }
+            let ifd0 = read_u32(&tiff[4..8]) as usize;
+            if ifd0 + 2 > tiff.len() {
+                return 1;
+            }
+            let count = read_u16(&tiff[ifd0..ifd0 + 2]) as usize;
+            for idx in 0..count {
+                let entry_off = ifd0 + 2 + idx * 12;
+                if entry_off + 12 > tiff.len() {
+                    break;
+                }
+                let tag = read_u16(&tiff[entry_off..entry_off + 2]);
+                let field_type = read_u16(&tiff[entry_off + 2..entry_off + 4]);
+                let val_count = read_u32(&tiff[entry_off + 4..entry_off + 8]);
+                if tag == 0x0112 && field_type == 3 && val_count == 1 {
+                    let orient = read_u16(&tiff[entry_off + 8..entry_off + 10]);
+                    if (1..=8).contains(&orient) {
+                        return orient as u8;
+                    }
+                    return 1;
+                }
+            }
+            return 1;
+        }
+        pos += seg_len;
+    }
+    1
+}
+
+/// Losslessly strips `eXIf`, `tEXt`, `iTXt`, and `zTXt` metadata chunks from a PNG payload.
+pub fn strip_png_metadata(bytes: &[u8]) -> Vec<u8> {
+    const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.len() < 8 || &bytes[..8] != PNG_SIG {
+        return bytes.to_vec();
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(PNG_SIG);
+    let mut pos = 8usize;
+    while pos + 12 <= bytes.len() {
+        let len = u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+            as usize;
+        let Some(total) = len.checked_add(12) else {
+            return bytes.to_vec();
+        };
+        if pos + total > bytes.len() {
+            return bytes.to_vec();
+        }
+        let chunk_type = &bytes[pos + 4..pos + 8];
+        let drop_chunk = matches!(chunk_type, b"eXIf" | b"tEXt" | b"iTXt" | b"zTXt");
+        if !drop_chunk {
+            out.extend_from_slice(&bytes[pos..pos + total]);
+        }
+        pos += total;
+        if chunk_type == b"IEND" {
+            break;
+        }
+    }
+    if pos < bytes.len() {
+        out.extend_from_slice(&bytes[pos..]);
+    }
+    out
+}
+
+/// Losslessly strips `EXIF` and `XMP ` RIFF chunks from a WebP payload, clearing `VP8X` flags
+/// and updating the RIFF container length.
+pub fn strip_webp_metadata(bytes: &[u8]) -> Vec<u8> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return bytes.to_vec();
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(&bytes[0..12]);
+    let mut pos = 12usize;
+    while pos + 8 <= bytes.len() {
+        let fourcc = &bytes[pos..pos + 4];
+        let size = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]) as usize;
+        let padded = size + (size & 1);
+        let Some(chunk_end) = pos.checked_add(8).and_then(|v| v.checked_add(padded)) else {
+            return bytes.to_vec();
+        };
+        if chunk_end > bytes.len() {
+            return bytes.to_vec();
+        }
+        if fourcc == b"EXIF" || fourcc == b"XMP " {
+            pos = chunk_end;
+            continue;
+        }
+        let start = out.len();
+        out.extend_from_slice(&bytes[pos..chunk_end]);
+        // Clear VP8X EXIF (bit 3 = 0x08) and XMP (bit 2 = 0x04) feature flags if present.
+        if fourcc == b"VP8X" && size >= 1 {
+            out[start + 8] &= !(0x08 | 0x04);
+        }
+        pos = chunk_end;
+    }
+    if out.len() >= 8 {
+        let riff_size = (out.len() - 8) as u32;
+        out[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    }
+    out
+}
+
+/// Losslessly strips identifying EXIF/XMP/text metadata from JPEG, PNG, or WebP payloads.
+/// Unknown formats are returned unchanged.
+pub fn strip_image_metadata(bytes: &[u8]) -> Vec<u8> {
+    if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
+        return strip_jpeg_exif(bytes);
+    }
+    if bytes.len() >= 8 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" {
+        return strip_png_metadata(bytes);
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return strip_webp_metadata(bytes);
+    }
+    bytes.to_vec()
+}
+
 /// Computes the sample variance of the discrete 3x3 Laplacian `[0,1,0; 1,-4,1; 0,1,0]`
 /// over grayscale luma bytes `[0..=255]`. Higher scores mean sharper edges.
 pub fn assess_luma_sharpness(luma: &[u8], width: u32, height: u32) -> f32 {
@@ -154,7 +328,7 @@ pub fn analyze_document_image_metrics(
     let mut sum_luma = 0u64;
     let mut glare_pixels = 0u64;
 
-    for px in rgba[..required].chunks_exact(4) {
+    for px in rgba[..required].as_chunks::<4>().0 {
         let y = ((77u32 * u32::from(px[0]) + 150u32 * u32::from(px[1]) + 29u32 * u32::from(px[2]))
             >> 8) as u8;
         luma.push(y);
@@ -269,5 +443,82 @@ mod tests {
         );
         assert!(!glare_metrics.is_too_dark);
         assert!(!glare_metrics.is_blurry);
+    }
+
+    #[test]
+    fn reads_jpeg_exif_orientation_tag() {
+        let mut tiff = Vec::new();
+        tiff.extend_from_slice(b"II"); // little-endian
+        tiff.extend_from_slice(&0x002Au16.to_le_bytes());
+        tiff.extend_from_slice(&8u32.to_le_bytes());
+        tiff.extend_from_slice(&1u16.to_le_bytes()); // 1 IFD entry
+        tiff.extend_from_slice(&0x0112u16.to_le_bytes()); // Orientation
+        tiff.extend_from_slice(&3u16.to_le_bytes()); // SHORT
+        tiff.extend_from_slice(&1u32.to_le_bytes());
+        tiff.extend_from_slice(&6u16.to_le_bytes()); // 90 deg CW
+        tiff.extend_from_slice(&0u16.to_le_bytes());
+
+        let mut app1 = Vec::new();
+        app1.extend_from_slice(b"Exif\0\0");
+        app1.extend_from_slice(&tiff);
+        let seg_len = (app1.len() + 2) as u16;
+
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        jpg.extend_from_slice(&seg_len.to_be_bytes());
+        jpg.extend_from_slice(&app1);
+        jpg.extend_from_slice(&[0xFF, 0xD9]);
+        assert_eq!(read_jpeg_exif_orientation(&jpg), 6);
+    }
+
+    #[test]
+    fn strips_png_and_webp_metadata_chunks() {
+        let make_png_chunk = |tag: &[u8; 4], data: &[u8]| -> Vec<u8> {
+            let mut c = Vec::with_capacity(data.len() + 12);
+            c.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            c.extend_from_slice(tag);
+            c.extend_from_slice(data);
+            c.extend_from_slice(&[0u8; 4]); // dummy CRC
+            c
+        };
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&make_png_chunk(b"IHDR", &[0u8; 13]));
+        png.extend_from_slice(&make_png_chunk(b"eXIf", b"GPS-DATA"));
+        png.extend_from_slice(&make_png_chunk(b"tEXt", b"Software\0Cam"));
+        png.extend_from_slice(&make_png_chunk(b"IDAT", b"PIXELS"));
+        png.extend_from_slice(&make_png_chunk(b"IEND", b""));
+
+        let cleaned_png = strip_image_metadata(&png);
+        assert!(cleaned_png.windows(4).any(|w| w == b"IHDR"));
+        assert!(cleaned_png.windows(4).any(|w| w == b"IDAT"));
+        assert!(!cleaned_png.windows(4).any(|w| w == b"eXIf"));
+        assert!(!cleaned_png.windows(4).any(|w| w == b"tEXt"));
+
+        let mut webp = Vec::new();
+        webp.extend_from_slice(b"RIFF");
+        webp.extend_from_slice(&0u32.to_le_bytes());
+        webp.extend_from_slice(b"WEBP");
+        // VP8X with EXIF (0x08) and XMP (0x04) flags set
+        webp.extend_from_slice(b"VP8X");
+        webp.extend_from_slice(&10u32.to_le_bytes());
+        webp.extend_from_slice(&[0x1C, 0, 0, 0, 1, 0, 0, 1, 0, 0]);
+        webp.extend_from_slice(b"VP8 ");
+        webp.extend_from_slice(&4u32.to_le_bytes());
+        webp.extend_from_slice(b"IMG!");
+        webp.extend_from_slice(b"EXIF");
+        webp.extend_from_slice(&5u32.to_le_bytes());
+        webp.extend_from_slice(b"GPS12\0"); // padded to 6
+        let sz = (webp.len() - 8) as u32;
+        webp[4..8].copy_from_slice(&sz.to_le_bytes());
+
+        let cleaned_webp = strip_image_metadata(&webp);
+        assert!(!cleaned_webp.windows(4).any(|w| w == b"EXIF"));
+        assert!(cleaned_webp.windows(4).any(|w| w == b"VP8 "));
+        let vp8x_pos = cleaned_webp
+            .windows(4)
+            .position(|w| w == b"VP8X")
+            .expect("vp8x kept");
+        assert_eq!(cleaned_webp[vp8x_pos + 8] & (0x08 | 0x04), 0);
+        let new_riff_len = u32::from_le_bytes(cleaned_webp[4..8].try_into().expect("len"));
+        assert_eq!(new_riff_len as usize, cleaned_webp.len() - 8);
     }
 }

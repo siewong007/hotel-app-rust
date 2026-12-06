@@ -314,7 +314,37 @@ pub fn dequantize_positions(
 
 pub fn dequantize_normals(q: &[i8]) -> Vec<f32> {
     let inv = 1.0f32 / 127.0f32;
-    q.iter().map(|&v| f32::from(v) * inv).collect()
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        use core::arch::wasm32::*;
+        let mut out = vec![0.0f32; q.len()];
+        let inv_v = f32x4_splat(inv);
+        let mut i = 0usize;
+        let simd_end = q.len() & !3;
+        while i < simd_end {
+            let v = i32x4(
+                i32::from(q[i]),
+                i32::from(q[i + 1]),
+                i32::from(q[i + 2]),
+                i32::from(q[i + 3]),
+            );
+            let scaled = f32x4_mul(f32x4_convert_i32x4(v), inv_v);
+            // SAFETY: `out` has `q.len()` elements and `i + 4 <= simd_end <= q.len()`.
+            unsafe {
+                v128_store(out.as_mut_ptr().add(i).cast(), scaled);
+            }
+            i += 4;
+        }
+        while i < q.len() {
+            out[i] = f32::from(q[i]) * inv;
+            i += 1;
+        }
+        return out;
+    }
+    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+    {
+        q.iter().map(|&v| f32::from(v) * inv).collect()
+    }
 }
 
 pub fn dequantize_uvs(q: &[u16], min_uv: &[f32], max_uv: &[f32]) -> Result<Vec<f32>, String> {
@@ -325,12 +355,43 @@ pub fn dequantize_uvs(q: &[u16], min_uv: &[f32], max_uv: &[f32]) -> Result<Vec<f
     let mut out = vec![0.0f32; n * 2];
     let su = (max_uv[0] - min_uv[0]) / 65535.0;
     let sv = (max_uv[1] - min_uv[1]) / 65535.0;
-    for i in 0..n {
-        let base = i * 2;
-        out[base] = min_uv[0] + f32::from(q[base]) * su;
-        out[base + 1] = min_uv[1] + f32::from(q[base + 1]) * sv;
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        use core::arch::wasm32::*;
+        let min_v = f32x4(min_uv[0], min_uv[1], min_uv[0], min_uv[1]);
+        let scale_v = f32x4(su, sv, su, sv);
+        let mut i = 0usize;
+        while i + 1 < n {
+            let base = i * 2;
+            let qv = u32x4(
+                u32::from(q[base]),
+                u32::from(q[base + 1]),
+                u32::from(q[base + 2]),
+                u32::from(q[base + 3]),
+            );
+            let uv = f32x4_add(min_v, f32x4_mul(f32x4_convert_u32x4(qv), scale_v));
+            // SAFETY: `out` has `n * 2` elements and `base + 4 <= n * 2`.
+            unsafe {
+                v128_store(out.as_mut_ptr().add(base).cast(), uv);
+            }
+            i += 2;
+        }
+        if i < n {
+            let base = i * 2;
+            out[base] = min_uv[0] + f32::from(q[base]) * su;
+            out[base + 1] = min_uv[1] + f32::from(q[base + 1]) * sv;
+        }
+        return Ok(out);
     }
-    Ok(out)
+    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+    {
+        for i in 0..n {
+            let base = i * 2;
+            out[base] = min_uv[0] + f32::from(q[base]) * su;
+            out[base + 1] = min_uv[1] + f32::from(q[base + 1]) * sv;
+        }
+        Ok(out)
+    }
 }
 
 /// Returns tightly packed `[ao_sun (2 * vertex_count bytes), rgb (3 * vertex_count bytes if requested)]`.

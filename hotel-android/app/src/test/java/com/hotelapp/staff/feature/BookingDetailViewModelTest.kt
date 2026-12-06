@@ -45,7 +45,7 @@ class BookingDetailViewModelTest {
         assertFalse(vm.uiState.value.isSubmittingAction)
         assertEquals("Amina", repo.lastCheckInRequest?.guestUpdate?.firstName)
         assertEquals("900101-14-5555", repo.lastCheckInRequest?.guestUpdate?.icNumber)
-        assertEquals(180.0, repo.lastCheckInRequest?.paymentRecord?.amount ?: 0.0, 0.001)
+        assertEquals(0, BigDecimal("180.00").compareTo(repo.lastCheckInRequest?.paymentRecord?.amount))
         assertEquals("card", repo.lastCheckInRequest?.paymentRecord?.paymentMethod)
     }
 
@@ -212,5 +212,20 @@ class BookingDetailViewModelTest {
         advanceUntilIdle()
         assertTrue(cancelDone)
         assertEquals(listOf(101L to "Guest rescheduled"), repo.groupCancelCalls)
+    }
+
+    @Test
+    fun `downloadInvoicePdfOrNull returns server bytes when available and null on failure`() = runTest {
+        val bookingsRepo = FakeBookingsRepository()
+        val paymentsRepo = FakePaymentsRepository()
+        val expectedBytes = "%PDF-1.7\n...".encodeToByteArray()
+        paymentsRepo.downloadInvoicePdfResult = Result.success(expectedBytes)
+
+        val vm = BookingDetailViewModel(101L, bookingsRepo, paymentsRepo, canReadPayments = true)
+        advanceUntilIdle()
+        assertTrue(expectedBytes.contentEquals(vm.downloadInvoicePdfOrNull()!!))
+
+        paymentsRepo.downloadInvoicePdfResult = Result.failure(IllegalStateException("offline"))
+        assertNull(vm.downloadInvoicePdfOrNull())
     }
 }

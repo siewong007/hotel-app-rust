@@ -41,7 +41,7 @@ export type WorkerReply =
   | { type: 'step'; label: string; fraction: number }
   | { type: 'ok'; id: number; data?: unknown }
   | { type: 'err'; id: number; message: string }
-  | { type: 'stats'; stats: EngineStats }
+  | { type: 'stats'; stats: EngineStats; recycledFrame?: Float32Array }
   | { type: 'deviceLost'; message: string };
 
 const engine = new WebGpuEngine();
@@ -134,7 +134,10 @@ self.onmessage = async (ev: MessageEvent<WorkerCmd>) => {
         workerCam.focusDistance = f[14];
         engine.update(f[0], f[1], workerCam, curTier, f[15], f[16], f[17]);
         engine.render(f[1], msg.settled);
-        self.postMessage({ type: 'stats', stats: engine.getStats() } satisfies WorkerReply);
+        self.postMessage(
+          { type: 'stats', stats: engine.getStats(), recycledFrame: f } satisfies WorkerReply,
+          [f.buffer],
+        );
         break;
       }
       case 'bench': {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readWasmBinary } from '../../../../src/test/loadWasm';
-import { parseKtx2, parseKtx2Async, parseKtx2Pack } from './ktx2';
+import { parseAndUploadKtx2Async, parseKtx2, parseKtx2Async, parseKtx2Pack } from './ktx2';
 import { initKtx2ZstdWasmSync, resetKtx2ZstdWasmForTests } from './ktx2ZstdWasm';
 
 function makeDummyKtx2(
@@ -114,25 +114,47 @@ describe('Lazy Zstd KTX2 supercompression (scheme=2)', () => {
     expect(parsed.mips[0]).toEqual(new Uint8Array(16).fill(0xa5));
   });
 
-  it('decodes every texture in cooked Zstd BC7 and ASTC packs with exact block byte sizes', async () => {
-    for (const rel of [
-      'public/salim-inn/cooked/textures-bc7.pack',
-      'public/salim-inn/cooked/textures-astc.pack',
-    ]) {
-      const packBytes = readWasmBinary(rel);
-      const map = parseKtx2Pack(packBytes.buffer);
-      expect(map.size).toBe(73);
-      for (const [, entryBytes] of map) {
-        const parsed = await parseKtx2Async(entryBytes);
-        expect(parsed.mips.length).toBeGreaterThanOrEqual(1);
-        for (let level = 0; level < parsed.mips.length; level++) {
-          const mw = Math.max(1, parsed.width >> level);
-          const mh = Math.max(1, parsed.height >> level);
-          const bx = Math.ceil(mw / parsed.blockWidth);
-          const by = Math.ceil(mh / parsed.blockHeight);
-          expect(parsed.mips[level].byteLength).toBe(bx * by * parsed.bytesPerBlock);
+  it('decodes Zstd mips into scratch memory synchronously via parseAndUploadKtx2Async', async () => {
+    const zstdFrame = new Uint8Array([
+      0x28, 0xb5, 0x2f, 0xfd,
+      0x20, 0x10,
+      0x81, 0x00, 0x00,
+      ...new Array<number>(16).fill(0x5c),
+    ]);
+    const buf = makeDummyKtx2(146, 4, 4, [zstdFrame], 2, [16]);
+    let uploadedBytes = 0;
+    let firstByte = 0;
+    const gpuHandle = await parseAndUploadKtx2Async(buf, (parsed) => {
+      uploadedBytes = parsed.mips[0].byteLength;
+      firstByte = parsed.mips[0][0];
+      return { uploaded: true };
+    });
+    expect(gpuHandle).toEqual({ uploaded: true });
+    expect(uploadedBytes).toBe(16);
+    expect(firstByte).toBe(0x5c);
+  });
+
+  it('decodes every texture across split Zstd BC7 and ASTC packs with exact block byte sizes', async () => {
+    for (const fmt of ['bc7', 'astc']) {
+      const seenIds = new Set<number>();
+      for (const scope of ['exterior', 'interior', 'rooms']) {
+        const packBytes = readWasmBinary(`public/salim-inn/cooked/textures-${scope}-${fmt}.pack`);
+        const map = parseKtx2Pack(packBytes.buffer);
+        expect(map.size).toBeGreaterThan(0);
+        for (const [texId, entryBytes] of map) {
+          seenIds.add(texId);
+          const parsed = await parseKtx2Async(entryBytes);
+          expect(parsed.mips.length).toBeGreaterThanOrEqual(1);
+          for (let level = 0; level < parsed.mips.length; level++) {
+            const mw = Math.max(1, parsed.width >> level);
+            const mh = Math.max(1, parsed.height >> level);
+            const bx = Math.ceil(mw / parsed.blockWidth);
+            const by = Math.ceil(mh / parsed.blockHeight);
+            expect(parsed.mips[level].byteLength).toBe(bx * by * parsed.bytesPerBlock);
+          }
         }
       }
+      expect(seenIds.size).toBe(73);
     }
   });
 });

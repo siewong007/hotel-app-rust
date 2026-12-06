@@ -119,6 +119,7 @@ import {
   printCompanyStatement,
   downloadCompanyStatementPdf,
   printSingleReceipt,
+  downloadSingleReceiptPdf,
 } from './customerLedgerPrint';
 import DuplicateLedgerDialog from './components/DuplicateLedgerDialog';
 import VoidLedgerDialog from './components/VoidLedgerDialog';
@@ -1362,6 +1363,10 @@ const CustomerLedgerPage: React.FC = () => {
     printSingleReceipt({ entry, hotelSettings, formatCurrency });
   };
 
+  const handleDownloadSingleReceiptPdf = (entry: CustomerLedger) => {
+    void downloadSingleReceiptPdf({ entry, hotelSettings, formatCurrency });
+  };
+
   const {
     summary,
     companyAggregates,
@@ -1952,6 +1957,7 @@ const CustomerLedgerPage: React.FC = () => {
                   onViewInvoice={handleViewLedgerInvoice}
                   onEdit={handleEditLedger}
                   onPrintReceipt={handlePrintSingleReceipt}
+                  onDownloadReceiptPdf={handleDownloadSingleReceiptPdf}
                   onVoid={handleVoidLedger}
                   formatCurrency={formatCurrency}
                 />

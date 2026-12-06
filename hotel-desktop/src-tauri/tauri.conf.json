@@ -54,7 +54,8 @@
       "pgsql/share/**/*",
       "database/postgres/migrations/0001_v1_baseline.sql",
       "database/postgres/seed.sql",
-      "database/postgres/patches/**/*"
+      "database/postgres/patches/**/*",
+      "assets/fonts/*"
     ],
     "createUpdaterArtifacts": true,
     "windows": {

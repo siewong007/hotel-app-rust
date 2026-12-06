@@ -517,7 +517,18 @@ const RoomConfigurationPage: React.FC = () => {
     if (!file || !editingType) return;
     try {
       setPhotoBusy(true);
-      const updated = await uploadRoomTypeImageMutation.mutateAsync({ roomTypeId: editingType.id, file });
+      let uploadFile = file;
+      try {
+        const { prepareEkycImageUpload } = await import('../../ekyc/utils/ekycImagePrep');
+        const prepared = await prepareEkycImageUpload(file);
+        if (prepared.previewUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(prepared.previewUrl);
+        }
+        uploadFile = prepared.file;
+      } catch {
+        // Fall back to original file when canvas/worker prep is unavailable.
+      }
+      const updated = await uploadRoomTypeImageMutation.mutateAsync({ roomTypeId: editingType.id, file: uploadFile });
       setEditingType(updated);
       emitApiNotification({ message: t('notifications.photoAdded'), severity: 'success' });
       await loadData();

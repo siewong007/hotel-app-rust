@@ -53,9 +53,22 @@ if [ -f "$erp_core_dts" ]; then
     layout_reservation_timeline_json \
     build_safe_csv_bytes \
     strip_jpeg_exif \
+    strip_image_metadata \
+    read_jpeg_exif_orientation \
     assess_luma_sharpness \
     analyze_document_image_metrics_json \
-    search_help_documents_json; do
+    search_help_documents_json \
+    sum_money_json \
+    calculate_effective_tax_json \
+    project_bulk_rates_json \
+    simulate_channel_pricing_json \
+    render_qr_svg_path \
+    validate_mrz_json \
+    validate_mykad_json \
+    assess_document_sobel_framing \
+    extract_template_variables_json \
+    diff_lines_json \
+    inspect_backup_header_json; do
     if ! grep -q "export function ${sym}(" "$erp_core_dts"; then
       fail "hotel_erp_core_wasm.d.ts missing export: $sym"
     fi
@@ -85,7 +98,9 @@ splat_dts="$SPLAT_DIR/salim_splat_wasm.d.ts"
 if [ -f "$splat_dts" ]; then
   for sym in \
     salim_scratch_ptr \
+    salim_scratch_f32_ptr \
     decode_and_pack_spz_v2 \
+    decode_and_pack_spz_v2_into_scratch \
     spz_v2_point_count \
     pack_sscn_webgpu_vertices \
     pack_sscn_webgpu_vertices_into_scratch \
@@ -104,13 +119,22 @@ fi
 
 ktx2_dts="$KTX2_DIR/salim_ktx2_zstd_wasm.d.ts"
 if [ -f "$ktx2_dts" ]; then
-  if ! grep -q "export function decompress_zstd_mip(" "$ktx2_dts"; then
-    fail "salim_ktx2_zstd_wasm.d.ts missing export: decompress_zstd_mip"
-  fi
+  for sym in \
+    ktx2_scratch_ptr \
+    decompress_zstd_mip \
+    decompress_zstd_mip_into_scratch \
+    decompress_ktx2_texture_mips_into_scratch; do
+    if ! grep -q "export function ${sym}(" "$ktx2_dts"; then
+      fail "salim_ktx2_zstd_wasm.d.ts missing export: $sym"
+    fi
+  done
 fi
 
 if grep -Eq '"jspdf(-autotable)?"[[:space:]]*:' "$FE_PKG"; then
   fail "hotel-web-fe/package.json must not depend on jspdf / jspdf-autotable"
+fi
+if grep -Eq '"qrcode\.react"[[:space:]]*:' "$FE_PKG"; then
+  fail "hotel-web-fe/package.json must not depend on qrcode.react (replaced by WasmQrCode)"
 fi
 
 if [ "$failures" -ne 0 ]; then

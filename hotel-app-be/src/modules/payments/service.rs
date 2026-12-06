@@ -18,7 +18,6 @@ use crate::modules::payment_retry::service as payment_retry;
 use crate::services::audit::AuditLog;
 use crate::utils::sanitization::Sanitizer;
 use rust_decimal::Decimal;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 const PAYMENT_RECEIPT_UPLOAD_DIR: &str = "private_uploads/payment_receipts";
@@ -1031,6 +1030,84 @@ pub async fn get_invoice_preview(
         payment,
         booking_details,
     })
+}
+
+/// Render a server-side multi-page PDF folio for `booking_id` using the
+/// runtime CJK font, `skrifa` right-alignment, and a verification QR code.
+pub async fn render_invoice_pdf_bytes(
+    pool: &DbPool,
+    user_id: i64,
+    booking_id: i64,
+) -> Result<(String, Vec<u8>), ApiError> {
+    let preview = get_invoice_preview(pool, user_id, booking_id).await?;
+    let inv = &preview.invoice;
+    let hotel = email_layout::hotel_display_name();
+    let cur = inv.currency.as_str();
+    let mut rows = vec![
+        ("Invoice Number".to_string(), inv.invoice_number.clone()),
+        ("Status".to_string(), inv.status.clone()),
+        ("Issue Date".to_string(), inv.issue_date.to_string()),
+    ];
+    if let Some(check_in) = inv.check_in_date {
+        rows.push(("Check-in".to_string(), check_in.to_string()));
+    }
+    if let Some(check_out) = inv.check_out_date {
+        rows.push(("Check-out".to_string(), check_out.to_string()));
+    }
+    if let Some(nights) = inv.number_of_nights {
+        rows.push(("Nights".to_string(), nights.to_string()));
+    }
+    if let Some(room) = inv.room_number.as_deref() {
+        let label = match inv.room_type.as_deref() {
+            Some(rt) => format!("{room} ({rt})"),
+            None => room.to_string(),
+        };
+        rows.push(("Room".to_string(), label));
+    }
+    rows.push(("Subtotal".to_string(), format!("{cur} {:.2}", inv.subtotal)));
+    if inv.tax_amount > Decimal::ZERO {
+        rows.push(("Tax".to_string(), format!("{cur} {:.2}", inv.tax_amount)));
+    }
+    if inv.discount_amount > Decimal::ZERO {
+        rows.push((
+            "Discount".to_string(),
+            format!("-{cur} {:.2}", inv.discount_amount),
+        ));
+    }
+    rows.push((
+        "Total".to_string(),
+        format!("{cur} {:.2}", inv.total_amount),
+    ));
+    rows.push(("Paid".to_string(), format!("{cur} {:.2}", inv.paid_amount)));
+    rows.push((
+        "Balance Due".to_string(),
+        format!("{cur} {:.2}", inv.balance_due),
+    ));
+
+    let folio = super::receipt_pdf::FolioPdf {
+        hotel,
+        heading: format!("Invoice {}", inv.invoice_number),
+        subtitle: inv.billing_name.clone(),
+        rows,
+        qr_payload: Some(format!("invoice:{}:{}", inv.invoice_number, inv.booking_id)),
+    };
+    let bytes = tokio::task::spawn_blocking(move || super::receipt_pdf::render_folio_pdf(&folio))
+        .await
+        .map_err(|e| ApiError::Internal(format!("invoice PDF task failed: {e}")))?
+        .map_err(ApiError::Internal)?;
+
+    let safe_num: String = inv
+        .invoice_number
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    Ok((format!("invoice-{safe_num}.pdf"), bytes))
 }
 
 pub async fn get_user_invoices(pool: &DbPool, user_id: i64) -> Result<Vec<Invoice>, ApiError> {
@@ -3863,14 +3940,16 @@ pub async fn save_payment_receipt(
     })?;
     let previous_receipt = PaymentRepository::receipt_file(pool, payment_id).await?;
     let directory = PathBuf::from(PAYMENT_RECEIPT_UPLOAD_DIR);
-    fs::create_dir_all(&directory)
+    tokio::fs::create_dir_all(&directory)
+        .await
         .map_err(|_| ApiError::Internal("Unable to prepare receipt storage.".to_string()))?;
     let path = directory.join(format!(
         "payment_{payment_id}_{}.{}",
         uuid::Uuid::new_v4(),
         extension
     ));
-    fs::write(&path, bytes)
+    tokio::fs::write(&path, bytes)
+        .await
         .map_err(|_| ApiError::Internal("Unable to save the receipt.".to_string()))?;
     let tx_result: Result<(), ApiError> = async {
         let mut tx = pool.begin().await.map_err(ApiError::from)?;
@@ -3898,16 +3977,16 @@ pub async fn save_payment_receipt(
     }
     .await;
     if let Err(error) = tx_result {
-        let _ = fs::remove_file(&path);
+        let _ = tokio::fs::remove_file(&path).await;
         return Err(error);
     }
     if let Some(previous) = previous_receipt
         && previous.path != path.to_string_lossy()
-        && let Ok(root) = directory.canonicalize()
-        && let Ok(prev_canonical) = Path::new(&previous.path).canonicalize()
+        && let Ok(root) = tokio::fs::canonicalize(&directory).await
+        && let Ok(prev_canonical) = tokio::fs::canonicalize(Path::new(&previous.path)).await
         && prev_canonical.starts_with(&root)
     {
-        let _ = fs::remove_file(prev_canonical);
+        let _ = tokio::fs::remove_file(prev_canonical).await;
     }
     AuditLog::log_event(
         pool,
@@ -3970,18 +4049,19 @@ pub async fn load_payment_receipt(
             "Receipt file is unavailable.".to_string(),
         ));
     }
-    let root = Path::new(PAYMENT_RECEIPT_UPLOAD_DIR)
-        .canonicalize()
+    let root = tokio::fs::canonicalize(Path::new(PAYMENT_RECEIPT_UPLOAD_DIR))
+        .await
         .map_err(|_| ApiError::NotFound("Receipt file is unavailable.".to_string()))?;
-    let path = Path::new(&receipt.path)
-        .canonicalize()
+    let path = tokio::fs::canonicalize(Path::new(&receipt.path))
+        .await
         .map_err(|_| ApiError::NotFound("Receipt file is unavailable.".to_string()))?;
     if !path.starts_with(&root) {
         return Err(ApiError::NotFound(
             "Receipt file is unavailable.".to_string(),
         ));
     }
-    let bytes = fs::read(path)
+    let bytes = tokio::fs::read(path)
+        .await
         .map_err(|_| ApiError::NotFound("Receipt file is unavailable.".to_string()))?;
     let (extension, content_type) = receipt_extension(&bytes).ok_or_else(|| {
         ApiError::Internal("Stored receipt failed file signature validation.".to_string())

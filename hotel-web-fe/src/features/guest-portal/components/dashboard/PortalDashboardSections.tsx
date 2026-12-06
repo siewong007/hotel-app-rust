@@ -56,6 +56,7 @@ import { AppearancePreferenceCard } from "./AppearancePreferenceCard";
 import { PortalSupportTab } from "../PortalSupportTab";
 import { GuestPaymentPanel } from "../GuestPaymentPanel";
 import { prepareOptionalReceiptImage } from "../../utils/lazyReceiptPrep";
+import { sumMoneyFast } from "../../../../wasm/pricingClient";
 import type {
   GuestPortalBookingSummary,
   GuestPortalCreditsResponse,
@@ -259,7 +260,7 @@ export function portalPayTargets(items: GuestPortalBookingSummary[]): PortalPayT
       targets.push({
         key: `group-${groupId}`,
         label: group.number || booking.booking_number,
-        amount: live.reduce((sum, room) => sum + portalAmount(room), 0),
+        amount: sumMoneyFast(live.map(portalAmount)).total,
         groupId,
       });
       continue;
@@ -898,7 +899,28 @@ function BookingDetailsDialog({
               >
                 {t("dashboard.bookings.details.downloadReceiptPdf")}
               </Button>
-              <Button variant="outlined" fullWidth onClick={() => window.print()}>
+              <Button
+                variant="outlined"
+                fullWidth
+                onClick={() => {
+                  void import("../../utils/guestReceiptPdf").then(({ printGuestReceiptPdf }) =>
+                    printGuestReceiptPdf({
+                      bookingNumber: booking.booking_number,
+                      receiptId:
+                        booking.completed_payment_id != null
+                          ? `PAY-${booking.completed_payment_id}`
+                          : booking.booking_number,
+                      roomLabel: booking.room_type_name ?? null,
+                      checkInDate: booking.check_in_date,
+                      checkOutDate: booking.check_out_date,
+                      paymentMethod: booking.completed_payment_method ?? null,
+                      amountFormatted: formatPortalCurrency(
+                        booking.completed_payment_amount ?? booking.total_amount,
+                      ),
+                    }),
+                  );
+                }}
+              >
                 {t("dashboard.bookings.details.printReceipt")}
               </Button>
             </Stack>

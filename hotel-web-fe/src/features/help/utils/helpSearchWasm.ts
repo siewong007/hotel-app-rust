@@ -12,6 +12,84 @@ interface WasmSearchResultRow {
 
 const indexedArticlesCache = new WeakMap<HelpArticle[], HelpSearchIndex>();
 
+export function disposeHelpSearchIndex(articles: HelpArticle[]): void {
+  const cached = indexedArticlesCache.get(articles);
+  if (cached) {
+    indexedArticlesCache.delete(articles);
+    try {
+      cached.free();
+    } catch {
+      // Ignore already-freed WASM instances.
+    }
+  }
+}
+
+export interface SearchableItemDoc {
+  id: string;
+  title: string;
+  summary: string;
+  category: string;
+  keywords: string[];
+}
+
+/**
+ * Managed wrapper over WASM `HelpSearchIndex` for arbitrary item lists
+ * (e.g. CommandPalette navigation/actions) with deterministic `.free()`.
+ */
+export class ManagedSearchIndex {
+  private index: HelpSearchIndex | null = null;
+  private freed = false;
+
+  constructor(docs: SearchableItemDoc[]) {
+    if (isErpWasmReady() && docs.length > 0) {
+      try {
+        this.index = new HelpSearchIndex(
+          JSON.stringify(
+            docs.map((d) => ({
+              id: d.id,
+              title: d.title,
+              summary: d.summary,
+              category: d.category,
+              role_group: 'all',
+              tags: [],
+              keywords: d.keywords,
+              body: d.summary,
+              synonyms: [],
+            })),
+          ),
+        );
+      } catch {
+        this.index = null;
+      }
+    }
+  }
+
+  search(query: string, limit = 12): string[] {
+    if (this.freed || !this.index) return [];
+    try {
+      const rawJson = this.index.search_json(JSON.stringify({ query, limit }));
+      const rows = JSON.parse(rawJson) as WasmSearchResultRow[];
+      return rows.map((r) => r.id);
+    } catch {
+      return [];
+    }
+  }
+
+  free(): void {
+    if (this.freed) return;
+    this.freed = true;
+    const instance = this.index;
+    this.index = null;
+    if (instance) {
+      try {
+        instance.free();
+      } catch {
+        // Ignore already-freed WASM instances.
+      }
+    }
+  }
+}
+
 export function preloadHelpSearchWasm(): Promise<boolean> {
   return preloadErpWasm();
 }

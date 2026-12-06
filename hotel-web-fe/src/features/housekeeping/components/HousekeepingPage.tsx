@@ -24,6 +24,9 @@ import { formatHotelDateTime, formatLocalDate } from '../../../utils/date';
 import { errorMessage } from '../../../utils/errorMessage';
 import { statusLabel } from '../../../i18n/statusLabel';
 import { useTranslation } from '../../../i18n/useTranslation';
+import { getHotelSettings } from '../../../utils/hotelSettings';
+import { downloadCsvBlob, exportSafeCsvBytes } from '../../../wasm/csvClient';
+import { downloadPdfBlob, renderTableReportPdf } from '../../../wasm/pdfClient';
 import type {
   CreateHousekeepingTaskRequest,
   HousekeepingBoardRoom,
@@ -127,6 +130,61 @@ export default function HousekeepingPage() {
 
   const notify = (severity: Snack['severity'], message: string) =>
     setSnack({ severity, message });
+
+  const handleExportCsv = async () => {
+    if (rooms.length === 0) return;
+    const rows: string[][] = [
+      [
+        t('tasks.colRoom'),
+        t('common:field.type'),
+        t('tasks.colStatus'),
+        t('tasks.colAssignedTo'),
+      ],
+      ...rooms.map((room) => [
+        room.room_number,
+        room.room_type,
+        statusLabel(t, 'room', room.status),
+        room.open_task?.assigned_to_name ?? '-',
+      ]),
+    ];
+    const bytes = await exportSafeCsvBytes(rows, { includeBom: true });
+    downloadCsvBlob(bytes, `housekeeping-${formatLocalDate()}.csv`);
+  };
+
+  const handleExportPdf = async () => {
+    if (rooms.length === 0) return;
+    const hotelName = getHotelSettings().hotel_name || t('title');
+    const bytes = await renderTableReportPdf({
+      orientation: 'portrait',
+      title: t('title'),
+      subtitle_lines: [{ text: `${hotelName} · ${formatLocalDate()}`, size: 9 }],
+      sections: [
+        {
+          show_head: true,
+          head: [
+            t('tasks.colRoom'),
+            t('common:field.type'),
+            t('tasks.colStatus'),
+            t('tasks.colAssignedTo'),
+          ],
+          body: rooms.map((room) => [
+            room.room_number,
+            room.room_type,
+            statusLabel(t, 'room', room.status),
+            room.open_task?.assigned_to_name ?? '-',
+          ]),
+          columns: [
+            { width_mm: 24, align: 'left' },
+            { align: 'left' },
+            { width_mm: 36, align: 'left' },
+            { align: 'left' },
+          ],
+        },
+      ],
+      footer_template: `${hotelName} · {page} / {total}`,
+    });
+    downloadPdfBlob(bytes, `housekeeping-${formatLocalDate()}.pdf`);
+  };
 
   const busyTaskId =
     updateTask.isPending && updateTask.variables ? Number(updateTask.variables.taskId) : undefined;
@@ -324,6 +382,22 @@ export default function HousekeepingPage() {
                 {t('page.syncStatuses')}
               </Button>
             ) : null}
+            <Button
+              variant="outlined"
+              size="small"
+              disabled={rooms.length === 0}
+              onClick={() => void handleExportCsv()}
+            >
+              {t('common:actions.exportCsv')}
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              disabled={rooms.length === 0}
+              onClick={() => void handleExportPdf()}
+            >
+              {t('common:actions.exportPdf')}
+            </Button>
             {canCreate ? (
               <Button
                 variant="contained"

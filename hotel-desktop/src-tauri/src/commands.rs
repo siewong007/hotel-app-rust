@@ -233,7 +233,13 @@ async fn require_desktop_permission(
 }
 
 /// Start the backend sidecar process
-pub async fn start_backend_sidecar(app_handle: &AppHandle) -> Result<(), String> {
+pub fn start_backend_sidecar(
+    app_handle: &AppHandle,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + '_>> {
+    Box::pin(start_backend_sidecar_inner(app_handle))
+}
+
+async fn start_backend_sidecar_inner(app_handle: &AppHandle) -> Result<(), String> {
     if BACKEND_RUNNING.load(Ordering::SeqCst) {
         log::info!("Backend is already running");
         return Ok(());
@@ -428,11 +434,7 @@ async fn restart_backend_with_backoff(app_handle: AppHandle) {
         }
 
         let restart_handle = app_handle.clone();
-        let start_result = tauri::async_runtime::spawn_blocking(move || {
-            tauri::async_runtime::block_on(start_backend_sidecar(&restart_handle))
-        })
-        .await
-        .unwrap_or_else(|error| Err(format!("Backend restart task failed: {}", error)));
+        let start_result = start_backend_sidecar(&restart_handle).await;
 
         match start_result {
             Ok(()) => {
@@ -998,6 +1000,18 @@ pub async fn restart_app(
     require_desktop_permission(access_token.as_deref(), &["settings:manage"]).await?;
     app_handle.request_restart();
     Ok(())
+}
+
+#[tauri::command]
+pub fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
+    let normalized = theme.trim().to_ascii_lowercase();
+    let target = match normalized.as_str() {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        "system" | "" => None,
+        _ => return Err(format!("Unsupported theme mode: {theme}")),
+    };
+    window.set_theme(target).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

@@ -28,7 +28,7 @@ RUN mkdir src && \
 
 # Copy the actual source code
 COPY src ./src
-# modules::payments::receipt_pdf embeds assets/fonts/ with include_bytes!.
+# modules::payments::receipt_pdf loads assets/fonts/ at runtime.
 COPY assets ./assets
 # core::schema_catalog compiles the patch manifest into the binary with
 # include_str!("../../database/postgres/patches/manifest.tsv"), so it must sit
@@ -78,8 +78,9 @@ RUN useradd -m -u 1000 -s /usr/sbin/nologin appuser
 # Create app directory
 WORKDIR /app
 
-# Copy the binary (and optional staging-only seed binary) from builder (owned by root)
+# Copy the binary (and optional staging-only seed binary) and runtime CJK font from builder
 COPY --from=builder /app/out/ /app/
+COPY --from=builder /app/assets/fonts /app/assets/fonts
 RUN chmod 0755 /app/hotel-app-be && \
     if [ -f /app/seed ]; then chmod 0755 /app/seed; fi
 

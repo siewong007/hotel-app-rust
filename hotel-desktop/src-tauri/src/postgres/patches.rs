@@ -866,7 +866,7 @@ mod tests {
                 let checksum = format!(
                     "sha256:{}",
                     hex::encode(<sha2::Sha256 as sha2::Digest>::digest(
-                        &synthetic_patch_bytes(name, version)
+                        synthetic_patch_bytes(name, version),
                     ))
                 );
                 (version, name.to_string(), checksum, file.to_string())
@@ -903,7 +903,7 @@ mod tests {
             .lines()
             .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
             .filter_map(|line| line.split('\t').nth(1)?.parse::<i32>().ok())
-            .last()
+            .next_back()
             .map(|version| version + 1)
             .unwrap_or(2);
         manifest.push_str(&format!("1\t{next_version}\t{name}\t{checksum}\t{file}\n"));

@@ -1,5 +1,6 @@
 package com.hotelapp.staff.data.dto
 
+import com.hotelapp.staff.core.network.DecimalNumberSerializer
 import com.hotelapp.staff.core.network.FlexibleDecimalSerializer
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -16,11 +17,13 @@ data class CreateBookingRequestDto(
     @SerialName("check_out_date") val checkOutDate: String,
     @SerialName("payment_method") val paymentMethod: String? = null,
     @SerialName("payment_status") val paymentStatus: String? = null,
-    @SerialName("amount_paid") val amountPaid: Double? = null,
+    @Serializable(with = DecimalNumberSerializer::class)
+    @SerialName("amount_paid") val amountPaid: BigDecimal? = null,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS) val source: String? = "walk_in",
     @SerialName("booking_remarks") val bookingRemarks: String? = null,
     @SerialName("special_requests") val specialRequests: String? = null,
-    @SerialName("deposit_amount") val depositAmount: Double? = null,
+    @Serializable(with = DecimalNumberSerializer::class)
+    @SerialName("deposit_amount") val depositAmount: BigDecimal? = null,
     @SerialName("deposit_paid") val depositPaid: Boolean? = null,
 )
 

@@ -38,8 +38,8 @@ pub async fn export_audit_logs_csv(
     Extension(user_id): Extension<i64>,
     Query(params): Query<AuditLogQuery>,
 ) -> Result<axum::response::Response, ApiError> {
-    let (filename, csv_content) =
-        audit_service::export_audit_logs_csv(&pool, user_id, params).await?;
+    let (filename, body) =
+        audit_service::export_audit_logs_csv_stream(&pool, user_id, params).await?;
 
     axum::response::Response::builder()
         .status(axum::http::StatusCode::OK)
@@ -50,7 +50,7 @@ pub async fn export_audit_logs_csv(
             "Content-Disposition",
             format!("attachment; filename=\"{}\"", filename),
         )
-        .body(axum::body::Body::from(csv_content))
+        .body(body)
         .map_err(|e| ApiError::Internal(format!("Failed to build CSV response: {e}")))
 }
 

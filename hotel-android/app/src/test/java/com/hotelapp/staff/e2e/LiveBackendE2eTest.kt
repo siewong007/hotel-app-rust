@@ -48,6 +48,7 @@ import com.hotelapp.staff.data.repository.DefaultPaymentsRepository
 import com.hotelapp.staff.data.repository.DefaultRoomsRepository
 import com.hotelapp.staff.data.repository.DefaultSearchRepository
 import kotlinx.coroutines.async
+import java.math.BigDecimal
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -318,7 +319,7 @@ class LiveBackendE2eTest {
         restartedStack.paymentsRepo.recordPayment(
             RecordPaymentRequestDto(
                 bookingId = createdBooking.id,
-                amount = 10.0,
+                amount = BigDecimal("10.00"),
                 paymentMethod = "cash",
                 paymentType = "booking",
                 transactionReference = "E2E-${UUID.randomUUID().toString().take(8)}",

@@ -10,6 +10,7 @@ import { BottomSheet } from '../../../../components/common/BottomSheet';
 import { MobileCardRow } from '../../../../components/data-table/MobileCardRow';
 import { useTranslation } from '../../../../i18n';
 import { formatStatusLabel } from '../../../../utils/formatters';
+import { downloadCsvBlob, exportSafeCsvBytes } from '../../../../wasm/csvClient';
 import type { ReportsModel } from './reportsModel';
 
 interface DrawerShellProps {
@@ -85,13 +86,25 @@ export const OutstandingDrawer: React.FC<{ open: boolean; onClose: () => void; m
   const total = model.ageing.reduce((a, b) => a + b.value, 0);
   const rows = tab === 'guests' ? model.guestBalances : model.companyBalances;
   const ageLabel = (a: ReportsModel['ageing'][number]) => tOr(`reports.ageBuckets.${a.key}`, a.bucket);
+  const handleExportOutstanding = () => {
+    const header = [
+      tab === 'guests' ? t('reports.outstanding.guest') : t('reports.outstanding.company'),
+      'Ref',
+      t('reports.outstanding.colAgeing'),
+      t('reports.outstanding.colBalance'),
+    ];
+    const body = rows.map((r) => [r.name, r.ref, r.age, String(r.bal)]);
+    void exportSafeCsvBytes([header, ...body], { includeBom: true }).then((bytes) => {
+      downloadCsvBlob(bytes, `outstanding-${tab}-${model.todayLabel}.csv`);
+    });
+  };
   return (
     <Drawer open={open} onClose={onClose} icon="wallet" title={t('reports.outstanding.title')}
       sub={t('reports.outstanding.sub', { date: model.todayLabel })}
       foot={<>
         <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>{t('reports.outstanding.source')}</span>
         <span className="spacer" />
-        <button className="btn sm"><Icon name="download" size={13} /> {t('common:actions.export')}</button>
+        <button className="btn sm" onClick={handleExportOutstanding} disabled={rows.length === 0}><Icon name="download" size={13} /> {t('common:actions.export')}</button>
       </>}>
       <div className="dw-big">
         <div className="dw-big-l">{t('reports.outstanding.total')}</div>
@@ -173,19 +186,27 @@ export const OutstandingDrawer: React.FC<{ open: boolean; onClose: () => void; m
   );
 };
 
-export const OccupancyDrawer: React.FC<{ open: boolean; onClose: () => void; model: ReportsModel }> = ({ open, onClose, model }) => {
+export const OccupancyDrawer: React.FC<{ open: boolean; onClose: () => void; model: ReportsModel; onOpenTimeline?: () => void }> = ({ open, onClose, model, onOpenTimeline }) => {
   const { t } = useTranslation('dashboard');
   const isPhone = useIsPhone();
   const { fmtPct } = useReportsFormat();
   const { primary, status } = useChartTheme();
   const occupied = model.live.inHouse;
+  const handleOpenTimeline = () => {
+    onClose();
+    if (onOpenTimeline) {
+      onOpenTimeline();
+    } else if (typeof window !== 'undefined') {
+      window.location.assign('/timeline');
+    }
+  };
   return (
     <Drawer open={open} onClose={onClose} icon="bed" title={t('reports.occupancy.title')}
       sub={t('reports.occupancy.sub')}
       foot={<>
         <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>{t('reports.occupancy.foot', { pct: fmtPct(model.live.occNow), occupied, rooms: model.periodRooms })}</span>
         <span className="spacer" />
-        <button className="btn sm primary"><Icon name="calendar" size={13} /> {t('reports.occupancy.openTimeline')}</button>
+        <button className="btn sm primary" onClick={handleOpenTimeline}><Icon name="calendar" size={13} /> {t('reports.occupancy.openTimeline')}</button>
       </>}>
       <div className="dw-statgrid">
         {model.roomStatus.map((s, i) => (

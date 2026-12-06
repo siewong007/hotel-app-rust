@@ -596,9 +596,10 @@ pub fn create_router(pool: DbPool) -> Router {
 
     // Initialize rate limiters
     let rate_limiters = RateLimiters::new(pool.clone());
-    let availability_hub = crate::modules::guest_booking::availability::AvailabilityHub::default();
-    let support_hub = crate::modules::support::hub::SupportHub::default();
-    let loyalty_hub = crate::modules::loyalty::hub::LoyaltyHub::default();
+    let availability_hub =
+        crate::modules::guest_booking::availability::AvailabilityHub::new(pool.clone());
+    let support_hub = crate::modules::support::hub::SupportHub::new(pool.clone());
+    let loyalty_hub = crate::modules::loyalty::hub::LoyaltyHub::new(pool.clone());
     let data_change_hub = crate::modules::realtime::hub::DataChangeHub::new(pool.clone());
 
     // All domain routes live under the `/api` prefix so that frontend

@@ -494,6 +494,21 @@ pub async fn login(
 
     let _ = AuthRepository::reset_login_attempts(pool, user.id).await;
 
+    if AuthService::needs_password_rehash(&password_hash)
+        && let Ok(upgraded_hash) = AuthService::hash_password(&req.password).await
+        && let Err(error) = crate::modules::users::repository::UserRepository::update_password_hash(
+            pool,
+            user.id,
+            &upgraded_hash,
+        )
+        .await
+    {
+        log::warn!(
+            "Failed transparent Argon2id password upgrade for user {}: {error}",
+            user.id
+        );
+    }
+
     let login_method = if recovery_codes_remaining.is_some() {
         "password+2fa_recovery"
     } else if has_totp {
@@ -578,6 +593,7 @@ pub async fn login_with_google(
         return Err(two_factor_required(pool, &user, has_totp, has_passkey).await?);
     }
     let _ = AuthRepository::reset_login_attempts(pool, user.id).await;
+
     let response =
         issue_authenticated_response(pool, &user, ip_address, user_agent, client_timezone).await?;
     let _ = AuditLog::log_login_success(

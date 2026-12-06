@@ -37,6 +37,8 @@ import { discountValueLabel, formatCurrencyAmount, promotionCurrency, slugifyPro
 import { simulatePromotionPricing } from "../utils/promotionPreview";
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useResetOnChange } from '../../../hooks/useResetOnChange';
+import { useErpWasmReady } from '../../../hooks/useErpWasmReady';
+import { preloadErpWasm } from '../../../wasm/erpWasmRuntime';
 
 interface PromotionEditorDialogProps {
   open: boolean;
@@ -109,18 +111,21 @@ function PromotionLiveSimulatorCard({
   currency: string;
 }) {
   const { t } = useTranslation('promotions');
+  const wasmReady = useErpWasmReady();
   const [nightlyRate, setNightlyRate] = useState('250');
   const nights = Math.max(1, minNights);
   const preview = useMemo(
-    () =>
-      simulatePromotionPricing({
+    () => {
+      void wasmReady;
+      return simulatePromotionPricing({
         sampleNightlyRate: Math.max(0, Number(nightlyRate) || 0),
         nights,
         discountType,
         discountValue,
         maxDiscountAmount,
-      }),
-    [nightlyRate, nights, discountType, discountValue, maxDiscountAmount],
+      });
+    },
+    [nightlyRate, nights, discountType, discountValue, maxDiscountAmount, wasmReady],
   );
   const curr = currency || promotionCurrency();
 
@@ -252,6 +257,7 @@ export function PromotionEditorDialog({
 
   useResetOnChange([open, promotion], () => {
     if (open) {
+      void preloadErpWasm();
       setForm(initialEditorState(promotion));
       setValidationError(null);
     }

@@ -133,6 +133,7 @@ pub fn run() {
             commands::check_for_updates,
             commands::install_update,
             commands::restart_app,
+            commands::set_window_theme,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

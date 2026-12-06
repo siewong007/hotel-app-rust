@@ -2,6 +2,7 @@ import { t } from '../../../../i18n';
 import { downloadCsvBlob, exportSafeCsvBytes } from '../../../../wasm/csvClient';
 import {
   downloadPdfBlob,
+  printPdfBytesViaIframe,
   renderTableReportPdf,
   type PdfTableReportSpec,
 } from '../../../../wasm/pdfClient';
@@ -127,6 +128,24 @@ export const downloadReportsAnalyticsPdf = async (
   const spec = buildReportsAnalyticsPdfSpec(model, hotelName, currency, rangeDays);
   const bytes = await renderTableReportPdf(spec);
   downloadPdfBlob(bytes, `reports-analytics-${rangeDays}d.pdf`);
+};
+
+export const printReportsAnalyticsPdf = async (
+  model: ReportsModel,
+  hotelName: string,
+  currency: string,
+  rangeDays: RangeDays,
+): Promise<void> => {
+  try {
+    const spec = buildReportsAnalyticsPdfSpec(model, hotelName, currency, rangeDays);
+    const bytes = await renderTableReportPdf(spec);
+    if (await printPdfBytesViaIframe(bytes)) {
+      return;
+    }
+  } catch {
+    // Fall back to window.print() if WASM PDF rendering fails.
+  }
+  window.print();
 };
 
 export const downloadReportsAnalyticsCsv = async (

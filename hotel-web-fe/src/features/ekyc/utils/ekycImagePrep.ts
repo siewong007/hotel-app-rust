@@ -1,6 +1,7 @@
 import {
   analyze_document_image_metrics_json,
   assess_luma_sharpness,
+  strip_image_metadata,
   strip_jpeg_exif,
 } from '../../../wasm/core-pkg/hotel_erp_core_wasm';
 import {
@@ -11,9 +12,10 @@ import {
 } from '../../../wasm/erpWasmRuntime';
 import {
   analyzeImageQualityInWorker,
-  stripJpegExifInWorker,
+  stripImageMetadataInWorker,
   type DocumentImageQualityMetrics,
 } from '../../../wasm/pdfClient';
+import { assessDocumentSobelFramingFast } from '../../../wasm/erpToolsClient';
 
 export const MAX_EKYC_DIMENSION = 2048;
 export const MAX_EKYC_UPLOAD_BYTES = 4.5 * 1024 * 1024;
@@ -24,6 +26,7 @@ export interface PreparedEkycImage {
   file: File;
   previewUrl: string;
   sharpnessScore: number | null;
+  sobelFramingScore?: number | null;
   meanLuma: number | null;
   glareRatio: number | null;
   isBlurry: boolean;
@@ -49,6 +52,15 @@ export function stripJpegExifBytes(bytes: Uint8Array): Uint8Array | null {
   if (!isErpWasmReady()) return null;
   try {
     return strip_jpeg_exif(bytes);
+  } catch {
+    return null;
+  }
+}
+
+export function stripImageMetadataBytes(bytes: Uint8Array): Uint8Array | null {
+  if (!isErpWasmReady()) return null;
+  try {
+    return strip_image_metadata(bytes);
   } catch {
     return null;
   }
@@ -86,11 +98,33 @@ export function analyzeDocumentRgbaMetrics(
   }
 }
 
-function isJpegFile(file: File, bytes?: Uint8Array): boolean {
+function isMetadataStrippableImage(file: File, bytes?: Uint8Array): boolean {
   const mime = file.type.toLowerCase();
-  if (mime === 'image/jpeg' || mime === 'image/jpg') return true;
-  if (/\.(jpe?g)$/i.test(file.name)) return true;
-  return Boolean(bytes && bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8);
+  if (
+    mime === 'image/jpeg' ||
+    mime === 'image/jpg' ||
+    mime === 'image/png' ||
+    mime === 'image/webp'
+  ) {
+    return true;
+  }
+  if (/\.(jpe?g|png|webp)$/i.test(file.name)) return true;
+  if (!bytes || bytes.length < 12) {
+    return Boolean(bytes && bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8);
+  }
+  const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+  const isPng =
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  const isWebp =
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50;
+  return isJpeg || isPng || isWebp;
 }
 
 type RenderCanvas = OffscreenCanvas | HTMLCanvasElement;
@@ -136,16 +170,16 @@ async function measureImageMetrics(
   return analyzeDocumentRgbaMetrics(rgba, width, height);
 }
 
-async function stripJpegExifAsync(rawBytes: Uint8Array): Promise<Uint8Array | null> {
+async function stripImageMetadataAsync(rawBytes: Uint8Array): Promise<Uint8Array | null> {
   if (typeof Worker !== 'undefined') {
     try {
-      return await stripJpegExifInWorker(rawBytes);
+      return await stripImageMetadataInWorker(rawBytes);
     } catch {
       // Fallback to main-thread WASM below.
     }
   }
   await preloadEkycWasm();
-  return stripJpegExifBytes(rawBytes);
+  return stripImageMetadataBytes(rawBytes);
 }
 
 async function analyzeAndMaybeResizeBitmap(
@@ -156,27 +190,29 @@ async function analyzeAndMaybeResizeBitmap(
 ): Promise<{
   file: File;
   metrics: DocumentImageQualityMetrics | null;
+  sobelFramingScore: number | null;
   resized: boolean;
 }> {
   if (typeof createImageBitmap !== 'function') {
-    return { file, metrics: null, resized: false };
+    return { file, metrics: null, sobelFramingScore: null, resized: false };
   }
 
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    return { file, metrics: null, resized: false };
+    return { file, metrics: null, sobelFramingScore: null, resized: false };
   }
 
   try {
     const srcW = bitmap.width;
     const srcH = bitmap.height;
     if (srcW < 3 || srcH < 3) {
-      return { file, metrics: null, resized: false };
+      return { file, metrics: null, sobelFramingScore: null, resized: false };
     }
 
     let metrics: DocumentImageQualityMetrics | null = null;
+    let sobelFramingScore: number | null = null;
     if (measureQuality) {
       const probeScale = Math.min(1, QUALITY_PROBE_MAX_EDGE / Math.max(srcW, srcH));
       const probeW = Math.max(3, Math.round(srcW * probeScale));
@@ -190,13 +226,14 @@ async function analyzeAndMaybeResizeBitmap(
         probeCtx.drawImage(bitmap, 0, 0, probeW, probeH);
         const { data } = probeCtx.getImageData(0, 0, probeW, probeH);
         metrics = await measureImageMetrics(data, probeW, probeH);
+        sobelFramingScore = assessDocumentSobelFramingFast(data, probeW, probeH);
       }
     }
 
     const needsResize =
       srcW > maxDimension || srcH > maxDimension || file.size > maxUploadBytes;
     if (!needsResize) {
-      return { file, metrics, resized: false };
+      return { file, metrics, sobelFramingScore, resized: false };
     }
 
     const scale = Math.min(1, maxDimension / Math.max(srcW, srcH));
@@ -208,13 +245,13 @@ async function analyzeAndMaybeResizeBitmap(
       | CanvasRenderingContext2D
       | null;
     if (!outCanvas || !outCtx) {
-      return { file, metrics, resized: false };
+      return { file, metrics, sobelFramingScore, resized: false };
     }
 
     outCtx.drawImage(bitmap, 0, 0, targetW, targetH);
     const blob = await encodeCanvasAsJpeg(outCanvas, 0.88);
     if (!blob) {
-      return { file, metrics, resized: false };
+      return { file, metrics, sobelFramingScore, resized: false };
     }
 
     const baseName = file.name.replace(/\.[^/.]+$/, '') || 'document';
@@ -222,14 +259,14 @@ async function analyzeAndMaybeResizeBitmap(
       type: 'image/jpeg',
       lastModified: file.lastModified,
     });
-    return { file: resizedFile, metrics, resized: true };
+    return { file: resizedFile, metrics, sobelFramingScore, resized: true };
   } finally {
     bitmap.close();
   }
 }
 
 export async function prepareEkycImageUpload(file: File): Promise<PreparedEkycImage> {
-  const { file: sizedFile, metrics, resized } = await analyzeAndMaybeResizeBitmap(
+  const { file: sizedFile, metrics, sobelFramingScore, resized } = await analyzeAndMaybeResizeBitmap(
     file,
     MAX_EKYC_DIMENSION,
     MAX_EKYC_UPLOAD_BYTES,
@@ -240,12 +277,12 @@ export async function prepareEkycImageUpload(file: File): Promise<PreparedEkycIm
 
   if (typeof workingFile.arrayBuffer === 'function') {
     const rawBytes = new Uint8Array(await workingFile.arrayBuffer());
-    if (isJpegFile(workingFile, rawBytes)) {
-      const cleaned = await stripJpegExifAsync(rawBytes);
+    if (isMetadataStrippableImage(workingFile, rawBytes)) {
+      const cleaned = await stripImageMetadataAsync(rawBytes);
       if (cleaned && cleaned.length > 0 && cleaned.length < rawBytes.length) {
         const cleanedCopy = cleaned.slice();
         workingFile = new File([cleanedCopy], workingFile.name, {
-          type: 'image/jpeg',
+          type: workingFile.type || 'image/jpeg',
           lastModified: workingFile.lastModified,
         });
         exifStripped = true;
@@ -264,6 +301,7 @@ export async function prepareEkycImageUpload(file: File): Promise<PreparedEkycIm
     file: workingFile,
     previewUrl,
     sharpnessScore,
+    sobelFramingScore,
     meanLuma: metrics ? metrics.mean_luma : null,
     glareRatio: metrics ? metrics.glare_ratio : null,
     isBlurry: metrics
@@ -300,12 +338,16 @@ export async function prepareCompactDataUrlImage(
     false,
   );
   let rawBytes = new Uint8Array(await sizedFile.arrayBuffer());
-  if (isJpegFile(sizedFile, rawBytes)) {
-    const cleaned = await stripJpegExifAsync(rawBytes);
+  if (isMetadataStrippableImage(sizedFile, rawBytes)) {
+    const cleaned = await stripImageMetadataAsync(rawBytes);
     if (cleaned && cleaned.length > 0) {
       rawBytes = cleaned.slice();
     }
   }
-  const mime = sizedFile.type || (isJpegFile(sizedFile, rawBytes) ? 'image/jpeg' : 'image/png');
+  const mime =
+    sizedFile.type ||
+    (rawBytes.length >= 2 && rawBytes[0] === 0xff && rawBytes[1] === 0xd8
+      ? 'image/jpeg'
+      : 'image/png');
   return `data:${mime};base64,${bytesToBase64(rawBytes)}`;
 }

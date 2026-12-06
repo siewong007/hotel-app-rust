@@ -3,19 +3,26 @@ use std::collections::HashMap;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::pricing::{dec_from_f64, to_f64};
+use crate::pricing::{de_decimal_flexible, round_cents, to_f64};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LedgerEntryInput {
     pub id: i64,
     pub company_name: String,
-    pub amount: f64,
-    pub paid_amount: f64,
-    pub balance_due: f64,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub amount: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub paid_amount: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub balance_due: Decimal,
     pub status: String,
     pub due_date: Option<String>,
     pub void_at: Option<String>,
+    #[serde(default)]
+    pub transaction_type: Option<String>,
+    #[serde(default)]
+    pub is_reversal: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -60,14 +67,20 @@ pub struct LedgerAggregateOutput {
 #[serde(rename_all = "camelCase")]
 pub struct OpenInvoiceInput {
     pub id: i64,
-    pub balance_due: f64,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub balance_due: Decimal,
     pub sort_date: Option<String>,
+    #[serde(default)]
+    pub transaction_type: Option<String>,
+    #[serde(default)]
+    pub is_reversal: bool,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaymentAllocationInput {
-    pub payment_amount: f64,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub payment_amount: Decimal,
     pub invoices: Vec<OpenInvoiceInput>,
 }
 
@@ -95,6 +108,15 @@ fn date_part(raw: &str) -> &str {
 #[inline]
 fn is_ledger_voided(entry: &LedgerEntryInput) -> bool {
     entry.void_at.as_deref().is_some_and(|s| !s.is_empty()) || entry.status == "void"
+}
+
+#[inline]
+fn is_credit_or_reversal(is_reversal: bool, tx_type: Option<&str>) -> bool {
+    is_reversal
+        || matches!(
+            tx_type.map(str::trim),
+            Some("credit" | "reversal" | "credit_note" | "CR")
+        )
 }
 
 fn is_entry_overdue_ui(entry: &LedgerEntryInput, balance: Decimal, today_ymd: &str) -> bool {
@@ -136,19 +158,34 @@ pub fn aggregate_customer_ledgers(input: &LedgerAggregateInput) -> LedgerAggrega
         if is_ledger_voided(entry) {
             continue;
         }
-        let amount = dec_from_f64(entry.amount);
-        let paid = dec_from_f64(entry.paid_amount);
-        let balance = dec_from_f64(entry.balance_due);
+        let credit_row =
+            is_credit_or_reversal(entry.is_reversal, entry.transaction_type.as_deref());
+        let mut amount = round_cents(entry.amount);
+        let mut paid = round_cents(entry.paid_amount);
+        let mut balance = round_cents(entry.balance_due);
+        if credit_row {
+            if amount > Decimal::ZERO {
+                amount = -amount;
+            }
+            if paid > Decimal::ZERO {
+                paid = -paid;
+            }
+            if balance > Decimal::ZERO {
+                balance = -balance;
+            }
+        }
 
         total_entries += 1;
         total_amount += amount;
         total_paid += paid;
         total_outstanding += balance;
-        match entry.status.as_str() {
-            "pending" => pending_count += 1,
-            "partial" => partial_count += 1,
-            "overdue" => overdue_count += 1,
-            _ => {}
+        if !credit_row && balance > Decimal::ZERO {
+            match entry.status.as_str() {
+                "pending" => pending_count += 1,
+                "partial" => partial_count += 1,
+                "overdue" => overdue_count += 1,
+                _ => {}
+            }
         }
 
         let acc = by_company
@@ -168,11 +205,11 @@ pub fn aggregate_customer_ledgers(input: &LedgerAggregateInput) -> LedgerAggrega
         acc.paid += paid;
         acc.due += balance;
         acc.count += 1;
-        if balance > Decimal::ZERO {
+        if !credit_row && balance > Decimal::ZERO {
             acc.pending += 1;
-        }
-        if is_entry_overdue_ui(entry, balance, today_part) {
-            acc.overdue += balance;
+            if is_entry_overdue_ui(entry, balance, today_part) {
+                acc.overdue += balance;
+            }
         }
     }
 
@@ -208,7 +245,7 @@ pub fn aggregate_customer_ledgers(input: &LedgerAggregateInput) -> LedgerAggrega
 }
 
 pub fn allocate_company_payment(input: &PaymentAllocationInput) -> PaymentAllocationOutput {
-    let mut remaining = dec_from_f64(input.payment_amount).max(Decimal::ZERO);
+    let mut remaining = round_cents(input.payment_amount).max(Decimal::ZERO);
     let mut sorted_indices: Vec<usize> = (0..input.invoices.len()).collect();
     sorted_indices.sort_by(|&a, &b| {
         let da = input.invoices[a]
@@ -228,7 +265,16 @@ pub fn allocate_company_payment(input: &PaymentAllocationInput) -> PaymentAlloca
 
     for idx in sorted_indices {
         let inv = &input.invoices[idx];
-        let due = dec_from_f64(inv.balance_due).max(Decimal::ZERO);
+        if is_credit_or_reversal(inv.is_reversal, inv.transaction_type.as_deref()) {
+            items.push(AllocatedInvoiceOutput {
+                id: inv.id,
+                allocated: 0.0,
+                remaining_balance: 0.0,
+                fully_settled: true,
+            });
+            continue;
+        }
+        let due = round_cents(inv.balance_due).max(Decimal::ZERO);
         let apply = remaining.min(due);
         remaining -= apply;
         total_allocated += apply;
@@ -252,6 +298,10 @@ pub fn allocate_company_payment(input: &PaymentAllocationInput) -> PaymentAlloca
 mod tests {
     use super::*;
 
+    fn d(v: &str) -> Decimal {
+        v.parse::<Decimal>().expect("valid test decimal")
+    }
+
     #[test]
     fn excludes_voided_ledgers_and_tracks_overdue_aggregates() {
         let out = aggregate_customer_ledgers(&LedgerAggregateInput {
@@ -260,37 +310,55 @@ mod tests {
                 LedgerEntryInput {
                     id: 1,
                     company_name: "Acme".into(),
-                    amount: 100.10,
-                    paid_amount: 0.0,
-                    balance_due: 100.10,
+                    amount: d("100.10"),
+                    paid_amount: d("0"),
+                    balance_due: d("100.10"),
                     status: "pending".into(),
                     due_date: Some("2026-12-01".into()),
                     void_at: None,
+                    transaction_type: None,
+                    is_reversal: false,
                 },
                 LedgerEntryInput {
                     id: 2,
                     company_name: "Acme".into(),
-                    amount: 50.25,
-                    paid_amount: 10.0,
-                    balance_due: 40.25,
+                    amount: d("50.25"),
+                    paid_amount: d("10.00"),
+                    balance_due: d("40.25"),
                     status: "partial".into(),
                     due_date: Some("2026-12-20".into()),
                     void_at: None,
+                    transaction_type: None,
+                    is_reversal: false,
                 },
                 LedgerEntryInput {
                     id: 3,
                     company_name: "Acme".into(),
-                    amount: 999.0,
-                    paid_amount: 0.0,
-                    balance_due: 999.0,
+                    amount: d("999.00"),
+                    paid_amount: d("0"),
+                    balance_due: d("999.00"),
                     status: "void".into(),
                     due_date: Some("2026-12-01".into()),
                     void_at: Some("2026-12-02".into()),
+                    transaction_type: None,
+                    is_reversal: false,
+                },
+                LedgerEntryInput {
+                    id: 4,
+                    company_name: "Acme".into(),
+                    amount: d("10.00"),
+                    paid_amount: d("0"),
+                    balance_due: d("10.00"),
+                    status: "pending".into(),
+                    due_date: Some("2026-12-01".into()),
+                    void_at: None,
+                    transaction_type: Some("credit_note".into()),
+                    is_reversal: true,
                 },
             ],
         });
-        assert_eq!(out.summary.total_entries, 2);
-        assert_eq!(out.summary.total_outstanding, 140.35);
+        assert_eq!(out.summary.total_entries, 3);
+        assert_eq!(out.summary.total_outstanding, 130.35);
         assert_eq!(out.company_aggregates[0].overdue, 100.10);
         assert_eq!(out.company_aggregates[0].pending, 2);
     }
@@ -298,17 +366,21 @@ mod tests {
     #[test]
     fn allocates_company_payment_fifo_without_cent_drift() {
         let res = allocate_company_payment(&PaymentAllocationInput {
-            payment_amount: 120.0,
+            payment_amount: d("120.00"),
             invoices: vec![
                 OpenInvoiceInput {
                     id: 20,
-                    balance_due: 80.55,
+                    balance_due: d("80.55"),
                     sort_date: Some("2026-12-05".into()),
+                    transaction_type: None,
+                    is_reversal: false,
                 },
                 OpenInvoiceInput {
                     id: 10,
-                    balance_due: 50.25,
+                    balance_due: d("50.25"),
                     sort_date: Some("2026-12-01".into()),
+                    transaction_type: None,
+                    is_reversal: false,
                 },
             ],
         });

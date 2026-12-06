@@ -1,5 +1,6 @@
 package com.hotelapp.staff.core.network
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -8,7 +9,9 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonUnquotedLiteral
 import java.math.BigDecimal
 
 /**
@@ -40,4 +43,25 @@ object FlexibleDecimalSerializer : KSerializer<BigDecimal> {
         return raw.toBigDecimalOrNull()
             ?: throw SerializationException("Invalid decimal value: '$raw'")
     }
+}
+
+/**
+ * Serializes [BigDecimal] as an unquoted JSON number via [JsonUnquotedLiteral]
+ * so exact decimal precision survives outgoing request DTOs without IEEE-754 drift.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+object DecimalNumberSerializer : KSerializer<BigDecimal> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("DecimalNumber", PrimitiveKind.DOUBLE)
+
+    override fun serialize(encoder: Encoder, value: BigDecimal) {
+        if (encoder is JsonEncoder) {
+            encoder.encodeJsonElement(JsonUnquotedLiteral(value.toPlainString()))
+        } else {
+            encoder.encodeString(value.toPlainString())
+        }
+    }
+
+    override fun deserialize(decoder: Decoder): BigDecimal =
+        FlexibleDecimalSerializer.deserialize(decoder)
 }

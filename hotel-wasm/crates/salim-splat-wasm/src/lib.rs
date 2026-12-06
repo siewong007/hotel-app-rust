@@ -6,11 +6,22 @@ use wasm_bindgen::prelude::*;
 
 thread_local! {
     static SCRATCH_U8: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static SCRATCH_F32: RefCell<Vec<f32>> = const { RefCell::new(Vec::new()) };
 }
 
 #[wasm_bindgen]
 pub fn salim_scratch_ptr() -> u32 {
     SCRATCH_U8.with(|cell| cell.borrow().as_ptr() as u32)
+}
+
+#[wasm_bindgen]
+pub fn salim_scratch_f32_ptr() -> u32 {
+    SCRATCH_F32.with(|cell| cell.borrow().as_ptr() as u32)
+}
+
+#[inline]
+fn opt_slice<T>(slice: &[T]) -> Option<&[T]> {
+    (!slice.is_empty()).then_some(slice)
 }
 
 const SPZ_MAGIC: u32 = 0x5053_474e; // 'NGSP' little-endian
@@ -28,9 +39,9 @@ fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
     ])
 }
 
-/// Decodes an uncompressed SPZ v2 byte slice directly into the interleaved
-/// 16-float (`64 B`) GPU storage splat layout without intermediate heap buffers.
-pub fn decode_spz_v2_to_packed(raw: &[u8]) -> Result<(u32, Vec<f32>), String> {
+/// Decodes an uncompressed SPZ v2 byte slice directly into an existing `Vec<f32>`
+/// using the interleaved 16-float (`64 B`) GPU storage splat layout.
+pub fn decode_spz_v2_into(out: &mut Vec<f32>, raw: &[u8]) -> Result<u32, String> {
     if raw.len() < 16 {
         return Err("SPZ buffer too small".to_string());
     }
@@ -66,7 +77,7 @@ pub fn decode_spz_v2_to_packed(raw: &[u8]) -> Result<(u32, Vec<f32>), String> {
     let scl_base = col_base + num_points * 3;
     let rot_base = scl_base + num_points * 3;
 
-    let mut out = vec![0.0f32; num_points * 16];
+    out.resize(num_points * 16, 0.0);
     let inv_255 = 1.0f32 / 255.0f32;
     let inv_color_scale = 1.0f32 / SPZ_COLOR_SCALE;
     let inv_127_5 = 1.0f32 / 127.5f32;
@@ -120,7 +131,14 @@ pub fn decode_spz_v2_to_packed(raw: &[u8]) -> Result<(u32, Vec<f32>), String> {
         out[out_off + 15] = qw * inv_len;
     }
 
-    Ok((num_points as u32, out))
+    Ok(num_points as u32)
+}
+
+/// Decodes an uncompressed SPZ v2 byte slice into a newly allocated interleaved `Vec<f32>`.
+pub fn decode_spz_v2_to_packed(raw: &[u8]) -> Result<(u32, Vec<f32>), String> {
+    let mut out = Vec::new();
+    let count = decode_spz_v2_into(&mut out, raw)?;
+    Ok((count, out))
 }
 
 #[wasm_bindgen]
@@ -145,22 +163,30 @@ pub fn decode_and_pack_spz_v2(raw: &[u8]) -> Result<Vec<f32>, JsValue> {
 }
 
 #[wasm_bindgen]
+pub fn decode_and_pack_spz_v2_into_scratch(raw: &[u8]) -> Result<u32, JsValue> {
+    SCRATCH_F32.with(|cell| {
+        let mut scratch = cell.borrow_mut();
+        decode_spz_v2_into(&mut scratch, raw).map_err(|e| JsValue::from_str(&e))
+    })
+}
+
+#[wasm_bindgen]
 pub fn pack_sscn_webgpu_vertices(
     positions: &[u16],
     normals: &[i8],
-    uvs: Option<Vec<u16>>,
-    color_ao: Option<Vec<u8>>,
-    sun_vis: Option<Vec<u8>>,
-    car_kind: Option<Vec<u8>>,
+    uvs: &[u16],
+    color_ao: &[u8],
+    sun_vis: &[u8],
+    car_kind: &[u8],
     vertex_count: u32,
 ) -> Result<Vec<u8>, JsValue> {
     sscn::pack_sscn_webgpu_vertices(
         positions,
         normals,
-        uvs.as_deref(),
-        color_ao.as_deref(),
-        sun_vis.as_deref(),
-        car_kind.as_deref(),
+        opt_slice(uvs),
+        opt_slice(color_ao),
+        opt_slice(sun_vis),
+        opt_slice(car_kind),
         vertex_count as usize,
     )
     .map_err(|e| JsValue::from_str(&e))
@@ -169,14 +195,14 @@ pub fn pack_sscn_webgpu_vertices(
 #[wasm_bindgen]
 pub fn pack_sscn_webgpu_instances(
     matrices: &[f32],
-    colors: Option<Vec<u8>>,
-    ao_sun: Option<Vec<u8>>,
+    colors: &[u8],
+    ao_sun: &[u8],
     instance_count: u32,
 ) -> Result<Vec<u8>, JsValue> {
     sscn::pack_sscn_webgpu_instances(
         matrices,
-        colors.as_deref(),
-        ao_sun.as_deref(),
+        opt_slice(colors),
+        opt_slice(ao_sun),
         instance_count as usize,
     )
     .map_err(|e| JsValue::from_str(&e))
@@ -219,13 +245,14 @@ pub fn dequantize_sscn_uvs(q: &[u16], min_uv: &[f32], max_uv: &[f32]) -> Result<
 }
 
 #[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
 pub fn pack_sscn_webgpu_vertices_into_scratch(
     positions: &[u16],
     normals: &[i8],
-    uvs: Option<Vec<u16>>,
-    color_ao: Option<Vec<u8>>,
-    sun_vis: Option<Vec<u8>>,
-    car_kind: Option<Vec<u8>>,
+    uvs: &[u16],
+    color_ao: &[u8],
+    sun_vis: &[u8],
+    car_kind: &[u8],
     vertex_count: u32,
 ) -> Result<u32, JsValue> {
     SCRATCH_U8.with(|cell| {
@@ -234,10 +261,10 @@ pub fn pack_sscn_webgpu_vertices_into_scratch(
             &mut scratch,
             positions,
             normals,
-            uvs.as_deref(),
-            color_ao.as_deref(),
-            sun_vis.as_deref(),
-            car_kind.as_deref(),
+            opt_slice(uvs),
+            opt_slice(color_ao),
+            opt_slice(sun_vis),
+            opt_slice(car_kind),
             vertex_count as usize,
         )
         .map_err(|e| JsValue::from_str(&e))?;
@@ -248,8 +275,8 @@ pub fn pack_sscn_webgpu_vertices_into_scratch(
 #[wasm_bindgen]
 pub fn pack_sscn_webgpu_instances_into_scratch(
     matrices: &[f32],
-    colors: Option<Vec<u8>>,
-    ao_sun: Option<Vec<u8>>,
+    colors: &[u8],
+    ao_sun: &[u8],
     instance_count: u32,
 ) -> Result<u32, JsValue> {
     SCRATCH_U8.with(|cell| {
@@ -257,8 +284,8 @@ pub fn pack_sscn_webgpu_instances_into_scratch(
         let len = sscn::pack_sscn_webgpu_instances_into(
             &mut scratch,
             matrices,
-            colors.as_deref(),
-            ao_sun.as_deref(),
+            opt_slice(colors),
+            opt_slice(ao_sun),
             instance_count as usize,
         )
         .map_err(|e| JsValue::from_str(&e))?;
@@ -268,14 +295,14 @@ pub fn pack_sscn_webgpu_instances_into_scratch(
 
 #[wasm_bindgen]
 pub fn split_sscn_color_ao_sun(
-    color_ao: Option<Vec<u8>>,
-    sun_vis: Option<Vec<u8>>,
+    color_ao: &[u8],
+    sun_vis: &[u8],
     vertex_count: u32,
     needs_vertex_colors: bool,
 ) -> Result<Vec<u8>, JsValue> {
     sscn::split_color_ao_sun(
-        color_ao.as_deref(),
-        sun_vis.as_deref(),
+        opt_slice(color_ao),
+        opt_slice(sun_vis),
         vertex_count as usize,
         needs_vertex_colors,
     )
@@ -390,5 +417,44 @@ mod tests {
             rot: [128; 3],
         }]);
         assert!(decode_spz_v2_to_packed(&valid[..valid.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn reuses_scratch_buffer_across_spz_decodes() {
+        let two = make_spz(&[
+            TestPoint {
+                pos: [1.0, 2.0, 3.0],
+                alpha: 255,
+                col: [128; 3],
+                scl: [128; 3],
+                rot: [128; 3],
+            },
+            TestPoint {
+                pos: [-1.0, -2.0, -3.0],
+                alpha: 128,
+                col: [200, 100, 50],
+                scl: [140; 3],
+                rot: [128; 3],
+            },
+        ]);
+        let one = make_spz(&[TestPoint {
+            pos: [0.5, -0.5, 0.25],
+            alpha: 200,
+            col: [64, 128, 192],
+            scl: [110; 3],
+            rot: [128; 3],
+        }]);
+
+        let mut scratch = Vec::new();
+        let n2 = decode_spz_v2_into(&mut scratch, &two).expect("first decode");
+        assert_eq!(n2, 2);
+        assert_eq!(scratch.len(), 32);
+        let cap_after_two = scratch.capacity();
+
+        let n1 = decode_spz_v2_into(&mut scratch, &one).expect("second decode");
+        assert_eq!(n1, 1);
+        assert_eq!(scratch.len(), 16);
+        assert!(scratch.capacity() >= cap_after_two);
+        assert!((scratch[0] - 0.5).abs() < 1e-3);
     }
 }

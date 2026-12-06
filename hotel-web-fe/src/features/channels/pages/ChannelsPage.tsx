@@ -19,6 +19,9 @@ import { useConfirm } from '../../../components/common/ConfirmProvider';
 import { useAuth } from '../../../auth/AuthContext';
 import { useTranslation } from '../../../i18n/useTranslation';
 import { formatLocalDate } from '../../../utils/date';
+import { getHotelSettings } from '../../../utils/hotelSettings';
+import { downloadCsvBlob, exportSafeCsvBytes } from '../../../wasm/csvClient';
+import { downloadPdfBlob, renderTableReportPdf } from '../../../wasm/pdfClient';
 import { ChannelDialog } from '../components/ChannelDialog';
 import { ChannelMatrix } from '../components/ChannelMatrix';
 import { ChannelTable } from '../components/ChannelTable';
@@ -53,21 +56,90 @@ const ChannelsPage = () => {
     [t],
   );
 
+  const channelList = channels.data ?? [];
+
+  const handleExportCsv = async () => {
+    if (channelList.length === 0) return;
+    const rows: string[][] = [
+      [
+        t('list.columns.name'),
+        t('list.columns.type'),
+        t('list.columns.status'),
+        t('list.columns.commission'),
+      ],
+      ...channelList.map((ch) => [
+        ch.name,
+        ch.channel_type,
+        ch.is_active ? t('status.active') : t('status.inactive'),
+        `${ch.default_commission_type}: ${ch.default_commission_value}`,
+      ]),
+    ];
+    const bytes = await exportSafeCsvBytes(rows, { includeBom: true });
+    downloadCsvBlob(bytes, `channels-${formatLocalDate()}.csv`);
+  };
+
+  const handleExportPdf = async () => {
+    if (channelList.length === 0) return;
+    const hotelName = getHotelSettings().hotel_name || t('title');
+    const bytes = await renderTableReportPdf({
+      orientation: 'portrait',
+      title: t('title'),
+      subtitle_lines: [{ text: `${hotelName} · ${formatLocalDate()}`, size: 9 }],
+      sections: [
+        {
+          show_head: true,
+          head: [
+            t('list.columns.name'),
+            t('list.columns.type'),
+            t('list.columns.status'),
+            t('list.columns.commission'),
+          ],
+          body: channelList.map((ch) => [
+            ch.name,
+            ch.channel_type,
+            ch.is_active ? t('status.active') : t('status.inactive'),
+            `${ch.default_commission_type}: ${ch.default_commission_value}`,
+          ]),
+          columns: [
+            { align: 'left' },
+            { width_mm: 32, align: 'left' },
+            { width_mm: 24, align: 'left' },
+            { width_mm: 40, align: 'right' },
+          ],
+        },
+      ],
+      footer_template: `${hotelName} · {page} / {total}`,
+    });
+    downloadPdfBlob(bytes, `channels-${formatLocalDate()}.pdf`);
+  };
+
   return (
     <Box>
       <PageHeader
         title={t('title')}
         subtitle={t('subtitle')}
         actions={
-          tab === 'channels' && canWrite ? (
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={() => setDialog({ open: true, channel: null })}
-            >
-              {t('actions.newChannel')}
-            </Button>
-          ) : undefined
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+            {tab === 'channels' && channelList.length > 0 && (
+              <>
+                <Button variant="outlined" size="small" onClick={() => void handleExportCsv()}>
+                  {t('common:actions.exportCsv')}
+                </Button>
+                <Button variant="outlined" size="small" onClick={() => void handleExportPdf()}>
+                  {t('common:actions.exportPdf')}
+                </Button>
+              </>
+            )}
+            {tab === 'channels' && canWrite ? (
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={() => setDialog({ open: true, channel: null })}
+              >
+                {t('actions.newChannel')}
+              </Button>
+            ) : null}
+          </Box>
         }
         mobilePrimaryAction={
           tab === 'channels' && canWrite ? (

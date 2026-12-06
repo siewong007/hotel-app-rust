@@ -1,13 +1,22 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export function decompress_ktx2_texture_mips_into_scratch(ktx2_bytes: Uint8Array | number[]): Uint32Array;
+
 export function decompress_zstd_mip(compressed: Uint8Array | number[], expected_len: number): Uint8Array;
+
+export function decompress_zstd_mip_into_scratch(compressed: Uint8Array | number[], expected_len: number): number;
+
+export function ktx2_scratch_ptr(): number;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly decompress_ktx2_texture_mips_into_scratch: (a: number, b: number) => [number, number, number, number];
     readonly decompress_zstd_mip: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly decompress_zstd_mip_into_scratch: (a: number, b: number, c: number) => [number, number, number];
+    readonly ktx2_scratch_ptr: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

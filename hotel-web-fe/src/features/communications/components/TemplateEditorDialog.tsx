@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -18,6 +18,8 @@ import {
 } from '@mui/material';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from '../../../i18n';
+import { extractTemplateVariablesFast } from '../../../wasm/erpToolsClient';
+import { useErpWasmReady } from '../../../hooks/useErpWasmReady';
 import { CommunicationsApi } from '../api';
 import type {
   TemplateCategory,
@@ -72,10 +74,24 @@ export function TemplateEditorDialog({
   const subjectInputRef = useRef<HTMLInputElement | null>(null);
   const bodyInputRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const wasmReady = useErpWasmReady();
   const isTransactional = editor.category === 'transactional';
-  const availableVariables = isTransactional
-    ? (editor.allowedVariables ?? editor.input.variables ?? [])
-    : CAMPAIGN_DEFAULT_VARIABLES;
+  const availableVariables = useMemo(
+    () =>
+      isTransactional
+        ? (editor.allowedVariables ?? editor.input.variables ?? [])
+        : CAMPAIGN_DEFAULT_VARIABLES,
+    [editor.allowedVariables, editor.input.variables, isTransactional],
+  );
+  const detectedVars = useMemo(() => {
+    void wasmReady;
+    return extractTemplateVariablesFast(
+      form.subject,
+      form.body_html,
+      form.body_text ?? null,
+      availableVariables,
+    );
+  }, [availableVariables, form.body_html, form.body_text, form.subject, wasmReady]);
 
   const previewMutation = useMutation({
     mutationFn: () =>
@@ -202,9 +218,19 @@ export function TemplateEditorDialog({
                     <Chip
                       key={v}
                       size="small"
-                      variant="outlined"
+                      variant={detectedVars.used.includes(v) ? 'filled' : 'outlined'}
+                      color={detectedVars.used.includes(v) ? 'primary' : 'default'}
                       label={`{{${v}}}`}
                       onClick={() => insertVariable(v)}
+                    />
+                  ))}
+                  {detectedVars.unknown.map((v) => (
+                    <Chip
+                      key={`unknown-${v}`}
+                      size="small"
+                      variant="outlined"
+                      color="warning"
+                      label={`{{${v}}}`}
                     />
                   ))}
                 </Box>

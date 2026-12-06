@@ -44,6 +44,7 @@ import { StickyActionBar } from '../../../components';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import LinearProgress from '@mui/material/LinearProgress';
 import { prepareEkycImageUpload } from '../utils/ekycImagePrep';
+import { validateMrzFast, validateMykadFast } from '../../../wasm/erpToolsClient';
 
 interface PersonalInfo {
   fullName: string;
@@ -199,14 +200,21 @@ const EkycRegistrationPage: React.FC = () => {
       return;
     }
 
-    // Validate file size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
+    // Reject absurdly large raw inputs upfront; downscale normal camera photos before checking the 5MB limit.
+    if (file.size > 20 * 1024 * 1024) {
       setError(t('register.errors.fileTooLarge'));
       return;
     }
 
     try {
       const prepared = await prepareEkycImageUpload(file);
+      if (prepared.file.size > 5 * 1024 * 1024) {
+        if (prepared.previewUrl.startsWith('blob:')) {
+          URL.revokeObjectURL(prepared.previewUrl);
+        }
+        setError(t('register.errors.fileTooLarge'));
+        return;
+      }
       if (prepared.previewUrl.startsWith('blob:')) {
         activeUrlsRef.current.add(prepared.previewUrl);
       }
@@ -482,13 +490,32 @@ const EkycRegistrationPage: React.FC = () => {
               </TextField>
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
-              <TextField
-                fullWidth
-                label={t('register.idNumber')}
-                required
-                value={documentInfo.idNumber}
-                onChange={(e) => setDocumentInfo({ ...documentInfo, idNumber: e.target.value })}
-              />
+              {(() => {
+                const rawId = documentInfo.idNumber.trim();
+                const mykadCheck =
+                  documentInfo.idType === 'national_id' &&
+                  (!documentInfo.idIssuingCountry || /malaysia|^my$/i.test(documentInfo.idIssuingCountry.trim())) &&
+                  rawId.replace(/[-\s]/g, '').length === 12
+                    ? validateMykadFast(rawId)
+                    : null;
+                const mrzLines = rawId.includes('\n') ? rawId.split(/\r?\n/) : null;
+                const mrzCheck = documentInfo.idType === 'passport' && mrzLines ? validateMrzFast(mrzLines) : null;
+                const advisoryText = mykadCheck?.valid && mykadCheck.formatted
+                  ? `✓ ${mykadCheck.formatted}`
+                  : mrzCheck?.valid && mrzCheck.documentNumber
+                    ? `✓ ${mrzCheck.format} ${mrzCheck.documentNumber}`
+                    : undefined;
+                return (
+                  <TextField
+                    fullWidth
+                    label={t('register.idNumber')}
+                    required
+                    value={documentInfo.idNumber}
+                    onChange={(e) => setDocumentInfo({ ...documentInfo, idNumber: e.target.value })}
+                    helperText={advisoryText}
+                  />
+                );
+              })()}
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField

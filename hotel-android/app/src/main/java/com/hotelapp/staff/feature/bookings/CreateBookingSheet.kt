@@ -522,7 +522,7 @@ fun CreateBookingSheet(
                             error = "Enter a valid deposit amount greater than 0 (max 2 decimal places), or leave blank."
                             return@HotelPrimaryButton
                         }
-                        valid.toDouble()
+                        valid
                     }
                     isSubmitting = true
                     error = null

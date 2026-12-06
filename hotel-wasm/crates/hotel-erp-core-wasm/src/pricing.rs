@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
+use std::fmt;
 
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::{Decimal, RoundingStrategy};
-use serde::{Deserialize, Serialize};
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 
 const CENTS_SCALE: u32 = 2;
 
@@ -14,15 +16,129 @@ pub(crate) fn to_f64(d: Decimal) -> f64 {
     round_cents(d).to_f64().unwrap_or(0.0)
 }
 
-pub(crate) fn dec_from_f64(v: f64) -> Decimal {
+pub(crate) fn format_cents(d: Decimal) -> String {
+    format!("{:.2}", round_cents(d))
+}
+
+pub(crate) fn dec_from_f64_raw(v: f64) -> Decimal {
     if !v.is_finite() {
         return Decimal::ZERO;
     }
-    // Match `toFixed(6)` string normalization in money.ts for exact minor-unit rounding.
-    let s = format!("{v:.6}");
-    s.parse::<Decimal>()
-        .map(round_cents)
+    format!("{v:.6}")
+        .parse::<Decimal>()
         .unwrap_or(Decimal::ZERO)
+}
+
+/// Deserializes either a JSON string (`"108.05"`) or JSON number (`108.05`) directly into `Decimal`.
+pub(crate) fn de_decimal_flexible<'de, D>(deserializer: D) -> Result<Decimal, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct FlexVisitor;
+    impl<'de> Visitor<'de> for FlexVisitor {
+        type Value = Decimal;
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a decimal string or number")
+        }
+        fn visit_i64<E: de::Error>(self, v: i64) -> Result<Decimal, E> {
+            Ok(Decimal::from(v))
+        }
+        fn visit_u64<E: de::Error>(self, v: u64) -> Result<Decimal, E> {
+            Ok(Decimal::from(v))
+        }
+        fn visit_f64<E: de::Error>(self, v: f64) -> Result<Decimal, E> {
+            if !v.is_finite() {
+                return Err(E::custom(
+                    "non-finite float cannot be represented as Decimal",
+                ));
+            }
+            Ok(dec_from_f64_raw(v))
+        }
+        fn visit_str<E: de::Error>(self, v: &str) -> Result<Decimal, E> {
+            let trimmed = v.trim();
+            if trimmed.is_empty() {
+                return Ok(Decimal::ZERO);
+            }
+            trimmed
+                .parse::<Decimal>()
+                .map_err(|_| E::custom(format!("invalid decimal string: {v}")))
+        }
+    }
+    deserializer.deserialize_any(FlexVisitor)
+}
+
+pub(crate) fn de_opt_decimal_flexible<'de, D>(deserializer: D) -> Result<Option<Decimal>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct OptVisitor;
+    impl<'de> Visitor<'de> for OptVisitor {
+        type Value = Option<Decimal>;
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("null, a decimal string, or a number")
+        }
+        fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D2: Deserializer<'de>>(
+            self,
+            deserializer: D2,
+        ) -> Result<Self::Value, D2::Error> {
+            de_decimal_flexible(deserializer).map(Some)
+        }
+    }
+    deserializer.deserialize_option(OptVisitor)
+}
+
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct FlexItem(#[serde(deserialize_with = "de_decimal_flexible")] Decimal);
+
+pub(crate) fn de_decimal_vec_flexible<'de, D>(deserializer: D) -> Result<Vec<Decimal>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct VecVisitor;
+    impl<'de> Visitor<'de> for VecVisitor {
+        type Value = Vec<Decimal>;
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a sequence of decimal strings or numbers")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+            while let Some(item) = seq.next_element::<FlexItem>()? {
+                out.push(item.0);
+            }
+            Ok(out)
+        }
+    }
+    deserializer.deserialize_seq(VecVisitor)
+}
+
+pub(crate) fn de_decimal_map_flexible<'de, D>(
+    deserializer: D,
+) -> Result<BTreeMap<String, Decimal>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct MapVisitor;
+    impl<'de> Visitor<'de> for MapVisitor {
+        type Value = BTreeMap<String, Decimal>;
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a map of date keys to decimal strings or numbers")
+        }
+        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+            let mut out = BTreeMap::new();
+            while let Some((k, v)) = map.next_entry::<String, FlexItem>()? {
+                out.insert(k, v.0);
+            }
+            Ok(out)
+        }
+    }
+    deserializer.deserialize_map(MapVisitor)
 }
 
 pub(crate) fn parse_ymd_days(raw: &str) -> Option<i64> {
@@ -61,20 +177,6 @@ pub(crate) fn format_days_to_ymd(days: i64) -> String {
     format!("{yr:04}-{m:02}-{d:02}")
 }
 
-fn parse_start_day(raw: &str) -> Option<i64> {
-    let date_part = raw.split('T').next()?;
-    let mut it = date_part.split('-');
-    let y: i64 = it.next()?.parse().ok()?;
-    let m: i64 = it.next()?.parse().ok()?;
-    let d: i64 = it.next()?.parse().ok()?;
-    let y_adj = if m <= 2 { y - 1 } else { y };
-    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
-    let yoe = y_adj - era * 400;
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some(era * 146_097 + doe - 719_468)
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChargesInput {
@@ -82,26 +184,36 @@ pub struct ChargesInput {
     pub check_out_date: String,
     pub post_type: Option<String>,
     pub status: Option<String>,
-    pub price_per_night: f64,
-    pub room_price: f64,
-    pub total_amount: f64,
-    pub service_tax_rate: f64,
-    pub tourism_tax_rate: f64,
-    pub tourism_tax_amount: f64,
-    pub extra_bed_charge: f64,
-    pub discount_amount: f64,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub price_per_night: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub room_price: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub total_amount: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub service_tax_rate: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub tourism_tax_rate: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub tourism_tax_amount: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub extra_bed_charge: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub discount_amount: Decimal,
     pub deposit_paid: bool,
-    pub deposit_amount: f64,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub deposit_amount: Decimal,
     pub is_complimentary: bool,
-    pub complimentary_nights: f64,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub complimentary_nights: Decimal,
     pub complimentary_start_date: Option<String>,
     pub complimentary_end_date: Option<String>,
     pub guest_tourism_type: Option<String>,
     pub is_tourist: bool,
-    #[serde(default)]
-    pub daily_rates: BTreeMap<String, f64>,
-    #[serde(default)]
-    pub editable_daily_rates: BTreeMap<String, f64>,
+    #[serde(default, deserialize_with = "de_decimal_map_flexible")]
+    pub daily_rates: BTreeMap<String, Decimal>,
+    #[serde(default, deserialize_with = "de_decimal_map_flexible")]
+    pub editable_daily_rates: BTreeMap<String, Decimal>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -126,18 +238,18 @@ pub fn calculate_charges(input: &ChargesInput) -> ChargesBreakdownOutput {
     let nights = if is_hourly { 1 } else { raw_nights };
     let nights_dec = Decimal::from(nights);
 
-    let tax_rate = dec_from_f64(input.service_tax_rate) / Decimal::from(100);
+    let tax_rate = round_cents(input.service_tax_rate) / Decimal::from(100);
     let tax_multiplier = Decimal::ONE + tax_rate;
 
-    let mut tax_inclusive_price = dec_from_f64(input.price_per_night);
+    let mut tax_inclusive_price = round_cents(input.price_per_night);
     if tax_inclusive_price.is_zero() {
-        tax_inclusive_price = dec_from_f64(input.room_price);
+        tax_inclusive_price = round_cents(input.room_price);
     }
     if tax_inclusive_price.is_zero() && nights > 0 {
-        tax_inclusive_price = round_cents(dec_from_f64(input.total_amount) / nights_dec);
+        tax_inclusive_price = round_cents(round_cents(input.total_amount) / nights_dec);
     }
 
-    let rates_map: Option<&BTreeMap<String, f64>> = if !input.editable_daily_rates.is_empty() {
+    let rates_map: Option<&BTreeMap<String, Decimal>> = if !input.editable_daily_rates.is_empty() {
         Some(&input.editable_daily_rates)
     } else if !input.daily_rates.is_empty() {
         Some(&input.daily_rates)
@@ -147,25 +259,24 @@ pub fn calculate_charges(input: &ChargesInput) -> ChargesBreakdownOutput {
 
     let gross_room_subtotal = if let Some(map) = rates_map {
         map.values()
-            .fold(Decimal::ZERO, |acc, &v| acc + dec_from_f64(v))
+            .fold(Decimal::ZERO, |acc, &v| acc + round_cents(v))
     } else {
         round_cents(tax_inclusive_price * nights_dec)
     };
 
-    let complimentary_nights = input.complimentary_nights.max(0.0);
+    let complimentary_nights = input.complimentary_nights.max(Decimal::ZERO);
     let is_fully_comp = input.status.as_deref() == Some("fully_complimentary")
-        || (input.is_complimentary && complimentary_nights >= (nights as f64));
+        || (input.is_complimentary && complimentary_nights >= nights_dec);
 
     let mut complimentary_deduction = Decimal::ZERO;
     if is_fully_comp {
         complimentary_deduction = gross_room_subtotal;
-    } else if complimentary_nights > 0.0 {
-        let comp_dec = Decimal::try_from(complimentary_nights).unwrap_or(Decimal::ZERO);
+    } else if complimentary_nights > Decimal::ZERO {
         if let (Some(map), Some(cs_raw), Some(ce_raw), Some(start_day)) = (
             rates_map,
             input.complimentary_start_date.as_deref(),
             input.complimentary_end_date.as_deref(),
-            parse_start_day(&input.check_in_date),
+            parse_ymd_days(&input.check_in_date),
         ) {
             let cs = cs_raw.split('T').next().unwrap_or("");
             let ce = ce_raw.split('T').next().unwrap_or("");
@@ -177,7 +288,7 @@ pub fn calculate_charges(input: &ChargesInput) -> ChargesBreakdownOutput {
                     && key.as_str() < ce
                     && let Some(&val) = map.get(&key)
                 {
-                    ranged_sum += dec_from_f64(val);
+                    ranged_sum += round_cents(val);
                     matched += 1;
                 }
             }
@@ -185,11 +296,11 @@ pub fn calculate_charges(input: &ChargesInput) -> ChargesBreakdownOutput {
                 complimentary_deduction = ranged_sum;
             } else {
                 let per_night = round_cents(gross_room_subtotal / nights_dec);
-                complimentary_deduction = round_cents(per_night * comp_dec);
+                complimentary_deduction = round_cents(per_night * complimentary_nights);
             }
         } else {
             let per_night = round_cents(gross_room_subtotal / nights_dec);
-            complimentary_deduction = round_cents(per_night * comp_dec);
+            complimentary_deduction = round_cents(per_night * complimentary_nights);
         }
     }
     complimentary_deduction = complimentary_deduction
@@ -197,7 +308,7 @@ pub fn calculate_charges(input: &ChargesInput) -> ChargesBreakdownOutput {
         .max(Decimal::ZERO);
 
     let after_comp = (gross_room_subtotal - complimentary_deduction).max(Decimal::ZERO);
-    let discount_amount = dec_from_f64(input.discount_amount)
+    let discount_amount = round_cents(input.discount_amount)
         .max(Decimal::ZERO)
         .min(after_comp);
     let room_subtotal = (after_comp - discount_amount).max(Decimal::ZERO);
@@ -210,26 +321,25 @@ pub fn calculate_charges(input: &ChargesInput) -> ChargesBreakdownOutput {
     let service_tax = round_cents(room_subtotal - room_charges);
 
     let room_card_deposit = if input.deposit_paid {
-        dec_from_f64(input.deposit_amount)
+        round_cents(input.deposit_amount)
     } else {
         Decimal::ZERO
     };
 
     let is_foreign = input.guest_tourism_type.as_deref() == Some("foreign") || input.is_tourist;
     let tourism_tax = if is_foreign && input.status.as_deref() != Some("fully_complimentary") {
-        let override_tax = dec_from_f64(input.tourism_tax_amount);
+        let override_tax = round_cents(input.tourism_tax_amount);
         if override_tax > Decimal::ZERO {
             override_tax
         } else {
-            let billable = Decimal::try_from(((nights as f64) - complimentary_nights).max(0.0))
-                .unwrap_or(Decimal::ZERO);
-            round_cents(dec_from_f64(input.tourism_tax_rate) * billable)
+            let billable = (nights_dec - complimentary_nights).max(Decimal::ZERO);
+            round_cents(round_cents(input.tourism_tax_rate) * billable)
         }
     } else {
         Decimal::ZERO
     };
 
-    let extra_bed_incl = dec_from_f64(input.extra_bed_charge);
+    let extra_bed_incl = round_cents(input.extra_bed_charge);
     let extra_bed_charge = if extra_bed_incl > Decimal::ZERO && !tax_multiplier.is_zero() {
         round_cents(extra_bed_incl / tax_multiplier)
     } else {
@@ -258,10 +368,13 @@ pub fn calculate_charges(input: &ChargesInput) -> ChargesBreakdownOutput {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PromotionInput {
-    pub nightly_gross: Vec<f64>,
+    #[serde(deserialize_with = "de_decimal_vec_flexible")]
+    pub nightly_gross: Vec<Decimal>,
     pub kind: String,
-    pub value: f64,
-    pub cap: Option<f64>,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub value: Decimal,
+    #[serde(default, deserialize_with = "de_opt_decimal_flexible")]
+    pub cap: Option<Decimal>,
 }
 
 #[derive(Debug, Serialize)]
@@ -288,20 +401,20 @@ pub fn calculate_promotion(input: &PromotionInput) -> Result<PromotionPricingOut
     let rounded_gross: Vec<Decimal> = input
         .nightly_gross
         .iter()
-        .map(|&v| dec_from_f64(v).max(Decimal::ZERO))
+        .map(|&v| round_cents(v).max(Decimal::ZERO))
         .collect();
     let total_gross: Decimal = rounded_gross.iter().copied().sum();
-    let val = dec_from_f64(input.value).max(Decimal::ZERO);
+    let val = round_cents(input.value).max(Decimal::ZERO);
     let raw_discount = match input.kind.as_str() {
         "percentage" => {
-            let pct = val.min(Decimal::from(100));
+            let pct = input.value.max(Decimal::ZERO).min(Decimal::from(100));
             round_cents(total_gross * pct / Decimal::from(100))
         }
         "fixed" => val,
         other => return Err(format!("unknown discount kind: {other}")),
     };
     let capped = match input.cap {
-        Some(c) => raw_discount.min(dec_from_f64(c).max(Decimal::ZERO)),
+        Some(c) => raw_discount.min(round_cents(c).max(Decimal::ZERO)),
         None => raw_discount,
     };
     let stay_discount = capped.min(total_gross).max(Decimal::ZERO);
@@ -358,20 +471,27 @@ pub fn calculate_promotion(input: &PromotionInput) -> Result<PromotionPricingOut
 pub struct StayQuoteInput {
     pub check_in_date: String,
     pub check_out_date: String,
-    #[serde(default)]
-    pub room_nightly_rates: Vec<f64>,
-    pub custom_rate_per_night: Option<f64>,
+    #[serde(default, deserialize_with = "de_decimal_vec_flexible")]
+    pub room_nightly_rates: Vec<Decimal>,
+    #[serde(default, deserialize_with = "de_opt_decimal_flexible")]
+    pub custom_rate_per_night: Option<Decimal>,
     pub room_count: Option<u32>,
     pub is_hourly: bool,
-    pub service_tax_rate: f64,
-    pub tourism_tax_rate: f64,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub service_tax_rate: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub tourism_tax_rate: Decimal,
     pub is_tourist: bool,
     pub is_complimentary: bool,
-    pub extra_bed_charge: f64,
-    pub discount_amount: f64,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub extra_bed_charge: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub discount_amount: Decimal,
     pub deposit_paid: bool,
-    pub deposit_amount: f64,
-    pub amount_paid: f64,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub deposit_amount: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub amount_paid: Decimal,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -407,13 +527,13 @@ pub fn calculate_stay_quote(input: &StayQuoteInput) -> StayQuoteOutput {
     let room_count = input.room_count.unwrap_or(inferred_rooms).max(1);
 
     let nightly_room_total = if let Some(custom) = input.custom_rate_per_night {
-        round_cents(dec_from_f64(custom).max(Decimal::ZERO) * Decimal::from(room_count))
+        round_cents(round_cents(custom).max(Decimal::ZERO) * Decimal::from(room_count))
     } else if !input.room_nightly_rates.is_empty() {
         input
             .room_nightly_rates
             .iter()
             .fold(Decimal::ZERO, |acc, &v| {
-                acc + dec_from_f64(v).max(Decimal::ZERO)
+                acc + round_cents(v).max(Decimal::ZERO)
             })
     } else {
         Decimal::ZERO
@@ -424,14 +544,14 @@ pub fn calculate_stay_quote(input: &StayQuoteInput) -> StayQuoteOutput {
     } else {
         round_cents(nightly_room_total * billable_dec)
     };
-    let discount_amount = dec_from_f64(input.discount_amount)
+    let discount_amount = round_cents(input.discount_amount)
         .max(Decimal::ZERO)
         .min(room_subtotal);
     let net_room = (room_subtotal - discount_amount).max(Decimal::ZERO);
 
     let tourism_tax = if input.is_tourist && !input.is_complimentary {
         round_cents(
-            dec_from_f64(input.tourism_tax_rate).max(Decimal::ZERO)
+            round_cents(input.tourism_tax_rate).max(Decimal::ZERO)
                 * billable_dec
                 * Decimal::from(room_count),
         )
@@ -439,10 +559,10 @@ pub fn calculate_stay_quote(input: &StayQuoteInput) -> StayQuoteOutput {
         Decimal::ZERO
     };
 
-    let extra_bed_charge = dec_from_f64(input.extra_bed_charge).max(Decimal::ZERO);
+    let extra_bed_charge = round_cents(input.extra_bed_charge).max(Decimal::ZERO);
     let total_amount = net_room + tourism_tax + extra_bed_charge;
 
-    let tax_mult = Decimal::ONE + (dec_from_f64(input.service_tax_rate) / Decimal::from(100));
+    let tax_mult = Decimal::ONE + (round_cents(input.service_tax_rate) / Decimal::from(100));
     let taxable_subtotal = net_room + extra_bed_charge;
     let tax_exclusive = if tax_mult.is_zero() {
         Decimal::ZERO
@@ -451,9 +571,9 @@ pub fn calculate_stay_quote(input: &StayQuoteInput) -> StayQuoteOutput {
     };
     let service_tax = round_cents(taxable_subtotal - tax_exclusive);
 
-    let paid = dec_from_f64(input.amount_paid).max(Decimal::ZERO);
+    let paid = round_cents(input.amount_paid).max(Decimal::ZERO);
     let deposit_credit = if input.deposit_paid {
-        dec_from_f64(input.deposit_amount).max(Decimal::ZERO)
+        round_cents(input.deposit_amount).max(Decimal::ZERO)
     } else {
         Decimal::ZERO
     };
@@ -490,11 +610,22 @@ pub struct BulkInventoryTargetInput {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum BulkInventoryActionInput {
-    SetEnabled { enabled: bool },
-    SetHold { rooms: i32 },
-    SetPrice { price: String },
-    AdjustPricePercent { percent: f64 },
-    AdjustPriceAmount { amount: String },
+    SetEnabled {
+        enabled: bool,
+    },
+    SetHold {
+        rooms: i32,
+    },
+    SetPrice {
+        price: String,
+    },
+    AdjustPricePercent {
+        #[serde(deserialize_with = "de_decimal_flexible")]
+        percent: Decimal,
+    },
+    AdjustPriceAmount {
+        amount: String,
+    },
     Reset,
 }
 
@@ -591,8 +722,7 @@ pub fn project_bulk_inventory(input: &BulkInventoryInput) -> BulkInventoryOutput
                     .trim()
                     .parse::<Decimal>()
                     .unwrap_or(Decimal::ZERO);
-                let pct = dec_from_f64(*percent);
-                let factor = Decimal::ONE + (pct / Decimal::from(100));
+                let factor = Decimal::ONE + (*percent / Decimal::from(100));
                 let adjusted = round_cents(effective * factor);
                 if adjusted <= Decimal::ZERO {
                     skipped += 1;
@@ -635,9 +765,291 @@ pub fn project_bulk_inventory(input: &BulkInventoryInput) -> BulkInventoryOutput
     BulkInventoryOutput { edits, skipped }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SumMoneyInput {
+    #[serde(default, deserialize_with = "de_decimal_vec_flexible")]
+    pub values: Vec<Decimal>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MoneySumOutput {
+    pub total: f64,
+    pub total_formatted: String,
+}
+
+pub fn sum_money(values: &[Decimal]) -> MoneySumOutput {
+    let total = round_cents(
+        values
+            .iter()
+            .fold(Decimal::ZERO, |acc, &v| acc + round_cents(v)),
+    );
+    MoneySumOutput {
+        total: to_f64(total),
+        total_formatted: format_cents(total),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveTaxInput {
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub amount: Decimal,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub service_tax_rate: Decimal,
+    #[serde(default, deserialize_with = "de_decimal_flexible")]
+    pub tourism_tax_rate: Decimal,
+    #[serde(default)]
+    pub nights: i64,
+    #[serde(default)]
+    pub room_count: u32,
+    #[serde(default)]
+    pub is_tourist: bool,
+    #[serde(default = "default_true")]
+    pub tax_inclusive: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveTaxOutput {
+    pub subtotal: f64,
+    pub service_tax: f64,
+    pub tourism_tax: f64,
+    pub total: f64,
+    pub subtotal_formatted: String,
+    pub service_tax_formatted: String,
+    pub tourism_tax_formatted: String,
+    pub total_formatted: String,
+}
+
+pub fn calculate_effective_tax(input: &EffectiveTaxInput) -> EffectiveTaxOutput {
+    let amount = round_cents(input.amount).max(Decimal::ZERO);
+    let rate = input.service_tax_rate.max(Decimal::ZERO) / Decimal::from(100);
+    let mult = Decimal::ONE + rate;
+    let (subtotal, service_tax, room_incl) = if input.tax_inclusive {
+        let ex = if mult.is_zero() {
+            Decimal::ZERO
+        } else {
+            round_cents(amount / mult)
+        };
+        (ex, round_cents(amount - ex), amount)
+    } else {
+        let tax = round_cents(amount * rate);
+        (amount, tax, round_cents(amount + tax))
+    };
+    let tourism_tax = if input.is_tourist && input.nights > 0 {
+        let rooms = Decimal::from(input.room_count.max(1));
+        round_cents(input.tourism_tax_rate.max(Decimal::ZERO) * Decimal::from(input.nights) * rooms)
+    } else {
+        Decimal::ZERO
+    };
+    let total = round_cents(room_incl + tourism_tax);
+    EffectiveTaxOutput {
+        subtotal: to_f64(subtotal),
+        service_tax: to_f64(service_tax),
+        tourism_tax: to_f64(tourism_tax),
+        total: to_f64(total),
+        subtotal_formatted: format_cents(subtotal),
+        service_tax_formatted: format_cents(service_tax),
+        tourism_tax_formatted: format_cents(tourism_tax),
+        total_formatted: format_cents(total),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkRateRoomInput {
+    pub room_type_id: i64,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub current_price: Decimal,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkRateProjectionInput {
+    pub effective_from: String,
+    pub effective_to: String,
+    pub rooms: Vec<BulkRateRoomInput>,
+    pub mode: String, // "set" | "adjust_percent" | "adjust_amount"
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub value: Decimal,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectedRoomRateOutput {
+    pub room_type_id: i64,
+    pub projected_price: f64,
+    pub projected_price_formatted: String,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkRateProjectionOutput {
+    pub days: i64,
+    pub band_count: usize,
+    pub valid: bool,
+    pub items: Vec<ProjectedRoomRateOutput>,
+    pub min_projected: f64,
+    pub max_projected: f64,
+}
+
+pub fn project_bulk_rates(
+    input: &BulkRateProjectionInput,
+) -> Result<BulkRateProjectionOutput, String> {
+    let raw_days = days_between_iso_dates(&input.effective_from, &input.effective_to);
+    let days = if input.effective_from.is_empty() || input.effective_to.is_empty() {
+        0
+    } else if raw_days < 0 {
+        return Ok(BulkRateProjectionOutput {
+            days: 0,
+            band_count: 0,
+            valid: false,
+            items: Vec::new(),
+            min_projected: 0.0,
+            max_projected: 0.0,
+        });
+    } else {
+        raw_days + 1
+    };
+
+    let mut items = Vec::with_capacity(input.rooms.len());
+    let mut min_p: Option<Decimal> = None;
+    let mut max_p: Option<Decimal> = None;
+    let mut all_positive = !input.rooms.is_empty() && days > 0;
+
+    for r in &input.rooms {
+        let base = round_cents(r.current_price).max(Decimal::ZERO);
+        let projected = match input.mode.as_str() {
+            "set" => round_cents(input.value),
+            "adjust_percent" => {
+                let factor = Decimal::ONE + (input.value / Decimal::from(100));
+                round_cents(base * factor)
+            }
+            "adjust_amount" => round_cents(base + input.value),
+            other => return Err(format!("unknown bulk rate projection mode: {other}")),
+        };
+        if projected <= Decimal::ZERO {
+            all_positive = false;
+        }
+        min_p = Some(min_p.map_or(projected, |m| m.min(projected)));
+        max_p = Some(max_p.map_or(projected, |m| m.max(projected)));
+        items.push(ProjectedRoomRateOutput {
+            room_type_id: r.room_type_id,
+            projected_price: to_f64(projected),
+            projected_price_formatted: format_cents(projected),
+        });
+    }
+
+    Ok(BulkRateProjectionOutput {
+        days,
+        band_count: items.len(),
+        valid: all_positive,
+        items,
+        min_projected: to_f64(min_p.unwrap_or(Decimal::ZERO)),
+        max_projected: to_f64(max_p.unwrap_or(Decimal::ZERO)),
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelSourceNightInput {
+    pub date: String,
+    #[serde(deserialize_with = "de_decimal_flexible")]
+    pub source_rate: Decimal,
+    #[serde(default, deserialize_with = "de_opt_decimal_flexible")]
+    pub selling_price: Option<Decimal>,
+    #[serde(default, deserialize_with = "de_opt_decimal_flexible")]
+    pub net_rate: Option<Decimal>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelPricingInput {
+    pub nights: Vec<ChannelSourceNightInput>,
+    #[serde(default, deserialize_with = "de_decimal_flexible")]
+    pub markup_percent: Decimal,
+    #[serde(default, deserialize_with = "de_decimal_flexible")]
+    pub markup_fixed: Decimal,
+    #[serde(default, deserialize_with = "de_decimal_flexible")]
+    pub commission_percent: Decimal,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SimulatedChannelNightOutput {
+    pub date: String,
+    pub source_rate: f64,
+    pub selling_price: f64,
+    pub net_rate: f64,
+    pub commission_amount: f64,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelPricingOutput {
+    pub total_source: f64,
+    pub total_selling: f64,
+    pub total_net: f64,
+    pub total_commission: f64,
+    pub nights: Vec<SimulatedChannelNightOutput>,
+}
+
+pub fn simulate_channel_pricing(input: &ChannelPricingInput) -> ChannelPricingOutput {
+    let markup_factor = Decimal::ONE + (input.markup_percent / Decimal::from(100));
+    let comm_rate =
+        (input.commission_percent.max(Decimal::ZERO) / Decimal::from(100)).min(Decimal::ONE);
+    let mut total_source = Decimal::ZERO;
+    let mut total_selling = Decimal::ZERO;
+    let mut total_net = Decimal::ZERO;
+    let mut total_commission = Decimal::ZERO;
+    let mut nights = Vec::with_capacity(input.nights.len());
+
+    for n in &input.nights {
+        let src = round_cents(n.source_rate).max(Decimal::ZERO);
+        let selling = match n.selling_price {
+            Some(s) => round_cents(s).max(Decimal::ZERO),
+            None => round_cents(src * markup_factor + input.markup_fixed).max(Decimal::ZERO),
+        };
+        let net = match n.net_rate {
+            Some(nr) => round_cents(nr).max(Decimal::ZERO),
+            None => round_cents(selling * (Decimal::ONE - comm_rate)),
+        };
+        let comm = round_cents((selling - net).max(Decimal::ZERO));
+        total_source += src;
+        total_selling += selling;
+        total_net += net;
+        total_commission += comm;
+        nights.push(SimulatedChannelNightOutput {
+            date: n.date.clone(),
+            source_rate: to_f64(src),
+            selling_price: to_f64(selling),
+            net_rate: to_f64(net),
+            commission_amount: to_f64(comm),
+        });
+    }
+
+    ChannelPricingOutput {
+        total_source: to_f64(total_source),
+        total_selling: to_f64(total_selling),
+        total_net: to_f64(total_net),
+        total_commission: to_f64(total_commission),
+        nights,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn d(v: &str) -> Decimal {
+        v.parse::<Decimal>().expect("valid test decimal")
+    }
 
     fn base_input() -> ChargesInput {
         ChargesInput {
@@ -645,18 +1057,18 @@ mod tests {
             check_out_date: "2026-07-12".to_string(),
             post_type: None,
             status: Some("checked_in".to_string()),
-            price_per_night: 108.0,
-            room_price: 0.0,
-            total_amount: 216.0,
-            service_tax_rate: 8.0,
-            tourism_tax_rate: 10.0,
-            tourism_tax_amount: 0.0,
-            extra_bed_charge: 0.0,
-            discount_amount: 0.0,
+            price_per_night: d("108.00"),
+            room_price: d("0"),
+            total_amount: d("216.00"),
+            service_tax_rate: d("8"),
+            tourism_tax_rate: d("10"),
+            tourism_tax_amount: d("0"),
+            extra_bed_charge: d("0"),
+            discount_amount: d("0"),
             deposit_paid: false,
-            deposit_amount: 50.0,
+            deposit_amount: d("50"),
             is_complimentary: false,
-            complimentary_nights: 0.0,
+            complimentary_nights: d("0"),
             complimentary_start_date: None,
             complimentary_end_date: None,
             guest_tourism_type: None,
@@ -678,8 +1090,8 @@ mod tests {
     fn rounds_to_cent_preserving_tax_inclusive_total() {
         let mut inp = base_input();
         inp.check_out_date = "2026-07-11".to_string();
-        inp.price_per_night = 100.0;
-        inp.service_tax_rate = 6.0;
+        inp.price_per_night = d("100.00");
+        inp.service_tax_rate = d("6");
         let out = calculate_charges(&inp);
         assert_eq!(out.room_charges, 94.34);
         assert_eq!(out.service_tax, 5.66);
@@ -688,9 +1100,9 @@ mod tests {
     #[test]
     fn promotion_allocates_residual_backward() {
         let res = calculate_promotion(&PromotionInput {
-            nightly_gross: vec![100.0, 100.0, 100.0],
+            nightly_gross: vec![d("100"), d("100"), d("100")],
             kind: "fixed".to_string(),
-            value: 10.0,
+            value: d("10"),
             cap: None,
         })
         .expect("valid promotion");
@@ -745,24 +1157,83 @@ mod tests {
         let q = calculate_stay_quote(&StayQuoteInput {
             check_in_date: "2026-12-06".into(),
             check_out_date: "2026-12-08".into(),
-            room_nightly_rates: vec![108.0, 216.0],
+            room_nightly_rates: vec![d("108"), d("216")],
             custom_rate_per_night: None,
             room_count: Some(2),
             is_hourly: false,
-            service_tax_rate: 8.0,
-            tourism_tax_rate: 10.0,
+            service_tax_rate: d("8"),
+            tourism_tax_rate: d("10"),
             is_tourist: true,
             is_complimentary: false,
-            extra_bed_charge: 54.0,
-            discount_amount: 0.0,
+            extra_bed_charge: d("54"),
+            discount_amount: d("0"),
             deposit_paid: false,
-            deposit_amount: 0.0,
-            amount_paid: 100.0,
+            deposit_amount: d("0"),
+            amount_paid: d("100"),
         });
         assert_eq!(q.nights, 2);
         assert_eq!(q.room_subtotal, 648.0);
         assert_eq!(q.tourism_tax, 40.0);
         assert_eq!(q.total_amount, 742.0);
         assert_eq!(q.balance_due, 642.0);
+    }
+
+    #[test]
+    fn parses_flexible_string_or_number_money_and_calculates_sum_tax_channel_rates() {
+        let q: StayQuoteInput = serde_json::from_str(
+            r#"{"checkInDate":"2026-12-06","checkOutDate":"2026-12-07","roomNightlyRates":["108.05",200],"isHourly":false,"serviceTaxRate":"8","tourismTaxRate":10,"isTourist":false,"isComplimentary":false,"extraBedCharge":"0","discountAmount":"0","depositPaid":false,"depositAmount":0,"amountPaid":"0.10"}"#,
+        )
+        .expect("flexible decimal deserialize");
+        let out = calculate_stay_quote(&q);
+        assert_eq!(out.room_subtotal, 308.05);
+        assert_eq!(out.balance_due, 307.95);
+
+        let sum = sum_money(&[d("0.1"), d("0.2")]);
+        assert_eq!(sum.total, 0.3);
+        assert_eq!(sum.total_formatted, "0.30");
+
+        let tax = calculate_effective_tax(&EffectiveTaxInput {
+            amount: d("216.00"),
+            service_tax_rate: d("8"),
+            tourism_tax_rate: d("10"),
+            nights: 2,
+            room_count: 1,
+            is_tourist: true,
+            tax_inclusive: true,
+        });
+        assert_eq!(tax.subtotal, 200.0);
+        assert_eq!(tax.service_tax, 16.0);
+        assert_eq!(tax.tourism_tax, 20.0);
+        assert_eq!(tax.total, 236.0);
+
+        let ch = simulate_channel_pricing(&ChannelPricingInput {
+            nights: vec![ChannelSourceNightInput {
+                date: "2026-12-06".into(),
+                source_rate: d("100.00"),
+                selling_price: None,
+                net_rate: None,
+            }],
+            markup_percent: d("15"),
+            markup_fixed: d("5"),
+            commission_percent: d("18"),
+        });
+        assert_eq!(ch.total_selling, 120.0);
+        assert_eq!(ch.total_commission, 21.6);
+        assert_eq!(ch.total_net, 98.4);
+
+        let bulk = project_bulk_rates(&BulkRateProjectionInput {
+            effective_from: "2026-12-01".into(),
+            effective_to: "2026-12-03".into(),
+            rooms: vec![BulkRateRoomInput {
+                room_type_id: 1,
+                current_price: d("100.00"),
+            }],
+            mode: "adjust_percent".into(),
+            value: d("10"),
+        })
+        .expect("bulk projection");
+        assert!(bulk.valid);
+        assert_eq!(bulk.days, 3);
+        assert_eq!(bulk.items[0].projected_price_formatted, "110.00");
     }
 }

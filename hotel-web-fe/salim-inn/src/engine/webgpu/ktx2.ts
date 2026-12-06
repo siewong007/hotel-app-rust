@@ -1,5 +1,5 @@
 import type { GPUTextureFormat } from '../../types/webgpu';
-import { decompressKtx2ZstdMip } from './ktx2ZstdWasm';
+import { decompressKtx2TextureMips, withKtx2ScratchMips } from './ktx2ZstdWasm';
 
 const KTX2_ID = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -41,7 +41,8 @@ export function parseKtx2(input: ArrayBuffer | Uint8Array): ParsedKtx2 {
  * Async KTX2 parser supporting both uncompressed (`0`) and lazily WASM-decompressed Zstd (`2`) mips.
  */
 export async function parseKtx2Async(input: ArrayBuffer | Uint8Array): Promise<ParsedKtx2> {
-  const { width, height, fmt, supercompression, rawMips } = parseKtx2Container(input);
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const { width, height, fmt, supercompression, rawMips } = parseKtx2Container(bytes);
   if (supercompression !== 0 && supercompression !== 2) {
     throw new Error(`Unsupported KTX2 supercompressionScheme: ${supercompression}`);
   }
@@ -49,9 +50,7 @@ export async function parseKtx2Async(input: ArrayBuffer | Uint8Array): Promise<P
   const mips =
     supercompression === 0
       ? rawMips.map((entry) => entry.payload)
-      : await Promise.all(
-          rawMips.map((entry) => decompressKtx2ZstdMip(entry.payload, entry.uncompressedLength)),
-        );
+      : await decompressKtx2TextureMips(bytes);
 
   return {
     width,
@@ -62,6 +61,45 @@ export async function parseKtx2Async(input: ArrayBuffer | Uint8Array): Promise<P
     bytesPerBlock: fmt.bytesPerBlock,
     mips,
   };
+}
+
+/**
+ * Decodes all KTX2 mips into WASM linear scratch memory (zero JS heap copies when `scheme === 2`)
+ * and invokes `upload` synchronously before scratch memory is reused.
+ */
+export async function parseAndUploadKtx2Async<T>(
+  input: ArrayBuffer | Uint8Array,
+  upload: (parsed: ParsedKtx2) => T,
+): Promise<T> {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const { width, height, fmt, supercompression, rawMips } = parseKtx2Container(bytes);
+  if (supercompression !== 0 && supercompression !== 2) {
+    throw new Error(`Unsupported KTX2 supercompressionScheme: ${supercompression}`);
+  }
+
+  if (supercompression === 0) {
+    return upload({
+      width,
+      height,
+      gpuFormat: fmt.format,
+      blockWidth: fmt.blockWidth,
+      blockHeight: fmt.blockHeight,
+      bytesPerBlock: fmt.bytesPerBlock,
+      mips: rawMips.map((entry) => entry.payload),
+    });
+  }
+
+  return withKtx2ScratchMips(bytes, (mips) =>
+    upload({
+      width,
+      height,
+      gpuFormat: fmt.format,
+      blockWidth: fmt.blockWidth,
+      blockHeight: fmt.blockHeight,
+      bytesPerBlock: fmt.bytesPerBlock,
+      mips,
+    }),
+  );
 }
 
 function parseKtx2Container(input: ArrayBuffer | Uint8Array) {

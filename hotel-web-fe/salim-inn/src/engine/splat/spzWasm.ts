@@ -1,7 +1,9 @@
 import { decodeSpzV2, packSplatsForGpu } from './spzDecode';
 import initWasm, {
   decode_and_pack_spz_v2,
+  decode_and_pack_spz_v2_into_scratch,
   initSync,
+  salim_scratch_f32_ptr,
   spz_v2_point_count,
 } from '../../wasm/pkg/salim_splat_wasm';
 import splatWasmUrl from '../../wasm/pkg/salim_splat_wasm_bg.wasm?url';
@@ -104,4 +106,32 @@ export async function decodeAndPackSpzV2(raw: ArrayBuffer | Uint8Array): Promise
     backend: 'js',
     decodeMs: performance.now() - t0,
   };
+}
+
+/**
+ * Zero-copy WASM scratch SPZ v2 decoder returning a `Float32Array` view directly into
+ * linear memory when SIMD128 WASM is active. Callers MUST consume (`createBuffer` / upload)
+ * the returned `packed` slice synchronously before any subsequent WASM call or `await`.
+ */
+export async function decodeAndPackSpzV2View(raw: ArrayBuffer | Uint8Array): Promise<DecodedPackedSplats> {
+  const t0 = performance.now();
+  const rawBytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+
+  if (await preloadSalimWasm() && wasmMemory) {
+    try {
+      const numPoints = decode_and_pack_spz_v2_into_scratch(rawBytes);
+      const ptr = salim_scratch_f32_ptr();
+      const packed = new Float32Array(wasmMemory.buffer, ptr, numPoints * 16);
+      return {
+        numPoints,
+        packed,
+        backend: 'wasm-simd',
+        decodeMs: performance.now() - t0,
+      };
+    } catch {
+      // Fall back to copying/JS below
+    }
+  }
+
+  return decodeAndPackSpzV2(rawBytes);
 }

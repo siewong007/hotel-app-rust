@@ -81,7 +81,7 @@ function inlineLandingCss(): Plugin {
   };
 }
 
-const PRECOMPRESS_EXTS = new Set(['.js', '.mjs', '.css', '.html', '.json', '.svg', '.wasm', '.glb', '.bin', '.ktx2', '.pack', '.spz']);
+const PRECOMPRESS_EXTS = new Set(['.js', '.mjs', '.css', '.html', '.json', '.svg', '.wasm', '.glb', '.bin', '.ktx2']);
 
 function precompressAssets(): Plugin {
   let outDir = 'dist';
@@ -297,6 +297,9 @@ export default defineConfig(({ mode, command }) => {
     clearScreen: false,
     // Allow Tauri-injected env vars in addition to the standard VITE_ prefix
     envPrefix: ['VITE_', 'TAURI_ENV_'],
+    worker: {
+      format: 'es',
+    },
     server: {
       port: 3000,
       // host/strictPort are passed via CLI in start:tauri so they only apply there

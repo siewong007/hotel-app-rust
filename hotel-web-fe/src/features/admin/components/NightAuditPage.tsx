@@ -39,6 +39,7 @@ import {
   Person as PersonIcon,
 } from '@mui/icons-material';
 import { NightAuditRun, JournalSection, AuditDetailsResponse } from '../../../api';
+import { sumMoneyFast } from '../../../wasm/pricingClient';
 import { channelAbbreviation, PendingPreviewView, CompletedReportView } from './NightAuditReportViews';
 import { TabPanel, getTabA11yProps } from '../../../components/common/TabPanel';
 import { LogoLoader } from '../../../components';
@@ -243,8 +244,8 @@ const NightAuditPage: React.FC = () => {
         });
 
         // Grand totals
-        const grandDebit = details.journal_sections.reduce((sum, s) => sum + Number(s.total_debit), 0);
-        const grandCredit = details.journal_sections.reduce((sum, s) => sum + Number(s.total_credit), 0);
+        const grandDebit = sumMoneyFast(details.journal_sections.map((s) => s.total_debit)).total;
+        const grandCredit = sumMoneyFast(details.journal_sections.map((s) => s.total_credit)).total;
         rows.push([]);
         rows.push(['GRAND TOTAL', '', '', grandDebit.toFixed(2), grandCredit.toFixed(2)]);
 

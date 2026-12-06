@@ -1,5 +1,6 @@
 package com.hotelapp.staff.data.dto
 
+import com.hotelapp.staff.core.network.DecimalNumberSerializer
 import com.hotelapp.staff.core.network.FlexibleDecimalSerializer
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -56,7 +57,8 @@ data class PaymentWorkflowSummaryDto(
 @Serializable
 data class RecordPaymentRequestDto(
     @SerialName("booking_id") val bookingId: Long,
-    val amount: Double,
+    @Serializable(with = DecimalNumberSerializer::class)
+    val amount: BigDecimal,
     @SerialName("payment_method") val paymentMethod: String,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     @SerialName("payment_type") val paymentType: String? = "booking",
@@ -105,7 +107,8 @@ data class RejectPaymentRequestDto(
 
 @Serializable
 data class RefundDepositRequestDto(
-    val amount: Double,
+    @Serializable(with = DecimalNumberSerializer::class)
+    val amount: BigDecimal,
     @SerialName("payment_method") val paymentMethod: String,
     val note: String,
     @SerialName("transaction_reference") val transactionReference: String? = null,
@@ -113,7 +116,8 @@ data class RefundDepositRequestDto(
 
 @Serializable
 data class ForfeitDepositRequestDto(
-    val amount: Double,
+    @Serializable(with = DecimalNumberSerializer::class)
+    val amount: BigDecimal,
     val reason: String,
     val notes: String? = null,
 )

@@ -950,13 +950,13 @@ pub async fn generate_monthly_statement(
 
     let mut statements: Vec<serde_json::Value> = by_channel
         .into_values()
-        .map(|mut rows| {
+        .filter_map(|mut rows| {
             rows.sort_by(|a, b| {
                 a.check_in_date
                     .cmp(&b.check_in_date)
                     .then(a.ref_no.cmp(&b.ref_no))
             });
-            let first = rows.first().expect("statement rows are non-empty");
+            let first = rows.first()?;
             let total_amount: Decimal = rows.iter().map(|row| row.amount).sum();
             let total_commission: Decimal = rows.iter().map(|row| row.commission).sum();
             let total_tax: Decimal = rows.iter().map(|row| row.tax).sum();
@@ -980,7 +980,7 @@ pub async fn generate_monthly_statement(
                 })
                 .collect();
 
-            serde_json::json!({
+            Some(serde_json::json!({
                 "platform": first.platform_name,
                 "channel_id": first.booking_channel_id,
                 "channel_type": first.channel_type,
@@ -996,7 +996,7 @@ pub async fn generate_monthly_statement(
                     "tax": decimal_to_f64(total_tax.round_dp(2)),
                     "amount_paid": decimal_to_f64(total_amount_paid.round_dp(2))
                 }
-            })
+            }))
         })
         .collect();
 

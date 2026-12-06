@@ -7,6 +7,7 @@ import type { EntryStatusFilter } from '../types';
 import { isPositiveMoney, sumMoney, toMoneyNumber } from '../../../../../utils/money';
 import { toHotelDateString } from '../../../../../utils/date';
 import { preloadErpWasm } from '../../../../../wasm/erpWasmRuntime';
+import { useErpWasmReady } from '../../../../../hooks/useErpWasmReady';
 import { aggregateCustomerLedgersWasm } from '../../../../../wasm/pricingClient';
 
 export type CompanyListFilter = 'all' | 'due' | 'clear';
@@ -76,6 +77,8 @@ export function useCustomerLedgerWorkspace({
   setEntriesPage,
   autoSelect = true,
 }: UseCustomerLedgerWorkspaceParams) {
+  const wasmReady = useErpWasmReady();
+
   useEffect(() => {
     void preloadErpWasm();
   }, []);
@@ -84,6 +87,7 @@ export function useCustomerLedgerWorkspace({
     summary: CustomerLedgerSummary;
     companyAggregates: Map<string, CompanyLedgerAggregate>;
   }>(() => {
+    void wasmReady;
     const wasmResult = aggregateCustomerLedgersWasm({
       ledgers: ledgers.map((ledger) => ({
         id: ledger.id,
@@ -94,6 +98,8 @@ export function useCustomerLedgerWorkspace({
         status: ledger.status,
         dueDate: ledger.due_date ?? null,
         voidAt: ledger.void_at ?? null,
+        transactionType: ledger.transaction_type ?? null,
+        isReversal: Boolean(ledger.is_reversal),
       })),
       todayYmd: toHotelDateString(new Date()),
     });
@@ -175,7 +181,7 @@ export function useCustomerLedgerWorkspace({
       },
       companyAggregates: rows,
     };
-  }, [ledgers]);
+  }, [ledgers, wasmReady]);
 
   const companyListRows = useMemo(() => {
     const q = companyListSearch.trim().toLowerCase();

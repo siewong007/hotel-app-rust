@@ -22,6 +22,9 @@ import { useAuth } from '../../../auth/AuthContext';
 import { useTranslation } from '../../../i18n/useTranslation';
 import { useCurrency } from '../../../hooks/useCurrency';
 import { addLocalDays, formatLocalDate } from '../../../utils/date';
+import { getHotelSettings } from '../../../utils/hotelSettings';
+import { downloadCsvBlob, exportSafeCsvBytes } from '../../../wasm/csvClient';
+import { downloadPdfBlob, renderTableReportPdf } from '../../../wasm/pdfClient';
 import { BulkRateDialog } from '../components/BulkRateDialog';
 import { RateCalendarGrid } from '../components/RateCalendarGrid';
 import { RateCellPopover } from '../components/RateCellPopover';
@@ -89,30 +92,89 @@ const RatesPage = () => {
     [canReadPlans, t],
   );
 
+  const ratePlanList = plans.data ?? [];
+
+  const handleExportCsv = async () => {
+    if (ratePlanList.length === 0) return;
+    const rows: string[][] = [
+      [t('plans.colPlan'), t('plans.colType'), t('plans.colAdjustment'), t('plans.colActive')],
+      ...ratePlanList.map((plan) => [
+        `${plan.name} (${plan.code})`,
+        plan.plan_type,
+        `${plan.adjustment_type}${plan.adjustment_value ? `: ${plan.adjustment_value}` : ''}`,
+        plan.is_active ? t('plans.active') : t('plans.inactive'),
+      ]),
+    ];
+    const bytes = await exportSafeCsvBytes(rows, { includeBom: true });
+    downloadCsvBlob(bytes, `rate-plans-${today}.csv`);
+  };
+
+  const handleExportPdf = async () => {
+    if (ratePlanList.length === 0) return;
+    const hotelName = getHotelSettings().hotel_name || t('title');
+    const bytes = await renderTableReportPdf({
+      orientation: 'portrait',
+      title: t('title'),
+      subtitle_lines: [{ text: `${hotelName} · ${today}`, size: 9 }],
+      sections: [
+        {
+          show_head: true,
+          head: [t('plans.colPlan'), t('plans.colType'), t('plans.colAdjustment'), t('plans.colActive')],
+          body: ratePlanList.map((plan) => [
+            `${plan.name} (${plan.code})`,
+            plan.plan_type,
+            `${plan.adjustment_type}${plan.adjustment_value ? `: ${plan.adjustment_value}` : ''}`,
+            plan.is_active ? t('plans.active') : t('plans.inactive'),
+          ]),
+          columns: [
+            { align: 'left' },
+            { width_mm: 32, align: 'left' },
+            { width_mm: 36, align: 'left' },
+            { width_mm: 24, align: 'left' },
+          ],
+        },
+      ],
+      footer_template: `${hotelName} · {page} / {total}`,
+    });
+    downloadPdfBlob(bytes, `rate-plans-${today}.pdf`);
+  };
+
   return (
     <Box>
       <PageHeader
         title={t('title')}
         subtitle={t('subtitle')}
         actions={
-          canManagePlans ? (
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <Button
-                variant="outlined"
-                startIcon={<EditCalendarIcon />}
-                onClick={() => setBulkOpen(true)}
-              >
-                {t('actions.bulkRates')}
-              </Button>
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={() => setPlanDialog({ open: true, plan: null })}
-              >
-                {t('actions.newPlan')}
-              </Button>
-            </Box>
-          ) : undefined
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+            {ratePlanList.length > 0 && (
+              <>
+                <Button variant="outlined" size="small" onClick={() => void handleExportCsv()}>
+                  {t('common:actions.exportCsv')}
+                </Button>
+                <Button variant="outlined" size="small" onClick={() => void handleExportPdf()}>
+                  {t('common:actions.exportPdf')}
+                </Button>
+              </>
+            )}
+            {canManagePlans ? (
+              <>
+                <Button
+                  variant="outlined"
+                  startIcon={<EditCalendarIcon />}
+                  onClick={() => setBulkOpen(true)}
+                >
+                  {t('actions.bulkRates')}
+                </Button>
+                <Button
+                  variant="contained"
+                  startIcon={<AddIcon />}
+                  onClick={() => setPlanDialog({ open: true, plan: null })}
+                >
+                  {t('actions.newPlan')}
+                </Button>
+              </>
+            ) : null}
+          </Box>
         }
         mobilePrimaryAction={
           canManagePlans ? (

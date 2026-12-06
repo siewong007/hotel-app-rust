@@ -90,6 +90,7 @@ pub fn routes() -> Router<DbPool> {
         )
         // Invoice routes
         .route("/invoices/preview/{booking_id}", get(get_invoice_preview))
+        .route("/invoices/{booking_id}/pdf", get(download_invoice_pdf))
         .route("/invoices/generate/{booking_id}", post(generate_invoice))
         .route("/invoices", get(get_user_invoices))
         .route(
@@ -241,6 +242,15 @@ async fn get_invoice_preview(
 ) -> Result<Json<models::InvoicePreview>, ApiError> {
     let user_id = require_permission_helper(&pool, &headers, PAYMENTS_READ).await?;
     handlers::get_invoice_preview_handler(State(pool), Extension(user_id), path).await
+}
+
+async fn download_invoice_pdf(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    path: Path<i64>,
+) -> Result<axum::response::Response, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, PAYMENTS_READ).await?;
+    handlers::download_invoice_pdf_handler(State(pool), Extension(user_id), path).await
 }
 
 async fn generate_invoice(

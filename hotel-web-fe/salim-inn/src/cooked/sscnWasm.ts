@@ -14,16 +14,19 @@ import { getSalimWasmMemory, isSalimWasmReady } from '../engine/splat/spzWasm';
 import { dequantizeNormals, dequantizePositions, dequantizeUvs } from './decode';
 import type { CookedInstancedData, CookedMeshData } from './types';
 
+const EMPTY_U16 = new Uint16Array(0);
+const EMPTY_U8 = new Uint8Array(0);
+
 export function packWebGpuVerticesFast(m: CookedMeshData): ArrayBuffer {
   if (isSalimWasmReady()) {
     try {
       const packed = pack_sscn_webgpu_vertices(
         m.positions,
         m.normals,
-        m.uvs ?? null,
-        m.colorAo ?? null,
-        m.sunVis ?? null,
-        m.carKind ?? null,
+        m.uvs ?? EMPTY_U16,
+        m.colorAo ?? EMPTY_U8,
+        m.sunVis ?? EMPTY_U8,
+        m.carKind ?? EMPTY_U8,
         m.vertexCount,
       );
       return packed.slice().buffer;
@@ -74,8 +77,8 @@ export function packWebGpuInstancesFast(instData: CookedInstancedData): ArrayBuf
     try {
       const packed = pack_sscn_webgpu_instances(
         instData.instanceMatrices,
-        instData.hasInstanceColors ? (instData.instanceColors ?? null) : null,
-        instData.instanceAoSun ?? null,
+        instData.hasInstanceColors ? (instData.instanceColors ?? EMPTY_U8) : EMPTY_U8,
+        instData.instanceAoSun ?? EMPTY_U8,
         instData.instanceCount,
       );
       return packed.slice().buffer;
@@ -121,10 +124,10 @@ export function packWebGpuVerticesView(m: CookedMeshData): Uint8Array {
         const byteLen = pack_sscn_webgpu_vertices_into_scratch(
           m.positions,
           m.normals,
-          m.uvs ?? null,
-          m.colorAo ?? null,
-          m.sunVis ?? null,
-          m.carKind ?? null,
+          m.uvs ?? EMPTY_U16,
+          m.colorAo ?? EMPTY_U8,
+          m.sunVis ?? EMPTY_U8,
+          m.carKind ?? EMPTY_U8,
           m.vertexCount,
         );
         const ptr = salim_scratch_ptr();
@@ -148,8 +151,8 @@ export function packWebGpuInstancesView(instData: CookedInstancedData): Uint8Arr
       try {
         const byteLen = pack_sscn_webgpu_instances_into_scratch(
           instData.instanceMatrices,
-          instData.hasInstanceColors ? (instData.instanceColors ?? null) : null,
-          instData.instanceAoSun ?? null,
+          instData.hasInstanceColors ? (instData.instanceColors ?? EMPTY_U8) : EMPTY_U8,
+          instData.instanceAoSun ?? EMPTY_U8,
           instData.instanceCount,
         );
         const ptr = salim_scratch_ptr();
@@ -259,8 +262,8 @@ export function unpackWebGlMeshFast(
         ? dequantize_sscn_uvs(m.uvs, new Float32Array(m.uvMin), new Float32Array(m.uvMax))
         : null;
       const split = split_sscn_color_ao_sun(
-        m.colorAo ?? null,
-        m.sunVis ?? null,
+        m.colorAo ?? EMPTY_U8,
+        m.sunVis ?? EMPTY_U8,
         vCount,
         needsVertexColors,
       );

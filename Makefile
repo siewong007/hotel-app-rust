@@ -88,7 +88,9 @@ check-fe: ## Typecheck frontend
 check-desktop: ## Check desktop compilation
 	cd hotel-desktop/src-tauri && cargo check
 
-check-all: check-be check-fe check-desktop ## Typecheck all projects
+check-wasm: wasm-check ## Check WASM bindings and exports
+
+check-all: check-be check-fe check-desktop check-wasm ## Typecheck all projects and WASM mirrors
 
 typecheck: check-all ## Alias for check-all
 
@@ -160,8 +162,8 @@ test-android: ## Run Android unit tests
 wasm-test: ## Run Rust unit tests for WebAssembly crates
 	cd hotel-wasm && cargo test
 
-test-all: require-database-url ## Run backend and frontend tests (requires scratch DATABASE_URL)
-	$(MAKE) test-be test-fe
+test-all: require-database-url ## Run backend, frontend, and WASM tests (requires scratch DATABASE_URL)
+	$(MAKE) test-be test-fe wasm-test
 
 test: test-all ## Alias for test-all
 

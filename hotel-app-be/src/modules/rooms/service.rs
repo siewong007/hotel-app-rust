@@ -105,16 +105,20 @@ pub async fn upload_room_type_image_handler(
     let extension = room_image_extension(&bytes).ok_or_else(|| {
         ApiError::BadRequest("Image must be a JPEG, PNG, or WebP file.".to_string())
     })?;
+    let sanitized = crate::utils::image_sanitize::sanitize_uploaded_image(&bytes)
+        .map_err(ApiError::BadRequest)?;
     let directory = PathBuf::from(ROOM_IMAGE_UPLOAD_DIR);
-    fs::create_dir_all(&directory)
+    tokio::fs::create_dir_all(&directory)
+        .await
         .map_err(|_| ApiError::Internal("Unable to prepare image storage.".to_string()))?;
     let filename = format!("{}.{}", uuid::Uuid::new_v4(), extension);
     let disk_path = directory.join(&filename);
-    fs::write(&disk_path, &bytes)
+    tokio::fs::write(&disk_path, &sanitized)
+        .await
         .map_err(|_| ApiError::Internal("Unable to save the image.".to_string()))?;
     let url_path = format!("{}/{}", ROOM_IMAGE_URL_PREFIX, filename);
     if let Err(error) = rq::append_room_type_image(&pool, id, &url_path).await {
-        let _ = fs::remove_file(&disk_path);
+        let _ = tokio::fs::remove_file(&disk_path).await;
         return Err(error);
     }
     let room_type = rq::fetch_room_type_by_id(&pool, id).await?;

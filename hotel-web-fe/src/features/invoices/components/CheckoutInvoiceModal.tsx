@@ -75,6 +75,7 @@ import { paperTokens } from '../../../theme';
 import StatusChip from '../../../components/common/StatusChip';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useAuth } from '../../../auth/AuthContext';
+import { useErpWasmReady } from '../../../hooks/useErpWasmReady';
 import { preloadPricingWasm } from '../../../wasm/pricingClient';
 
 interface CheckoutInvoiceModalProps {
@@ -241,6 +242,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
   const [savingRates, setSavingRates] = useState(false);
 
   // Derived charges (pure calculation, no state mutation needed)
+  useErpWasmReady();
   const charges: ChargesBreakdown = booking
     ? calculateChargesFromInputs(booking, roomPrice, hotelSettings, editableDailyRates)
     : emptyCharges;

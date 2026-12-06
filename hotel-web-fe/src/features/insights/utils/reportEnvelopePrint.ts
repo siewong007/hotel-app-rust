@@ -9,6 +9,7 @@ import {
 } from './reportTypography';
 import {
   downloadPdfBlob,
+  printPdfBytesViaIframe,
   renderTableReportPdf,
   type PdfColumnSpec,
   type PdfSectionSpec,
@@ -221,6 +222,22 @@ export const downloadReportEnvelopePdf = async (
   const spec = buildReportEnvelopePdfSpec(envelope);
   const bytes = await renderTableReportPdf(spec);
   return downloadPdfBlob(bytes, `${safeReportFileSlug(envelope.meta.report_id)}.pdf`);
+};
+
+/** Render an Insights report via WASM PDF Worker and print it via hidden iframe, falling back to printReportEnvelope. */
+export const printReportEnvelopePdf = async (
+  envelope: ReportEnvelope,
+): Promise<void> => {
+  try {
+    const spec = buildReportEnvelopePdfSpec(envelope);
+    const bytes = await renderTableReportPdf(spec);
+    if (await printPdfBytesViaIframe(bytes)) {
+      return;
+    }
+  } catch {
+    // Fall back to HTML window print when PDF iframe printing is unavailable.
+  }
+  printReportEnvelope(envelope);
 };
 
 /** Generate and download a formula-safe RFC-4180 CSV for an Insights report via WASM Worker. */

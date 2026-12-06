@@ -203,7 +203,11 @@ pub fn transfer_order(
                         .then_with(|| left.cmp(right))
                 })
                 .cloned()
-                .expect("no table has zero dependencies, so some table is on a cycle");
+                .ok_or_else(|| {
+                    ApiError::Internal(
+                        "Failed to break dependency cycle during transfer ordering".to_string(),
+                    )
+                })?;
             ready.push(victim);
         }
 
@@ -640,6 +644,138 @@ impl DataTransferRepository {
         } else {
             InsertRowOutcome::Skipped
         })
+    }
+
+    /// Batch-insert rows into `table` using `jsonb_populate_recordset` in
+    /// homogeneous column-shape chunks (up to 500 rows per SQL round-trip),
+    /// returning `(inserted, updated, skipped)` counts.
+    pub async fn insert_transfer_rows_batch(
+        tx: &mut DbTransaction<'_>,
+        table: &TransferTable,
+        rows: &[serde_json::Map<String, Value>],
+        conflict_policy: ConflictPolicy,
+    ) -> Result<(u64, u64, u64), ApiError> {
+        let mut inserted_total = 0u64;
+        let mut updated_total = 0u64;
+        let mut skipped_total = 0u64;
+        if rows.is_empty() {
+            return Ok((0, 0, 0));
+        }
+
+        let mut sanitized: Vec<serde_json::Map<String, Value>> = Vec::with_capacity(rows.len());
+        for row in rows {
+            if let Some(column) = row.keys().find(|column| !table.columns.contains(*column)) {
+                return Err(ApiError::BadRequest(format!(
+                    "{}.{} does not exist in the destination schema",
+                    table.table.key(),
+                    column
+                )));
+            }
+            let values: serde_json::Map<String, Value> = row
+                .iter()
+                .filter(|(column, _)| {
+                    table.columns.contains(*column)
+                        && !table.generated_columns.contains(*column)
+                        && !NEVER_TRANSFERRED_COLUMNS
+                            .contains(&(table.table.name.as_str(), column.as_str()))
+                })
+                .map(|(column, value)| (column.clone(), value.clone()))
+                .collect();
+            if values.is_empty() {
+                skipped_total += 1;
+            } else {
+                sanitized.push(values);
+            }
+        }
+
+        let quoted = table.table.quoted();
+        let mut idx = 0usize;
+        while idx < sanitized.len() {
+            let mut key_sig: Vec<&String> = sanitized[idx].keys().collect();
+            key_sig.sort();
+
+            let mut end = idx + 1;
+            while end < sanitized.len() && end - idx < 500 {
+                let mut sig: Vec<&String> = sanitized[end].keys().collect();
+                sig.sort();
+                if sig != key_sig {
+                    break;
+                }
+                end += 1;
+            }
+
+            let chunk = &sanitized[idx..end];
+            let columns = key_sig
+                .iter()
+                .map(|column| quote_identifier(column))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let insert = format!(
+                "INSERT INTO {quoted} ({columns}) OVERRIDING SYSTEM VALUE SELECT {columns} FROM jsonb_populate_recordset(NULL::{quoted}, $1::jsonb)"
+            );
+            let payload = Value::Array(chunk.iter().cloned().map(Value::Object).collect());
+
+            let set_columns: Vec<&String> = key_sig
+                .iter()
+                .copied()
+                .filter(|column| {
+                    !table.primary_key_columns.contains(*column)
+                        && !table.generated_columns.contains(*column)
+                })
+                .collect();
+
+            if conflict_policy == ConflictPolicy::Update
+                && !table.primary_key_columns.is_empty()
+                && !set_columns.is_empty()
+            {
+                let target = table
+                    .primary_key_columns
+                    .iter()
+                    .map(|column| quote_identifier(column))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let set_list = set_columns
+                    .iter()
+                    .map(|column| {
+                        let quoted_column = quote_identifier(column);
+                        format!("{quoted_column} = EXCLUDED.{quoted_column}")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let sql = format!(
+                    "{insert} ON CONFLICT ({target}) DO UPDATE SET {set_list} RETURNING (xmax = 0)"
+                );
+                let flags: Vec<bool> = sqlx::query_scalar(sqlx::AssertSqlSafe(&*sql))
+                    .bind(payload)
+                    .fetch_all(&mut **tx)
+                    .await
+                    .map_err(import_write_error)?;
+                for was_insert in flags {
+                    if was_insert {
+                        inserted_total += 1;
+                    } else {
+                        updated_total += 1;
+                    }
+                }
+            } else {
+                let sql = match conflict_policy {
+                    ConflictPolicy::Fail => insert,
+                    _ => format!("{insert} ON CONFLICT DO NOTHING"),
+                };
+                let affected = sqlx::query(sqlx::AssertSqlSafe(&*sql))
+                    .bind(payload)
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(import_write_error)?
+                    .rows_affected();
+                inserted_total += affected;
+                skipped_total += (chunk.len() as u64).saturating_sub(affected);
+            }
+
+            idx = end;
+        }
+
+        Ok((inserted_total, updated_total, skipped_total))
     }
 
     pub async fn set_transfer_triggers(

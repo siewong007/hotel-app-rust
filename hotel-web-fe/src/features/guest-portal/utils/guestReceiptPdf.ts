@@ -103,3 +103,17 @@ export const downloadGuestReceiptPdf = async (input: GuestReceiptPdfInput): Prom
   const bytes = await renderFolioPdf(spec, getActiveLocale());
   return downloadPdfBlob(bytes, `receipt-${sanitizeFilenamePart(input.bookingNumber)}.pdf`);
 };
+
+export const printGuestReceiptPdf = async (input: GuestReceiptPdfInput): Promise<void> => {
+  try {
+    const { printPdfBytesViaIframe, renderFolioPdf } = await import('../../../wasm/pdfClient');
+    const spec = buildGuestReceiptPdfSpec(input);
+    const bytes = await renderFolioPdf(spec, getActiveLocale());
+    if (await printPdfBytesViaIframe(bytes)) {
+      return;
+    }
+  } catch {
+    // Fall back to browser print when WASM/PDF frame printing is unavailable.
+  }
+  window.print();
+};

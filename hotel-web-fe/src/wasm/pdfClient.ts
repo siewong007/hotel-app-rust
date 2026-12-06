@@ -104,18 +104,12 @@ interface PendingRequest {
   reject: (reason: Error) => void;
 }
 
-let workerInstance: Worker | null = null;
+let pdfWorkerInstance: Worker | null = null;
+let computeWorkerInstance: Worker | null = null;
 let nextRequestId = 1;
 const pendingRequests = new Map<number, PendingRequest>();
 
-const getWorker = (): Worker => {
-  if (workerInstance) return workerInstance;
-  if (typeof Worker === 'undefined') {
-    throw new Error('Web Workers are unavailable in this environment');
-  }
-  const worker = new Worker(new URL('./pdf.worker.ts', import.meta.url), {
-    type: 'module',
-  });
+const attachWorkerHandlers = (worker: Worker, clearSlot: () => void): Worker => {
   worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
     const res = event.data;
     const entry = pendingRequests.get(res.id);
@@ -134,22 +128,64 @@ const getWorker = (): Worker => {
     }
   };
   worker.onerror = (event) => {
-    const err = new Error(event.message || 'PDF worker error');
+    const err = new Error(event.message || 'WASM worker error');
     for (const [id, entry] of pendingRequests) {
       pendingRequests.delete(id);
       entry.reject(err);
     }
-    workerInstance = null;
+    clearSlot();
   };
-  workerInstance = worker;
   return worker;
 };
 
-/** Test hook — terminates any live worker and clears pending requests. */
+const getPdfWorker = (): Worker => {
+  if (pdfWorkerInstance) return pdfWorkerInstance;
+  if (typeof Worker === 'undefined') {
+    throw new Error('Web Workers are unavailable in this environment');
+  }
+  pdfWorkerInstance = attachWorkerHandlers(
+    new Worker(new URL('./pdf.worker.ts', import.meta.url), { type: 'module' }),
+    () => {
+      pdfWorkerInstance = null;
+    },
+  );
+  return pdfWorkerInstance;
+};
+
+const getComputeWorker = (): Worker => {
+  if (computeWorkerInstance) return computeWorkerInstance;
+  if (typeof Worker === 'undefined') {
+    throw new Error('Web Workers are unavailable in this environment');
+  }
+  computeWorkerInstance = attachWorkerHandlers(
+    new Worker(new URL('./compute.worker.ts', import.meta.url), { type: 'module' }),
+    () => {
+      computeWorkerInstance = null;
+    },
+  );
+  return computeWorkerInstance;
+};
+
+const toTransferSlice = (view: Uint8Array | Uint8ClampedArray): ArrayBuffer => {
+  if (
+    view.byteOffset === 0 &&
+    view.byteLength === view.buffer.byteLength &&
+    !(typeof SharedArrayBuffer !== 'undefined' && view.buffer instanceof SharedArrayBuffer)
+  ) {
+    return view.buffer as ArrayBuffer;
+  }
+  return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer;
+};
+
+/** Test hook — terminates any live workers and clears pending requests. */
 export const resetPdfClientForTests = (): void => {
-  if (workerInstance) {
-    workerInstance.terminate();
-    workerInstance = null;
+  if (pdfWorkerInstance) {
+    pdfWorkerInstance.terminate();
+    pdfWorkerInstance = null;
+  }
+  if (computeWorkerInstance) {
+    computeWorkerInstance.terminate();
+    computeWorkerInstance = null;
   }
   pendingRequests.clear();
   nextRequestId = 1;
@@ -162,7 +198,7 @@ export const renderTableReportPdf = (
   spec: PdfTableReportSpec,
   locale: LocaleCode = getActiveLocale(),
 ): Promise<Uint8Array> => {
-  const worker = getWorker();
+  const worker = getPdfWorker();
   const id = nextRequestId++;
   const specJson = JSON.stringify(spec);
 
@@ -187,7 +223,7 @@ export const renderFolioPdf = (
   spec: PdfFolioSpec,
   locale: LocaleCode = getActiveLocale(),
 ): Promise<Uint8Array> => {
-  const worker = getWorker();
+  const worker = getPdfWorker();
   const id = nextRequestId++;
   const specJson = JSON.stringify(spec);
 
@@ -206,13 +242,13 @@ export const renderFolioPdf = (
 };
 
 /**
- * Generates formula-safe RFC-4180 CSV bytes inside the shared WASM Web Worker.
+ * Generates formula-safe RFC-4180 CSV bytes inside the lean core compute Web Worker.
  */
 export const renderSafeCsvBytesInWorker = (
   rowsJson: string,
   includeBom: boolean,
 ): Promise<Uint8Array> => {
-  const worker = getWorker();
+  const worker = getComputeWorker();
   const id = nextRequestId++;
 
   return new Promise<Uint8Array>((resolve, reject) => {
@@ -230,15 +266,12 @@ export const renderSafeCsvBytesInWorker = (
 };
 
 /**
- * Strips EXIF/GPS/COM metadata segments from a JPEG buffer inside the WASM Web Worker.
+ * Strips identifying EXIF/XMP/COM metadata segments from JPEG, PNG, or WebP buffers inside the lean compute Web Worker.
  */
-export const stripJpegExifInWorker = (jpegBytes: Uint8Array): Promise<Uint8Array> => {
-  const worker = getWorker();
+export const stripImageMetadataInWorker = (imageBytes: Uint8Array): Promise<Uint8Array> => {
+  const worker = getComputeWorker();
   const id = nextRequestId++;
-  const transferable = jpegBytes.buffer.slice(
-    jpegBytes.byteOffset,
-    jpegBytes.byteOffset + jpegBytes.byteLength,
-  );
+  const transferable = toTransferSlice(imageBytes);
 
   return new Promise<Uint8Array>((resolve, reject) => {
     pendingRequests.set(id, {
@@ -248,8 +281,8 @@ export const stripJpegExifInWorker = (jpegBytes: Uint8Array): Promise<Uint8Array
     worker.postMessage(
       {
         id,
-        kind: 'strip-jpeg-exif',
-        jpegBytes: transferable,
+        kind: 'strip-image-metadata',
+        imageBytes: transferable,
       },
       [transferable],
     );
@@ -257,16 +290,22 @@ export const stripJpegExifInWorker = (jpegBytes: Uint8Array): Promise<Uint8Array
 };
 
 /**
- * Computes sharpness, flash-glare, and underexposure metrics from RGBA pixels inside the WASM Worker.
+ * Strips EXIF/GPS/COM metadata segments from a JPEG buffer inside the lean compute Web Worker.
+ */
+export const stripJpegExifInWorker = (jpegBytes: Uint8Array): Promise<Uint8Array> =>
+  stripImageMetadataInWorker(jpegBytes);
+
+/**
+ * Computes sharpness, flash-glare, and underexposure metrics from RGBA pixels inside the lean compute Worker.
  */
 export const analyzeImageQualityInWorker = (
   rgba: Uint8ClampedArray | Uint8Array,
   width: number,
   height: number,
 ): Promise<DocumentImageQualityMetrics> => {
-  const worker = getWorker();
+  const worker = getComputeWorker();
   const id = nextRequestId++;
-  const transferable = rgba.buffer.slice(rgba.byteOffset, rgba.byteOffset + rgba.byteLength);
+  const transferable = toTransferSlice(rgba);
 
   return new Promise<DocumentImageQualityMetrics>((resolve, reject) => {
     pendingRequests.set(id, {
@@ -287,13 +326,37 @@ export const analyzeImageQualityInWorker = (
 };
 
 /**
+ * Inspects an uploaded backup file header inside the lean compute Web Worker.
+ */
+export const inspectBackupHeaderInWorker = (fileBytes: Uint8Array): Promise<unknown> => {
+  const worker = getComputeWorker();
+  const id = nextRequestId++;
+  const transferable = toTransferSlice(fileBytes);
+
+  return new Promise<unknown>((resolve, reject) => {
+    pendingRequests.set(id, {
+      resolve: (val) => resolve(JSON.parse(val as string)),
+      reject,
+    });
+    worker.postMessage(
+      {
+        id,
+        kind: 'inspect-backup-header',
+        fileBytes: transferable,
+      },
+      [transferable],
+    );
+  });
+};
+
+/**
  * Wraps an uploaded raster image (JPEG, PNG, WebP, GIF) in an A4 PDF off the main thread.
  */
 export const renderImagePdf = (
   imageBuffer: ArrayBuffer,
   mimeType: string,
 ): Promise<Uint8Array> => {
-  const worker = getWorker();
+  const worker = getPdfWorker();
   const id = nextRequestId++;
   const transferable = imageBuffer.slice(0);
 
@@ -311,6 +374,71 @@ export const renderImagePdf = (
       },
       [transferable],
     );
+  });
+};
+
+/**
+ * Opens an ephemeral hidden iframe over a PDF Blob URL and triggers native print dialog,
+ * cleaning up after printing. Returns `false` in headless/jsdom environments where iframe printing is unavailable.
+ */
+export const printPdfBytesViaIframe = (
+  pdfBytes: Uint8Array,
+  filename = 'document.pdf',
+): Promise<boolean> => {
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return Promise.resolve(false);
+  }
+  const copy = new Uint8Array(pdfBytes.byteLength);
+  copy.set(pdfBytes);
+  const blob = new Blob([copy], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.title = filename;
+
+  return new Promise<boolean>((resolve) => {
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      iframe.remove();
+      URL.revokeObjectURL(url);
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve(false);
+    }, 3000);
+
+    iframe.onload = () => {
+      clearTimeout(timer);
+      try {
+        const win = iframe.contentWindow;
+        if (!win || typeof win.print !== 'function') {
+          cleanup();
+          resolve(false);
+          return;
+        }
+        win.focus();
+        win.print();
+        setTimeout(cleanup, 1000);
+        resolve(true);
+      } catch {
+        cleanup();
+        resolve(false);
+      }
+    };
+    iframe.src = url;
+    document.body.appendChild(iframe);
   });
 };
 
