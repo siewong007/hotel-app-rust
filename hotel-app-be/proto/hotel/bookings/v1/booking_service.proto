@@ -1,0 +1,246 @@
+syntax = "proto3";
+
+// BookingService — unary RPCs covering core reservation CRUD, check-in,
+// board summary, stats, new reservations, timeline, and check-in advisories.
+//
+// Multi-room group actions (`/bookings/{id}/group/*`), complimentary/credits
+// management (`/bookings/*/complimentary`, `/guests/credits`), and code-lookup
+// shims (`/rate-codes`, `/market-codes`, migrated to `/api/codes/*` under
+// ADR 018) remain REST.
+package hotel.bookings.v1;
+
+import "google/protobuf/field_mask.proto";
+import "google/type/date.proto";
+import "hotel/bookings/v1/booking.proto";
+import "hotel/guests/v1/guest.proto";
+
+service BookingService {
+  // GET /bookings?... (bookings:read)
+  rpc ListBookings(ListBookingsRequest) returns (ListBookingsResponse);
+
+  // GET /bookings/{id} (bookings:read)
+  rpc GetBooking(GetBookingRequest) returns (GetBookingResponse);
+
+  // GET /bookings/summary (bookings:read)
+  rpc GetBookingBoardSummary(GetBookingBoardSummaryRequest) returns (GetBookingBoardSummaryResponse);
+
+  // GET /bookings/stats (bookings:read)
+  rpc GetBookingStats(GetBookingStatsRequest) returns (GetBookingStatsResponse);
+
+  // GET /bookings/new-reservations (bookings:read)
+  rpc ListNewReservations(ListNewReservationsRequest) returns (ListNewReservationsResponse);
+
+  // GET /bookings/{id}/timeline (bookings:read)
+  rpc ListBookingTimeline(ListBookingTimelineRequest) returns (ListBookingTimelineResponse);
+
+  // GET /bookings/{id}/checkin-advisory (bookings:read)
+  rpc GetCheckInAdvisory(GetCheckInAdvisoryRequest) returns (GetCheckInAdvisoryResponse);
+
+  // GET /bookings/checkin-advisory?guest_id=... (bookings:read)
+  rpc GetGuestCheckInAdvisory(GetGuestCheckInAdvisoryRequest) returns (GetGuestCheckInAdvisoryResponse);
+
+  // GET /bookings/{id}/auto-checkin-eligibility (bookings:read)
+  rpc GetAutoCheckInEligibility(GetAutoCheckInEligibilityRequest) returns (GetAutoCheckInEligibilityResponse);
+
+  // POST /bookings (bookings:create)
+  rpc CreateBooking(CreateBookingRequest) returns (CreateBookingResponse);
+
+  // PATCH /bookings/{id} (bookings:update)
+  rpc UpdateBooking(UpdateBookingRequest) returns (UpdateBookingResponse);
+
+  // POST /bookings/{id}/checkin (bookings:update)
+  rpc CheckInBooking(CheckInBookingRequest) returns (CheckInBookingResponse);
+
+  // POST /bookings/{id}/auto-checkin (bookings:update)
+  rpc AutoCheckInBooking(AutoCheckInBookingRequest) returns (AutoCheckInBookingResponse);
+
+  // POST /bookings/void (bookings:update)
+  rpc VoidBooking(VoidBookingRequest) returns (VoidBookingResponse);
+
+  // POST /bookings/{id}/release (bookings:update)
+  rpc ReleaseBooking(ReleaseBookingRequest) returns (ReleaseBookingResponse);
+
+  // POST /bookings/{id}/reactivate (bookings:update)
+  rpc ReactivateBooking(ReactivateBookingRequest) returns (ReactivateBookingResponse);
+}
+
+message ListBookingsRequest {
+  optional int64 page = 1;
+  optional int64 page_size = 2;
+  optional string search = 3;
+  optional string status = 4;
+  optional string room_number = 5;
+  optional string payment_method = 6;
+  optional string online_channel = 7;
+  optional bool company_billed = 8;
+  google.type.Date date_search = 9;
+  google.type.Date check_in_from = 10;
+  google.type.Date check_in_to = 11;
+  optional bool include_in_house = 12;
+  google.type.Date month_search = 13;
+  optional string view = 14;
+  optional string sort_by = 15;
+  optional string sort_order = 16;
+}
+
+message ListBookingsResponse {
+  repeated BookingWithDetails bookings = 1;
+  int64 total = 2;
+  int64 page = 3;
+  int64 page_size = 4;
+}
+
+message GetBookingRequest {
+  // "bookings/{booking}".
+  string name = 1;
+}
+
+message GetBookingResponse {
+  BookingWithDetails booking = 1;
+}
+
+message GetBookingBoardSummaryRequest {}
+
+message GetBookingBoardSummaryResponse {
+  BookingBoardSummary summary = 1;
+}
+
+message GetBookingStatsRequest {}
+
+message GetBookingStatsResponse {
+  BookingStats stats = 1;
+}
+
+message ListNewReservationsRequest {}
+
+message ListNewReservationsResponse {
+  string visible_from = 1;
+  repeated NewReservationItem reservations = 2;
+}
+
+message ListBookingTimelineRequest {
+  // "bookings/{booking}".
+  string name = 1;
+}
+
+message ListBookingTimelineResponse {
+  repeated BookingTimelineEntry entries = 1;
+}
+
+message GetCheckInAdvisoryRequest {
+  // "bookings/{booking}".
+  string name = 1;
+}
+
+message GetCheckInAdvisoryResponse {
+  CheckInAdvisory advisory = 1;
+}
+
+message GetGuestCheckInAdvisoryRequest {
+  // "guests/{guest}".
+  string guest = 1;
+}
+
+message GetGuestCheckInAdvisoryResponse {
+  CheckInAdvisory advisory = 1;
+}
+
+message GetAutoCheckInEligibilityRequest {
+  // "bookings/{booking}".
+  string name = 1;
+}
+
+message GetAutoCheckInEligibilityResponse {
+  hotel.guests.v1.GuestEkycStatusSummary ekyc_summary = 1;
+}
+
+message CreateBookingRequest {
+  BookingCreateInput input = 1;
+  string request_id = 2;
+}
+
+message CreateBookingResponse {
+  Booking booking = 1;
+}
+
+message UpdateBookingRequest {
+  // "bookings/{booking}".
+  string name = 1;
+  BookingUpdatePatch patch = 2;
+  google.protobuf.FieldMask update_mask = 3;
+  string request_id = 4;
+}
+
+message UpdateBookingResponse {
+  Booking booking = 1;
+}
+
+message CheckInBookingRequest {
+  // "bookings/{booking}".
+  string name = 1;
+  optional hotel.guests.v1.Guest guest_update = 2;
+  google.protobuf.FieldMask guest_update_mask = 3;
+  optional BookingUpdatePatch booking_update = 4;
+  google.protobuf.FieldMask booking_update_mask = 5;
+  optional CheckInPaymentRecord payment_record = 6;
+  string request_id = 7;
+}
+
+message CheckInBookingResponse {
+  Booking booking = 1;
+}
+
+message AutoCheckInBookingRequest {
+  // "bookings/{booking}".
+  string name = 1;
+  string request_id = 2;
+}
+
+message AutoCheckInBookingResponse {
+  AutoCheckInResult result = 1;
+}
+
+message VoidBookingRequest {
+  // "bookings/{booking}".
+  string name = 1;
+  optional string reason = 2;
+  string request_id = 3;
+}
+
+message VoidBookingResponse {
+  string message = 1;
+  // "bookings/{booking}".
+  string booking = 2;
+  int32 complimentary_nights_credited = 3;
+  int64 ledger_entries_voided = 4;
+  int64 ledger_entries_with_payments = 5;
+  repeated google.type.Date affected_night_audit_dates = 6;
+  bool night_audit_rerun_required = 7;
+}
+
+message ReleaseBookingRequest {
+  // "bookings/{booking}".
+  string name = 1;
+  string reason = 2;
+  string request_id = 3;
+}
+
+message ReleaseBookingResponse {
+  string message = 1;
+  // "bookings/{booking}".
+  string booking = 2;
+  string reason = 3;
+  int32 complimentary_nights_restored = 4;
+  repeated google.type.Date affected_night_audit_dates = 5;
+  bool night_audit_rerun_required = 6;
+}
+
+message ReactivateBookingRequest {
+  // "bookings/{booking}".
+  string name = 1;
+  string request_id = 2;
+}
+
+message ReactivateBookingResponse {
+  Booking booking = 1;
+}

@@ -1,0 +1,134 @@
+syntax = "proto3";
+
+// Payments bounded context — resources and summary projections.
+// Ported from hotel-app-be/src/modules/payments/models.rs.
+package hotel.payments.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+import "google/type/date.proto";
+import "google/type/decimal.proto";
+import "hotel/common/v1/types.proto";
+
+// Core booking payment row (REST Payment).
+message Payment {
+  // Format: "payments/{payment}".
+  string name = 1;
+  // Format: "bookings/{booking}".
+  string booking = 2;
+  // "users/{user}".
+  optional string user = 3;
+  string payment_method = 4;
+  string payment_status = 5;
+  hotel.common.v1.Money subtotal = 6;
+  hotel.common.v1.Money service_charge = 7;
+  hotel.common.v1.Money tax_amount = 8;
+  hotel.common.v1.Money keycard_deposit = 9;
+  hotel.common.v1.Money total_amount = 10;
+  optional string transaction_reference = 11;
+  optional string payment_gateway = 12;
+  optional string card_last_four = 13;
+  optional string card_brand = 14;
+  optional string bank_name = 15;
+  optional string account_reference = 16;
+  optional string notes = 17;
+  google.protobuf.Timestamp created_at = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Pre-payment booking charge calculation (REST PaymentSummary).
+message PaymentSummary {
+  hotel.common.v1.Money subtotal = 1;
+  hotel.common.v1.Money service_charge = 2;
+  google.type.Decimal service_charge_percentage = 3;
+  hotel.common.v1.Money tax_amount = 4;
+  google.type.Decimal tax_percentage = 5;
+  hotel.common.v1.Money keycard_deposit = 6;
+  hotel.common.v1.Money total_amount = 7;
+  optional string payment_method = 8;
+}
+
+// Booking-level payment workflow totals and next action (REST PaymentWorkflowSummary).
+message PaymentWorkflowSummary {
+  // Format: "bookings/{booking}".
+  string booking = 1;
+  string booking_status = 2;
+  string payment_status = 3;
+  hotel.common.v1.Money total_amount = 4;
+  hotel.common.v1.Money total_paid = 5;
+  hotel.common.v1.Money total_refunded = 6;
+  hotel.common.v1.Money balance_due = 7;
+  hotel.common.v1.Money deposit_collected = 8;
+  hotel.common.v1.Money deposit_refunded = 9;
+  hotel.common.v1.Money deposit_forfeited = 10;
+  bool has_failed_payment = 11;
+  string next_action = 12;
+  repeated string warnings = 13;
+}
+
+// Booking payment timeline/entry row (REST PaymentEntryRow JSON shape).
+message PaymentEntry {
+  // Format: "payments/{payment}".
+  string name = 1;
+  // Format: "bookings/{booking}".
+  string booking = 2;
+  hotel.common.v1.Money total_amount = 3;
+  string payment_method = 4;
+  optional string payment_type = 5;
+  optional string payment_status = 6;
+  optional string transaction_reference = 7;
+  optional string notes = 8;
+  optional string payment_date = 9;
+  google.protobuf.Timestamp created_at = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  optional string void_reason = 11;
+  google.protobuf.Timestamp voided_at = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  optional string voided_by_name = 13;
+  google.type.Date void_reversal_date = 14;
+  optional string approved_by_name = 15;
+  google.protobuf.Timestamp approved_at = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Read-only preview of how voiding a payment posts against closed night audits.
+message PaymentVoidPreview {
+  // Format: "payments/{payment}".
+  string payment = 1;
+  google.type.Date original_business_date = 2;
+  bool day_closed = 3;
+  google.type.Date last_closed_audit_date = 4;
+  google.type.Date reversal_date = 5;
+}
+
+// Staff pending bank-transfer / PayPal claim entry (REST PendingPaymentEntry).
+message PendingPaymentEntry {
+  // Format: "payments/{payment}".
+  string name = 1;
+  // Format: "bookings/{booking}".
+  string booking = 2;
+  optional string booking_number = 3;
+  // Format: "guests/{guest}".
+  optional string guest = 4;
+  optional string guest_name = 5;
+  hotel.common.v1.Money amount = 6;
+  string payment_method = 7;
+  string status = 8;
+  optional string reference = 9;
+  optional string notes = 10;
+  google.protobuf.Timestamp created_at = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+  bool receipt_requested = 12;
+  bool receipt_uploaded = 13;
+  bool receipt_file_available = 14;
+  google.protobuf.Timestamp processed_at = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  optional string processed_by_name = 16;
+  optional string decision_reason = 17;
+  google.type.Date check_in_date = 18;
+  google.type.Date check_out_date = 19;
+  optional string room_number = 20;
+  string booking_status = 21;
+}
+
+// Acknowledgement returned by approve/reject payment claim mutations.
+message PaymentActionResult {
+  // Format: "payments/{payment}".
+  string payment = 1;
+  string status = 2;
+  optional string booking_status = 3;
+}

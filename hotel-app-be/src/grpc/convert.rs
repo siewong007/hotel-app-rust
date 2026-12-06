@@ -80,6 +80,24 @@ pub fn ticket_name(id: i64) -> String {
 pub fn review_name(id: i64) -> String {
     format!("reviews/{id}")
 }
+pub fn ledger_name(id: i64) -> String {
+    format!("ledgers/{id}")
+}
+pub fn ledger_payment_name(id: i64) -> String {
+    format!("ledgerPayments/{id}")
+}
+pub fn payment_name(id: i64) -> String {
+    format!("payments/{id}")
+}
+pub fn company_name(id: i64) -> String {
+    format!("companies/{id}")
+}
+pub fn booking_channel_name(id: i64) -> String {
+    format!("bookingChannels/{id}")
+}
+pub fn rate_plan_name(id: i64) -> String {
+    format!("ratePlans/{id}")
+}
 
 // ── Money ──────────────────────────────────────────────────────────────
 
@@ -107,10 +125,60 @@ pub fn money_to_f64(m: Option<&common::Money>) -> Option<f64> {
     m.map(|m| m.amount_minor as f64 / 100.0)
 }
 
-/// `Money` → major-unit `Decimal` for the maintenance cost inputs
-/// (exact: minor units ÷ 100 at 2dp).
+/// `Money` → major-unit `Decimal` for exact decimal inputs (÷ 100 at 2dp).
 pub fn money_to_decimal(m: Option<&common::Money>) -> Option<Decimal> {
     m.map(|m| Decimal::new(m.amount_minor, 2))
+}
+
+/// Parses a string decimal (such as `total_amount` selected as text) into `Money`.
+pub fn decimal_str_money(raw: &str, currency: &str) -> common::Money {
+    raw.parse::<Decimal>()
+        .map(|d| money(&d, currency))
+        .unwrap_or_else(|_| common::Money {
+            amount_minor: 0,
+            currency_code: currency.to_string(),
+        })
+}
+
+/// Decodes a `serde_json::Value` decimal (number or string) into `Money`.
+pub fn json_money(v: Option<&serde_json::Value>, currency: &str) -> Option<common::Money> {
+    let v = v?;
+    if let Some(s) = v.as_str() {
+        return s.parse::<Decimal>().ok().map(|d| money(&d, currency));
+    }
+    v.as_f64()
+        .and_then(Decimal::from_f64_retain)
+        .map(|d| money(&d, currency))
+}
+
+/// Decodes a RFC3339 or PostgreSQL `timestamptz::text` string into a proto `Timestamp`.
+pub fn parse_rfc3339_ts(s: Option<&str>) -> Option<Timestamp> {
+    let raw = s?.trim();
+    if let Ok(dt) = DateTime::parse_from_rfc3339(raw) {
+        return Some(ts(&dt.with_timezone(&Utc)));
+    }
+    for fmt in [
+        "%Y-%m-%d %H:%M:%S%.f%#z",
+        "%Y-%m-%d %H:%M:%S%#z",
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%d %H:%M:%S",
+    ] {
+        if let Ok(dt) = DateTime::parse_from_str(raw, fmt) {
+            return Some(ts(&dt.with_timezone(&Utc)));
+        }
+        if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(raw, fmt) {
+            return Some(ts(&DateTime::<Utc>::from_naive_utc_and_offset(ndt, Utc)));
+        }
+    }
+    None
+}
+
+/// Decodes a `"YYYY-MM-DD"` string into `google.type.Date`.
+pub fn parse_ymd_date(s: Option<&str>) -> Option<gtype::Date> {
+    let raw = s?;
+    NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+        .ok()
+        .map(|nd| date(&nd))
 }
 
 // ── Decimal (google.type.Decimal, non-money exact numerics) ────────────

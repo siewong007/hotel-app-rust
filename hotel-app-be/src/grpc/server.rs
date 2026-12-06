@@ -34,10 +34,16 @@ use tonic::{
 };
 use tower::Service;
 
+use super::bookings::BookingGrpc;
 use super::guests::GuestGrpc;
+use super::ledgers::LedgerGrpc;
+use super::payments::PaymentGrpc;
+use super::pb::hotel::bookings::v1::booking_service_server::BookingServiceServer;
 use super::pb::hotel::guests::v1::guest_service_server::GuestServiceServer;
 use super::pb::hotel::housekeeping::v1::housekeeping_service_server::HousekeepingServiceServer;
 use super::pb::hotel::housekeeping::v1::maintenance_service_server::MaintenanceServiceServer;
+use super::pb::hotel::ledgers::v1::ledger_service_server::LedgerServiceServer;
+use super::pb::hotel::payments::v1::payment_service_server::PaymentServiceServer;
 use super::pb::hotel::rooms::v1::room_service_server::RoomServiceServer;
 use super::pb::hotel::rooms::v1::room_type_service_server::RoomTypeServiceServer;
 use super::{housekeeping::HousekeepingGrpc, housekeeping::MaintenanceGrpc};
@@ -195,6 +201,15 @@ pub fn grpc_router(
         health_reporter
             .set_serving::<GuestServiceServer<GuestGrpc>>()
             .await;
+        health_reporter
+            .set_serving::<LedgerServiceServer<LedgerGrpc>>()
+            .await;
+        health_reporter
+            .set_serving::<PaymentServiceServer<PaymentGrpc>>()
+            .await;
+        health_reporter
+            .set_serving::<BookingServiceServer<BookingGrpc>>()
+            .await;
     });
 
     let router = Router::new();
@@ -237,7 +252,7 @@ pub fn grpc_router(
         HousekeepingServiceServer::new(HousekeepingGrpc::with_hubs(
             pool.clone(),
             data_change_hub.clone(),
-            availability_hub,
+            availability_hub.clone(),
         ))
         .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     );
@@ -246,10 +261,33 @@ pub fn grpc_router(
         MaintenanceServiceServer::new(MaintenanceGrpc::new(pool.clone()))
             .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     );
+    let router = add_grpc_service(
+        router,
+        GuestServiceServer::new(GuestGrpc::with_hub(pool.clone(), data_change_hub.clone()))
+            .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
+    );
+    let router = add_grpc_service(
+        router,
+        LedgerServiceServer::new(LedgerGrpc::with_hub(pool.clone(), data_change_hub.clone()))
+            .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
+    );
+    let router = add_grpc_service(
+        router,
+        PaymentServiceServer::new(PaymentGrpc::with_hubs(
+            pool.clone(),
+            data_change_hub.clone(),
+            availability_hub.clone(),
+        ))
+        .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
+    );
     add_grpc_service(
         router,
-        GuestServiceServer::new(GuestGrpc::with_hub(pool, data_change_hub))
-            .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
+        BookingServiceServer::new(BookingGrpc::with_hubs(
+            pool,
+            data_change_hub,
+            availability_hub,
+        ))
+        .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     )
     .route_layer(axum::middleware::from_fn(limit_grpc_ip))
 }

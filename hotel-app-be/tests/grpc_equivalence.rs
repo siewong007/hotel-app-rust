@@ -76,16 +76,23 @@ mod postgres_tests {
     use super::{ensure_jwt_secret, pg_serial_lock, request_with_token, sid_less_token};
     use axum::extract::State;
     use hotel_app_be::AuthService;
+    use hotel_app_be::grpc::pb::hotel::bookings::v1 as bkpb;
+    use hotel_app_be::grpc::pb::hotel::bookings::v1::booking_service_server::BookingService;
     use hotel_app_be::grpc::pb::hotel::guests::v1 as gpb;
     use hotel_app_be::grpc::pb::hotel::guests::v1::guest_service_server::GuestService;
     use hotel_app_be::grpc::pb::hotel::housekeeping::v1 as hkpb;
     use hotel_app_be::grpc::pb::hotel::housekeeping::v1::housekeeping_service_server::HousekeepingService;
     use hotel_app_be::grpc::pb::hotel::housekeeping::v1::maintenance_service_server::MaintenanceService;
+    use hotel_app_be::grpc::pb::hotel::ledgers::v1 as lgpb;
+    use hotel_app_be::grpc::pb::hotel::ledgers::v1::ledger_service_server::LedgerService;
+    use hotel_app_be::grpc::pb::hotel::payments::v1 as pmpb;
+    use hotel_app_be::grpc::pb::hotel::payments::v1::payment_service_server::PaymentService;
     use hotel_app_be::grpc::pb::hotel::rooms::v1 as rmpb;
     use hotel_app_be::grpc::pb::hotel::rooms::v1::room_service_server::RoomService;
     use hotel_app_be::grpc::pb::hotel::rooms::v1::room_type_service_server::RoomTypeService;
     use hotel_app_be::grpc::{
-        GuestGrpc, HousekeepingGrpc, MaintenanceGrpc, RoomGrpc, RoomTypeGrpc, grpc_router,
+        BookingGrpc, GuestGrpc, HousekeepingGrpc, LedgerGrpc, MaintenanceGrpc, PaymentGrpc,
+        RoomGrpc, RoomTypeGrpc, grpc_router,
     };
     use hotel_app_be::models::{
         CreateHousekeepingTaskRequest, CreateMaintenanceTicketRequest, GuestPaginationParams,
@@ -394,6 +401,21 @@ mod postgres_tests {
             "guests:create",
             "guests:update",
             "guests:delete",
+            "bookings:read",
+            "bookings:create",
+            "bookings:update",
+            "payments:read",
+            "payments:create",
+            "payments:update",
+            "payments:delete",
+            "payments:refund",
+            "payments:manage",
+            "payments:approve",
+            "ledgers:read",
+            "ledgers:create",
+            "ledgers:update",
+            "ledgers:void",
+            "ledgers:manage",
         ] {
             grant_permission(pool, ACTOR, perm).await;
         }
@@ -406,6 +428,51 @@ mod postgres_tests {
     }
 
     async fn teardown(pool: &PgPool) {
+        sqlx::query(
+            "DELETE FROM customer_ledger_payments WHERE processed_by IN ($1, $2) \
+             OR ledger_id IN (SELECT id FROM customer_ledgers WHERE created_by IN ($1, $2) OR company_name LIKE 'RM981%')",
+        )
+        .bind(ACTOR)
+        .bind(NO_PERMS_ACTOR)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "DELETE FROM customer_ledgers WHERE created_by IN ($1, $2) OR original_transaction_id IS NOT NULL AND company_name LIKE 'RM981%'",
+        )
+        .bind(ACTOR)
+        .bind(NO_PERMS_ACTOR)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query("DELETE FROM customer_ledgers WHERE company_name LIKE 'RM981%'")
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "DELETE FROM payments WHERE booking_id IN (SELECT id FROM bookings WHERE guest_id IN ($1, $2) OR room_id IN ($3, $4))",
+        )
+        .bind(GUEST_A)
+        .bind(GUEST_B)
+        .bind(ROOM_A)
+        .bind(ROOM_B)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query("DELETE FROM bookings WHERE guest_id IN ($1, $2) OR room_id IN ($3, $4)")
+            .bind(GUEST_A)
+            .bind(GUEST_B)
+            .bind(ROOM_A)
+            .bind(ROOM_B)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM audit_logs WHERE user_id IN ($1, $2)")
+            .bind(ACTOR)
+            .bind(NO_PERMS_ACTOR)
+            .execute(pool)
+            .await
+            .unwrap();
         cleanup_room(pool, ROOM_A).await;
         cleanup_room(pool, ROOM_B).await;
         sqlx::query("DELETE FROM room_types WHERE id = $1")
@@ -1464,7 +1531,7 @@ mod postgres_tests {
             .header("x-grpc-web", "1")
             .body(Body::from(frame))
             .unwrap();
-        let unauth_res = app.oneshot(unauth_req).await.unwrap();
+        let unauth_res = app.clone().oneshot(unauth_req).await.unwrap();
         assert_eq!(unauth_res.status(), StatusCode::OK);
         let unauth_header_status = unauth_res
             .headers()
@@ -1479,6 +1546,728 @@ mod postgres_tests {
                 || unauth_text.contains("grpc-status: 16"),
             "unauthenticated gRPC-Web response must carry grpc-status:16 in headers ({unauth_header_status:?}) or body ({unauth_text:?})"
         );
+
+        // Verify the Wave 2 services are mounted and enforce auth through grpc_router.
+        let empty_frame: Vec<u8> = vec![0x00, 0x00, 0x00, 0x00, 0x00];
+        for path in [
+            "/hotel.ledgers.v1.LedgerService/GetLedgerSummary",
+            "/hotel.payments.v1.PaymentService/ListPendingPayments",
+            "/hotel.bookings.v1.BookingService/GetBookingBoardSummary",
+        ] {
+            let auth_req = HttpRequest::builder()
+                .method("POST")
+                .uri(path)
+                .header("content-type", "application/grpc-web+proto")
+                .header("x-grpc-web", "1")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(empty_frame.clone()))
+                .unwrap();
+            let auth_res = app.clone().oneshot(auth_req).await.unwrap();
+            assert_eq!(auth_res.status(), StatusCode::OK);
+            let auth_bytes = to_bytes(auth_res.into_body(), 1024 * 1024).await.unwrap();
+            let auth_text = String::from_utf8_lossy(&auth_bytes);
+            assert!(
+                auth_text.contains("grpc-status:0") || auth_text.contains("grpc-status: 0"),
+                "{path} authorized gRPC-Web call must succeed (grpc-status:0)"
+            );
+
+            let anon_req = HttpRequest::builder()
+                .method("POST")
+                .uri(path)
+                .header("content-type", "application/grpc-web+proto")
+                .header("x-grpc-web", "1")
+                .body(Body::from(empty_frame.clone()))
+                .unwrap();
+            let anon_res = app.clone().oneshot(anon_req).await.unwrap();
+            assert_eq!(anon_res.status(), StatusCode::OK);
+            let hdr_status = anon_res
+                .headers()
+                .get("grpc-status")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string);
+            let anon_bytes = to_bytes(anon_res.into_body(), 1024 * 1024).await.unwrap();
+            let anon_text = String::from_utf8_lossy(&anon_bytes);
+            assert!(
+                hdr_status.as_deref() == Some("16")
+                    || anon_text.contains("grpc-status:16")
+                    || anon_text.contains("grpc-status: 16"),
+                "{path} unauthenticated gRPC-Web call must carry grpc-status:16"
+            );
+        }
+
+        teardown(&pool).await;
+    }
+
+    #[tokio::test]
+    async fn ledger_service_crud_payments_void_reverse_and_permissions() {
+        let Some((pool, _guard)) = setup_pg_pool().await else {
+            return;
+        };
+        let token = fixtures(&pool).await;
+        seed_actor(&pool, NO_PERMS_ACTOR).await;
+        let denied_token = session_token(&pool, NO_PERMS_ACTOR).await;
+
+        let svc = LedgerGrpc::new(pool.clone());
+        let create_req = lgpb::CreateLedgerRequest {
+            ledger: Some(lgpb::CustomerLedger {
+                company_name: "RM981 Ledger Corp".to_string(),
+                description: "gRPC equivalence stay".to_string(),
+                expense_type: "corporate_billing".to_string(),
+                amount: Some(hotel_app_be::grpc::pb::hotel::common::v1::Money {
+                    amount_minor: 50_000,
+                    currency_code: "MYR".to_string(),
+                }),
+                transaction_type: Some(lgpb::TransactionType::Debit.into()),
+                ..Default::default()
+            }),
+            request_id: "rm981-ledger-create-1".to_string(),
+        };
+
+        let created = svc
+            .create_ledger(request_with_token(create_req.clone(), &token))
+            .await
+            .expect("create_ledger must succeed")
+            .into_inner()
+            .ledger
+            .unwrap();
+        assert_eq!(created.company_name, "RM981 Ledger Corp");
+        assert_eq!(created.amount.as_ref().unwrap().amount_minor, 50_000);
+
+        // Request-id replay returns identical ledger without duplicating rows.
+        let replayed = svc
+            .create_ledger(request_with_token(create_req, &token))
+            .await
+            .expect("replayed create_ledger must succeed")
+            .into_inner()
+            .ledger
+            .unwrap();
+        assert_eq!(replayed.name, created.name);
+
+        let fetched = svc
+            .get_ledger(request_with_token(
+                lgpb::GetLedgerRequest {
+                    name: created.name.clone(),
+                },
+                &token,
+            ))
+            .await
+            .expect("get_ledger")
+            .into_inner()
+            .ledger
+            .unwrap();
+        assert_eq!(fetched.name, created.name);
+
+        let updated = svc
+            .update_ledger(request_with_token(
+                lgpb::UpdateLedgerRequest {
+                    ledger: Some(lgpb::CustomerLedger {
+                        name: created.name.clone(),
+                        notes: Some("Updated via gRPC".to_string()),
+                        ..Default::default()
+                    }),
+                    update_mask: Some(prost_types::FieldMask {
+                        paths: vec!["notes".to_string()],
+                    }),
+                    request_id: "rm981-ledger-upd-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("update_ledger")
+            .into_inner()
+            .ledger
+            .unwrap();
+        assert_eq!(updated.notes.as_deref(), Some("Updated via gRPC"));
+
+        let listed = svc
+            .list_ledgers(request_with_token(
+                lgpb::ListLedgersRequest {
+                    company_name: Some("RM981 Ledger Corp".to_string()),
+                    page: Some(1),
+                    page_size: Some(20),
+                    ..Default::default()
+                },
+                &token,
+            ))
+            .await
+            .expect("list_ledgers")
+            .into_inner();
+        assert!(listed.ledgers.iter().any(|l| l.name == created.name));
+
+        let pay = svc
+            .create_ledger_payment(request_with_token(
+                lgpb::CreateLedgerPaymentRequest {
+                    ledger: created.name.clone(),
+                    payment_amount: Some(hotel_app_be::grpc::pb::hotel::common::v1::Money {
+                        amount_minor: 20_000,
+                        currency_code: "MYR".to_string(),
+                    }),
+                    payment_method: "bank_transfer".to_string(),
+                    payment_reference: Some("REF-981".to_string()),
+                    notes: Some("Partial settlement".to_string()),
+                    idempotency_key: "pay-1".to_string(),
+                    ..Default::default()
+                },
+                &token,
+            ))
+            .await
+            .expect("create_ledger_payment")
+            .into_inner()
+            .payment
+            .unwrap();
+        assert_eq!(pay.ledger, created.name);
+
+        // Idempotent DB replay on identical idempotency_key returns same payment id.
+        let pay_replay = svc
+            .create_ledger_payment(request_with_token(
+                lgpb::CreateLedgerPaymentRequest {
+                    ledger: created.name.clone(),
+                    payment_amount: Some(hotel_app_be::grpc::pb::hotel::common::v1::Money {
+                        amount_minor: 20_000,
+                        currency_code: "MYR".to_string(),
+                    }),
+                    payment_method: "bank_transfer".to_string(),
+                    payment_reference: Some("REF-981".to_string()),
+                    notes: Some("Partial settlement".to_string()),
+                    idempotency_key: "pay-1".to_string(),
+                    ..Default::default()
+                },
+                &token,
+            ))
+            .await
+            .expect("replayed create_ledger_payment")
+            .into_inner()
+            .payment
+            .unwrap();
+        assert_eq!(pay_replay.name, pay.name);
+
+        let batch = svc
+            .get_ledger_payments_batch(request_with_token(
+                lgpb::GetLedgerPaymentsBatchRequest {
+                    ledgers: vec![created.name.clone()],
+                },
+                &token,
+            ))
+            .await
+            .expect("get_ledger_payments_batch")
+            .into_inner();
+        assert_eq!(batch.groups.len(), 1);
+        assert_eq!(batch.groups[0].payments.len(), 1);
+
+        let with_payments = svc
+            .get_ledger_with_payments(request_with_token(
+                lgpb::GetLedgerWithPaymentsRequest {
+                    name: created.name.clone(),
+                },
+                &token,
+            ))
+            .await
+            .expect("get_ledger_with_payments")
+            .into_inner();
+        assert_eq!(with_payments.payments.len(), 1);
+
+        let summary = svc
+            .get_ledger_summary(request_with_token(lgpb::GetLedgerSummaryRequest {}, &token))
+            .await
+            .expect("get_ledger_summary")
+            .into_inner()
+            .summary
+            .unwrap();
+        assert!(summary.total_entries >= 1);
+
+        let reversed = svc
+            .reverse_ledger(request_with_token(
+                lgpb::ReverseLedgerRequest {
+                    name: created.name.clone(),
+                    reason: "Correction".to_string(),
+                    notes: None,
+                    request_id: "rm981-ledger-rev-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("reverse_ledger")
+            .into_inner()
+            .ledger
+            .unwrap();
+        assert_eq!(reversed.is_reversal, Some(true));
+
+        let void_paid_err = svc
+            .void_ledger(request_with_token(
+                lgpb::VoidLedgerRequest {
+                    name: created.name.clone(),
+                    reason: "Void test".to_string(),
+                    request_id: "rm981-ledger-void-paid-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(void_paid_err.code(), Code::InvalidArgument);
+
+        let void_target = svc
+            .create_ledger(request_with_token(
+                lgpb::CreateLedgerRequest {
+                    ledger: Some(lgpb::CustomerLedger {
+                        company_name: "RM981 Void Corp".to_string(),
+                        description: "Unpaid void target".to_string(),
+                        expense_type: "corporate_billing".to_string(),
+                        amount: Some(hotel_app_be::grpc::pb::hotel::common::v1::Money {
+                            amount_minor: 15_000,
+                            currency_code: "MYR".to_string(),
+                        }),
+                        transaction_type: Some(lgpb::TransactionType::Debit.into()),
+                        ..Default::default()
+                    }),
+                    request_id: "rm981-ledger-void-target-create-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("create unpaid ledger for void")
+            .into_inner()
+            .ledger
+            .unwrap();
+
+        let voided = svc
+            .void_ledger(request_with_token(
+                lgpb::VoidLedgerRequest {
+                    name: void_target.name.clone(),
+                    reason: "Void test".to_string(),
+                    request_id: "rm981-ledger-void-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("void_ledger")
+            .into_inner()
+            .ledger
+            .unwrap();
+        assert_eq!(voided.status, lgpb::LedgerStatus::Void as i32);
+
+        let denied = svc
+            .get_ledger_summary(request_with_token(
+                lgpb::GetLedgerSummaryRequest {},
+                &denied_token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(denied.code(), Code::PermissionDenied);
+
+        teardown(&pool).await;
+    }
+
+    #[tokio::test]
+    async fn payment_service_summary_record_update_void_and_approvals() {
+        let Some((pool, _guard)) = setup_pg_pool().await else {
+            return;
+        };
+        let token = fixtures(&pool).await;
+        seed_actor(&pool, NO_PERMS_ACTOR).await;
+        let denied_token = session_token(&pool, NO_PERMS_ACTOR).await;
+
+        let booking_svc = BookingGrpc::new(pool.clone());
+        let payment_svc = PaymentGrpc::new(pool.clone());
+
+        let today = chrono::Utc::now().date_naive();
+        let check_in = (today + chrono::Duration::days(10))
+            .format("%Y-%m-%d")
+            .to_string();
+        let check_out = (today + chrono::Duration::days(12))
+            .format("%Y-%m-%d")
+            .to_string();
+
+        let booking = booking_svc
+            .create_booking(request_with_token(
+                bkpb::CreateBookingRequest {
+                    input: Some(bkpb::BookingCreateInput {
+                        guest: format!("guests/{GUEST_A}"),
+                        room: format!("rooms/{ROOM_A}"),
+                        check_in_date: check_in,
+                        check_out_date: check_out,
+                        payment_method: Some("cash".to_string()),
+                        payment_status: Some("unpaid".to_string()),
+                        ..Default::default()
+                    }),
+                    request_id: "rm981-pay-booking-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("create_booking for payment test")
+            .into_inner()
+            .booking
+            .unwrap();
+
+        let calc = payment_svc
+            .get_payment_calculation(request_with_token(
+                pmpb::GetPaymentCalculationRequest {
+                    booking: booking.name.clone(),
+                },
+                &token,
+            ))
+            .await
+            .expect("get_payment_calculation")
+            .into_inner()
+            .summary
+            .unwrap();
+        assert!(calc.total_amount.unwrap().amount_minor > 0);
+
+        let recorded = payment_svc
+            .record_payment(request_with_token(
+                pmpb::RecordPaymentRequest {
+                    booking: booking.name.clone(),
+                    amount: Some(hotel_app_be::grpc::pb::hotel::common::v1::Money {
+                        amount_minor: 10_000,
+                        currency_code: "MYR".to_string(),
+                    }),
+                    payment_method: "cash".to_string(),
+                    payment_type: Some("booking".to_string()),
+                    transaction_reference: Some("RCPT-981".to_string()),
+                    notes: Some("Counter payment".to_string()),
+                    payment_date: None,
+                    idempotency_key: "pay-2".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("record_payment")
+            .into_inner()
+            .payment
+            .unwrap();
+        assert_eq!(recorded.booking, booking.name);
+
+        let wf = payment_svc
+            .get_payment_workflow_summary(request_with_token(
+                pmpb::GetPaymentWorkflowSummaryRequest {
+                    booking: booking.name.clone(),
+                },
+                &token,
+            ))
+            .await
+            .expect("get_payment_workflow_summary")
+            .into_inner()
+            .summary
+            .unwrap();
+        assert_eq!(wf.total_paid.unwrap().amount_minor, 10_000);
+
+        let entries = payment_svc
+            .list_booking_payments(request_with_token(
+                pmpb::ListBookingPaymentsRequest {
+                    booking: booking.name.clone(),
+                },
+                &token,
+            ))
+            .await
+            .expect("list_booking_payments")
+            .into_inner()
+            .payments;
+        assert!(entries.iter().any(|p| p.name == recorded.name));
+
+        let updated = payment_svc
+            .update_payment(request_with_token(
+                pmpb::UpdatePaymentRequest {
+                    name: recorded.name.clone(),
+                    notes: Some("Updated note".to_string()),
+                    ..Default::default()
+                },
+                &token,
+            ))
+            .await
+            .expect("update_payment")
+            .into_inner()
+            .payment
+            .unwrap();
+        assert_eq!(updated.notes.as_deref(), Some("Updated note"));
+
+        let preview = payment_svc
+            .get_payment_void_preview(request_with_token(
+                pmpb::GetPaymentVoidPreviewRequest {
+                    name: recorded.name.clone(),
+                },
+                &token,
+            ))
+            .await
+            .expect("get_payment_void_preview")
+            .into_inner()
+            .preview
+            .unwrap();
+        assert_eq!(preview.payment, recorded.name);
+
+        let voided = payment_svc
+            .void_payment(request_with_token(
+                pmpb::VoidPaymentRequest {
+                    name: recorded.name.clone(),
+                    reason: "Void test payment".to_string(),
+                    request_id: "rm981-pay-void-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("void_payment")
+            .into_inner();
+        assert!(voided.success);
+
+        let _pending = payment_svc
+            .list_pending_payments(request_with_token(
+                pmpb::ListPendingPaymentsRequest {
+                    page: 1,
+                    per_page: 10,
+                },
+                &token,
+            ))
+            .await
+            .expect("list_pending_payments");
+
+        let denied = payment_svc
+            .get_payment_workflow_summary(request_with_token(
+                pmpb::GetPaymentWorkflowSummaryRequest {
+                    booking: booking.name.clone(),
+                },
+                &denied_token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(denied.code(), Code::PermissionDenied);
+
+        teardown(&pool).await;
+    }
+
+    #[tokio::test]
+    async fn booking_service_lifecycle_board_timeline_advisory_and_permissions() {
+        let Some((pool, _guard)) = setup_pg_pool().await else {
+            return;
+        };
+        let token = fixtures(&pool).await;
+        seed_actor(&pool, NO_PERMS_ACTOR).await;
+        let denied_token = session_token(&pool, NO_PERMS_ACTOR).await;
+
+        let svc = BookingGrpc::new(pool.clone());
+        let today = chrono::Utc::now().date_naive();
+        let check_in = today.format("%Y-%m-%d").to_string();
+        let check_out = (today + chrono::Duration::days(2))
+            .format("%Y-%m-%d")
+            .to_string();
+
+        let create_req = bkpb::CreateBookingRequest {
+            input: Some(bkpb::BookingCreateInput {
+                guest: format!("guests/{GUEST_A}"),
+                room: format!("rooms/{ROOM_A}"),
+                check_in_date: check_in,
+                check_out_date: check_out,
+                special_requests: Some("Quiet floor".to_string()),
+                ..Default::default()
+            }),
+            request_id: "rm981-bk-create-1".to_string(),
+        };
+
+        let created = svc
+            .create_booking(request_with_token(create_req.clone(), &token))
+            .await
+            .expect("create_booking")
+            .into_inner()
+            .booking
+            .unwrap();
+        assert_eq!(created.guest, format!("guests/{GUEST_A}"));
+        assert_eq!(created.room, format!("rooms/{ROOM_A}"));
+
+        // request_id replay returns the exact same booking without room double-booking conflict.
+        let replayed = svc
+            .create_booking(request_with_token(create_req, &token))
+            .await
+            .expect("replayed create_booking")
+            .into_inner()
+            .booking
+            .unwrap();
+        assert_eq!(replayed.name, created.name);
+
+        let fetched = svc
+            .get_booking(request_with_token(
+                bkpb::GetBookingRequest {
+                    name: created.name.clone(),
+                },
+                &token,
+            ))
+            .await
+            .expect("get_booking")
+            .into_inner()
+            .booking
+            .unwrap();
+        assert_eq!(fetched.name, created.name);
+
+        let listed = svc
+            .list_bookings(request_with_token(
+                bkpb::ListBookingsRequest {
+                    page: Some(1),
+                    page_size: Some(25),
+                    room_number: Some(format!("R981-{ROOM_A}")),
+                    ..Default::default()
+                },
+                &token,
+            ))
+            .await
+            .expect("list_bookings")
+            .into_inner();
+        assert!(listed.bookings.iter().any(|b| b.name == created.name));
+
+        let board = svc
+            .get_booking_board_summary(request_with_token(
+                bkpb::GetBookingBoardSummaryRequest {},
+                &token,
+            ))
+            .await
+            .expect("get_booking_board_summary")
+            .into_inner()
+            .summary
+            .unwrap();
+        assert!(board.in_house >= 0);
+
+        let stats = svc
+            .get_booking_stats(request_with_token(bkpb::GetBookingStatsRequest {}, &token))
+            .await
+            .expect("get_booking_stats")
+            .into_inner()
+            .stats
+            .unwrap();
+        assert!(stats.total >= 1);
+
+        let _new_res = svc
+            .list_new_reservations(request_with_token(
+                bkpb::ListNewReservationsRequest {},
+                &token,
+            ))
+            .await
+            .expect("list_new_reservations")
+            .into_inner();
+
+        let _advisory = svc
+            .get_check_in_advisory(request_with_token(
+                bkpb::GetCheckInAdvisoryRequest {
+                    name: created.name.clone(),
+                },
+                &token,
+            ))
+            .await
+            .expect("get_check_in_advisory")
+            .into_inner();
+
+        let _guest_advisory = svc
+            .get_guest_check_in_advisory(request_with_token(
+                bkpb::GetGuestCheckInAdvisoryRequest {
+                    guest: format!("guests/{GUEST_A}"),
+                },
+                &token,
+            ))
+            .await
+            .expect("get_guest_check_in_advisory")
+            .into_inner();
+
+        let _elig = svc
+            .get_auto_check_in_eligibility(request_with_token(
+                bkpb::GetAutoCheckInEligibilityRequest {
+                    name: created.name.clone(),
+                },
+                &token,
+            ))
+            .await
+            .expect("get_auto_check_in_eligibility")
+            .into_inner();
+
+        let updated = svc
+            .update_booking(request_with_token(
+                bkpb::UpdateBookingRequest {
+                    name: created.name.clone(),
+                    patch: Some(bkpb::BookingUpdatePatch {
+                        remarks: Some("Updated via gRPC".to_string()),
+                        ..Default::default()
+                    }),
+                    update_mask: Some(prost_types::FieldMask {
+                        paths: vec!["remarks".to_string()],
+                    }),
+                    request_id: "rm981-bk-upd-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("update_booking")
+            .into_inner()
+            .booking
+            .unwrap();
+        assert_eq!(updated.remarks.as_deref(), Some("Updated via gRPC"));
+
+        let checked_in = svc
+            .check_in_booking(request_with_token(
+                bkpb::CheckInBookingRequest {
+                    name: created.name.clone(),
+                    guest_update: Some(gpb::Guest {
+                        ic_number: Some("A98100001".to_string()),
+                        ..Default::default()
+                    }),
+                    guest_update_mask: Some(prost_types::FieldMask {
+                        paths: vec!["ic_number".to_string()],
+                    }),
+                    request_id: "rm981-bk-checkin-1".to_string(),
+                    ..Default::default()
+                },
+                &token,
+            ))
+            .await
+            .expect("check_in_booking")
+            .into_inner()
+            .booking
+            .unwrap();
+        assert_eq!(checked_in.status, "checked_in");
+
+        let timeline = svc
+            .list_booking_timeline(request_with_token(
+                bkpb::ListBookingTimelineRequest {
+                    name: created.name.clone(),
+                },
+                &token,
+            ))
+            .await
+            .expect("list_booking_timeline")
+            .into_inner()
+            .entries;
+        assert!(!timeline.is_empty());
+
+        let voided = svc
+            .void_booking(request_with_token(
+                bkpb::VoidBookingRequest {
+                    name: created.name.clone(),
+                    reason: Some("Equivalence void".to_string()),
+                    request_id: "rm981-bk-void-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("void_booking")
+            .into_inner();
+        assert_eq!(voided.booking, created.name);
+
+        let reactivated = svc
+            .reactivate_booking(request_with_token(
+                bkpb::ReactivateBookingRequest {
+                    name: created.name.clone(),
+                    request_id: "rm981-bk-react-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("reactivate_booking")
+            .into_inner()
+            .booking
+            .unwrap();
+        assert_ne!(reactivated.status, "voided");
+
+        let denied = svc
+            .get_booking_board_summary(request_with_token(
+                bkpb::GetBookingBoardSummaryRequest {},
+                &denied_token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(denied.code(), Code::PermissionDenied);
 
         teardown(&pool).await;
     }

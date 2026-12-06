@@ -12,11 +12,14 @@
 //! REST endpoints, middleware, and websockets are untouched.
 
 mod auth;
+mod bookings;
 mod convert;
 mod error;
 mod guests;
 mod housekeeping;
 mod idempotency;
+mod ledgers;
+mod payments;
 mod rooms;
 mod server;
 
@@ -24,9 +27,15 @@ mod server;
 // service traits in-process. The bin target's private `mod grpc` never uses
 // them, hence the allow.
 #[allow(unused_imports)]
+pub use bookings::BookingGrpc;
+#[allow(unused_imports)]
 pub use guests::GuestGrpc;
 #[allow(unused_imports)]
 pub use housekeeping::{HousekeepingGrpc, MaintenanceGrpc};
+#[allow(unused_imports)]
+pub use ledgers::LedgerGrpc;
+#[allow(unused_imports)]
+pub use payments::PaymentGrpc;
 #[allow(unused_imports)]
 pub use rooms::{RoomGrpc, RoomTypeGrpc};
 pub use server::grpc_router;
@@ -63,9 +72,24 @@ pub mod pb {
                 include!(concat!(env!("OUT_DIR"), "/hotel.housekeeping.v1.rs"));
             }
         }
+        pub mod bookings {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/hotel.bookings.v1.rs"));
+            }
+        }
         pub mod guests {
             pub mod v1 {
                 include!(concat!(env!("OUT_DIR"), "/hotel.guests.v1.rs"));
+            }
+        }
+        pub mod ledgers {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/hotel.ledgers.v1.rs"));
+            }
+        }
+        pub mod payments {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/hotel.payments.v1.rs"));
             }
         }
     }

@@ -1,0 +1,281 @@
+syntax = "proto3";
+
+// PaymentService — unary RPCs covering staff booking payments, deposit
+// actions, and payment claim approvals.
+//
+// Binary receipt downloads (`GET /admin/payments/{id}/receipt`), the narrow
+// PayPal conflict audit feed (`GET /admin/payments/paypal-conflicts`),
+// invoice generation/previews, group receipts, and guest-portal/PayPal
+// webhooks stay REST per ADR 014.
+package hotel.payments.v1;
+
+import "google/type/date.proto";
+import "hotel/common/v1/types.proto";
+import "hotel/payments/v1/payment.proto";
+
+service PaymentService {
+  // GET /payments/calculate/{booking_id} (payments:read)
+  rpc GetPaymentCalculation(GetPaymentCalculationRequest) returns (GetPaymentCalculationResponse);
+
+  // GET /payments/booking/{booking_id} (payments:read)
+  rpc GetBookingPayment(GetBookingPaymentRequest) returns (GetBookingPaymentResponse);
+
+  // GET /payments/all-payments/{booking_id} (payments:read)
+  rpc ListBookingPayments(ListBookingPaymentsRequest) returns (ListBookingPaymentsResponse);
+
+  // GET /payments/workflow-summary/{booking_id} (payments:read)
+  rpc GetPaymentWorkflowSummary(GetPaymentWorkflowSummaryRequest) returns (GetPaymentWorkflowSummaryResponse);
+
+  // POST /payments/record-payment (payments:create)
+  rpc RecordPayment(RecordPaymentRequest) returns (RecordPaymentResponse);
+
+  // PATCH /payments/{payment_id} (payments:update)
+  rpc UpdatePayment(UpdatePaymentRequest) returns (UpdatePaymentResponse);
+
+  // GET /payments/{payment_id}/void-preview (payments:delete)
+  rpc GetPaymentVoidPreview(GetPaymentVoidPreviewRequest) returns (GetPaymentVoidPreviewResponse);
+
+  // POST /payments/{payment_id}/void (payments:delete)
+  rpc VoidPayment(VoidPaymentRequest) returns (VoidPaymentResponse);
+
+  // POST /payments/refund-deposit/{booking_id} (payments:refund)
+  rpc RefundDeposit(RefundDepositRequest) returns (RefundDepositResponse);
+
+  // POST /payments/forfeit-deposit/{booking_id} (payments:refund)
+  rpc ForfeitDeposit(ForfeitDepositRequest) returns (ForfeitDepositResponse);
+
+  // POST /payments/revert-deposit-refund/{booking_id} (payments:manage)
+  rpc RevertDepositRefund(RevertDepositRefundRequest) returns (RevertDepositRefundResponse);
+
+  // POST /payments/revert-deposit-void/{booking_id} (payments:delete)
+  rpc RevertDepositVoid(RevertDepositVoidRequest) returns (RevertDepositVoidResponse);
+
+  // GET /admin/payments/pending (payments:read)
+  rpc ListPendingPayments(ListPendingPaymentsRequest) returns (ListPendingPaymentsResponse);
+
+  // GET /admin/payments/urgent-claims (payments:approve)
+  rpc ListUrgentBankTransferClaims(ListUrgentBankTransferClaimsRequest) returns (ListUrgentBankTransferClaimsResponse);
+
+  // GET /admin/payments/history (payments:read)
+  rpc ListPaymentApprovalHistory(ListPaymentApprovalHistoryRequest) returns (ListPaymentApprovalHistoryResponse);
+
+  // PUT /admin/payments/{payment_id}/approve (payments:approve)
+  rpc ApprovePayment(ApprovePaymentRequest) returns (ApprovePaymentResponse);
+
+  // PUT /admin/payments/{payment_id}/reject (payments:approve)
+  rpc RejectPayment(RejectPaymentRequest) returns (RejectPaymentResponse);
+
+  // POST /admin/payments/{payment_id}/request-receipt (payments:approve)
+  rpc RequestPaymentReceipt(RequestPaymentReceiptRequest) returns (RequestPaymentReceiptResponse);
+}
+
+message GetPaymentCalculationRequest {
+  // "bookings/{booking}".
+  string booking = 1;
+}
+
+message GetPaymentCalculationResponse {
+  PaymentSummary summary = 1;
+}
+
+message GetBookingPaymentRequest {
+  // "bookings/{booking}".
+  string booking = 1;
+}
+
+message GetBookingPaymentResponse {
+  optional Payment payment = 1;
+}
+
+message ListBookingPaymentsRequest {
+  // "bookings/{booking}".
+  string booking = 1;
+}
+
+message ListBookingPaymentsResponse {
+  repeated PaymentEntry payments = 1;
+}
+
+message GetPaymentWorkflowSummaryRequest {
+  // "bookings/{booking}".
+  string booking = 1;
+}
+
+message GetPaymentWorkflowSummaryResponse {
+  PaymentWorkflowSummary summary = 1;
+}
+
+message RecordPaymentRequest {
+  // "bookings/{booking}".
+  string booking = 1;
+  hotel.common.v1.Money amount = 2;
+  string payment_method = 3;
+  optional string payment_type = 4;
+  optional string transaction_reference = 5;
+  optional string notes = 6;
+  // Optional YYYY-MM-DD override.
+  optional string payment_date = 7;
+  string idempotency_key = 8;
+}
+
+message RecordPaymentResponse {
+  PaymentEntry payment = 1;
+}
+
+message UpdatePaymentRequest {
+  // "payments/{payment}".
+  string name = 1;
+  optional hotel.common.v1.Money amount = 2;
+  optional string payment_method = 3;
+  optional string transaction_reference = 4;
+  optional string notes = 5;
+  // Optional YYYY-MM-DD override.
+  optional string payment_date = 6;
+  optional string amount_change_reason = 7;
+  string request_id = 8;
+}
+
+message UpdatePaymentResponse {
+  PaymentEntry payment = 1;
+}
+
+message GetPaymentVoidPreviewRequest {
+  // "payments/{payment}".
+  string name = 1;
+}
+
+message GetPaymentVoidPreviewResponse {
+  PaymentVoidPreview preview = 1;
+}
+
+message VoidPaymentRequest {
+  // "payments/{payment}".
+  string name = 1;
+  string reason = 2;
+  string request_id = 3;
+}
+
+message VoidPaymentResponse {
+  bool success = 1;
+  string message = 2;
+  // "payments/{payment}".
+  string payment = 3;
+  google.type.Date void_reversal_date = 4;
+}
+
+message RefundDepositRequest {
+  // "bookings/{booking}".
+  string booking = 1;
+  string payment_method = 2;
+  hotel.common.v1.Money amount = 3;
+  optional string transaction_reference = 4;
+  string note = 5;
+  string request_id = 6;
+}
+
+message RefundDepositResponse {
+  PaymentEntry payment = 1;
+}
+
+message ForfeitDepositRequest {
+  // "bookings/{booking}".
+  string booking = 1;
+  hotel.common.v1.Money amount = 2;
+  string reason = 3;
+  optional string notes = 4;
+  string request_id = 5;
+}
+
+message ForfeitDepositResponse {
+  PaymentEntry payment = 1;
+}
+
+message RevertDepositRefundRequest {
+  // "bookings/{booking}".
+  string booking = 1;
+  string reason = 2;
+  string request_id = 3;
+}
+
+message RevertDepositRefundResponse {
+  // "bookings/{booking}".
+  string booking = 1;
+  // "payments/{payment}".
+  string reverted_payment = 2;
+  bool deposit_refunded = 3;
+  google.type.Date void_reversal_date = 4;
+}
+
+message RevertDepositVoidRequest {
+  // "bookings/{booking}".
+  string booking = 1;
+  string reason = 2;
+  string request_id = 3;
+}
+
+message RevertDepositVoidResponse {
+  // "bookings/{booking}".
+  string booking = 1;
+  // "payments/{payment}".
+  string reverted_payment = 2;
+  bool deposit_restored = 3;
+}
+
+message ListPendingPaymentsRequest {
+  int64 page = 1;
+  int64 per_page = 2;
+}
+
+message ListPendingPaymentsResponse {
+  repeated PendingPaymentEntry items = 1;
+  int64 total = 2;
+}
+
+message ListUrgentBankTransferClaimsRequest {}
+
+message ListUrgentBankTransferClaimsResponse {
+  repeated PendingPaymentEntry items = 1;
+  int64 total = 2;
+}
+
+message ListPaymentApprovalHistoryRequest {
+  int64 page = 1;
+  int64 per_page = 2;
+}
+
+message ListPaymentApprovalHistoryResponse {
+  repeated PendingPaymentEntry items = 1;
+  int64 total = 2;
+}
+
+message ApprovePaymentRequest {
+  // "payments/{payment}".
+  string name = 1;
+  string request_id = 2;
+}
+
+message ApprovePaymentResponse {
+  PaymentActionResult result = 1;
+}
+
+message RejectPaymentRequest {
+  // "payments/{payment}".
+  string name = 1;
+  string reason = 2;
+  string request_id = 3;
+}
+
+message RejectPaymentResponse {
+  PaymentActionResult result = 1;
+}
+
+message RequestPaymentReceiptRequest {
+  // "payments/{payment}".
+  string name = 1;
+  optional string message = 2;
+  string request_id = 3;
+}
+
+message RequestPaymentReceiptResponse {
+  bool requested = 1;
+}

@@ -73,7 +73,7 @@ function toGrpcError(error: unknown, fallback: string): APIError {
 // pb → REST shapes
 // ---------------------------------------------------------------------------
 
-function ekycFromPb(e: PbEkycSummary) {
+export function ekycFromPb(e: PbEkycSummary) {
   return {
     guest_id: nameId(e.guest),
     ekyc_verification_id:
@@ -242,7 +242,7 @@ function fullCreditRowFromPb(c: PbRoomTypeCredit) {
 // REST → pb input
 // ---------------------------------------------------------------------------
 
-function guestToPb(input: Partial<GuestUpdateRequest>, id?: number | string): PbGuest {
+export function guestToPb(input: Partial<GuestUpdateRequest>, id?: number | string): PbGuest {
   return {
     $typeName: 'hotel.guests.v1.Guest',
     name: id !== undefined ? guestName(id) : '',
@@ -294,7 +294,7 @@ function guestToPb(input: Partial<GuestUpdateRequest>, id?: number | string): Pb
 
 /** Field-mask paths the backend adapter maps — mirrors the REST PATCH body
  *  (serde drops unknown keys, so they must not reach the mask). */
-const UPDATE_FIELDS = new Set([
+export const GUEST_UPDATE_FIELDS = new Set([
   'first_name',
   'last_name',
   'email',
@@ -454,7 +454,7 @@ export async function updateGuest(
   input: Partial<GuestUpdateRequest>,
 ): Promise<Guest> {
   try {
-    const paths = Object.keys(input).filter(k => UPDATE_FIELDS.has(k));
+    const paths = Object.keys(input).filter(k => GUEST_UPDATE_FIELDS.has(k));
     const res = await guestClient().updateGuest({
       guest: guestToPb(input, guestId),
       updateMask: { paths },

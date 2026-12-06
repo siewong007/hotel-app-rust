@@ -1,6 +1,8 @@
 import { api, toApiError } from './client';
 import { t } from '../i18n';
 import type { PaymentWorkflowSummary } from '../types';
+import { grpcEnabled } from './grpc/flags';
+import * as grpcPayments from './grpc/payments';
 
 export class InvoicesService {
   static async getInvoicePreview(bookingId: string): Promise<any> {
@@ -36,6 +38,9 @@ export class InvoicesService {
         booking_id: Number(data.booking_id),
         amount: typeof data.amount === 'string' ? parseFloat(data.amount) : data.amount
       };
+      if (grpcEnabled('payments')) {
+        return await grpcPayments.recordPayment(payload);
+      }
       return await api.post('payments/record-payment', { json: payload }).json<any>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
@@ -44,6 +49,9 @@ export class InvoicesService {
 
   static async getBookingPayments(bookingId: string | number): Promise<any[]> {
     try {
+      if (grpcEnabled('payments')) {
+        return await grpcPayments.getBookingPayments(bookingId);
+      }
       return await api.get(`payments/all-payments/${bookingId}`).json<any[]>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
@@ -52,6 +60,9 @@ export class InvoicesService {
 
   static async getPaymentWorkflowSummary(bookingId: string | number): Promise<PaymentWorkflowSummary> {
     try {
+      if (grpcEnabled('payments')) {
+        return await grpcPayments.getPaymentWorkflowSummary(bookingId);
+      }
       return await api.get(`payments/workflow-summary/${bookingId}`).json<PaymentWorkflowSummary>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
@@ -67,6 +78,9 @@ export class InvoicesService {
     try {
       // Ensure amount is a valid number
       const numericAmount = typeof amount === 'string' ? parseFloat(amount) : (amount || 0);
+      if (grpcEnabled('payments')) {
+        return await grpcPayments.refundDeposit(bookingId, paymentMethod, numericAmount, extras);
+      }
       const json: Record<string, unknown> = { payment_method: paymentMethod, amount: numericAmount };
       // The reference is optional (stored on the refund row's
       // transaction_id); the note is mandatory — the backend rejects a
@@ -84,6 +98,9 @@ export class InvoicesService {
     try {
       // Ensure amount is a valid number
       const numericAmount = typeof amount === 'string' ? parseFloat(amount) : (amount || 0);
+      if (grpcEnabled('payments')) {
+        return await grpcPayments.forfeitDeposit(bookingId, numericAmount, reason, notes);
+      }
       const json: Record<string, unknown> = { amount: numericAmount, reason };
       // Optional staff notes — appended to the forfeit row's
       // 'Deposit forfeited: {reason}' text. Only sent when non-empty.
@@ -97,6 +114,9 @@ export class InvoicesService {
 
   static async revertDepositRefund(bookingId: string | number, reason: string): Promise<any> {
     try {
+      if (grpcEnabled('payments')) {
+        return await grpcPayments.revertDepositRefund(bookingId, reason);
+      }
       return await api.post(`payments/revert-deposit-refund/${bookingId}`, { json: { reason } }).json<any>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
@@ -105,6 +125,9 @@ export class InvoicesService {
 
   static async revertDepositVoid(bookingId: string | number, reason: string): Promise<any> {
     try {
+      if (grpcEnabled('payments')) {
+        return await grpcPayments.revertDepositVoid(bookingId, reason);
+      }
       return await api.post(`payments/revert-deposit-void/${bookingId}`, { json: { reason } }).json<any>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
@@ -142,6 +165,9 @@ export class InvoicesService {
         if (trimmed) payload.amount_change_reason = trimmed;
       }
 
+      if (grpcEnabled('payments')) {
+        return await grpcPayments.updatePayment(paymentId, payload);
+      }
       return await api.patch(`payments/${paymentId}`, { json: payload }).json<any>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
@@ -155,6 +181,9 @@ export class InvoicesService {
    */
   static async getVoidPreview(paymentId: number): Promise<PaymentVoidPreview> {
     try {
+      if (grpcEnabled('payments')) {
+        return await grpcPayments.getVoidPreview(paymentId);
+      }
       return await api.get(`payments/${paymentId}/void-preview`).json<PaymentVoidPreview>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
@@ -167,6 +196,9 @@ export class InvoicesService {
    */
   static async voidPayment(paymentId: number, reason: string): Promise<any> {
     try {
+      if (grpcEnabled('payments')) {
+        return await grpcPayments.voidPayment(paymentId, reason);
+      }
       return await api.post(`payments/${paymentId}/void`, { json: { reason } }).json<any>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));

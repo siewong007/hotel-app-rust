@@ -15,6 +15,9 @@ import {
 import { withRetry, batchWithRetry } from '../utils/retry';
 import { getPaginationState, toPaginationSearchParams } from '../utils/pagination';
 
+import { grpcEnabled } from './grpc/flags';
+import * as grpcLedgers from './grpc/ledgers';
+
 export class LedgerService {
   static async getCustomerLedgers(params?: {
     status?: string;
@@ -27,6 +30,9 @@ export class LedgerService {
     limit?: number;
     offset?: number;
   }): Promise<CustomerLedger[]> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.getCustomerLedgers(params);
+    }
     const pageSize = 500;
     const allPageParams = toPaginationSearchParams({ page: 1, pageSize });
     const searchParams: Record<string, string> = {
@@ -84,6 +90,9 @@ export class LedgerService {
     sort_by?: string;
     sort_order?: string;
   } = {}): Promise<{ data: CustomerLedger[]; total: number; page: number; page_size: number }> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.getLedgersPage(params);
+    }
     const pageParams = toPaginationSearchParams({ page: params.page, pageSize: params.page_size });
     const searchParams: Record<string, string> = {
       page: String(pageParams.page),
@@ -117,10 +126,16 @@ export class LedgerService {
   }
 
   static async getCustomerLedger(ledgerId: number): Promise<CustomerLedger> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.getCustomerLedger(ledgerId);
+    }
     return await api.get(`ledgers/${ledgerId}`).json<CustomerLedger>();
   }
 
   static async getCustomerLedgerWithPayments(ledgerId: number): Promise<CustomerLedgerWithPayments> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.getCustomerLedgerWithPayments(ledgerId);
+    }
     return await api.get(`ledgers/${ledgerId}/with-payments`).json<CustomerLedgerWithPayments>();
   }
 
@@ -152,28 +167,46 @@ export class LedgerService {
   }
 
   static async createCustomerLedger(data: CustomerLedgerCreateRequest): Promise<CustomerLedger> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.createCustomerLedger(data);
+    }
     return await api.post('ledgers', { json: data }).json<CustomerLedger>();
   }
 
   static async updateCustomerLedger(ledgerId: number, data: CustomerLedgerUpdateRequest): Promise<CustomerLedger> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.updateCustomerLedger(ledgerId, data);
+    }
     return await api.patch(`ledgers/${ledgerId}`, { json: data }).json<CustomerLedger>();
   }
 
   static async deleteCustomerLedger(ledgerId: number): Promise<{ message: string; ledger_id: number }> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.deleteCustomerLedger(ledgerId);
+    }
     return await api.delete(`ledgers/${ledgerId}`).json();
   }
 
   static async getCustomerLedgerSummary(): Promise<CustomerLedgerSummary> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.getCustomerLedgerSummary();
+    }
     return await api.get('ledgers/summary').json<CustomerLedgerSummary>();
   }
 
   static async getLedgerPayments(ledgerId: number): Promise<CustomerLedgerPayment[]> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.getLedgerPayments(ledgerId);
+    }
     return await api.get(`ledgers/${ledgerId}/payments`).json<CustomerLedgerPayment[]>();
   }
 
   static async getLedgerPaymentsBatch(
     ledgerIds: number[],
   ): Promise<Record<number, CustomerLedgerPayment[]>> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.getLedgerPaymentsBatch(ledgerIds);
+    }
     const uniqueIds = Array.from(
       new Set(ledgerIds.filter((id) => Number.isInteger(id) && id > 0)),
     );
@@ -193,16 +226,25 @@ export class LedgerService {
   }
 
   static async createLedgerPayment(ledgerId: number, data: CustomerLedgerPaymentRequest): Promise<CustomerLedgerPayment> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.createLedgerPayment(ledgerId, data);
+    }
     return await api.post(`ledgers/${ledgerId}/payments`, { json: data }).json<CustomerLedgerPayment>();
   }
 
   static async createCompanyLedgerPayment(
     request: CompanyLedgerPaymentRequest,
   ): Promise<CompanyLedgerPaymentResponse> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.createCompanyLedgerPayment(request);
+    }
     return await api.post('ledgers/company-payments', { json: request }).json<CompanyLedgerPaymentResponse>();
   }
 
   static async updateLedgerPaymentDate(ledgerId: number, paymentId: number, paymentDate: string): Promise<CustomerLedgerPayment> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.updateLedgerPayment(ledgerId, paymentId, { payment_date: paymentDate });
+    }
     return await api.patch(`ledgers/${ledgerId}/payments/${paymentId}`, { json: { payment_date: paymentDate } }).json<CustomerLedgerPayment>();
   }
 
@@ -220,18 +262,30 @@ export class LedgerService {
       notes?: string;
     },
   ): Promise<CustomerLedgerPayment> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.updateLedgerPayment(ledgerId, paymentId, data);
+    }
     return await api.patch(`ledgers/${ledgerId}/payments/${paymentId}`, { json: data }).json<CustomerLedgerPayment>();
   }
 
   static async deleteLedgerPayment(ledgerId: number, paymentId: number): Promise<void> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.deleteLedgerPayment(ledgerId, paymentId);
+    }
     await api.delete(`ledgers/${ledgerId}/payments/${paymentId}`).json();
   }
 
   static async voidLedger(ledgerId: number, data: LedgerVoidRequest): Promise<CustomerLedger> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.voidLedger(ledgerId, data);
+    }
     return await api.post(`ledgers/${ledgerId}/void`, { json: data }).json<CustomerLedger>();
   }
 
   static async reverseLedger(ledgerId: number, data: LedgerReversalRequest): Promise<CustomerLedger> {
+    if (grpcEnabled('ledgers')) {
+      return await grpcLedgers.reverseLedger(ledgerId, data);
+    }
     return await api.post(`ledgers/${ledgerId}/reverse`, { json: data }).json<CustomerLedger>();
   }
 }

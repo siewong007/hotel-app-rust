@@ -147,7 +147,7 @@ Cross-cutting globals stay in `core/`, `routes/mod.rs`, `services/{audit,account
 
 ## ADR 014: gRPC-Web for Selected Domains (Strangler Migration)
 
-**Status:** Accepted (2026-09); partial rollout (5 services / 47 RPCs live; staging canary `rooms,housekeeping`)
+**Status:** Accepted (2026-09); expanded 2026-12 (8 services / 96 RPCs live; staging canary `rooms,housekeeping`)
 
 **Decision:** Serve tonic gRPC + `tonic_web::GrpcWebLayer` adapters (`src/grpc/`) inside the same Axum process at `/hotel.<package>.<Service>/<Method>`, delegating directly to the domain service/repository layer so auth, RBAC, audit, and realtime logic stay single-sourced. Browser Connect-ES clients in `hotel-web-fe/src/gen/` are opted in per bounded context via `src/api/grpc/flags.ts` (`VITE_GRPC_CONTEXTS` or `grpcContexts` override), with REST as default/fallback. `deploy/Caddyfile` and `deploy/deploy{,-staging}.sh` all route `/hotel.*`, server hardening adds per-IP/user rate limits, a `2 MiB` decode limit, session-bound auth, and dev-only reflection (`GRPC_REFLECTION_ENABLED`), and staging enables `VITE_GRPC_CONTEXTS=rooms,housekeeping` canary traffic while production keeps flags off by default. See [overview.md#grpc-web-transport-partial-rollout](overview.md#grpc-web-transport-partial-rollout).
 

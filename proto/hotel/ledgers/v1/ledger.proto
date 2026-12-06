@@ -1,0 +1,144 @@
+syntax = "proto3";
+
+// Ledgers bounded context — resources and enums.
+// Ported 1:1 from hotel-app-be/src/modules/ledgers/models.rs.
+package hotel.ledgers.v1;
+
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+import "google/type/date.proto";
+import "hotel/common/v1/types.proto";
+
+// Stored customer ledger lifecycle status (REST status string).
+enum LedgerStatus {
+  LEDGER_STATUS_UNSPECIFIED = 0;
+  LEDGER_STATUS_PENDING = 1;
+  LEDGER_STATUS_PARTIAL = 2;
+  LEDGER_STATUS_PAID = 3;
+  LEDGER_STATUS_OVERDUE = 4;
+  LEDGER_STATUS_VOID = 5;
+}
+
+// Stored customer ledger folio classification (REST folio_type string).
+enum FolioType {
+  FOLIO_TYPE_UNSPECIFIED = 0;
+  FOLIO_TYPE_GUEST_FOLIO = 1;
+  FOLIO_TYPE_MASTER_FOLIO = 2;
+  FOLIO_TYPE_CITY_LEDGER = 3;
+  FOLIO_TYPE_GROUP_FOLIO = 4;
+  FOLIO_TYPE_AR_LEDGER = 5;
+}
+
+// Accounting sign of a ledger entry (REST transaction_type string).
+enum TransactionType {
+  TRANSACTION_TYPE_UNSPECIFIED = 0;
+  TRANSACTION_TYPE_DEBIT = 1;
+  TRANSACTION_TYPE_CREDIT = 2;
+}
+
+// Customer ledger entry (REST CustomerLedger).
+message CustomerLedger {
+  // Format: "ledgers/{ledger}".
+  string name = 1;
+  string company_name = 2;
+  optional string company_registration_number = 3;
+  optional string contact_person = 4;
+  optional string contact_email = 5;
+  optional string contact_phone = 6;
+  optional string billing_address_line1 = 7;
+  optional string billing_city = 8;
+  optional string billing_state = 9;
+  optional string billing_postal_code = 10;
+  optional string billing_country = 11;
+  string description = 12;
+  // Extensible / code-setup backed classification strings.
+  string expense_type = 13;
+  hotel.common.v1.Money amount = 14;
+  optional string currency = 15;
+  LedgerStatus status = 16;
+  hotel.common.v1.Money paid_amount = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+  hotel.common.v1.Money balance_due = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+  optional string payment_method = 19;
+  optional string payment_reference = 20;
+  google.protobuf.Timestamp payment_date = 21;
+  // "bookings/{booking}" when linked to a stay.
+  optional string booking = 22;
+  google.type.Date check_in_date = 23 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.type.Date check_out_date = 24 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // "guests/{guest}" when linked to a guest.
+  optional string guest = 25;
+  optional string invoice_number = 26;
+  google.type.Date invoice_date = 27;
+  google.type.Date due_date = 28;
+  optional string notes = 29;
+  optional string internal_notes = 30;
+  // "users/{user}".
+  optional string created_by = 31 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // "users/{user}".
+  optional string updated_by = 32 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp created_at = 33 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp updated_at = 34 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Ledger accounting fields.
+  optional string folio_number = 35 [(google.api.field_behavior) = OUTPUT_ONLY];
+  optional FolioType folio_type = 36;
+  optional TransactionType transaction_type = 37;
+  optional string post_type = 38;
+  optional string department_code = 39;
+  optional string transaction_code = 40;
+  optional string room_number = 41;
+  google.type.Date posting_date = 42;
+  google.type.Date transaction_date = 43;
+  optional string reference_number = 44;
+  // "users/{user}".
+  optional string cashier = 45 [(google.api.field_behavior) = OUTPUT_ONLY];
+  optional bool is_reversal = 46 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // "ledgers/{ledger}".
+  optional string original_transaction = 47 [(google.api.field_behavior) = OUTPUT_ONLY];
+  optional string reversal_reason = 48 [(google.api.field_behavior) = OUTPUT_ONLY];
+  hotel.common.v1.Money tax_amount = 49;
+  hotel.common.v1.Money service_charge = 50;
+  hotel.common.v1.Money net_amount = 51 [(google.api.field_behavior) = OUTPUT_ONLY];
+  optional bool is_posted = 52 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp posted_at = 53 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp void_at = 54 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // "users/{user}".
+  optional string void_by = 55 [(google.api.field_behavior) = OUTPUT_ONLY];
+  optional string void_reason = 56 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Settlement payment applied against a customer ledger (REST CustomerLedgerPayment).
+message CustomerLedgerPayment {
+  // Format: "ledgerPayments/{payment}".
+  string name = 1;
+  // Format: "ledgers/{ledger}".
+  string ledger = 2;
+  hotel.common.v1.Money payment_amount = 3;
+  string payment_method = 4;
+  optional string payment_reference = 5;
+  google.protobuf.Timestamp payment_date = 6;
+  optional string receipt_number = 7;
+  optional string receipt_file_url = 8;
+  optional string notes = 9;
+  // "users/{user}".
+  optional string processed_by = 10 [(google.api.field_behavior) = OUTPUT_ONLY];
+  google.protobuf.Timestamp created_at = 11 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Aggregate AR summary (REST GET /ledgers/summary).
+message CustomerLedgerSummary {
+  int64 total_entries = 1;
+  hotel.common.v1.Money total_amount = 2;
+  hotel.common.v1.Money total_paid = 3;
+  hotel.common.v1.Money total_outstanding = 4;
+  int64 pending_count = 5;
+  int64 partial_count = 6;
+  int64 overdue_count = 7;
+}
+
+// Payments grouped by ledger for GetLedgerPaymentsBatch.
+message LedgerPaymentsGroup {
+  // Format: "ledgers/{ledger}".
+  string ledger = 1;
+  repeated CustomerLedgerPayment payments = 2;
+}

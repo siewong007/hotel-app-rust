@@ -12,7 +12,14 @@
 
 import { storage } from '../../utils/storage';
 
-export type GrpcContext = 'rooms' | 'housekeeping' | 'maintenance' | 'guests';
+export type GrpcContext =
+  | 'rooms'
+  | 'housekeeping'
+  | 'maintenance'
+  | 'guests'
+  | 'bookings'
+  | 'payments'
+  | 'ledgers';
 
 const envContexts = new Set(
   ((import.meta.env.VITE_GRPC_CONTEXTS as string | undefined) || '')

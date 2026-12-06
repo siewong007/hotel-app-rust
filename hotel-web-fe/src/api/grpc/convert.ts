@@ -4,10 +4,14 @@
 // RFC3339/ISO strings, plain JSON for free-form fields) so callers above the
 // service seam see no difference between the two transports.
 
+import { Code, ConnectError } from '@connectrpc/connect';
 import { fromJson, toJson } from '@bufbuild/protobuf';
 import { timestampDate, ValueSchema } from '@bufbuild/protobuf/wkt';
 import type { JsonValue } from '@bufbuild/protobuf';
 import type { Timestamp, Value } from '@bufbuild/protobuf/wkt';
+
+import { APIError } from '../client';
+import { t } from '../../i18n';
 
 import type { Money } from '../../gen/hotel/common/v1/types_pb';
 import type { Decimal } from '../../gen/google/type/decimal_pb';
@@ -50,6 +54,40 @@ export function taskName(id: number | string): string {
 
 export function ticketName(id: number | string): string {
   return `maintenanceTickets/${id}`;
+}
+
+export function ledgerName(id: number | string): string {
+  return `ledgers/${id}`;
+}
+
+export function ledgerPaymentName(id: number | string): string {
+  return `ledgerPayments/${id}`;
+}
+
+export function paymentName(id: number | string): string {
+  return `payments/${id}`;
+}
+
+export function companyName(id: number | string): string {
+  return `companies/${id}`;
+}
+
+export function bookingChannelName(id: number | string): string {
+  return `bookingChannels/${id}`;
+}
+
+export function ratePlanName(id: number | string): string {
+  return `ratePlans/${id}`;
+}
+
+export function toGrpcError(error: unknown, fallback = t('generic', undefined, 'errors')): APIError {
+  if (error instanceof ConnectError) {
+    if (error.code === Code.Unauthenticated) {
+      return new APIError(error.message, 401);
+    }
+    return new APIError(error.message || fallback);
+  }
+  return error instanceof APIError ? error : new APIError(fallback);
 }
 
 /** Money (minor units) → REST major-unit number. */
