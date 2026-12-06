@@ -2,7 +2,7 @@
 import { appendFileSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import istanbulCoverage from 'istanbul-lib-coverage';
+import { createCoverageMap } from '@vitest/istanbul-lib-coverage';
 import vitestConfig from '../vitest.config.ts';
 
 const METRICS = ['statements', 'branches', 'functions', 'lines'];
@@ -44,7 +44,7 @@ function loadCanonicalThresholds() {
 }
 
 export function mergeCoverageFiles(files, thresholds) {
-  const map = istanbulCoverage.createCoverageMap({});
+  const map = createCoverageMap({});
   for (const file of files) {
     const raw = readFileSync(file, 'utf8');
     const json = JSON.parse(raw);

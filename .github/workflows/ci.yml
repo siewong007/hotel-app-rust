@@ -293,6 +293,7 @@ jobs:
 
     steps:
       - name: Verify upstream frontend jobs succeeded
+        working-directory: .
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           CHECKS_RESULT: ${{ needs.frontend-checks.result }}
