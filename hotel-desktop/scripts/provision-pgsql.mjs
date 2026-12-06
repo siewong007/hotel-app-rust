@@ -34,7 +34,7 @@ const EXE_SUFFIX = PLATFORM === 'win32' ? '.exe' : '';
 // The Homebrew `bin/` keg for postgresql@<major> ships many client tools we
 // don't need at runtime (pg_upgrade, clusterdb, ...). Bundle exactly the subset
 // the app shells out to — every `pgsql_bin.join(...)` caller in
-// hotel-desktop/src-tauri/src/postgres.rs must have its binary listed here:
+// hotel-desktop/src-tauri/src/postgres/ must have its binary listed here:
 // pg_dump (backups) and pg_restore (guided upgrade restore) included.
 const REQUIRED_BIN_NAMES = [
   'initdb',
@@ -47,7 +47,7 @@ const REQUIRED_BIN_NAMES = [
 ];
 
 function readExpectedVersion() {
-  const postgresRsPath = join(srcTauriRoot, 'src', 'postgres.rs');
+  const postgresRsPath = join(srcTauriRoot, 'src', 'postgres', 'mod.rs');
   if (!existsSync(postgresRsPath)) {
     throw new Error(`Cannot locate ${postgresRsPath} to determine the expected PostgreSQL build.`);
   }

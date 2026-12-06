@@ -53,7 +53,7 @@ describe('extractBuildIdentity', () => {
 });
 
 describe('readExpectedVersion', () => {
-  test('tracks the pinned PostgreSQL identity in postgres.rs', () => {
+  test('tracks the pinned PostgreSQL identity in postgres/mod.rs', () => {
     // Guard rail: bumping CONFIGURED_POSTGRES_BUILD_IDENTITY without updating
     // the provision sources (or this expectation) is caught here.
     const expected = readExpectedVersion();
@@ -63,9 +63,9 @@ describe('readExpectedVersion', () => {
 });
 
 describe('REQUIRED_BIN_NAMES', () => {
-  test('covers every binary postgres.rs shells out to', () => {
-    // Keep this in sync with pgsql_bin.join(...) callers in
-    // src-tauri/src/postgres.rs — the bundled tree must carry all of them.
+  test('covers every binary postgres/*.rs shells out to', () => {
+    // Keep this in sync with pgsql_bin.join(...) callers under
+    // src-tauri/src/postgres/ — the bundled tree must carry all of them.
     expect(REQUIRED_BIN_NAMES).toEqual([
       'initdb',
       'pg_ctl',

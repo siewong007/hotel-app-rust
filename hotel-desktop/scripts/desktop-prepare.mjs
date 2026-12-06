@@ -44,7 +44,7 @@ const totalStartedAt = Date.now();
   if (result.status !== 0) {
     if (result.status === 2) {
       console.error(
-        `${label}: the existing src-tauri/pgsql/ tree does not match the PostgreSQL build required by src/postgres.rs and provisioning could not replace it. Refusing to continue — the app cannot start with this tree.`,
+        `${label}: the existing src-tauri/pgsql/ tree does not match the PostgreSQL build required by src/postgres/mod.rs and provisioning could not replace it. Refusing to continue — the app cannot start with this tree.`,
       );
       process.exit(2);
     }
