@@ -8,7 +8,7 @@ WASM linear-memory, and authorization invariants.
 
 | Model | Target Invariant | What It Proves |
 |---|---|---|
-| [PayPalSettlement.tla](PayPalSettlement.tla) ([cfg](PayPalSettlement.cfg)) | PayPal dual-confirmation & group retry safety | Advisory settlement locks prevent concurrent sync capture / webhook / refund / void races (`AtMostOnceCredit`, `NoDoubleRefund`, `NetPaidNonNegative`), while allowing retry from `'processing'` after upstream timeouts. |
+| [PayPalSettlement.tla](PayPalSettlement.tla) ([cfg](PayPalSettlement.cfg)) | PayPal dual-confirmation & group retry safety | Advisory settlement locks prevent concurrent sync capture / webhook / refund / void races (`AtMostOnceCredit`, `NoDoubleRefund`, `NetPaidNonNegative`), while allowing retry from `'processing'` after upstream timeouts (`processed_at` 60s capture-lock expiry). |
 | [InventorySerialization.tla](InventorySerialization.tla) ([cfg](InventorySerialization.cfg)) | Concurrent room-type & physical allocation ordering | Ascending `room_type_lock_order` prevents lock cycles across multi-room online group bookings while preserving the walk-in hold ceiling (`OnlineRespectsWalkInHold`). |
 
 Run TLC with the standard TLA+ toolbox CLI:
@@ -42,6 +42,6 @@ and guarded against nested re-entrant borrows and thenable escapes at runtime:
 
 [`route_auth_matrix.rs`](../../hotel-app-be/tests/route_auth_matrix.rs) runs without
 a database in `cargo test --test route_auth_matrix` and verifies every merged REST
-route in `src/modules/*/routes.rs` and every Tonic RPC method in `src/grpc/*.rs`
-either enforces an explicit auth/permission/webhook guard or appears in the
-explicitly audited public-route allowlist.
+route in `src/modules/*/routes.rs` and all 96 Tonic RPC methods across 8 services in `src/grpc/*.rs`
+either enforce an explicit auth/permission/webhook guard or appear in the
+explicitly audited allowlist.

@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Canonical architecture reference for the Hotel Property Management System (`2026-12-05`). It consolidates system layers, request/database/reservation/payment/realtime flows, the gRPC-Web transport, and the Guest Relations CRM boundary into one document. Architectural rationale lives in [decision-records.md](decision-records.md); setup commands live in [../development.md](../development.md).
+Canonical architecture reference for the Hotel Property Management System (`2026-12-07`). It consolidates system layers, request/database/reservation/payment/realtime flows, the gRPC-Web transport, and the Guest Relations CRM boundary into one document. Architectural rationale lives in [decision-records.md](decision-records.md); setup commands live in [../development.md](../development.md).
 
 ## System overview
 
@@ -29,7 +29,7 @@ Browser (React / MUI / TanStack Router and Query)
                               └─ PostgreSQL
 ```
 
-In production the edge has two hops: **Caddy** terminates TLS and applies security headers, then splits by path — `/api/*`, `/uploads/*`, `/health`, `/ws*`, and `/hotel.*` go to `backend:3030`, and everything else goes to `frontend:80`, an **nginx:1.31-alpine** container serving three built documents (`hotel-web-fe/Dockerfile`, `hotel-web-fe/nginx.conf`): the staff SPA (`index.html`), the guest portal (`guest.html`), and the public landing page (`salim-inn/index.html`). nginx answers a cookie-less request for `/` with a 302 redirect to `/salim-inn/` (what crawlers and link previewers see). `deploy/Caddyfile`, `deploy/deploy.sh`, and `deploy/deploy-staging.sh` all align `@backend` with `PROXY_PREFIXES` in `hotel-web-fe/vite.config.ts` (`/api`, `/uploads`, `/health`, `/ws`, `/hotel.`), enforce `trusted_proxies_strict` + `Cf-Connecting-Ip`, redact sensitive headers/URI tokens from access logs, and cap `@backend` request bodies at `15MB` (`260MB` for `/api/data-transfer/import/uploads`). Staging enables `VITE_GRPC_CONTEXTS=rooms,housekeeping,maintenance,guests`, while production keeps flags off by default for controlled opt-in rollout.
+In production the edge has two hops: **Caddy** terminates TLS and applies security headers, then splits by path — `/api/*`, `/uploads/*`, `/health`, `/ws*`, and `/hotel.*` go to `backend:3030`, and everything else goes to `frontend:80`, an **nginx:1.31-alpine** container serving three built documents (`hotel-web-fe/Dockerfile`, `hotel-web-fe/nginx.conf`, with nginx gzip disabled in favor of precompressed assets / Caddy edge compression): the staff SPA (`index.html`), the guest portal (`guest.html`), and the public landing page (`salim-inn/index.html`). nginx answers a cookie-less request for `/` with a 302 redirect to `/salim-inn/` (what crawlers and link previewers see). `deploy/Caddyfile`, `deploy/deploy.sh` (preserving VPS resource overlays), and `deploy/deploy-staging.sh` all align `@backend` with `PROXY_PREFIXES` in `hotel-web-fe/vite.config.ts` (`/api`, `/uploads`, `/health`, `/ws`, `/hotel.`), enforce `trusted_proxies_strict` + `Cf-Connecting-Ip`, redact canonical sensitive headers (`Sec-Websocket-Protocol`, `X-Booking-Access-Token`, `X-Step-Up`, etc.) and URI tokens from access logs, and cap `@backend` request bodies at `15MB` (`260MB` for `/api/data-transfer/import/uploads`). Staging enables `VITE_GRPC_CONTEXTS=rooms,housekeeping,maintenance,guests`, while production keeps flags off by default for controlled opt-in rollout.
 
 Three transports share the single Axum process:
 
@@ -67,13 +67,14 @@ Authentication uses in-memory JWT access tokens plus an AES-GCM encrypted refres
 
 ```text
 hotel-app-be/      Rust 1.95.0 backend (Axum 0.8, SQLx 0.9, tonic 0.14, PostgreSQL 19)
+hotel-wasm/        Rust WebAssembly workspace (core pricing/eKYC, krilla PDF, KTX2/Zstd, 3D splats)
 hotel-web-fe/      React 19 + TypeScript ~6.0 frontend (Vite 8, MUI 9, TanStack)
 hotel-desktop/     Tauri 2 desktop wrapper (Rust sidecar + embedded PostgreSQL)
 hotel-android/     Kotlin 2.4.21 / Jetpack Compose Material 3 native Android staff app
 docs/              Consolidated documentation (index: docs/README.md)
 proto/             gRPC contract of record (buf v2 module)
 deploy/            Shared Compose file (prod/staging), Caddyfile, DB least-privilege SQL, deploy scripts
-scripts/           Repo gates: doc links, desktop DB mirror, proto mirror, gRPC bench
+scripts/           Repo gates: doc links, desktop DB mirror, WASM mirror, proto mirror, gRPC bench
 infra/             Terraform OCI Always Free dev environment
 .github/workflows/ CI, Android CI, security, desktop packaging, Docker, and deploy pipelines
 ```
@@ -89,8 +90,8 @@ modules/<domain>/  Domain modules — routes.rs, handlers.rs, service.rs,
                    repository.rs, models.rs, plus domain-specific files
                    (queries.rs, validation.rs, schedulers, clients) as needed
 grpc/              tonic service adapters (rooms, room types, housekeeping,
-                   maintenance, guests) + generated pb code; delegates to the
-                   same service/repository layer as the REST handlers
+                   maintenance, guests, bookings, payments, ledgers) + generated pb code;
+                   delegates to the same service/repository layer as the REST handlers
 routes/mod.rs      Router composition (.merge per module) + shared extractors
 services/          Cross-domain services only: audit, account_emails,
                    google_identity, invoice_numbers
@@ -103,7 +104,7 @@ bin/               seed/ (deterministic demo dataset, `make db-seed`),
 database/postgres/ Baseline, seed, and the checksum-verified patch catalog
 ```
 
-Forty domain directories live in `modules/<domain>/` — 38 are merged into `routes/mod.rs::create_router`; `consent` and `booking_groups` are internal routeless modules.
+Forty-three domain directories live in `modules/<domain>/` — 41 are merged into `routes/mod.rs::create_router`; `consent` and `booking_groups` are internal routeless modules.
 
 Cross-cutting machinery:
 
@@ -390,5 +391,5 @@ Canonical per-feature delivery statuses live in [../features.md](../features.md)
 - All money/status transitions run in PostgreSQL transactions; never swallow errors with `let _ = sqlx::query(...)` inside a transaction (aborts the txn — use a savepoint or propagate).
 - `bookings_no_room_date_overlap` enforces room-date exclusivity in Postgres; allocation uses `FOR UPDATE` / `FOR UPDATE SKIP LOCKED`.
 - PayPal capture mismatches after money moves never auto-resolve — they log `paypal_*_conflict` for staff review.
-- Every mutating handler records `services/audit.rs`, and `audit_logs` + all partitions enforce dual-layer append-only integrity: `prevent_audit_log_mutation` triggers (owner-only `app.allow_audit_mutation` escape hatch; `transfer_import_ddl` refuses `triggers_off` on `audit_logs`) plus `hotel_app` write-revocations across `audit_logs` partitions and six compliance/forensic tables (ADR 008, ADR 017).
+- Every mutating handler records `services/audit.rs`, and `audit_logs` + all partitions enforce dual-layer append-only integrity: `prevent_audit_log_mutation` triggers (owner-only `app.allow_audit_mutation` escape hatch; `transfer_import_ddl` refuses `triggers_off` on `audit_logs`) plus `hotel_app` write-revocations across `audit_logs` partitions and six compliance/forensic tables (ADR 008, ADR 017). Formal TLA+ specs, Kani bounded harnesses, WASM borrow isolation, and automated 96-RPC / REST auth matrix tests live in [../formal/README.md](../formal/README.md).
 - Every new backend router merges into `routes/mod.rs`; every new top-level API prefix registers in both `PROXY_PREFIXES` (`vite.config.ts`) and `ROOT_API_PREFIXES` (`runtimeApi.ts`, checked by `origin-parity.test.mjs`) as well as production edge matchers; every new web page registers in both `src/routes/` and `src/navigation/routeRegistry.tsx`.
