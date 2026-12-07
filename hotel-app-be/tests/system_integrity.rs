@@ -19,6 +19,7 @@ const ROOM_B_ID: i64 = 989_005;
 const BOOKING_DRIFT_ID: i64 = 989_010;
 const BOOKING_PAYPAL_ID: i64 = 989_011;
 const LEDGER_DRIFT_ID: i64 = 989_020;
+const ORPHAN_SESSION_TOKEN_HASH: &str = "testorphan";
 
 fn d(s: &str) -> Decimal {
     Decimal::from_str(s).unwrap()
@@ -83,8 +84,9 @@ async fn cleanup_fixtures(pool: &PgPool) {
         .execute(pool)
         .await
         .unwrap();
-    sqlx::query("DELETE FROM guest_portal_sessions WHERE guest_id = $1 OR token_hash = 'integ_orphan_989001'")
+    sqlx::query("DELETE FROM guest_portal_sessions WHERE guest_id = $1 OR token_hash = $2")
         .bind(GUEST_ID)
+        .bind(ORPHAN_SESSION_TOKEN_HASH)
         .execute(pool)
         .await
         .unwrap();
@@ -229,10 +231,11 @@ async fn integrity_verifier_detects_dry_runs_and_heals_safe_drifts() {
     // 4. Orphaned expired portal session
     let session_id: i64 = sqlx::query_scalar(
         "INSERT INTO guest_portal_sessions (guest_id, token_hash, expires_at) \
-         VALUES ($1, 'integ_orphan_989001', CURRENT_TIMESTAMP - INTERVAL '2 days') \
+         VALUES ($1, $2, CURRENT_TIMESTAMP - INTERVAL '2 days') \
          RETURNING id",
     )
     .bind(GUEST_ID)
+    .bind(ORPHAN_SESSION_TOKEN_HASH)
     .fetch_one(&pool)
     .await
     .unwrap();
