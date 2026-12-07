@@ -20,6 +20,8 @@ export interface StayQuoteParams {
   depositPaid?: boolean;
   depositAmount?: number;
   amountPaid?: number;
+  nightlyServiceTaxRates?: number[];
+  nightlyTourismTaxRates?: number[];
 }
 
 export type StayQuoteResult = WasmStayQuoteOutput;
@@ -56,17 +58,54 @@ const calculateStayQuoteJsFallback = (params: StayQuoteParams): StayQuoteResult 
   const discountAmount = roundCents(Math.min(rawDiscount, roomSubtotal));
   const netRoom = Math.max(0, subtractMoney(roomSubtotal, discountAmount));
 
+  const billableNightIndices = Math.max(0, billableNights);
   const tourismTax =
     params.isTourist && !isComplimentary
-      ? multiplyMoney(multiplyMoney(Math.max(0, params.tourismTaxRate), billableNights), roomCount)
+      ? params.nightlyTourismTaxRates?.length
+        ? multiplyMoney(
+            sumMoney(
+              Array.from({ length: billableNightIndices }, (_, i) => {
+                const ratesArr = params.nightlyTourismTaxRates!;
+                return Math.max(0, ratesArr[i] ?? ratesArr[ratesArr.length - 1] ?? params.tourismTaxRate);
+              }),
+            ),
+            roomCount,
+          )
+        : multiplyMoney(multiplyMoney(Math.max(0, params.tourismTaxRate), billableNights), roomCount)
       : 0;
 
   const extraBedCharge = Math.max(0, roundCents(params.extraBedCharge ?? 0));
   const totalAmount = sumMoney([netRoom, tourismTax, extraBedCharge]);
 
-  const taxMult = 1 + params.serviceTaxRate / 100;
   const taxableSubtotal = sumMoney([netRoom, extraBedCharge]);
-  const taxExclusive = taxMult === 0 ? 0 : divideMoney(taxableSubtotal, taxMult);
+  let taxExclusive: number;
+  if (params.nightlyServiceTaxRates?.length) {
+    const count = Math.max(1, billableNights);
+    let netSum = 0;
+    let remaining = taxableSubtotal;
+    for (let i = 0; i < count; i++) {
+      const nightGross =
+        i + 1 === count
+          ? remaining
+          : (() => {
+              const share = divideMoney(taxableSubtotal, count);
+              remaining = subtractMoney(remaining, share);
+              return share;
+            })();
+      const ratePct = Math.max(
+        0,
+        params.nightlyServiceTaxRates[i] ??
+          params.nightlyServiceTaxRates[params.nightlyServiceTaxRates.length - 1] ??
+          params.serviceTaxRate,
+      );
+      const mult = 1 + ratePct / 100;
+      netSum = sumMoney([netSum, mult === 0 ? nightGross : divideMoney(nightGross, mult)]);
+    }
+    taxExclusive = netSum;
+  } else {
+    const taxMult = 1 + params.serviceTaxRate / 100;
+    taxExclusive = taxMult === 0 ? 0 : divideMoney(taxableSubtotal, taxMult);
+  }
   const serviceTax = subtractMoney(taxableSubtotal, taxExclusive);
   const paid = Math.max(0, roundCents(params.amountPaid ?? 0));
   const balanceDue = Math.max(0, subtractMoney(totalAmount, paid));
@@ -115,6 +154,12 @@ export const calculateStayQuote = (params: StayQuoteParams): StayQuoteResult => 
     depositPaid: Boolean(params.depositPaid),
     depositAmount: params.depositAmount ?? 0,
     amountPaid: params.amountPaid ?? 0,
+    ...(params.nightlyServiceTaxRates?.length
+      ? { nightlyServiceTaxRates: params.nightlyServiceTaxRates }
+      : {}),
+    ...(params.nightlyTourismTaxRates?.length
+      ? { nightlyTourismTaxRates: params.nightlyTourismTaxRates }
+      : {}),
   });
 
   if (wasmResult) {

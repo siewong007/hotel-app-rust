@@ -42,6 +42,25 @@ pub async fn create_schedule(
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     let today = hotel_today(&mut *tx).await.map_err(ApiError::from)?;
+    if is_active {
+        let overlaps_closed_audit: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM night_audit_runs \
+             WHERE status = 'completed' \
+               AND audit_date >= $1 \
+               AND ($2::date IS NULL OR audit_date <= $2))",
+        )
+        .bind(input.effective_from)
+        .bind(input.effective_to)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(ApiError::from)?;
+        if overlaps_closed_audit {
+            return Err(ApiError::BadRequest(
+                "Active tax schedule effective window cannot overlap completed night audit dates"
+                    .to_string(),
+            ));
+        }
+    }
     let created = TaxScheduleRepository::insert_tx(
         &mut tx,
         &tax_code,
@@ -133,6 +152,59 @@ pub async fn update_schedule(
     };
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    let existing_overlaps_closed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM night_audit_runs \
+         WHERE status = 'completed' \
+           AND audit_date >= $1 \
+           AND ($2::date IS NULL OR audit_date <= $2))",
+    )
+    .bind(existing.effective_from)
+    .bind(existing.effective_to)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(ApiError::from)?;
+
+    if existing.effective_from < today || existing_overlaps_closed {
+        if rate != existing.rate {
+            return Err(ApiError::BadRequest(
+                "Historical or audited tax schedules cannot have their rate modified".to_string(),
+            ));
+        }
+        if effective_from != existing.effective_from {
+            return Err(ApiError::BadRequest(
+                "Historical or audited tax schedules cannot change effective_from".to_string(),
+            ));
+        }
+        if existing.is_active && !is_active {
+            return Err(ApiError::BadRequest(
+                "Historical or audited tax schedules cannot be deactivated; set effective_to >= today instead".to_string(),
+            ));
+        }
+        if effective_to.is_some_and(|end| end < today) && existing.effective_to != effective_to {
+            return Err(ApiError::BadRequest(
+                "Historical or audited tax schedules cannot be truncated before today".to_string(),
+            ));
+        }
+    } else if is_active {
+        let new_overlaps_closed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM night_audit_runs \
+             WHERE status = 'completed' \
+               AND audit_date >= $1 \
+               AND ($2::date IS NULL OR audit_date <= $2))",
+        )
+        .bind(effective_from)
+        .bind(effective_to)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(ApiError::from)?;
+        if new_overlaps_closed {
+            return Err(ApiError::BadRequest(
+                "Active tax schedule effective window cannot overlap completed night audit dates"
+                    .to_string(),
+            ));
+        }
+    }
+
     let updated = TaxScheduleRepository::update_tx(
         &mut tx,
         id,

@@ -642,9 +642,11 @@ pub async fn claim_booking_account(
     )
     .await?;
 
-    let session = create_authenticated_guest_portal_session(
+    let session = issue_guest_portal_session(
         pool,
         user.id,
+        booking.guest_id,
+        None,
         consent_context.ip_address.clone(),
         consent_context.user_agent.clone(),
     )
@@ -736,15 +738,54 @@ pub async fn create_authenticated_guest_portal_session(
     ip_address: Option<String>,
     user_agent: Option<String>,
 ) -> Result<GuestPortalLoginResponse, ApiError> {
+    create_authenticated_guest_portal_session_for_session(
+        pool, user_id, None, ip_address, user_agent,
+    )
+    .await
+}
+
+pub async fn create_authenticated_guest_portal_session_for_session(
+    pool: &DbPool,
+    user_id: i64,
+    refresh_session_id: Option<uuid::Uuid>,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+) -> Result<GuestPortalLoginResponse, ApiError> {
     let guest_id =
-        GuestPortalSessionRepository::find_guest_id_for_authenticated_user(pool, user_id)
+        GuestPortalSessionRepository::find_verified_guest_id_for_authenticated_user(pool, user_id)
             .await?
             .ok_or_else(|| ApiError::Forbidden("Guest account required".to_string()))?;
 
+    issue_guest_portal_session(
+        pool,
+        user_id,
+        guest_id,
+        refresh_session_id,
+        ip_address,
+        user_agent,
+    )
+    .await
+}
+
+async fn issue_guest_portal_session(
+    pool: &DbPool,
+    user_id: i64,
+    guest_id: i64,
+    refresh_session_id: Option<uuid::Uuid>,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+) -> Result<GuestPortalLoginResponse, ApiError> {
     let token = generate_session_token();
     let token_hash = hash_session_token(&token);
     let expires_at = Utc::now() + Duration::hours(SESSION_TTL_HOURS);
-    GuestPortalSessionRepository::create_session(pool, guest_id, &token_hash, expires_at).await?;
+    GuestPortalSessionRepository::create_session_for_refresh(
+        pool,
+        guest_id,
+        &token_hash,
+        expires_at,
+        refresh_session_id,
+    )
+    .await?;
 
     let guest = GuestPortalSessionRepository::find_guest_view(pool, guest_id).await?;
 

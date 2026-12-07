@@ -38,6 +38,7 @@ pub const ARRIVED_STATUSES: &[&str] = &[
     "late_checkout",
     "checked_out",
     "completed",
+    "no_show",
 ];
 
 /// Whether a room's voucher share is frozen: it is paid in any part, has a
@@ -683,7 +684,7 @@ pub async fn return_voucher_if_final_room_tx(
         return Ok(false);
     };
     let others: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM bookings WHERE booking_group_id = $1 AND id <> $2 AND status <> 'voided'",
+        "SELECT COUNT(*) FROM bookings WHERE booking_group_id = $1 AND id <> $2 AND status NOT IN ('voided', 'comp_void')",
     )
     .bind(group_id)
     .bind(booking_id)

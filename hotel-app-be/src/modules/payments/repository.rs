@@ -328,11 +328,23 @@ impl PaymentRepository {
         payment_id: i64,
     ) -> Result<Option<i64>, ApiError> {
         sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT booking_id FROM payments \
-             WHERE transaction_id = {} AND id <> {} \
-               AND idempotency_fingerprint IS NOT NULL \
-             ORDER BY id LIMIT 1",
+            "SELECT p.booking_id FROM payments p \
+             WHERE p.transaction_id = {} AND p.id <> {} \
+               AND p.idempotency_fingerprint IS NOT NULL \
+               AND NOT EXISTS ( \
+                   SELECT 1 \
+                   FROM payments target \
+                   JOIN bookings tb ON tb.id = target.booking_id \
+                   JOIN bookings ob ON ob.id = p.booking_id \
+                   WHERE target.id = {} \
+                     AND tb.booking_group_id IS NOT NULL \
+                     AND tb.booking_group_id = ob.booking_group_id \
+                     AND NULLIF(BTRIM(COALESCE(target.metadata->>'group_payment_ref', '')), '') IS NOT NULL \
+                     AND (target.metadata->>'group_payment_ref') = (p.metadata->>'group_payment_ref') \
+               ) \
+             ORDER BY p.id LIMIT 1",
             crate::param!(1),
+            crate::param!(2),
             crate::param!(2)
         )))
         .bind(transaction_reference)
@@ -1415,12 +1427,25 @@ impl PaymentRepository {
                 -- forfeited one is income, not a charge payment). Deposit
                 -- money is reported separately via
                 -- deposit_collected/deposit_refunded.
-                COALESCE((SELECT SUM(p.amount) FROM payments p
+                COALESCE((SELECT SUM(p.amount - COALESCE(p.refund_amount, 0)) FROM payments p
                     WHERE p.booking_id = b.id AND p.status = 'completed'
                       AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0) AS total_paid,
-                COALESCE((SELECT SUM(p.amount) FROM payments p
-                    WHERE p.booking_id = b.id AND p.status <> 'void'
-                      AND COALESCE(p.payment_type, 'booking') = 'refund'), 0) AS total_refunded,
+                (
+                    COALESCE((SELECT SUM(p.amount) FROM payments p
+                        WHERE p.booking_id = b.id AND p.status <> 'void'
+                          AND COALESCE(p.payment_type, 'booking') = 'refund'
+                          AND COALESCE(p.notes, '') NOT LIKE 'Room charge refunded%'), 0)
+                    + GREATEST(
+                        COALESCE((SELECT SUM(p.amount) FROM payments p
+                            WHERE p.booking_id = b.id AND p.status <> 'void'
+                              AND COALESCE(p.payment_type, 'booking') = 'refund'
+                              AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'), 0)
+                        - COALESCE((SELECT SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FROM payments p
+                            WHERE p.booking_id = b.id AND p.status = 'refunded'
+                              AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0),
+                        0
+                    )
+                ) AS total_refunded,
                 COALESCE((SELECT SUM(p.amount) FROM payments p
                     WHERE p.booking_id = b.id AND p.status = 'completed'
                       AND COALESCE(p.payment_type, 'booking') = 'deposit'), 0) AS deposit_collected,
@@ -2371,19 +2396,29 @@ impl PaymentRepository {
                 END,
                 updated_at = {now}
             FROM (
-                SELECT
-                    COALESCE(SUM(amount) FILTER (
-                        WHERE status = 'completed'
-                          AND COALESCE(payment_type, 'booking') NOT IN
+                SELECT GREATEST(
+                    COALESCE(SUM(p.amount - COALESCE(p.refund_amount, 0)) FILTER (
+                        WHERE p.status = 'completed'
+                          AND COALESCE(p.payment_type, 'booking') NOT IN
                               ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
                     ), 0)
-                    - COALESCE(SUM(amount) FILTER (
-                        WHERE status <> 'void'
-                          AND COALESCE(payment_type, 'booking') = 'refund'
-                          AND COALESCE(notes, '') LIKE 'Room charge refunded%'
-                    ), 0) AS paid
-                FROM payments
-                WHERE booking_id = {booking}
+                    - GREATEST(
+                        COALESCE(SUM(p.amount) FILTER (
+                            WHERE p.status <> 'void'
+                              AND COALESCE(p.payment_type, 'booking') = 'refund'
+                              AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'
+                        ), 0)
+                        - COALESCE(SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FILTER (
+                            WHERE p.status = 'refunded'
+                              AND COALESCE(p.payment_type, 'booking') NOT IN
+                                  ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+                        ), 0),
+                        0
+                    ),
+                    0
+                ) AS paid
+                FROM payments p
+                WHERE p.booking_id = {booking}
             ) AS net
             WHERE i.booking_id = {booking}
               AND i.status <> 'void'

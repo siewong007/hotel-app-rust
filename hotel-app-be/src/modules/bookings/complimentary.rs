@@ -42,6 +42,19 @@ pub async fn mark_complimentary_handler(
     };
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    if let Some(group_id) =
+        sqlx::query_scalar::<_, Option<i64>>("SELECT booking_group_id FROM bookings WHERE id = $1")
+            .bind(booking_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?
+            .flatten()
+    {
+        crate::modules::booking_groups::repository::BookingGroupRepository::lock_tx(
+            &mut tx, group_id,
+        )
+        .await?;
+    }
 
     // Lock the booking row before checking status/complimentary flags or
     // computing totals so concurrent check-in or comp mutations serialize.
@@ -182,6 +195,10 @@ pub async fn mark_complimentary_handler(
     .execute(&mut *tx)
     .await
     .map_err(|e| ApiError::Database(e.to_string()))?;
+    crate::modules::booking_groups::repository::BookingGroupRepository::refresh_for_booking_tx(
+        &mut tx, booking_id,
+    )
+    .await?;
     tx.commit().await.map_err(ApiError::from)?;
 
     let status_display = comp_kind.replace("_", " ");
@@ -439,6 +456,19 @@ pub async fn update_complimentary_handler(
     };
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    if let Some(group_id) =
+        sqlx::query_scalar::<_, Option<i64>>("SELECT booking_group_id FROM bookings WHERE id = $1")
+            .bind(booking_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?
+            .flatten()
+    {
+        crate::modules::booking_groups::repository::BookingGroupRepository::lock_tx(
+            &mut tx, group_id,
+        )
+        .await?;
+    }
 
     // Lock the row inside the transaction before validating flags, status, or pricing.
     let booking_row = sqlx::query(
@@ -473,6 +503,7 @@ pub async fn update_complimentary_handler(
         locked_status.as_str(),
         "checked_in"
             | "auto_checked_in"
+            | "late_checkout"
             | "checked_out"
             | "completed"
             | "voided"
@@ -552,6 +583,10 @@ pub async fn update_complimentary_handler(
             &mut tx, booking_id,
         )
         .await?;
+        crate::modules::booking_groups::repository::BookingGroupRepository::refresh_for_booking_tx(
+            &mut tx, booking_id,
+        )
+        .await?;
         tx.commit().await.map_err(ApiError::from)?;
 
         // Record in booking_modifications audit trail
@@ -617,6 +652,19 @@ pub async fn remove_complimentary_handler(
     Path(booking_id): Path<i64>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    if let Some(group_id) =
+        sqlx::query_scalar::<_, Option<i64>>("SELECT booking_group_id FROM bookings WHERE id = $1")
+            .bind(booking_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?
+            .flatten()
+    {
+        crate::modules::booking_groups::repository::BookingGroupRepository::lock_tx(
+            &mut tx, group_id,
+        )
+        .await?;
+    }
     // Lock booking row and validate current state atomically.
     let booking_row = sqlx::query(
         "SELECT id, guest_id, is_complimentary, original_total_amount, complimentary_nights, status, source FROM bookings WHERE id = $1 FOR UPDATE"
@@ -651,6 +699,7 @@ pub async fn remove_complimentary_handler(
         status.as_str(),
         "checked_in"
             | "auto_checked_in"
+            | "late_checkout"
             | "checked_out"
             | "completed"
             | "voided"
@@ -713,6 +762,10 @@ pub async fn remove_complimentary_handler(
     .execute(&mut *tx)
     .await
     .map_err(|e| ApiError::Database(e.to_string()))?;
+    crate::modules::booking_groups::repository::BookingGroupRepository::refresh_for_booking_tx(
+        &mut tx, booking_id,
+    )
+    .await?;
     tx.commit().await.map_err(ApiError::from)?;
 
     Ok(Json(serde_json::json!({

@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
+  getIntegrityCheck,
   getJobFailures,
   getStaffNotifications,
   getSystemHealth,
   markAllStaffNotificationsRead,
   markStaffNotificationRead,
+  reconcileIntegrity,
   sendTestAlert,
 } from './api';
 
@@ -65,5 +67,26 @@ export function useMarkAllStaffNotificationsRead() {
 export function useSendTestAlert() {
   return useMutation({
     mutationFn: sendTestAlert,
+  });
+}
+
+export function useIntegrityCheck(enabled = true) {
+  return useQuery({
+    queryKey: ['system', 'integrity-check'],
+    queryFn: getIntegrityCheck,
+    staleTime: 30_000,
+    enabled,
+  });
+}
+
+export function useReconcileIntegrity() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: reconcileIntegrity,
+    onSuccess: (data) => {
+      if (!data.dry_run) {
+        queryClient.setQueryData(['system', 'integrity-check'], data.post_report);
+      }
+    },
   });
 }

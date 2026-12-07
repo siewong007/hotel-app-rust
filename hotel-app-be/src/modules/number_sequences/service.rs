@@ -86,19 +86,39 @@ pub async fn update_sequence(
         None => existing.next_start_value,
     };
     let is_active = input.is_active.unwrap_or(existing.is_active);
-
-    if input.next_start_value.is_some()
-        && reset_period == existing.reset_period
-        && existing.current_counter > 0
-        && next_start_value < existing.current_counter
-    {
+    const REQUIRED_SYSTEM_SEQUENCES: &[&str] = &[
+        "INVOICE", "FOLIO_GF", "FOLIO_MF", "FOLIO_CL", "FOLIO_GP", "FOLIO_AR", "BOOKING", "VOUCHER",
+    ];
+    if !is_active && REQUIRED_SYSTEM_SEQUENCES.contains(&seq_code.as_str()) {
         return Err(ApiError::BadRequest(format!(
-            "next_start_value ({next_start_value}) cannot be set below the current counter ({}) for active period '{}'",
-            existing.current_counter, existing.current_period_key
+            "Required system sequence '{seq_code}' cannot be deactivated"
         )));
     }
+    validation::validate_reset_period_vs_date_format(&reset_period, &date_format)?;
+    validation::validate_formatted_length(&prefix, &separator, &date_format, pad_length)?;
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    let target_period_key = validation::period_key_for_date(&reset_period, today);
+    let max_counter_for_period: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(last_value), 0) \
+         FROM public.number_sequence_counters \
+         WHERE seq_code = $1 \
+           AND ($2 = 'ALL' OR period_key = $2 OR period_key LIKE ($2 || '%'))",
+    )
+    .bind(&seq_code)
+    .bind(&target_period_key)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| ApiError::Database(e.to_string()))?;
+
+    if (input.next_start_value.is_some() || reset_period != existing.reset_period)
+        && max_counter_for_period > 0
+        && next_start_value < max_counter_for_period
+    {
+        return Err(ApiError::BadRequest(format!(
+            "next_start_value ({next_start_value}) cannot be set below the current counter ({max_counter_for_period}) for period '{target_period_key}'"
+        )));
+    }
     let affected = NumberSequenceRepository::update_tx(
         &mut tx,
         &seq_code,

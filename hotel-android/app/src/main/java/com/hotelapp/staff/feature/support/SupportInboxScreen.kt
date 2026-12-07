@@ -63,16 +63,15 @@ private val QUEUE_OPTIONS = listOf(
     FilterOption("all", "All Queues"),
     FilterOption("unassigned", "Unassigned"),
     FilterOption("mine", "Mine"),
-    FilterOption("escalated", "Escalated"),
-    FilterOption("sla_at_risk", "SLA Risk"),
+    FilterOption("at_risk", "SLA Risk"),
 )
 
 private val STATUS_OPTIONS = listOf(
-    FilterOption("open", "Open"),
+    FilterOption("all", "All"),
     FilterOption("waiting_for_staff", "Waiting Staff"),
+    FilterOption("waiting_for_guest", "Waiting Guest"),
     FilterOption("resolved", "Resolved"),
     FilterOption("closed", "Closed"),
-    FilterOption("all", "All"),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)

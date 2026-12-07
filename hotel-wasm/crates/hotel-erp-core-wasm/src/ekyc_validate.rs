@@ -84,7 +84,11 @@ pub fn validate_mrz(lines: &[String]) -> MrzValidationOutput {
         .collect();
 
     let mut errors = Vec::new();
-    if cleaned.len() == 2 && cleaned[0].len() == 44 && cleaned[1].len() == 44 {
+    if cleaned.len() == 2
+        && cleaned[0].len() == 44
+        && cleaned[1].len() == 44
+        && cleaned.iter().all(|l| l.is_ascii())
+    {
         let l1 = cleaned[0].as_bytes();
         let l2 = cleaned[1].as_bytes();
         let l2s = cleaned[1].as_str();
@@ -133,7 +137,7 @@ pub fn validate_mrz(lines: &[String]) -> MrzValidationOutput {
         };
     }
 
-    if cleaned.len() == 3 && cleaned.iter().all(|l| l.len() == 30) {
+    if cleaned.len() == 3 && cleaned.iter().all(|l| l.len() == 30 && l.is_ascii()) {
         let l1 = cleaned[0].as_str();
         let l2 = cleaned[1].as_str();
         let l1b = l1.as_bytes();
@@ -368,6 +372,22 @@ mod tests {
             0.0
         );
         assert!(assess_document_sobel_framing(&striped, w, h).expect("striped") > 0.5);
+    }
+
+    #[test]
+    fn rejects_non_ascii_mrz_byte_length_matches_without_panicking() {
+        // 44 UTF-8 bytes per line containing multi-byte characters must not panic on slicing.
+        let utf8_44_bytes = format!("{}{}", "A".repeat(42), "é");
+        assert_eq!(utf8_44_bytes.len(), 44);
+        let out = validate_mrz(&[utf8_44_bytes.clone(), utf8_44_bytes]);
+        assert!(!out.valid);
+        assert_eq!(out.format, "UNKNOWN");
+
+        let utf8_30_bytes = format!("{}{}", "I".repeat(28), "é");
+        assert_eq!(utf8_30_bytes.len(), 30);
+        let td1 = validate_mrz(&[utf8_30_bytes.clone(), utf8_30_bytes.clone(), utf8_30_bytes]);
+        assert!(!td1.valid);
+        assert_eq!(td1.format, "UNKNOWN");
     }
 
     mod property_tests {

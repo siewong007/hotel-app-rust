@@ -69,15 +69,25 @@ class HotelLocalDatabase(
         return ENCRYPTED_PREFIX + Base64.encodeToString(encrypted, Base64.NO_WRAP)
     }
 
-    private fun decodePayload(stored: String): String? {
-        val activeCipher = cipher ?: return stored
+    private sealed interface DecodeResult {
+        data class Ok(val value: String) : DecodeResult
+        data object TransientUnavailable : DecodeResult
+        data object Corrupt : DecodeResult
+    }
+
+    private fun decodePayload(stored: String): DecodeResult {
+        val activeCipher = cipher ?: return DecodeResult.Ok(stored)
         if (!stored.startsWith(ENCRYPTED_PREFIX)) {
-            return null
+            return DecodeResult.Corrupt
         }
-        return runCatching {
+        return try {
             val raw = Base64.decode(stored.removePrefix(ENCRYPTED_PREFIX), Base64.NO_WRAP)
-            String(activeCipher.decrypt(raw), Charsets.UTF_8)
-        }.getOrNull()
+            DecodeResult.Ok(String(activeCipher.decrypt(raw), Charsets.UTF_8))
+        } catch (_: java.security.ProviderException) {
+            DecodeResult.TransientUnavailable
+        } catch (_: Throwable) {
+            DecodeResult.Corrupt
+        }
     }
 
     private fun resolveCacheScope(key: String): LocalDataScope? {
@@ -113,16 +123,17 @@ class HotelLocalDatabase(
             null,
         ).use { cursor ->
             if (cursor.moveToFirst()) {
-                val decoded = decodePayload(cursor.getString(1))
-                if (decoded == null) {
-                    deleteCorrupt = true
-                    null
-                } else {
-                    StoredCacheEntry(
+                when (val decoded = decodePayload(cursor.getString(1))) {
+                    is DecodeResult.Ok -> StoredCacheEntry(
                         cacheKey = cursor.getString(0),
-                        payloadJson = decoded,
+                        payloadJson = decoded.value,
                         updatedAtMs = cursor.getLong(2),
                     )
+                    DecodeResult.TransientUnavailable -> null
+                    DecodeResult.Corrupt -> {
+                        deleteCorrupt = true
+                        null
+                    }
                 }
             } else {
                 null
@@ -176,24 +187,31 @@ class HotelLocalDatabase(
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val id = cursor.getString(0)
-                val decoded = decodePayload(cursor.getString(3))
-                if (decoded == null) {
-                    corruptIds.add(id)
-                    continue
+                val decodedPayload = when (val decoded = decodePayload(cursor.getString(3))) {
+                    is DecodeResult.Ok -> decoded.value
+                    DecodeResult.TransientUnavailable -> continue
+                    DecodeResult.Corrupt -> {
+                        corruptIds.add(id)
+                        continue
+                    }
                 }
                 result.add(
                     StoredPendingMutation(
                         id = id,
                         kind = cursor.getString(1),
                         targetId = cursor.getLong(2),
-                        payloadJson = decoded,
+                        payloadJson = decodedPayload,
                         createdAtMs = cursor.getLong(4),
                         attempts = cursor.getInt(5),
                         lastError = if (cursor.isNull(6)) {
                             null
                         } else {
                             val rawErr = cursor.getString(6)
-                            decodePayload(rawErr) ?: rawErr
+                            when (val errDecoded = decodePayload(rawErr)) {
+                                is DecodeResult.Ok -> errDecoded.value
+                                DecodeResult.TransientUnavailable -> rawErr
+                                DecodeResult.Corrupt -> rawErr
+                            }
                         },
                         serverOrigin = cursor.getString(7),
                         userId = cursor.getLong(8),

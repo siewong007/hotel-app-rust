@@ -75,14 +75,11 @@ export const PreviewPanel = ({ channelId }: Props) => {
     });
   }, [result, wasmReady]);
   const displaySellingSubtotal =
-    optNum(result?.selling_subtotal) ??
-    (wasmSim && wasmSim.totalSelling > 0 ? wasmSim.totalSelling : null);
+    optNum(result?.selling_subtotal) ?? (wasmSim !== null ? wasmSim.totalSelling : null);
   const displayCommission =
-    optNum(result?.commission_amount) ??
-    (wasmSim && wasmSim.totalCommission > 0 ? wasmSim.totalCommission : null);
+    optNum(result?.commission_amount) ?? (wasmSim !== null ? wasmSim.totalCommission : null);
   const displayNet =
-    optNum(result?.net_revenue) ??
-    (wasmSim && wasmSim.totalNet > 0 ? wasmSim.totalNet : null);
+    optNum(result?.net_revenue) ?? (wasmSim !== null ? wasmSim.totalNet : null);
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

@@ -351,9 +351,10 @@ impl RoomService for RoomGrpc {
             .map_err(to_status)?;
         let id = c::require_name(&request.into_inner().name, "rooms")?;
         let currency = self.currency().await?;
-        let room = rq::fetch_room_by_id(&self.pool, id)
+        let room = rq::find_active_room_by_id(&self.pool, id)
             .await
-            .map_err(to_status)?;
+            .map_err(to_status)?
+            .ok_or_else(|| Status::not_found("Room not found"))?;
         Ok(Response::new(pb::GetRoomResponse {
             room: Some(room_pb(&room, &currency)),
         }))
@@ -376,9 +377,12 @@ impl RoomService for RoomGrpc {
                 &req,
                 || async {
                     let r = req.room.clone().unwrap_or_default();
-                    let price = c::money_to_f64(r.price_per_night.as_ref()).ok_or_else(|| {
-                        Status::invalid_argument("room.price_per_night is required")
-                    })?;
+                    c::require_non_empty(&r.room_number, "room.room_number")?;
+                    let currency = self.currency().await?;
+                    let price = c::money_to_f64_checked(r.price_per_night.as_ref(), &currency)?
+                        .ok_or_else(|| {
+                            Status::invalid_argument("room.price_per_night is required")
+                        })?;
                     // Compute before the struct literal — r.status() borrows all
                     // of r and can't run after fields move.
                     let status = (r.status() != pb::RoomStatus::Unspecified)
@@ -388,7 +392,7 @@ impl RoomService for RoomGrpc {
                         room_type: r.room_type,
                         room_type_id: c::parse_name(&r.room_type_link, "roomTypes")?,
                         price_per_night: price,
-                        custom_price: c::money_to_f64(r.custom_price.as_ref()),
+                        custom_price: c::money_to_f64_checked(r.custom_price.as_ref(), &currency)?,
                         description: (!r.description.is_empty()).then_some(r.description),
                         max_occupancy: r.max_occupancy,
                         floor: r.floor,
@@ -442,6 +446,8 @@ impl RoomService for RoomGrpc {
                 || async {
                     let r = req.room.clone().unwrap_or_default();
                     let room_id = c::require_name(&r.name, "rooms")?;
+                    let currency = self.currency().await?;
+                    let paths = c::require_update_mask(req.update_mask.as_ref(), "update_mask")?;
                     let mut input = RoomUpdateInput {
                         room_number: None,
                         room_type: None,
@@ -452,17 +458,16 @@ impl RoomService for RoomGrpc {
                         notes: None,
                         is_smoking: None,
                     };
-                    for path in &req
-                        .update_mask
-                        .as_ref()
-                        .map(|m| m.paths.clone())
-                        .unwrap_or_default()
-                    {
+                    for path in paths {
                         match path.as_str() {
-                            "room_number" => input.room_number = Some(r.room_number.clone()),
+                            "room_number" => {
+                                c::require_non_empty(&r.room_number, "room.room_number")?;
+                                input.room_number = Some(r.room_number.clone());
+                            }
                             "room_type" => input.room_type = Some(r.room_type.clone()),
                             "price_per_night" => {
-                                input.price_per_night = c::money_to_f64(r.price_per_night.as_ref())
+                                input.price_per_night =
+                                    c::money_to_f64_checked(r.price_per_night.as_ref(), &currency)?
                             }
                             "available" => input.available = Some(r.available),
                             "description" => input.description = Some(r.description.clone()),
@@ -486,7 +491,6 @@ impl RoomService for RoomGrpc {
                     .map_err(to_status)?
                     .0;
                     self.publish_change();
-                    let currency = self.currency().await?;
                     Ok(Response::new(pb::UpdateRoomResponse {
                         room: Some(room_pb(&room, &currency)),
                     }))
@@ -1342,19 +1346,26 @@ impl RoomTypeService for RoomTypeGrpc {
                 &req,
                 || async {
                     let t = req.room_type.clone().unwrap_or_default();
+                    c::require_non_empty(&t.display_name, "room_type.display_name")?;
+                    c::require_non_empty(&t.code, "room_type.code")?;
+                    let currency = self.currency().await?;
                     let input = RoomTypeCreateInput {
                         name: t.display_name,
                         code: t.code,
                         description: (!t.description.is_empty()).then_some(t.description),
-                        base_price: c::money_to_f64(t.base_price.as_ref()).unwrap_or_default(),
-                        weekday_rate: c::money_to_f64(t.weekday_rate.as_ref()),
-                        weekend_rate: c::money_to_f64(t.weekend_rate.as_ref()),
+                        base_price: c::money_to_f64_checked(t.base_price.as_ref(), &currency)?
+                            .unwrap_or_default(),
+                        weekday_rate: c::money_to_f64_checked(t.weekday_rate.as_ref(), &currency)?,
+                        weekend_rate: c::money_to_f64_checked(t.weekend_rate.as_ref(), &currency)?,
                         max_occupancy: (t.max_occupancy != 0).then_some(t.max_occupancy),
                         bed_type: (!t.bed_type.is_empty()).then_some(t.bed_type),
                         bed_count: t.bed_count,
                         allows_extra_bed: (t.allows_extra_bed).then_some(t.allows_extra_bed),
                         max_extra_beds: (t.max_extra_beds != 0).then_some(t.max_extra_beds),
-                        extra_bed_charge: c::money_to_f64(t.extra_bed_charge.as_ref()),
+                        extra_bed_charge: c::money_to_f64_checked(
+                            t.extra_bed_charge.as_ref(),
+                            &currency,
+                        )?,
                         sort_order: (t.sort_order != 0).then_some(t.sort_order),
                     };
                     let rt = room_service::create_room_type_handler(
@@ -1366,7 +1377,6 @@ impl RoomTypeService for RoomTypeGrpc {
                     .map_err(to_status)?
                     .0;
                     self.publish_change();
-                    let currency = self.currency().await?;
                     Ok(Response::new(pb::CreateRoomTypeResponse {
                         room_type: Some(room_type_pb(&rt, &currency)),
                     }))
@@ -1393,6 +1403,8 @@ impl RoomTypeService for RoomTypeGrpc {
                 || async {
                     let t = req.room_type.clone().unwrap_or_default();
                     let id = c::require_name(&t.name, "roomTypes")?;
+                    let currency = self.currency().await?;
+                    let paths = c::require_update_mask(req.update_mask.as_ref(), "update_mask")?;
                     let mut input = RoomTypeUpdateInput {
                         name: None,
                         code: None,
@@ -1410,24 +1422,28 @@ impl RoomTypeService for RoomTypeGrpc {
                         sort_order: None,
                         images: None,
                     };
-                    for path in &req
-                        .update_mask
-                        .as_ref()
-                        .map(|m| m.paths.clone())
-                        .unwrap_or_default()
-                    {
+                    for path in paths {
                         match path.as_str() {
-                            "display_name" | "name" => input.name = Some(t.display_name.clone()),
-                            "code" => input.code = Some(t.code.clone()),
+                            "display_name" | "name" => {
+                                c::require_non_empty(&t.display_name, "room_type.display_name")?;
+                                input.name = Some(t.display_name.clone());
+                            }
+                            "code" => {
+                                c::require_non_empty(&t.code, "room_type.code")?;
+                                input.code = Some(t.code.clone());
+                            }
                             "description" => input.description = Some(t.description.clone()),
                             "base_price" => {
-                                input.base_price = c::money_to_f64(t.base_price.as_ref())
+                                input.base_price =
+                                    c::money_to_f64_checked(t.base_price.as_ref(), &currency)?
                             }
                             "weekday_rate" => {
-                                input.weekday_rate = c::money_to_f64(t.weekday_rate.as_ref())
+                                input.weekday_rate =
+                                    c::money_to_f64_checked(t.weekday_rate.as_ref(), &currency)?
                             }
                             "weekend_rate" => {
-                                input.weekend_rate = c::money_to_f64(t.weekend_rate.as_ref())
+                                input.weekend_rate =
+                                    c::money_to_f64_checked(t.weekend_rate.as_ref(), &currency)?
                             }
                             "max_occupancy" => input.max_occupancy = Some(t.max_occupancy),
                             "bed_type" => input.bed_type = Some(t.bed_type.clone()),
@@ -1436,7 +1452,7 @@ impl RoomTypeService for RoomTypeGrpc {
                             "max_extra_beds" => input.max_extra_beds = Some(t.max_extra_beds),
                             "extra_bed_charge" => {
                                 input.extra_bed_charge =
-                                    c::money_to_f64(t.extra_bed_charge.as_ref())
+                                    c::money_to_f64_checked(t.extra_bed_charge.as_ref(), &currency)?
                             }
                             "is_active" => input.is_active = Some(t.is_active),
                             "sort_order" => input.sort_order = Some(t.sort_order),
@@ -1458,7 +1474,6 @@ impl RoomTypeService for RoomTypeGrpc {
                     .map_err(to_status)?
                     .0;
                     self.publish_change();
-                    let currency = self.currency().await?;
                     Ok(Response::new(pb::UpdateRoomTypeResponse {
                         room_type: Some(room_type_pb(&rt, &currency)),
                     }))

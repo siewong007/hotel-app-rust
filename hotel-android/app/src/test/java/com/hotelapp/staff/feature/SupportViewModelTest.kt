@@ -36,6 +36,14 @@ class SupportViewModelTest {
         advanceUntilIdle()
 
         assertEquals(Triple("unassigned", "resolved", null), repo.listQueries.last())
+
+        // Default initial query sends status = null ("all") and backend queue/status enums work.
+        assertEquals(Triple<String?, String?, String?>(null, null, null), repo.listQueries.first())
+        vm.setQueueFilter("at_risk")
+        advanceUntilIdle()
+        vm.setStatusFilter("waiting_for_guest")
+        advanceUntilIdle()
+        assertEquals(Triple("at_risk", "waiting_for_guest", null), repo.listQueries.last())
     }
 
     @Test

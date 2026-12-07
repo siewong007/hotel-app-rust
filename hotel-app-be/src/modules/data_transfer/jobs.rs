@@ -1861,10 +1861,6 @@ fn classify_backup_file(file: &BackupFile) -> BackupClassification {
         .tables
         .keys()
         .any(|key| key.rsplit('.').next() == Some("system_settings"));
-    let sensitive = file.format != "hotel-backup"
-        || file.version != 1
-        || file.includes_sensitive_data == Some(true)
-        || file.tables.keys().any(|key| table_is_sensitive(key));
     let tier = if file.format != "hotel-backup"
         || file.version != 1
         || protected_table_keys()
@@ -1875,6 +1871,10 @@ fn classify_backup_file(file: &BackupFile) -> BackupClassification {
     } else {
         TransferTier::Business
     };
+    let sensitive = file.format != "hotel-backup"
+        || file.version != 1
+        || file.includes_sensitive_data == Some(true)
+        || file.tables.keys().any(|key| table_is_sensitive(key));
     BackupClassification {
         sensitive,
         tier,
@@ -2477,9 +2477,101 @@ async fn import_structured_backup(
         .await
         .map_err(ApiError::from)?;
 
+    let mut problems: ProblemCounts = HashMap::new();
+    let mut preserve_tables: HashSet<String> = HashSet::new();
+
     if request.mode == BackupImportMode::Restore {
-        let clear_tables: Vec<_> = ordered_tables.iter().rev().cloned().collect();
-        DataTransferRepository::clear_transfer_tables(&mut tx, &clear_tables).await?;
+        let (external_fks, all_fks) =
+            DataTransferRepository::referencing_fks_for_restore(&mut tx, &ordered_tables).await?;
+        for table in &ordered_tables {
+            let key = table.table.key();
+            if external_fks.contains_key(&key) && table.primary_key_columns.len() == 1 {
+                preserve_tables.insert(key);
+            }
+        }
+        // Upward transitive closure: any parent of a preserved table must also
+        // be preserved so clear_transfer_tables never deletes a parent out from
+        // under retained rows.
+        loop {
+            let mut added = false;
+            for table in &ordered_tables {
+                let key = table.table.key();
+                if table.primary_key_columns.len() == 1
+                    && !preserve_tables.contains(&key)
+                    && all_fks.get(&key).is_some_and(|fks| {
+                        fks.iter().any(|fk| {
+                            preserve_tables
+                                .contains(&format!("{}.{}", fk.child_schema, fk.child_table))
+                        })
+                    })
+                {
+                    preserve_tables.insert(key);
+                    added = true;
+                }
+            }
+            if !added {
+                break;
+            }
+        }
+        let reverse_tables: Vec<_> = ordered_tables.iter().rev().cloned().collect();
+        let clearable_tables: Vec<_> = reverse_tables
+            .iter()
+            .filter(|t| !preserve_tables.contains(&t.table.key()))
+            .cloned()
+            .collect();
+        DataTransferRepository::clear_transfer_tables(&mut tx, &clearable_tables).await?;
+
+        for table in reverse_tables
+            .iter()
+            .filter(|t| preserve_tables.contains(&t.table.key()))
+        {
+            let key = table.table.key();
+            let pk_column = &table.primary_key_columns[0];
+            let keep_pks: Vec<String> = importable
+                .get(&key)
+                .map(|rows| {
+                    rows.iter()
+                        .filter_map(|raw| {
+                            serde_json::from_str::<Map<String, Value>>(raw.get()).ok()
+                        })
+                        .filter_map(|obj| match obj.get(pk_column) {
+                            Some(Value::String(s)) => Some(s.clone()),
+                            Some(Value::Number(n)) => Some(n.to_string()),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if key == "public.users" {
+                let deactivated =
+                    DataTransferRepository::deactivate_retained_stale_users(&mut tx, &keep_pks)
+                        .await?;
+                if deactivated > 0 {
+                    *problems
+                        .entry((
+                            key,
+                            "deactivated stale users retained by append-only audit_logs"
+                                .to_string(),
+                        ))
+                        .or_default() += deactivated;
+                }
+            } else {
+                let blocking = all_fks.get(&key).map(Vec::as_slice).unwrap_or(&[]);
+                let retained = DataTransferRepository::prune_unreferenced_rows(
+                    &mut tx, table, pk_column, &keep_pks, blocking,
+                )
+                .await?;
+                if retained > 0 {
+                    *problems
+                        .entry((
+                            key,
+                            "retained existing rows still referenced outside the restore selection"
+                                .to_string(),
+                        ))
+                        .or_default() += retained;
+                }
+            }
+        }
     } else {
         // A merge keeps the file's ids. Where an id already names a different
         // record here, every conflict policy is wrong — skip drops the file's
@@ -2519,7 +2611,6 @@ async fn import_structured_backup(
         relationship_problems: Vec::new(),
         unsupported_entities,
     };
-    let mut problems: ProblemCounts = HashMap::new();
     let mut rows_applied = 0_u64;
 
     for table in &ordered_tables {
@@ -2541,6 +2632,8 @@ async fn import_structured_backup(
 
         let row_conflict = if table.table.schema == "public" && table.table.name == "audit_logs" {
             ConflictPolicy::Skip
+        } else if request.mode == BackupImportMode::Restore && preserve_tables.contains(&name) {
+            ConflictPolicy::Update
         } else {
             on_conflict
         };

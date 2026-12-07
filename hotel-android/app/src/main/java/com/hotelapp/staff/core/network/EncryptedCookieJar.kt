@@ -236,15 +236,20 @@ class EncryptedCookieJar(
     }
 
     private fun persistLocked() {
+        if (deferredTransientLoad) {
+            return
+        }
         val persistentCookies = cache.filter { it.persistent }
         if (persistentCookies.isEmpty()) {
             storage.clear()
             return
         }
         val encoded = json.encodeToString(persistentCookies).encodeToByteArray()
-        runCatching {
+        try {
             storage.write(cipher.encrypt(encoded))
-        }.onFailure {
+        } catch (_: ProviderException) {
+            // Preserve previously persisted cookie jar when Keystore/TEE is transiently unavailable.
+        } catch (_: Throwable) {
             storage.clear()
         }
     }

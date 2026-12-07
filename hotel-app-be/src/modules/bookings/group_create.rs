@@ -41,6 +41,11 @@ pub fn validate_group_input(input: &GroupBookingInput) -> Result<(), ApiError> {
         .map_err(|_| ApiError::BadRequest("Invalid check-in date".to_string()))?;
     let check_out = parse_date_flexible(&first.check_out_date)
         .map_err(|_| ApiError::BadRequest("Invalid check-out date".to_string()))?;
+    if check_out <= check_in {
+        return Err(ApiError::BadRequest(
+            "Group booking check-out date must be after check-in date".to_string(),
+        ));
+    }
     let mut rooms = HashSet::new();
     for booking in &input.bookings {
         if booking.guest_id != first.guest_id {
@@ -75,6 +80,11 @@ pub async fn create_group_booking_handler(
         .map_err(|_| ApiError::BadRequest("Invalid check-in date".to_string()))?;
     let check_out = parse_date_flexible(&first.check_out_date)
         .map_err(|_| ApiError::BadRequest("Invalid check-out date".to_string()))?;
+    if check_out <= check_in {
+        return Err(ApiError::BadRequest(
+            "Group booking check-out date must be after check-in date".to_string(),
+        ));
+    }
 
     // Lock rooms in a stable order so two overlapping group creates cannot
     // deadlock on each other's room locks.

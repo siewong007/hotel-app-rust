@@ -896,6 +896,7 @@ DECLARE
     v_extra_bed_charge_per_night DECIMAL(10, 2);
     v_extra_bed_tax DECIMAL(10, 2);
     v_night_total DECIMAL(10, 2);
+    v_prior_tourism_tax DECIMAL(10, 2);
 BEGIN
     IF EXISTS (SELECT 1 FROM night_audit_runs WHERE audit_date = p_audit_date AND status = 'completed') THEN
         RAISE EXCEPTION 'Night audit already completed for date %', p_audit_date;
@@ -960,6 +961,9 @@ BEGIN
                 IF v_booking.discount_amount > 0 THEN
                     v_billable_nights := GREATEST(v_nights - LEAST(v_booking.complimentary_nights, v_nights), 1);
                     v_night_discount := ROUND(v_booking.discount_amount / v_billable_nights, 2);
+                    IF v_booking.complimentary_nights = 0 AND p_audit_date = v_booking.check_out_date - 1 THEN
+                        v_night_discount := GREATEST(v_booking.discount_amount - v_night_discount * (v_billable_nights - 1), 0);
+                    END IF;
                     v_night_rate := GREATEST(v_night_rate - v_night_discount, 0);
                 END IF;
             END IF;
@@ -970,7 +974,19 @@ BEGIN
 
         v_tourism_tax_per_night := 0;
         IF v_booking.is_tourist AND v_booking.tourism_tax_amount > 0 THEN
-            v_tourism_tax_per_night := ROUND(v_booking.tourism_tax_amount / v_nights, 2);
+            SELECT COALESCE(SUM(napn.tourism_tax), 0)
+              INTO v_prior_tourism_tax
+              FROM night_audit_posted_nights napn
+             WHERE napn.booking_id = v_booking.id
+               AND napn.audit_date < p_audit_date;
+            IF p_audit_date = v_booking.check_out_date - 1 THEN
+                v_tourism_tax_per_night := GREATEST(v_booking.tourism_tax_amount - v_prior_tourism_tax, 0);
+            ELSE
+                v_tourism_tax_per_night := LEAST(
+                    COALESCE(public.resolve_tax_rate('TOURISM_TAX', p_audit_date), ROUND(v_booking.tourism_tax_amount / v_nights, 2)),
+                    GREATEST(v_booking.tourism_tax_amount - v_prior_tourism_tax, 0)
+                );
+            END IF;
         END IF;
 
         v_extra_bed_gross_per_night := 0;
@@ -1245,30 +1261,35 @@ CREATE FUNCTION public.sync_booking_payment_status() RETURNS trigger
     AS $$
 DECLARE
     v_booking_id BIGINT;
-    v_settled NUMERIC;
-    v_refunded NUMERIC;
     v_net_paid NUMERIC;
     v_new_status TEXT;
 BEGIN
     v_booking_id := COALESCE(NEW.booking_id, OLD.booking_id);
 
     -- Money that settles the booking's charges minus room-charge refunds.
-    -- Mirrors PaymentRepository::recompute_booking_payment_status.
-    SELECT
-        COALESCE(SUM(amount) FILTER (
-            WHERE status = 'completed'
-              AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
-        ), 0),
-        COALESCE(SUM(amount) FILTER (
-            WHERE status <> 'void'
-              AND COALESCE(payment_type, 'booking') = 'refund'
-              AND COALESCE(notes, '') LIKE 'Room charge refunded%'
+    -- Mirrors PaymentRepository::RECOMPUTE_BOOKING_PAYMENT_STATUS_SQL (two-row refund algebra).
+    SELECT GREATEST(
+        COALESCE(SUM(p.amount - COALESCE(p.refund_amount, 0)) FILTER (
+            WHERE p.status = 'completed'
+              AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
         ), 0)
-      INTO v_settled, v_refunded
-      FROM public.payments
-     WHERE booking_id = v_booking_id;
-
-    v_net_paid := v_settled - v_refunded;
+        - GREATEST(
+            COALESCE(SUM(p.amount) FILTER (
+                WHERE p.status <> 'void'
+                  AND COALESCE(p.payment_type, 'booking') = 'refund'
+                  AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'
+            ), 0)
+            - COALESCE(SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FILTER (
+                WHERE p.status = 'refunded'
+                  AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+            ), 0),
+            0
+        ),
+        0
+    )
+      INTO v_net_paid
+      FROM public.payments p
+     WHERE p.booking_id = v_booking_id;
 
     SELECT CASE
         WHEN b.status IN ('voided', 'comp_void') THEN 'void'
@@ -3547,7 +3568,8 @@ CREATE TABLE public.guest_portal_sessions (
     token_hash text NOT NULL,
     expires_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    last_used_at timestamp with time zone
+    last_used_at timestamp with time zone,
+    refresh_session_id uuid
 );
 
 
@@ -8340,6 +8362,13 @@ CREATE INDEX idx_guest_portal_sessions_expires_at ON public.guest_portal_session
 CREATE INDEX idx_guest_portal_sessions_guest_id ON public.guest_portal_sessions USING btree (guest_id);
 
 
+--
+-- Name: idx_guest_portal_sessions_refresh_session_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_guest_portal_sessions_refresh_session_id ON public.guest_portal_sessions USING btree (refresh_session_id) WHERE (refresh_session_id IS NOT NULL);
+
+
 
 --
 -- Name: idx_guest_reviews_guest_id; Type: INDEX; Schema: public; Owner: -
@@ -9774,7 +9803,7 @@ CREATE TRIGGER trg_enforce_booking_tourism_tax BEFORE INSERT OR UPDATE OF guest_
 -- Name: payments trg_sync_booking_payment_status; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER trg_sync_booking_payment_status AFTER INSERT OR DELETE OR UPDATE OF booking_id, amount, status, payment_type, notes ON public.payments FOR EACH ROW EXECUTE FUNCTION public.sync_booking_payment_status();
+CREATE TRIGGER trg_sync_booking_payment_status AFTER INSERT OR DELETE OR UPDATE OF booking_id, amount, refund_amount, status, payment_type, notes ON public.payments FOR EACH ROW EXECUTE FUNCTION public.sync_booking_payment_status();
 
 
 --
@@ -10787,6 +10816,14 @@ ALTER TABLE ONLY public.guest_notes
 
 ALTER TABLE ONLY public.guest_portal_sessions
     ADD CONSTRAINT guest_portal_sessions_guest_id_fkey FOREIGN KEY (guest_id) REFERENCES public.guests(id) ON DELETE CASCADE;
+
+
+--
+-- Name: guest_portal_sessions guest_portal_sessions_refresh_session_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guest_portal_sessions
+    ADD CONSTRAINT guest_portal_sessions_refresh_session_id_fkey FOREIGN KEY (refresh_session_id) REFERENCES public.refresh_tokens(id) ON DELETE CASCADE;
 
 
 --

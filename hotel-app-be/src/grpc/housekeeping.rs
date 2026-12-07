@@ -386,15 +386,29 @@ impl HousekeepingService for HousekeepingGrpc {
                         items_used: None,
                         clear_assignee: (req.clear_assignee).then_some(true),
                     };
-                    for path in &req
-                        .update_mask
-                        .as_ref()
-                        .map(|m| m.paths.clone())
-                        .unwrap_or_default()
-                    {
+                    let paths = c::require_update_mask(req.update_mask.as_ref(), "update_mask")?;
+                    for path in paths {
                         match path.as_str() {
-                            "priority" => input.priority = hk_priority_str(t.priority()),
-                            "status" => input.status = hk_status_str(t.status()),
+                            "priority" => {
+                                let p = pb::HousekeepingPriority::try_from(t.priority).map_err(
+                                    |_| Status::invalid_argument("Invalid housekeeping priority"),
+                                )?;
+                                input.priority = Some(hk_priority_str(p).ok_or_else(|| {
+                                    Status::invalid_argument(
+                                        "housekeeping task priority must be specified",
+                                    )
+                                })?);
+                            }
+                            "status" => {
+                                let s = pb::HousekeepingTaskStatus::try_from(t.status).map_err(
+                                    |_| Status::invalid_argument("Invalid housekeeping status"),
+                                )?;
+                                input.status = Some(hk_status_str(s).ok_or_else(|| {
+                                    Status::invalid_argument(
+                                        "housekeeping task status must be specified",
+                                    )
+                                })?);
+                            }
                             "assigned_to" => {
                                 input.assigned_to = c::parse_name(&t.assigned_to, "users")?
                             }
@@ -582,13 +596,18 @@ impl MaintenanceService for MaintenanceGrpc {
                 &req,
                 || async {
                     let t = req.ticket.clone().unwrap_or_default();
-                    if t.title.is_empty() {
-                        return Err(Status::invalid_argument("ticket.title is required"));
-                    }
+                    c::require_non_empty(&t.title, "ticket.title")?;
+                    let currency = self.currency().await?;
                     // Compute before the struct literal — enum accessors borrow
                     // all of t and can't run after t.title moves.
-                    let category = mt_category_str(t.category());
-                    let priority = mt_priority_str(t.priority());
+                    let category = mt_category_str(
+                        pb::MaintenanceCategory::try_from(t.category)
+                            .map_err(|_| Status::invalid_argument("Invalid ticket category"))?,
+                    );
+                    let priority = mt_priority_str(
+                        pb::MaintenancePriority::try_from(t.priority)
+                            .map_err(|_| Status::invalid_argument("Invalid ticket priority"))?,
+                    );
                     let input = mm::CreateMaintenanceTicketRequest {
                         room_id: c::parse_name(&t.room, "rooms")?,
                         title: t.title,
@@ -596,15 +615,23 @@ impl MaintenanceService for MaintenanceGrpc {
                         category,
                         priority,
                         assigned_to: c::parse_name(&t.assigned_to, "users")?,
-                        estimated_cost: c::money_to_decimal(t.estimated_cost.as_ref()),
+                        estimated_cost: c::money_to_decimal_checked(
+                            t.estimated_cost.as_ref(),
+                            &currency,
+                        )?,
                         estimated_hours: c::decimal_from_pb(t.estimated_hours.as_ref())?,
                         scheduled_date: c::ts_to_datetime(t.scheduled_date.as_ref())?,
                         images: t.images.as_ref().map(c::value_to_json),
                     };
-                    let ticket = mt_service::create_ticket(&self.pool, auth.user_id, input)
-                        .await
-                        .map_err(to_status)?;
-                    let currency = self.currency().await?;
+                    let idem_key = (!req.request_id.is_empty()).then_some(req.request_id.as_str());
+                    let ticket = mt_service::create_ticket_with_idempotency(
+                        &self.pool,
+                        auth.user_id,
+                        input,
+                        idem_key,
+                    )
+                    .await
+                    .map_err(to_status)?;
                     Ok(Response::new(pb::CreateMaintenanceTicketResponse {
                         ticket: Some(ticket_pb(&ticket, &currency)),
                     }))
@@ -647,27 +674,52 @@ impl MaintenanceService for MaintenanceGrpc {
                         images: None,
                         clear_assignee: (req.clear_assignee).then_some(true),
                     };
-                    for path in &req
-                        .update_mask
-                        .as_ref()
-                        .map(|m| m.paths.clone())
-                        .unwrap_or_default()
-                    {
+                    let currency = self.currency().await?;
+                    let paths = c::require_update_mask(req.update_mask.as_ref(), "update_mask")?;
+                    for path in paths {
                         match path.as_str() {
-                            "title" => input.title = Some(t.title.clone()),
+                            "title" => {
+                                c::require_non_empty(&t.title, "ticket.title")?;
+                                input.title = Some(t.title.clone());
+                            }
                             "description" => input.description = Some(t.description.clone()),
-                            "category" => input.category = mt_category_str(t.category()),
-                            "priority" => input.priority = mt_priority_str(t.priority()),
-                            "status" => input.status = mt_status_str(t.status()),
+                            "category" => {
+                                let cat = pb::MaintenanceCategory::try_from(t.category).map_err(
+                                    |_| Status::invalid_argument("Invalid ticket category"),
+                                )?;
+                                input.category = Some(mt_category_str(cat).ok_or_else(|| {
+                                    Status::invalid_argument("ticket.category must be specified")
+                                })?);
+                            }
+                            "priority" => {
+                                let p = pb::MaintenancePriority::try_from(t.priority).map_err(
+                                    |_| Status::invalid_argument("Invalid ticket priority"),
+                                )?;
+                                input.priority = Some(mt_priority_str(p).ok_or_else(|| {
+                                    Status::invalid_argument("ticket.priority must be specified")
+                                })?);
+                            }
+                            "status" => {
+                                let s =
+                                    pb::MaintenanceStatus::try_from(t.status).map_err(|_| {
+                                        Status::invalid_argument("Invalid ticket status")
+                                    })?;
+                                input.status = Some(mt_status_str(s).ok_or_else(|| {
+                                    Status::invalid_argument("ticket.status must be specified")
+                                })?);
+                            }
                             "assigned_to" => {
                                 input.assigned_to = c::parse_name(&t.assigned_to, "users")?
                             }
                             "estimated_cost" => {
-                                input.estimated_cost =
-                                    c::money_to_decimal(t.estimated_cost.as_ref())
+                                input.estimated_cost = c::money_to_decimal_checked(
+                                    t.estimated_cost.as_ref(),
+                                    &currency,
+                                )?
                             }
                             "actual_cost" => {
-                                input.actual_cost = c::money_to_decimal(t.actual_cost.as_ref())
+                                input.actual_cost =
+                                    c::money_to_decimal_checked(t.actual_cost.as_ref(), &currency)?
                             }
                             "estimated_hours" => {
                                 input.estimated_hours =
@@ -694,7 +746,6 @@ impl MaintenanceService for MaintenanceGrpc {
                         mt_service::update_ticket(&self.pool, auth.user_id, ticket_id, input)
                             .await
                             .map_err(to_status)?;
-                    let currency = self.currency().await?;
                     Ok(Response::new(pb::UpdateMaintenanceTicketResponse {
                         ticket: Some(ticket_pb(&ticket, &currency)),
                     }))

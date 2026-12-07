@@ -1,8 +1,6 @@
 // gRPC implementations of HousekeepingService / MaintenanceService methods —
 // same signatures, same REST-shaped returns. See ./rooms.ts for conventions.
 
-import { timestampFromDate } from '@bufbuild/protobuf/wkt';
-
 import { housekeepingClient, maintenanceClient } from '../grpcClient';
 import {
   nameId,
@@ -14,6 +12,7 @@ import {
   tsToIso,
   gdateToString,
   stringToGdate,
+  isoOrYmdToTimestamp,
   moneyToMajor,
   majorToMoney,
   decimalToNumber,
@@ -132,7 +131,7 @@ export async function listTasks(
   params: ListHousekeepingTasksQuery = {},
 ): Promise<HousekeepingTaskListResponse> {
   const page = params.page ?? 1;
-  const pageSize = params.page_size ?? 0;
+  const pageSize = params.page_size ?? 50;
   const request = {
     status: restToEnum(HousekeepingTaskStatus, params.status),
     taskType: restToEnum(HousekeepingTaskType, params.task_type),
@@ -148,6 +147,14 @@ export async function listTasks(
   for (let p = 1; p <= page; p++) {
     res = await housekeepingClient().listHousekeepingTasks({ ...request, pageToken });
     pageToken = res.nextPageToken;
+    if (p < page && !pageToken) {
+      return {
+        items: [],
+        total: Number(res.totalSize),
+        page,
+        page_size: pageSize,
+      };
+    }
   }
   return {
     items: res!.tasks.map(taskFromPb),
@@ -192,7 +199,9 @@ export async function updateTask(
     inspection_notes: 'inspection_notes',
     items_used: 'items_used',
   };
-  const paths = Object.keys(input).filter(k => k in FIELD_MAP);
+  const paths = Object.entries(input)
+    .filter(([k, v]) => v !== undefined && k in FIELD_MAP)
+    .map(([k]) => FIELD_MAP[k]);
   const res = await housekeepingClient().updateHousekeepingTask({
     task: {
       name: taskName(taskId),
@@ -237,7 +246,7 @@ export async function listTickets(
   params: ListMaintenanceTicketsQuery = {},
 ): Promise<MaintenanceTicketListResponse> {
   const page = params.page ?? 1;
-  const pageSize = params.page_size ?? 0;
+  const pageSize = params.page_size ?? 50;
   const request = {
     status: restToEnum(MaintenanceStatus, params.status),
     room: params.room_id ? roomName(params.room_id) : '',
@@ -251,6 +260,14 @@ export async function listTickets(
   for (let p = 1; p <= page; p++) {
     res = await maintenanceClient().listMaintenanceTickets({ ...request, pageToken });
     pageToken = res.nextPageToken;
+    if (p < page && !pageToken) {
+      return {
+        items: [],
+        total: Number(res.totalSize),
+        page,
+        page_size: pageSize,
+      };
+    }
   }
   return {
     items: res!.tickets.map(ticketFromPb),
@@ -284,9 +301,7 @@ export async function createTicket(
       reportedBy: '',
       estimatedCost: majorToMoney(input.estimated_cost),
       estimatedHours: numberToDecimal(input.estimated_hours),
-      scheduledDate: input.scheduled_date
-        ? timestampFromDate(new Date(`${input.scheduled_date}T00:00:00Z`))
-        : undefined,
+      scheduledDate: isoOrYmdToTimestamp(input.scheduled_date),
       resolutionNotes: '',
       images: jsonToValue(input.images),
     },
@@ -313,7 +328,9 @@ export async function updateTicket(
     'resolution_notes',
     'images',
   ]);
-  const paths = Object.keys(input).filter(k => MUTABLE_FIELDS.has(k));
+  const paths = Object.entries(input)
+    .filter(([k, v]) => v !== undefined && MUTABLE_FIELDS.has(k))
+    .map(([k]) => k);
   const res = await maintenanceClient().updateMaintenanceTicket({
     ticket: {
       name: ticketName(id),
@@ -332,9 +349,7 @@ export async function updateTicket(
       actualCost: majorToMoney(input.actual_cost),
       estimatedHours: numberToDecimal(input.estimated_hours),
       actualHours: numberToDecimal(input.actual_hours),
-      scheduledDate: input.scheduled_date
-        ? timestampFromDate(new Date(`${input.scheduled_date}T00:00:00Z`))
-        : undefined,
+      scheduledDate: isoOrYmdToTimestamp(input.scheduled_date),
       resolutionNotes: input.resolution_notes ?? '',
       images: jsonToValue(input.images),
     },

@@ -1,6 +1,9 @@
 import { api } from '../../../api/client';
 import type {
+  IntegrityReport,
   JobRunRow,
+  ReconcileRequest,
+  ReconcileResponse,
   RetentionPreviewResponse,
   StaffNotificationsResponse,
   SystemHealthResponse,
@@ -8,6 +11,14 @@ import type {
 
 export function getSystemHealth(): Promise<SystemHealthResponse> {
   return api.get('system/health').json<SystemHealthResponse>();
+}
+
+export function getIntegrityCheck(): Promise<IntegrityReport> {
+  return api.get('system/integrity-check').json<IntegrityReport>();
+}
+
+export function reconcileIntegrity(payload: ReconcileRequest): Promise<ReconcileResponse> {
+  return api.post('system/integrity-check/reconcile', { json: payload }).json<ReconcileResponse>();
 }
 
 export function sendTestAlert(): Promise<{ sent: boolean }> {

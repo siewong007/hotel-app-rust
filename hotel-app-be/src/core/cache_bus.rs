@@ -60,6 +60,10 @@ async fn run_listener_loop(listener: &mut sqlx::postgres::PgListener) {
     let ready =
         listener.listen(CACHE_CHANNEL).await.is_ok() && listener.listen(DATA_CHANNEL).await.is_ok();
     if ready {
+        // Any NOTIFY fired before LISTEN registered or while the socket was
+        // down was missed; flush all local caches immediately on connect and
+        // every reconnect so no stale state outlives the outage.
+        flush_all_local_caches();
         // `recv` alone cannot distinguish silence from a
         // half-open connection (no traffic looks identical to
         // a dead peer until TCP gives up, ~hours by default).
@@ -141,4 +145,13 @@ fn dispatch(channel: &str, payload: &str) {
         }
         _ => {}
     }
+}
+
+fn flush_all_local_caches() {
+    crate::core::auth::AuthService::clear_session_cache();
+    crate::core::rbac_cache::clear_all();
+    crate::core::settings_cache::clear_all();
+    crate::core::db::clear_timezone_cache();
+    crate::core::code_setup_cache::clear_all();
+    crate::core::tax_schedule_cache::clear_all();
 }

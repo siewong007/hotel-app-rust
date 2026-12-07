@@ -6365,3 +6365,275 @@ async fn void_preview_matches_the_reversal_the_void_posts() {
     assert_eq!(stored, Some(reversal), "preview and void agree");
     assert!(matches!(missing, Err(ApiError::NotFound(_))), "{missing:?}");
 }
+
+#[tokio::test]
+async fn group_desk_ref_edit_and_two_row_refund_repay_invoice_sync() {
+    let Some((pool, _serial_guard)) = setup_pg_pool().await else {
+        return;
+    };
+
+    let (actor_id, room_type_id, room_a, room_b, guest_id) =
+        (941_940, 941_941, 941_942, 941_943, 941_944);
+    let (group_id, booking_a, booking_b) = (941_945, 941_946, 941_947);
+    let solo_booking = 941_948;
+
+    sqlx::query("DELETE FROM payments WHERE booking_id IN ($1, $2, $3)")
+        .bind(booking_a)
+        .bind(booking_b)
+        .bind(solo_booking)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM invoices WHERE booking_id IN ($1, $2, $3)")
+        .bind(booking_a)
+        .bind(booking_b)
+        .bind(solo_booking)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM bookings WHERE id IN ($1, $2, $3)")
+        .bind(booking_a)
+        .bind(booking_b)
+        .bind(solo_booking)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM booking_groups WHERE id = $1")
+        .bind(group_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    seed_room_type(&pool, room_type_id, d("200.00")).await;
+    seed_room(&pool, room_a, room_type_id).await;
+    seed_room(&pool, room_b, room_type_id).await;
+    seed_guest(&pool, guest_id).await;
+    sqlx::query(
+        "INSERT INTO users (id, username, email, user_type, is_active, is_verified) \
+         OVERRIDING SYSTEM VALUE VALUES \
+         ($1, 'pay_char_group_actor', 'pay-char-grp@hotel.local', 'staff', true, true) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(actor_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    grant_role(&pool, actor_id, "manager").await;
+
+    sqlx::query(
+        "INSERT INTO booking_groups (id, group_number, guest_id, check_in_date, check_out_date, \
+         room_count, total_amount, status, payment_status, created_by) \
+         OVERRIDING SYSTEM VALUE VALUES \
+         ($1, 'GRP-PAY-941945', $2, '2026-10-10', '2026-10-11', 2, 400.00, 'active', 'unpaid', $3)",
+    )
+    .bind(group_id)
+    .bind(guest_id)
+    .bind(actor_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for (bk_id, room_id, num, grp, ci, co) in [
+        (
+            booking_a,
+            room_a,
+            "BK-PAY-941946",
+            Some(group_id),
+            "2026-10-10",
+            "2026-10-11",
+        ),
+        (
+            booking_b,
+            room_b,
+            "BK-PAY-941947",
+            Some(group_id),
+            "2026-10-10",
+            "2026-10-11",
+        ),
+        (
+            solo_booking,
+            room_a,
+            "BK-PAY-941948",
+            None,
+            "2026-10-12",
+            "2026-10-13",
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO bookings (id, booking_number, guest_id, guest_name, guest_email, \
+             room_id, check_in_date, check_out_date, adults, room_rate, \
+             subtotal, total_amount, status, payment_status, created_by, booking_group_id) \
+             OVERRIDING SYSTEM VALUE VALUES \
+             ($1, $2, $3, 'Payment Group Guest', 'pay-char-grp@hotel.local', \
+              $4, $7::date, $8::date, 1, 200.00, \
+              200.00, 200.00, 'pending_payment', 'unpaid', $5, $6)",
+        )
+        .bind(bk_id)
+        .bind(num)
+        .bind(guest_id)
+        .bind(room_id)
+        .bind(actor_id)
+        .bind(grp)
+        .bind(ci)
+        .bind(co)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    // 1. Record a shared-reference group desk payment, then edit room A keeping sibling ref.
+    let grp_res = payments::record_group_desk_payment(
+        &pool,
+        actor_id,
+        group_id,
+        "cash",
+        Some("GRP-DESK-941945"),
+        Some("Initial desk collection"),
+    )
+    .await
+    .expect("group desk payment must succeed");
+    let first_pid = grp_res.payment_ids[0];
+
+    let updated = payments::update_payment(
+        &pool,
+        actor_id,
+        first_pid,
+        UpdatePaymentRequest {
+            amount: None,
+            payment_method: None,
+            transaction_reference: Some("GRP-DESK-941945".to_string()),
+            notes: Some("Updated note without hitting sibling 409".to_string()),
+            payment_date: None,
+            amount_change_reason: None,
+        },
+    )
+    .await;
+    assert!(
+        updated.is_ok(),
+        "editing one room of a group desk payment keeping shared reference must succeed: {updated:?}"
+    );
+
+    // 2. Two-row refund -> reactivate -> invoice settlement sync -> re-pay -> void invoice sync.
+    let p1 = payments::record_payment(
+        &pool,
+        actor_id,
+        payment_request(solo_booking, 200.0, "pay-char-941948-first"),
+    )
+    .await
+    .expect("initial solo payment");
+    let p1_id = p1["id"].as_i64().unwrap();
+
+    sqlx::query(
+        "INSERT INTO invoices (invoice_number, booking_id, bill_to_guest_id, billing_name, subtotal, total_amount, paid_amount, line_items, status) \
+         VALUES ('INV-941948', $1, $2, 'Payment Group Guest', 200.00, 200.00, 200.00, '[]'::jsonb, 'paid')",
+    )
+    .bind(solo_booking)
+    .bind(guest_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Two-row room charge refund (original marked 'refunded', offsetting refund row inserted).
+    sqlx::query("UPDATE payments SET status = 'refunded' WHERE id = $1")
+        .bind(p1_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO payments (uuid, booking_id, amount, payment_method, payment_type, status, notes, created_by, idempotency_key) \
+         VALUES (gen_uuidv7(), $1, 200.00, 'cash', 'refund', 'refunded', 'Room charge refunded when the group was cancelled', $2, 'pay-char-941948-refund')",
+    )
+    .bind(solo_booking)
+    .bind(actor_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let summary_after_two_row_refund = PaymentRepository::workflow_summary_row(&pool, solo_booking)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        summary_after_two_row_refund.net_room_paid(),
+        Decimal::ZERO,
+        "two-row room refund must net to 0.00 without double-deducting"
+    );
+
+    // Re-pay 200.00 -> must succeed, mark paid, and update materialized invoice.
+    let p2 = payments::record_payment(
+        &pool,
+        actor_id,
+        payment_request(solo_booking, 200.0, "pay-char-941948-repay"),
+    )
+    .await
+    .expect("re-paying after two-row refund must not fail or double count");
+    let p2_id = p2["id"].as_i64().unwrap();
+
+    let summary_after_repay = PaymentRepository::workflow_summary_row(&pool, solo_booking)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary_after_repay.net_room_paid(), d("200.00"));
+    assert_eq!(summary_after_repay.payment_status, "paid");
+
+    // Over-payment after re-pay must be rejected.
+    let overpay = payments::record_payment(
+        &pool,
+        actor_id,
+        payment_request(solo_booking, 10.0, "pay-char-941948-overpay"),
+    )
+    .await;
+    assert!(
+        matches!(overpay, Err(ApiError::BadRequest(_))),
+        "overpayment after two-row refund repay must be rejected: {overpay:?}"
+    );
+
+    // Void p2 -> materialized invoice must immediately drop paid_amount to 0.00.
+    payments::delete_payment(
+        &pool,
+        actor_id,
+        p2_id,
+        Some("Void repay to verify invoice sync"),
+    )
+    .await
+    .expect("voiding repay must succeed");
+    let (inv_paid, inv_status): (Decimal, String) =
+        sqlx::query_as("SELECT paid_amount, status FROM invoices WHERE booking_id = $1")
+            .bind(solo_booking)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        inv_paid,
+        Decimal::ZERO,
+        "voiding payment must resync invoice paid_amount"
+    );
+    assert_ne!(inv_status, "paid");
+
+    sqlx::query("DELETE FROM payments WHERE booking_id IN ($1, $2, $3)")
+        .bind(booking_a)
+        .bind(booking_b)
+        .bind(solo_booking)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM invoices WHERE booking_id IN ($1, $2, $3)")
+        .bind(booking_a)
+        .bind(booking_b)
+        .bind(solo_booking)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM bookings WHERE id IN ($1, $2, $3)")
+        .bind(booking_a)
+        .bind(booking_b)
+        .bind(solo_booking)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM booking_groups WHERE id = $1")
+        .bind(group_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+}

@@ -26,7 +26,7 @@ use crate::modules::realtime::hub::DataChangeHub;
 use super::auth::authenticate;
 use super::convert as c;
 use super::error::to_status;
-use super::guests::{ekyc_pb, guest_update_from_mask};
+use super::guests::ekyc_pb;
 use super::idempotency::IdempotencyCache;
 use super::pb::hotel::bookings::v1 as pb;
 use super::pb::hotel::bookings::v1::booking_service_server::BookingService;
@@ -266,9 +266,11 @@ fn auto_checkin_pb(r: &AutoCheckinResponse) -> pb::AutoCheckInResult {
 fn booking_update_from_mask(
     p: &pb::BookingUpdatePatch,
     mask: Option<&prost_types::FieldMask>,
+    expected_currency: &str,
 ) -> Result<BookingUpdateInput, Status> {
+    let paths = c::require_update_mask(mask, "update_mask")?;
     let mut input = BookingUpdateInput::default();
-    for path in &mask.map(|m| m.paths.clone()).unwrap_or_default() {
+    for path in paths {
         match path.as_str() {
             "room" | "room_id" => {
                 input.room_id = p
@@ -280,21 +282,27 @@ fn booking_update_from_mask(
             "check_in_date" => input.check_in_date = p.check_in_date.clone(),
             "check_out_date" => input.check_out_date = p.check_out_date.clone(),
             "actual_check_out" => input.actual_check_out = p.actual_check_out.clone(),
-            "total_amount" => input.total_amount = c::money_to_f64(p.total_amount.as_ref()),
+            "total_amount" => {
+                input.total_amount =
+                    c::money_to_f64_checked(p.total_amount.as_ref(), expected_currency)?
+            }
             "status" => input.status = p.status.clone(),
             "payment_status" => input.payment_status = p.payment_status.clone(),
             "post_type" => input.post_type = p.post_type.clone(),
             "rate_code" => input.rate_code = p.rate_code.clone(),
             "is_tourist" => input.is_tourist = p.is_tourist,
             "tourism_tax_amount" => {
-                input.tourism_tax_amount = c::money_to_f64(p.tourism_tax_amount.as_ref())
+                input.tourism_tax_amount =
+                    c::money_to_f64_checked(p.tourism_tax_amount.as_ref(), expected_currency)?
             }
             "extra_bed_count" => input.extra_bed_count = p.extra_bed_count,
             "extra_bed_charge" => {
-                input.extra_bed_charge = c::money_to_f64(p.extra_bed_charge.as_ref())
+                input.extra_bed_charge =
+                    c::money_to_f64_checked(p.extra_bed_charge.as_ref(), expected_currency)?
             }
             "late_checkout_penalty" => {
-                input.late_checkout_penalty = c::money_to_f64(p.late_checkout_penalty.as_ref())
+                input.late_checkout_penalty =
+                    c::money_to_f64_checked(p.late_checkout_penalty.as_ref(), expected_currency)?
             }
             "payment_method" => input.payment_method = p.payment_method.clone(),
             "market_code" => input.market_code = p.market_code.clone(),
@@ -303,15 +311,20 @@ fn booking_update_from_mask(
                     c::decimal_from_pb(p.discount_percentage.as_ref())?.and_then(|d| d.to_f64());
             }
             "rate_override_weekday" => {
-                input.rate_override_weekday = c::money_to_f64(p.rate_override_weekday.as_ref())
+                input.rate_override_weekday =
+                    c::money_to_f64_checked(p.rate_override_weekday.as_ref(), expected_currency)?
             }
             "rate_override_weekend" => {
-                input.rate_override_weekend = c::money_to_f64(p.rate_override_weekend.as_ref())
+                input.rate_override_weekend =
+                    c::money_to_f64_checked(p.rate_override_weekend.as_ref(), expected_currency)?
             }
             "check_in_time" => input.check_in_time = p.check_in_time.clone(),
             "check_out_time" => input.check_out_time = p.check_out_time.clone(),
             "deposit_paid" => input.deposit_paid = p.deposit_paid,
-            "deposit_amount" => input.deposit_amount = c::money_to_f64(p.deposit_amount.as_ref()),
+            "deposit_amount" => {
+                input.deposit_amount =
+                    c::money_to_f64_checked(p.deposit_amount.as_ref(), expected_currency)?
+            }
             "deposit_payment_method" => {
                 input.deposit_payment_method = p.deposit_payment_method.clone()
             }
@@ -658,6 +671,7 @@ impl BookingService for BookingGrpc {
                         c::decimal_from_pb(i.commission_value_override.as_ref())?
                             .and_then(|d| d.to_f64());
 
+                    let cur = self.currency().await?;
                     let input = BookingInput {
                         guest_id,
                         room_id,
@@ -667,13 +681,22 @@ impl BookingService for BookingGrpc {
                         rate_code: i.rate_code,
                         booking_remarks: i.booking_remarks,
                         is_tourist: i.is_tourist,
-                        tourism_tax_amount: c::money_to_f64(i.tourism_tax_amount.as_ref()),
+                        tourism_tax_amount: c::money_to_f64_checked(
+                            i.tourism_tax_amount.as_ref(),
+                            &cur,
+                        )?,
                         extra_bed_count: i.extra_bed_count,
-                        extra_bed_charge: c::money_to_f64(i.extra_bed_charge.as_ref()),
-                        late_checkout_penalty: c::money_to_f64(i.late_checkout_penalty.as_ref()),
+                        extra_bed_charge: c::money_to_f64_checked(
+                            i.extra_bed_charge.as_ref(),
+                            &cur,
+                        )?,
+                        late_checkout_penalty: c::money_to_f64_checked(
+                            i.late_checkout_penalty.as_ref(),
+                            &cur,
+                        )?,
                         payment_method: i.payment_method,
                         payment_status: i.payment_status,
-                        amount_paid: c::money_to_f64(i.amount_paid.as_ref()),
+                        amount_paid: c::money_to_f64_checked(i.amount_paid.as_ref(), &cur)?,
                         source: i.source,
                         booking_channel_id,
                         rate_plan_id,
@@ -683,9 +706,12 @@ impl BookingService for BookingGrpc {
                         ota_reference: i.ota_reference,
                         booking_number: i.booking_number,
                         deposit_paid: i.deposit_paid,
-                        deposit_amount: c::money_to_f64(i.deposit_amount.as_ref()),
+                        deposit_amount: c::money_to_f64_checked(i.deposit_amount.as_ref(), &cur)?,
                         deposit_payment_method: i.deposit_payment_method,
-                        room_rate_override: c::money_to_f64(i.room_rate_override.as_ref()),
+                        room_rate_override: c::money_to_f64_checked(
+                            i.room_rate_override.as_ref(),
+                            &cur,
+                        )?,
                         special_requests: i.special_requests,
                         daily_rates: i.daily_rates.as_ref().map(c::value_to_json),
                         cleaning_preference: i.cleaning_preference,
@@ -699,7 +725,6 @@ impl BookingService for BookingGrpc {
                     )
                     .await
                     .map_err(to_status)?;
-                    let cur = self.currency().await?;
                     self.publish_change();
                     Ok(Response::new(pb::CreateBookingResponse {
                         booking: Some(booking_pb(&booking, &cur)),
@@ -726,8 +751,9 @@ impl BookingService for BookingGrpc {
                 &req,
                 || async {
                     let booking_id = c::require_name(&req.name, "bookings")?;
+                    let cur = self.currency().await?;
                     let patch = req.patch.clone().unwrap_or_default();
-                    let input = booking_update_from_mask(&patch, req.update_mask.as_ref())?;
+                    let input = booking_update_from_mask(&patch, req.update_mask.as_ref(), &cur)?;
                     let Json(booking) = booking_handlers::update_booking_handler(
                         State(self.pool.clone()),
                         Extension(auth.user_id),
@@ -736,7 +762,6 @@ impl BookingService for BookingGrpc {
                     )
                     .await
                     .map_err(to_status)?;
-                    let cur = self.currency().await?;
                     self.publish_change();
                     Ok(Response::new(pb::UpdateBookingResponse {
                         booking: Some(booking_pb(&booking, &cur)),
@@ -763,24 +788,39 @@ impl BookingService for BookingGrpc {
                 &req,
                 || async {
                     let booking_id = c::require_name(&req.name, "bookings")?;
+                    let cur = self.currency().await?;
                     let guest_update = req
                         .guest_update
                         .as_ref()
-                        .map(|g| guest_update_from_mask(g, req.guest_update_mask.as_ref()))
+                        .map(|g| {
+                            crate::grpc::guests::guest_update_from_mask(
+                                g,
+                                req.guest_update_mask.as_ref(),
+                            )
+                        })
                         .transpose()?;
                     let booking_update = req
                         .booking_update
                         .as_ref()
-                        .map(|p| booking_update_from_mask(p, req.booking_update_mask.as_ref()))
+                        .map(|p| {
+                            booking_update_from_mask(p, req.booking_update_mask.as_ref(), &cur)
+                        })
                         .transpose()?;
                     let payment_record = req
                         .payment_record
                         .as_ref()
                         .map(|pr| {
+                            c::require_non_empty(
+                                &pr.payment_method,
+                                "payment_record.payment_method",
+                            )?;
                             Ok::<_, Status>(CheckInPaymentRecord {
-                                amount: c::money_to_f64(pr.amount.as_ref()).ok_or_else(|| {
-                                    Status::invalid_argument("payment_record.amount is required")
-                                })?,
+                                amount: c::money_to_f64_checked(pr.amount.as_ref(), &cur)?
+                                    .ok_or_else(|| {
+                                        Status::invalid_argument(
+                                            "payment_record.amount is required",
+                                        )
+                                    })?,
                                 payment_method: pr.payment_method.clone(),
                                 payment_type: pr.payment_type.clone(),
                                 notes: pr.notes.clone(),
@@ -807,7 +847,6 @@ impl BookingService for BookingGrpc {
                     )
                     .await
                     .map_err(to_status)?;
-                    let cur = self.currency().await?;
                     self.publish_change();
                     Ok(Response::new(pb::CheckInBookingResponse {
                         booking: Some(booking_pb(&booking, &cur)),

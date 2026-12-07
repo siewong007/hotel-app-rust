@@ -84,6 +84,23 @@ CaptureTimeout(w) ==
   /\ lockHolder' = "NONE"
   /\ UNCHANGED << paymentStatus, settledAmount, refundedAmount, bookingStatus, creditCount >>
 
+\* PayPal returned PENDING (bank/eCheck clearing): keep paymentStatus in "processing"
+\* so a second CreateOrder cannot fire and hold-expiry cannot release the room.
+CapturePending(w) ==
+  /\ lockHolder = w
+  /\ bookingStatus = "confirmed"
+  /\ paymentStatus = "processing"
+  /\ lockHolder' = "NONE"
+  /\ UNCHANGED << paymentStatus, settledAmount, refundedAmount, bookingStatus, creditCount >>
+
+ReleaseUnpaidHold(w) ==
+  /\ lockHolder = w
+  /\ bookingStatus = "confirmed"
+  /\ paymentStatus = "none"
+  /\ bookingStatus' = "voided"
+  /\ paymentStatus' = "void"
+  /\ UNCHANGED << lockHolder, settledAmount, refundedAmount, creditCount >>
+
 \* Webhook handler acquires settlement lock before inspecting/completing payment
 WebhookCapture ==
   /\ lockHolder = "webhook"
@@ -119,6 +136,8 @@ Next ==
   \/ \E w \in Workers : RetryProcessing(w)
   \/ \E w \in Workers : CaptureSuccess(w)
   \/ \E w \in Workers : CaptureTimeout(w)
+  \/ \E w \in Workers : CapturePending(w)
+  \/ \E w \in Workers : ReleaseUnpaidHold(w)
   \/ WebhookCapture
   \/ \E w \in Workers : RefundPayment(w)
   \/ \E w \in Workers : VoidBooking(w)

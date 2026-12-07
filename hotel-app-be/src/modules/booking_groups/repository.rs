@@ -147,10 +147,10 @@ impl BookingGroupRepository {
     }
 
     /// Keep a room's group in step after a single-room change (payment or
-    /// void). No-op for bookings outside a group. Skips the refresh
-    /// when another transaction holds the group lock: every group-level path
-    /// refreshes the group itself before committing, and waiting here would
-    /// invert the group → booking lock order those paths use.
+    /// Callers MUST acquire [`Self::lock_tx`] (via `booking_groups`) BEFORE
+    /// locking the `bookings` row so the canonical lock order
+    /// `booking_groups -> bookings -> payments` is preserved without `SKIP LOCKED`
+    /// dropping group total rollups under concurrent mutations.
     pub async fn refresh_for_booking_tx(
         tx: &mut DbTransaction<'_>,
         booking_id: i64,
@@ -160,7 +160,7 @@ impl BookingGroupRepository {
             SELECT g.id FROM bookings b
             JOIN booking_groups g ON g.id = b.booking_group_id
             WHERE b.id = $1
-            FOR UPDATE OF g SKIP LOCKED
+            FOR UPDATE OF g
             "#,
         )
         .bind(booking_id)

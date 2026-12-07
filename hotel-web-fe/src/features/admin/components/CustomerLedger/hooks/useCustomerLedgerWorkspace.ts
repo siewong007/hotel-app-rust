@@ -143,29 +143,48 @@ export function useCustomerLedgerWorkspace({
     // dialog promises the operator: a voided charge stops counting toward
     // what a company owes.
     const activeLedgers = ledgers.filter((ledger) => !isLedgerVoided(ledger));
+    const isCreditOrReversal = (ledger: CustomerLedger) => {
+      const tx = ledger.transaction_type?.trim();
+      return Boolean(ledger.is_reversal) || tx === 'credit' || tx === 'reversal' || tx === 'credit_note' || tx === 'CR';
+    };
 
     activeLedgers.forEach((ledger) => {
-      total_amount = sumMoney([total_amount, ledger.amount]);
-      total_paid = sumMoney([total_paid, ledger.paid_amount]);
-      total_outstanding = sumMoney([total_outstanding, ledger.balance_due]);
-      if (ledger.status === 'pending') pending_count += 1;
-      else if (ledger.status === 'partial') partial_count += 1;
-      else if (ledger.status === 'overdue') overdue_count += 1;
+      const sign = isCreditOrReversal(ledger);
+      const rawAmt = toMoneyNumber(ledger.amount);
+      const rawPaid = toMoneyNumber(ledger.paid_amount);
+      const rawBal = toMoneyNumber(ledger.balance_due);
+      const amount = sign && rawAmt > 0 ? -rawAmt : rawAmt;
+      const paid = sign && rawPaid > 0 ? -rawPaid : rawPaid;
+      const balance = sign && rawBal > 0 ? -rawBal : rawBal;
+      total_amount = sumMoney([total_amount, amount]);
+      total_paid = sumMoney([total_paid, paid]);
+      total_outstanding = sumMoney([total_outstanding, balance]);
+      if (!sign && isPositiveMoney(balance)) {
+        if (ledger.status === 'pending') pending_count += 1;
+        else if (ledger.status === 'partial') partial_count += 1;
+        else if (ledger.status === 'overdue') overdue_count += 1;
+      }
     });
 
     const rows = new Map<string, CompanyLedgerAggregate>();
     activeLedgers.forEach((ledger) => {
       const current = rows.get(ledger.company_name) || { ...EMPTY_AGGREGATE };
       const uiStatus = getLedgerUiStatus(ledger);
-      const amount = toMoneyNumber(ledger.amount);
-      const paid = toMoneyNumber(ledger.paid_amount);
-      const balance = toMoneyNumber(ledger.balance_due);
+      const sign = isCreditOrReversal(ledger);
+      const rawAmt = toMoneyNumber(ledger.amount);
+      const rawPaid = toMoneyNumber(ledger.paid_amount);
+      const rawBal = toMoneyNumber(ledger.balance_due);
+      const amount = sign && rawAmt > 0 ? -rawAmt : rawAmt;
+      const paid = sign && rawPaid > 0 ? -rawPaid : rawPaid;
+      const balance = sign && rawBal > 0 ? -rawBal : rawBal;
       current.total = sumMoney([current.total, amount]);
       current.paid = sumMoney([current.paid, paid]);
       current.due = sumMoney([current.due, balance]);
       current.count += 1;
-      if (isPositiveMoney(balance)) current.pending += 1;
-      if (uiStatus === 'overdue') current.overdue = sumMoney([current.overdue, balance]);
+      if (!sign && isPositiveMoney(balance)) {
+        current.pending += 1;
+        if (uiStatus === 'overdue') current.overdue = sumMoney([current.overdue, balance]);
+      }
       rows.set(ledger.company_name, current);
     });
 

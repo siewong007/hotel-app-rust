@@ -15,6 +15,7 @@ import {
 import RefreshIcon from '@mui/icons-material/Refresh';
 
 import { useSendTestAlert, useSystemHealth } from './hooks';
+import { IntegrityCheckPanel } from './IntegrityCheckPanel';
 import { JobsTable } from './JobsTable';
 import { LogoLoader } from '../../../components';
 import { UpdateChecker } from '../../../desktop/UpdateChecker';
@@ -229,6 +230,8 @@ const SystemHealthPage: React.FC = () => {
                 </Typography>
               </CardContent>
             </Card>
+
+            <IntegrityCheckPanel />
 
             <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>
               {t('systemHealth.backgroundJobs')}

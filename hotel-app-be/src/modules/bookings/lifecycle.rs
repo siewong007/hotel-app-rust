@@ -879,6 +879,12 @@ pub async fn stale_unpaid_hold_ids(
                 AND p.status = 'completed'
                 AND COALESCE(p.payment_type, 'booking') != 'refund'
           ), 0) = 0
+          AND NOT EXISTS (
+              SELECT 1 FROM payments p2
+              WHERE p2.booking_id = b.id
+                AND p2.status = 'processing'
+                AND COALESCE(p2.payment_type, 'booking') != 'refund'
+          )
           -- A multi-room group is held and released as one unit: while any
           -- room has money in or a claim under review, no room is released.
           AND (b.booking_group_id IS NULL OR NOT EXISTS (
@@ -2125,33 +2131,36 @@ pub async fn update_booking_handler(
         new_channel_snapshot = Some(quote.snapshot(channel_id));
     }
 
-    let (canonical_is_tourist, canonical_tourism_tax_amount) =
-        canonical_tourism_tax_for_guest(&pool, existing_booking.guest_id, check_in, check_out)
-            .await?;
+    let tourism_tax_inputs_changed = input.is_tourist.is_some()
+        || input.tourism_tax_amount.is_some()
+        || input.check_in_date.is_some()
+        || input.check_out_date.is_some();
+    let (canonical_is_tourist, canonical_tourism_tax_amount) = if tourism_tax_inputs_changed {
+        let (is_tourist, tax_amount) =
+            canonical_tourism_tax_for_guest(&pool, existing_booking.guest_id, check_in, check_out)
+                .await?;
+        (Some(is_tourist), Some(tax_amount))
+    } else {
+        (None, None)
+    };
     let clear_company = input.clear_company.unwrap_or(false);
     let ota_reference = sanitize_ota_reference(input.ota_reference.as_deref());
 
-    // The guard must hold checkout until the full invoice is settled — room
-    // charges plus the tourism tax and extra bed the invoice still bills.
-    // `record_payment` validates against the same billable_total
-    // (`PaymentWorkflowSummaryRow::billable_total`), so compare the post-update
-    // effective amounts: the canonical tourism tax recomputed above, the
-    // input-or-existing extra bed charge, and the new or existing room total.
-    // `Booking` does not carry extra_bed_charge, so read the stored value only
-    // when this update doesn't set it.
+    let (stored_tourism_tax, stored_extra_bed): (Decimal, Decimal) = sqlx::query_as(
+        "SELECT COALESCE(tourism_tax_amount, 0), COALESCE(extra_bed_charge, 0) FROM bookings WHERE id = $1",
+    )
+    .bind(booking_id)
+    .fetch_one(&pool)
+    .await
+    .map_err(ApiError::from)?;
+
+    let effective_tourism_tax = canonical_tourism_tax_amount.unwrap_or(stored_tourism_tax);
     let effective_extra_bed = match input.extra_bed_charge.and_then(Decimal::from_f64_retain) {
         Some(charge) => charge,
-        None => sqlx::query_scalar::<_, Option<Decimal>>(
-            "SELECT extra_bed_charge FROM bookings WHERE id = $1",
-        )
-        .bind(booking_id)
-        .fetch_one(&pool)
-        .await
-        .map_err(ApiError::from)?
-        .unwrap_or(Decimal::ZERO),
+        None => stored_extra_bed,
     };
     let billable_total = new_total_amount.unwrap_or(existing_booking.total_amount)
-        + canonical_tourism_tax_amount
+        + effective_tourism_tax
         + effective_extra_bed;
 
     let default_terms_days =
@@ -2162,6 +2171,14 @@ pub async fn update_booking_handler(
     // Acquire group lock BEFORE booking row lock (canonical lock order matching
     // group checkout / guest cancellation) so concurrent updates/cancels cannot deadlock.
     let expected_group_id = booking_group_id(&mut *tx, booking_id).await?;
+    if expected_group_id.is_some()
+        && (input.check_in_date.is_some() || input.check_out_date.is_some())
+        && check_out <= check_in
+    {
+        return Err(ApiError::BadRequest(
+            "Group booking check-out date must be after check-in date".to_string(),
+        ));
+    }
     if let Some(group_id) = expected_group_id {
         crate::modules::booking_groups::repository::BookingGroupRepository::lock_tx(
             &mut tx, group_id,
@@ -2334,8 +2351,8 @@ pub async fn update_booking_handler(
                 rate_override_weekday = COALESCE($19, rate_override_weekday),
                 rate_override_weekend = COALESCE($19, rate_override_weekend),
                 special_requests = COALESCE($20, special_requests),
-                is_tourist = $21,
-                tourism_tax_amount = $22,
+                is_tourist = COALESCE($21, is_tourist),
+                tourism_tax_amount = COALESCE($22, tourism_tax_amount),
                 extra_bed_count = COALESCE($23, extra_bed_count),
                 extra_bed_charge = COALESCE($24, extra_bed_charge),
                 daily_rates = COALESCE($25, daily_rates),
@@ -2537,32 +2554,34 @@ pub async fn update_booking_handler(
     // constraints (positive_amount, paid_amount <= amount). Runs on `tx`
     // (money path): a failed sync now rolls back the booking edit instead of
     // leaving the ledger silently out of sync with the new total.
-    if let Some(new_total) = new_total_amount {
-        let delta = new_total - existing_booking.total_amount;
-        if !delta.is_zero() {
-            let sync_res = sqlx::query(
-                r#"UPDATE customer_ledgers
-                    SET amount = amount + $1
-                  WHERE booking_id = $2
-                    AND status IN ('pending', 'partial')
-                    AND post_type = 'room_charge'
-                    AND amount + $1 > 0
-                    AND amount + $1 >= paid_amount"#,
-            )
-            .bind(delta)
-            .bind(booking_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| ApiError::Database(e.to_string()))?;
+    let old_billable = existing_booking.total_amount + stored_tourism_tax + stored_extra_bed;
+    let delta = billable_total - old_billable;
+    if !delta.is_zero() {
+        let sync_res = sqlx::query(
+            r#"UPDATE customer_ledgers
+                SET amount = amount + $1,
+                    net_amount = CASE WHEN net_amount IS NOT NULL THEN net_amount + $1 ELSE NULL END,
+                    status = CASE WHEN amount + $1 <= paid_amount THEN 'paid' ELSE status END
+              WHERE booking_id = $2
+                AND status IN ('pending', 'partial')
+                AND post_type = 'room_charge'
+                AND COALESCE(is_reversal, false) = false
+                AND amount + $1 > 0
+                AND amount + $1 >= paid_amount"#,
+        )
+        .bind(delta)
+        .bind(booking_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
 
-            if sync_res.rows_affected() > 0 {
-                log::info!(
-                    "Synced customer_ledgers.amount by delta {} on {} row(s) for booking {}",
-                    delta,
-                    sync_res.rows_affected(),
-                    booking_id
-                );
-            }
+        if sync_res.rows_affected() > 0 {
+            log::info!(
+                "Synced customer_ledgers.amount by delta {} on {} row(s) for booking {}",
+                delta,
+                sync_res.rows_affected(),
+                booking_id
+            );
         }
     }
 

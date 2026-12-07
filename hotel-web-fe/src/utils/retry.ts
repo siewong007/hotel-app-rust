@@ -2,8 +2,9 @@
  * Retry utility for API calls with exponential backoff
  */
 
+import { Code, ConnectError } from '@connectrpc/connect';
 import { isHTTPError } from 'ky';
-import { APIError } from '../api/client';
+import { APIError, CONNECT_CODE_TO_HTTP } from '../api/client';
 import { t } from '../i18n';
 
 export interface RetryOptions {
@@ -18,6 +19,12 @@ export interface RetryOptions {
 function extractStatusCode(error: Error): number | undefined {
   if (isHTTPError(error)) {
     return error.response.status;
+  }
+  if (error instanceof ConnectError) {
+    return (
+      CONNECT_CODE_TO_HTTP[error.code] ??
+      (error.code === Code.Internal || error.code === Code.Unknown ? 500 : undefined)
+    );
   }
   if (error instanceof APIError && typeof error.statusCode === 'number') {
     return error.statusCode;

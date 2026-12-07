@@ -401,7 +401,12 @@ async fn create_session(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Result<Json<models::GuestPortalLoginResponse>, ApiError> {
-    let user_id = crate::core::middleware::require_auth(&headers).await?;
+    let claims = crate::core::middleware::extract_claims(&headers).await?;
+    let user_id = crate::core::middleware::extract_user_id(&claims)?;
+    let refresh_session_id = claims
+        .sid
+        .as_deref()
+        .and_then(|s| uuid::Uuid::parse_str(s).ok());
     let ip = extract_client_ip(&headers, peer_addr);
     let (ip_allowed, ip_retry_after) = limiters.guest_portal_token_ip.check_with_retry(ip).await;
     if !ip_allowed {
@@ -429,9 +434,10 @@ async fn create_session(
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
 
-    let response = super::service::create_authenticated_guest_portal_session(
+    let response = super::service::create_authenticated_guest_portal_session_for_session(
         &pool,
         user_id,
+        refresh_session_id,
         Some(ip.to_string()),
         user_agent,
     )

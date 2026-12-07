@@ -354,6 +354,26 @@ pub async fn fetch_room_by_id(pool: &DbPool, room_id: i64) -> Result<Room, ApiEr
     Ok(row_to_room(&row))
 }
 
+/// Fetch an active room by id, returning `None` cleanly instead of `Database(RowNotFound)`.
+pub async fn find_active_room_by_id(pool: &DbPool, room_id: i64) -> Result<Option<Room>, ApiError> {
+    let row = sqlx::query(
+        r#"
+        SELECT r.id, r.room_number, rt.name as room_type,
+               COALESCE(r.custom_price, rt.base_price)::text as price_per_night,
+               CASE WHEN r.status = 'available' THEN true ELSE false END as available,
+               rt.description, rt.max_occupancy, r.status, r.created_at, r.updated_at, r.notes, r.is_smoking
+        FROM rooms r
+        INNER JOIN room_types rt ON r.room_type_id = rt.id
+        WHERE r.id = $1 AND r.is_active = true
+        "#,
+    )
+    .bind(room_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+    Ok(row.map(|r| row_to_room(&r)))
+}
+
 pub struct ExistingRoomForUpdate {
     pub id: i64,
     pub room_number: String,

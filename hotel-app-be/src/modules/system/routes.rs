@@ -22,6 +22,11 @@ use crate::core::middleware::{require_auth, require_permission_helper};
 pub fn routes() -> Router<DbPool> {
     Router::new()
         .route("/system/health", get(get_system_health))
+        .route("/system/integrity-check", get(get_integrity_check))
+        .route(
+            "/system/integrity-check/reconcile",
+            post(reconcile_integrity),
+        )
         .route("/system/alerts/test", post(send_test_alert))
         .route("/system/retention/preview", get(get_retention_preview))
         .route("/system/jobs/failures", get(get_job_failures))
@@ -72,6 +77,30 @@ async fn get_retention_preview(
 ) -> Result<Json<super::retention::RetentionPreviewResponse>, ApiError> {
     require_permission_helper(&pool, &headers, "settings:manage").await?;
     handlers::get_retention_preview_handler(State(pool)).await
+}
+
+async fn get_integrity_check(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+) -> Result<Json<super::integrity::IntegrityReport>, ApiError> {
+    require_permission_helper(&pool, &headers, "settings:manage").await?;
+    handlers::get_integrity_check_handler(State(pool)).await
+}
+
+async fn reconcile_integrity(
+    State(pool): State<DbPool>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    payload: Option<Json<super::integrity::ReconcileRequest>>,
+) -> Result<Json<super::integrity::ReconcileResponse>, ApiError> {
+    let actor_id = require_permission_helper(&pool, &headers, "settings:manage").await?;
+    let ip_address = Some(crate::routes::extract_client_ip(&headers, peer_addr).to_string());
+    let user_agent = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(ToOwned::to_owned);
+    let body = payload.map(|Json(req)| req).unwrap_or_default();
+    handlers::reconcile_integrity_handler(State(pool), actor_id, ip_address, user_agent, body).await
 }
 
 // Notifications are self-scoped: authentication is enough, the audience

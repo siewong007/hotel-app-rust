@@ -3,11 +3,20 @@ import { ConnectError, Code } from '@connectrpc/connect';
 import { create, fromJson } from '@bufbuild/protobuf';
 import { ValueSchema } from '@bufbuild/protobuf/wkt';
 
-import { grpcInterceptor, resetGrpcTransportForTests } from '../grpcClient';
+import {
+  bookingClient,
+  guestClient,
+  grpcInterceptor,
+  housekeepingClient,
+  maintenanceClient,
+  resetGrpcTransportForTests,
+  roomClient,
+  roomTypeClient,
+} from '../grpcClient';
 import { grpcEnabled, setGrpcContexts } from './flags';
-import { roomFromPb } from './rooms';
-import { taskFromPb } from './housekeeping';
-import { guestFromPb } from './guests';
+import { roomFromPb, updateRoom, updateRoomType } from './rooms';
+import { listTasks, listTickets, taskFromPb, updateTask, updateTicket } from './housekeeping';
+import { guestFromPb, updateGuest } from './guests';
 import { ledgerFromPb, ledgerSummaryFromPb } from './ledgers';
 import {
   paymentEntryFromPb,
@@ -19,8 +28,18 @@ import {
   bookingFromPb,
   bookingWithDetailsFromPb,
   checkInAdvisoryFromPb,
+  updateBooking,
 } from './bookings';
-import { enumToRest, restToEnum, nameId, moneyToMajor } from './convert';
+import {
+  enumToRest,
+  isoOrYmdToTimestamp,
+  moneyToMajor,
+  nameId,
+  restToEnum,
+  stringToGdate,
+  toGrpcError,
+} from './convert';
+import { API_NOTIFICATION_EVENT, type ApiNotificationDetail } from '../../utils/apiNotifications';
 import { setAccessToken, clearAccessToken } from '../../auth/tokenStore';
 import { queryClient } from '../queryClient';
 import { storage } from '../../utils/storage';
@@ -540,5 +559,138 @@ describe('pb → REST converters', () => {
     const adv = checkInAdvisoryFromPb(pbAdv);
     expect(adv.needs_attention).toBe(true);
     expect(adv.suggested_company_id).toBe(9);
+  });
+
+  it('maps ConnectError HTTP status, emits global notification once, and validates dates/timestamps', () => {
+    const events: ApiNotificationDetail[] = [];
+    const listener = (ev: Event) => {
+      events.push((ev as CustomEvent<ApiNotificationDetail>).detail);
+    };
+    window.addEventListener(API_NOTIFICATION_EVENT, listener);
+    try {
+      const err = toGrpcError(new ConnectError('permission missing', Code.PermissionDenied));
+      expect(err.statusCode).toBe(403);
+      expect(err.message).toBe('permission missing');
+      expect(events).toHaveLength(1);
+      expect(events[0].statusCode).toBe(403);
+      expect(events[0].severity).toBe('warning');
+
+      // Re-wrapping APIError does not emit a duplicate toast.
+      const passthrough = toGrpcError(err);
+      expect(passthrough).toBe(err);
+      expect(events).toHaveLength(1);
+    } finally {
+      window.removeEventListener(API_NOTIFICATION_EVENT, listener);
+    }
+
+    expect(stringToGdate('2026-02-28')).toEqual({
+      $typeName: 'google.type.Date',
+      year: 2026,
+      month: 2,
+      day: 28,
+    });
+    expect(stringToGdate('2026-02-30')).toBeUndefined();
+    expect(stringToGdate('bad-date')).toBeUndefined();
+
+    expect(isoOrYmdToTimestamp('2026-12-07')?.seconds).toBeGreaterThan(0n);
+    expect(isoOrYmdToTimestamp('2026-12-07T08:30:00Z')?.seconds).toBeGreaterThan(0n);
+    expect(isoOrYmdToTimestamp('not-a-timestamp')).toBeUndefined();
+  });
+
+  it('populates booking_remarks, tourism tax, and late checkout penalty in updateBooking', async () => {
+    const pbBooking = create(BookingSchema, { name: 'bookings/101', status: 'confirmed' });
+    const spy = vi
+      .spyOn(bookingClient(), 'updateBooking')
+      .mockResolvedValueOnce({ booking: pbBooking } as any);
+
+    await updateBooking('101', {
+      booking_remarks: 'VIP late arrival',
+      is_tourist: true,
+      tourism_tax_amount: 20,
+      late_checkout_penalty: 50,
+      adults: undefined,
+    } as any);
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const callArg = spy.mock.calls[0][0] as any;
+    expect(callArg.patch.remarks).toBe('VIP late arrival');
+    expect(callArg.patch.isTourist).toBe(true);
+    expect(callArg.patch.tourismTaxAmount.amountMinor).toBe(2000n);
+    expect(callArg.patch.lateCheckoutPenalty.amountMinor).toBe(5000n);
+    expect(callArg.updateMask.paths).toEqual(
+      expect.arrayContaining([
+        'remarks',
+        'is_tourist',
+        'tourism_tax_amount',
+        'late_checkout_penalty',
+      ]),
+    );
+    expect(callArg.updateMask.paths).not.toContain('adults');
+  });
+
+  it('filters undefined values from updateMask across room, guest, housekeeping, and maintenance updates', async () => {
+    const roomSpy = vi
+      .spyOn(roomClient(), 'updateRoom')
+      .mockResolvedValueOnce({ room: create(RoomSchema, { name: 'rooms/5' }) } as any);
+    await updateRoom(5, { notes: 'Updated', description: undefined });
+    expect((roomSpy.mock.calls[0][0] as any).updateMask.paths).toEqual(['notes']);
+
+    const rtSpy = vi
+      .spyOn(roomTypeClient(), 'updateRoomType')
+      .mockResolvedValueOnce({ roomType: { name: 'roomTypes/2', images: [] } } as any);
+    await updateRoomType(2, { name: 'Suite', description: undefined } as any);
+    expect((rtSpy.mock.calls[0][0] as any).updateMask.paths).toEqual(['display_name']);
+
+    const guestSpy = vi
+      .spyOn(guestClient(), 'updateGuest')
+      .mockResolvedValueOnce({ guest: create(GuestSchema, { name: 'guests/7' }) } as any);
+    await updateGuest(7, { phone: '+60123456789', email: undefined });
+    expect((guestSpy.mock.calls[0][0] as any).updateMask.paths).toEqual(['phone']);
+
+    const taskSpy = vi
+      .spyOn(housekeepingClient(), 'updateHousekeepingTask')
+      .mockResolvedValueOnce({ task: create(HousekeepingTaskSchema, { name: 'housekeepingTasks/9' }) } as any);
+    await updateTask(9, { notes: 'Done', inspection_notes: undefined });
+    expect((taskSpy.mock.calls[0][0] as any).updateMask.paths).toEqual(['notes']);
+
+    const ticketSpy = vi
+      .spyOn(maintenanceClient(), 'updateMaintenanceTicket')
+      .mockResolvedValueOnce({ ticket: { name: 'maintenanceTickets/3' } } as any);
+    await updateTicket(3, {
+      title: 'Fix AC',
+      scheduled_date: '2026-12-08T10:00:00Z',
+      description: undefined,
+    });
+    const ticketArg = ticketSpy.mock.calls[0][0] as any;
+    expect(ticketArg.updateMask.paths).toEqual(['title', 'scheduled_date']);
+    expect(ticketArg.ticket.scheduledDate).toBeDefined();
+  });
+
+  it('defaults listTasks/listTickets page_size to 50 and stops pagination early on empty nextPageToken', async () => {
+    const listTasksSpy = vi
+      .spyOn(housekeepingClient(), 'listHousekeepingTasks')
+      .mockResolvedValueOnce({
+        tasks: [create(HousekeepingTaskSchema, { name: 'housekeepingTasks/1' })],
+        totalSize: 1n,
+        nextPageToken: '',
+      } as any);
+    const taskRes = await listTasks({ page: 3 });
+    expect(listTasksSpy).toHaveBeenCalledTimes(1);
+    expect((listTasksSpy.mock.calls[0][0] as any).pageSize).toBe(50);
+    expect(taskRes.items).toEqual([]);
+    expect(taskRes.page_size).toBe(50);
+
+    const listTicketsSpy = vi
+      .spyOn(maintenanceClient(), 'listMaintenanceTickets')
+      .mockResolvedValueOnce({
+        tickets: [],
+        totalSize: 1n,
+        nextPageToken: '',
+      } as any);
+    const ticketRes = await listTickets({ page: 2 });
+    expect(listTicketsSpy).toHaveBeenCalledTimes(1);
+    expect((listTicketsSpy.mock.calls[0][0] as any).pageSize).toBe(50);
+    expect(ticketRes.items).toEqual([]);
+    expect(ticketRes.page_size).toBe(50);
   });
 });

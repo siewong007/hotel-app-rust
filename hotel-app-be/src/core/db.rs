@@ -171,35 +171,33 @@ pub async fn hotel_today<'e, E>(executor: E) -> Result<chrono::NaiveDate, sqlx::
 where
     E: sqlx::Executor<'e, Database = DbDatabase>,
 {
-    let cache_eligible = cached_timezone().is_some();
     let epoch = TIMEZONE_EPOCH.load(Ordering::Acquire);
-    if cache_eligible && let Some(today) = read_cached_hotel_today(epoch, Instant::now()) {
+    if cached_timezone().is_some()
+        && let Some(today) = read_cached_hotel_today(epoch, Instant::now())
+    {
         return Ok(today);
     }
 
-    if cache_eligible {
-        let row = sqlx::query(
-            "SELECT CURRENT_DATE, \
-                    GREATEST( \
-                        EXTRACT(EPOCH FROM (((CURRENT_DATE + 1)::timestamp AT TIME ZONE current_setting('TimeZone')) - NOW()))::bigint, \
-                        0 \
-                    )",
-        )
-        .fetch_one(executor)
-        .await?;
-        let today: chrono::NaiveDate = row.try_get(0)?;
-        let secs_until_midnight: i64 = row.try_get(1)?;
-        if let Some(ttl) = compute_hotel_today_ttl(secs_until_midnight, TIMEZONE_CACHE_TTL)
-            && cached_timezone().is_some()
-        {
+    let row = sqlx::query(
+        "SELECT CURRENT_DATE, \
+                GREATEST( \
+                    EXTRACT(EPOCH FROM (((CURRENT_DATE + 1)::timestamp AT TIME ZONE current_setting('TimeZone')) - NOW()))::bigint, \
+                    0 \
+                ), \
+                current_setting('TimeZone')",
+    )
+    .fetch_one(executor)
+    .await?;
+    let today: chrono::NaiveDate = row.try_get(0)?;
+    let secs_until_midnight: i64 = row.try_get(1)?;
+    let session_tz: String = row.try_get(2)?;
+    if TIMEZONE_EPOCH.load(Ordering::Acquire) == epoch {
+        store_cached_timezone(session_tz);
+        if let Some(ttl) = compute_hotel_today_ttl(secs_until_midnight, TIMEZONE_CACHE_TTL) {
             store_cached_hotel_today(epoch, today, Instant::now() + ttl);
         }
-        Ok(today)
-    } else {
-        sqlx::query_scalar("SELECT CURRENT_DATE")
-            .fetch_one(executor)
-            .await
     }
+    Ok(today)
 }
 
 /// Generate a time-ordered UUIDv7 string for application-generated identifiers.

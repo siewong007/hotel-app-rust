@@ -157,12 +157,36 @@ impl GuestPortalSessionRepository {
         pool: &DbPool,
         user_id: i64,
     ) -> Result<Option<i64>, ApiError> {
+        Self::find_guest_id_for_authenticated_user_with_verification(pool, user_id, false).await
+    }
+
+    /// Resolve the guest profile linked to an active, unlocked, non-deleted, verified guest user account.
+    pub async fn find_verified_guest_id_for_authenticated_user(
+        pool: &DbPool,
+        user_id: i64,
+    ) -> Result<Option<i64>, ApiError> {
+        Self::find_guest_id_for_authenticated_user_with_verification(pool, user_id, true).await
+    }
+
+    async fn find_guest_id_for_authenticated_user_with_verification(
+        pool: &DbPool,
+        user_id: i64,
+        enforce_verified: bool,
+    ) -> Result<Option<i64>, ApiError> {
         let now_sql = current_timestamp();
+        let skip_email_verification = crate::core::config::try_get()
+            .map(|c| c.skip_email_verification)
+            .unwrap_or(false);
+        let verified_gate = if !enforce_verified || skip_email_verification {
+            ""
+        } else {
+            " AND (COALESCE(is_verified, false) = true OR email LIKE '%@no-email.invalid')"
+        };
         let sql = format!(
             "SELECT guest_id FROM users \
              WHERE id = {} AND user_type::text = 'guest' AND guest_id IS NOT NULL \
                AND is_active = true AND deleted_at IS NULL \
-               AND ((COALESCE(is_locked, false) = false AND locked_until IS NULL) OR locked_until <= {now_sql})",
+               AND ((COALESCE(is_locked, false) = false AND locked_until IS NULL) OR locked_until <= {now_sql}){verified_gate}",
             param!(1)
         );
         sqlx::query_scalar(sqlx::AssertSqlSafe(&*sql))
@@ -179,6 +203,17 @@ impl GuestPortalSessionRepository {
         guest_id: i64,
         token_hash: &str,
         expires_at: DateTime<Utc>,
+    ) -> Result<(), ApiError> {
+        Self::create_session_for_refresh(pool, guest_id, token_hash, expires_at, None).await
+    }
+
+    /// Insert a portal session optionally bound to a `refresh_tokens.id`.
+    pub async fn create_session_for_refresh(
+        pool: &DbPool,
+        guest_id: i64,
+        token_hash: &str,
+        expires_at: DateTime<Utc>,
+        refresh_session_id: Option<uuid::Uuid>,
     ) -> Result<(), ApiError> {
         let mut tx = pool
             .begin()
@@ -211,16 +246,18 @@ impl GuestPortalSessionRepository {
             .map_err(|e| ApiError::Database(format!("Failed to prune sessions: {}", e)))?;
 
         let sql = format!(
-            "INSERT INTO guest_portal_sessions (guest_id, token_hash, expires_at) \
-             VALUES ({}, {}, {})",
+            "INSERT INTO guest_portal_sessions (guest_id, token_hash, expires_at, refresh_session_id) \
+             VALUES ({}, {}, {}, {})",
             param!(1),
             param!(2),
-            param!(3)
+            param!(3),
+            param!(4)
         );
         sqlx::query(sqlx::AssertSqlSafe(&*sql))
             .bind(guest_id)
             .bind(token_hash)
             .bind(expires_at)
+            .bind(refresh_session_id)
             .execute(&mut *tx)
             .await
             .map_err(|e| ApiError::Database(format!("Failed to create session: {}", e)))?;

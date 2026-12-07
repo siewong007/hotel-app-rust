@@ -5,7 +5,6 @@
 //! preserving permissions, audit logging, PostgreSQL idempotency keys, and
 //! realtime `"ledgers"` fan-out.
 
-use rust_decimal::prelude::ToPrimitive;
 use tonic::{Request, Response, Status};
 
 use crate::core::db::DbPool;
@@ -219,14 +218,25 @@ impl LedgerService for LedgerGrpc {
             .await
             .map_err(to_status)?;
         let req = request.into_inner();
-        let status = req.status.and_then(|s| {
-            pb::LedgerStatus::try_from(s)
-                .ok()
-                .and_then(ledger_status_rest)
-        });
+        let status = req
+            .status
+            .map(|raw| {
+                let s = pb::LedgerStatus::try_from(raw).map_err(|_| {
+                    Status::invalid_argument(format!("Invalid ledger status {raw}"))
+                })?;
+                Ok::<_, Status>(ledger_status_rest(s))
+            })
+            .transpose()?
+            .flatten();
         let folio_type = req
             .folio_type
-            .and_then(|f| pb::FolioType::try_from(f).ok().and_then(folio_type_rest));
+            .map(|raw| {
+                let f = pb::FolioType::try_from(raw)
+                    .map_err(|_| Status::invalid_argument(format!("Invalid folio type {raw}")))?;
+                Ok::<_, Status>(folio_type_rest(f))
+            })
+            .transpose()?
+            .flatten();
         let query = LedgerListQuery {
             status,
             company_name: req.company_name,
@@ -354,6 +364,10 @@ impl LedgerService for LedgerGrpc {
                 &req,
                 || async {
                     let l = req.ledger.clone().unwrap_or_default();
+                    c::require_non_empty(&l.company_name, "ledger.company_name")?;
+                    c::require_non_empty(&l.description, "ledger.description")?;
+                    c::require_non_empty(&l.expense_type, "ledger.expense_type")?;
+                    let cur = self.currency().await?;
                     let booking_id = l
                         .booking
                         .as_deref()
@@ -368,12 +382,28 @@ impl LedgerService for LedgerGrpc {
                         .flatten();
                     let folio_type = l
                         .folio_type
-                        .and_then(|f| pb::FolioType::try_from(f).ok().and_then(folio_type_rest));
-                    let transaction_type = l.transaction_type.and_then(|t| {
-                        pb::TransactionType::try_from(t)
-                            .ok()
-                            .and_then(transaction_type_rest)
-                    });
+                        .map(|raw| {
+                            let f = pb::FolioType::try_from(raw).map_err(|_| {
+                                Status::invalid_argument(format!("Invalid folio type {raw}"))
+                            })?;
+                            folio_type_rest(f).ok_or_else(|| {
+                                Status::invalid_argument("ledger.folio_type must be specified")
+                            })
+                        })
+                        .transpose()?;
+                    let transaction_type = l
+                        .transaction_type
+                        .map(|raw| {
+                            let t = pb::TransactionType::try_from(raw).map_err(|_| {
+                                Status::invalid_argument(format!("Invalid transaction type {raw}"))
+                            })?;
+                            transaction_type_rest(t).ok_or_else(|| {
+                                Status::invalid_argument(
+                                    "ledger.transaction_type must be specified",
+                                )
+                            })
+                        })
+                        .transpose()?;
                     let input = CustomerLedgerCreateRequest {
                         company_name: l.company_name,
                         company_registration_number: l.company_registration_number,
@@ -387,7 +417,7 @@ impl LedgerService for LedgerGrpc {
                         billing_country: l.billing_country,
                         description: l.description,
                         expense_type: l.expense_type,
-                        amount: c::money_to_f64(l.amount.as_ref()).unwrap_or(0.0),
+                        amount: c::money_to_f64_checked(l.amount.as_ref(), &cur)?.unwrap_or(0.0),
                         currency: l.currency,
                         booking_id,
                         guest_id,
@@ -404,13 +434,12 @@ impl LedgerService for LedgerGrpc {
                         posting_date: c::date_to_ymd(l.posting_date.as_ref())?,
                         transaction_date: c::date_to_ymd(l.transaction_date.as_ref())?,
                         reference_number: l.reference_number,
-                        tax_amount: c::money_to_f64(l.tax_amount.as_ref()),
-                        service_charge: c::money_to_f64(l.service_charge.as_ref()),
+                        tax_amount: c::money_to_f64_checked(l.tax_amount.as_ref(), &cur)?,
+                        service_charge: c::money_to_f64_checked(l.service_charge.as_ref(), &cur)?,
                     };
                     let created = svc::create_customer_ledger(&self.pool, auth.user_id, input)
                         .await
                         .map_err(to_status)?;
-                    let cur = self.currency().await?;
                     self.publish_change();
                     Ok(Response::new(pb::CreateLedgerResponse {
                         ledger: Some(ledger_pb(&created, &cur)),
@@ -438,6 +467,8 @@ impl LedgerService for LedgerGrpc {
                 || async {
                     let l = req.ledger.clone().unwrap_or_default();
                     let ledger_id = c::require_name(&l.name, "ledgers")?;
+                    let cur = self.currency().await?;
+                    let paths = c::require_update_mask(req.update_mask.as_ref(), "update_mask")?;
                     let mut input = CustomerLedgerUpdateRequest {
                         company_name: None,
                         company_registration_number: None,
@@ -466,14 +497,12 @@ impl LedgerService for LedgerGrpc {
                         tax_amount: None,
                         service_charge: None,
                     };
-                    for path in &req
-                        .update_mask
-                        .as_ref()
-                        .map(|m| m.paths.clone())
-                        .unwrap_or_default()
-                    {
+                    for path in paths {
                         match path.as_str() {
-                            "company_name" => input.company_name = Some(l.company_name.clone()),
+                            "company_name" => {
+                                c::require_non_empty(&l.company_name, "ledger.company_name")?;
+                                input.company_name = Some(l.company_name.clone());
+                            }
                             "company_registration_number" => {
                                 input.company_registration_number =
                                     l.company_registration_number.clone()
@@ -490,11 +519,29 @@ impl LedgerService for LedgerGrpc {
                                 input.billing_postal_code = l.billing_postal_code.clone()
                             }
                             "billing_country" => input.billing_country = l.billing_country.clone(),
-                            "description" => input.description = Some(l.description.clone()),
-                            "expense_type" => input.expense_type = Some(l.expense_type.clone()),
-                            "amount" => input.amount = c::money_to_f64(l.amount.as_ref()),
+                            "description" => {
+                                c::require_non_empty(&l.description, "ledger.description")?;
+                                input.description = Some(l.description.clone());
+                            }
+                            "expense_type" => {
+                                c::require_non_empty(&l.expense_type, "ledger.expense_type")?;
+                                input.expense_type = Some(l.expense_type.clone());
+                            }
+                            "amount" => {
+                                input.amount = c::money_to_f64_checked(l.amount.as_ref(), &cur)?
+                            }
                             "currency" => input.currency = l.currency.clone(),
-                            "status" => input.status = ledger_status_rest(l.status()),
+                            "status" => {
+                                let s = pb::LedgerStatus::try_from(l.status).map_err(|_| {
+                                    Status::invalid_argument(format!(
+                                        "Invalid ledger status {}",
+                                        l.status
+                                    ))
+                                })?;
+                                input.status = Some(ledger_status_rest(s).ok_or_else(|| {
+                                    Status::invalid_argument("ledger.status must be specified")
+                                })?);
+                            }
                             "invoice_date" => {
                                 input.invoice_date = c::date_to_ymd(l.invoice_date.as_ref())?
                             }
@@ -511,10 +558,12 @@ impl LedgerService for LedgerGrpc {
                                 input.reference_number = l.reference_number.clone()
                             }
                             "tax_amount" => {
-                                input.tax_amount = c::money_to_f64(l.tax_amount.as_ref())
+                                input.tax_amount =
+                                    c::money_to_f64_checked(l.tax_amount.as_ref(), &cur)?
                             }
                             "service_charge" => {
-                                input.service_charge = c::money_to_f64(l.service_charge.as_ref())
+                                input.service_charge =
+                                    c::money_to_f64_checked(l.service_charge.as_ref(), &cur)?
                             }
                             other => {
                                 return Err(Status::invalid_argument(format!(
@@ -527,7 +576,6 @@ impl LedgerService for LedgerGrpc {
                         svc::update_customer_ledger(&self.pool, ledger_id, auth.user_id, input)
                             .await
                             .map_err(to_status)?;
-                    let cur = self.currency().await?;
                     self.publish_change();
                     Ok(Response::new(pb::UpdateLedgerResponse {
                         ledger: Some(ledger_pb(&updated, &cur)),
@@ -589,6 +637,7 @@ impl LedgerService for LedgerGrpc {
                 &req,
                 || async {
                     let ledger_id = c::require_name(&req.name, "ledgers")?;
+                    c::require_non_empty(&req.reason, "reason")?;
                     let ledger = svc::void_ledger(
                         &self.pool,
                         ledger_id,
@@ -626,6 +675,7 @@ impl LedgerService for LedgerGrpc {
                 &req,
                 || async {
                     let ledger_id = c::require_name(&req.name, "ledgers")?;
+                    c::require_non_empty(&req.reason, "reason")?;
                     let ledger = svc::create_ledger_reversal(
                         &self.pool,
                         ledger_id,
@@ -710,8 +760,9 @@ impl LedgerService for LedgerGrpc {
             .map_err(to_status)?;
         let req = request.into_inner();
         let ledger_id = c::require_name(&req.ledger, "ledgers")?;
-        let amount = c::money_to_decimal(req.payment_amount.as_ref())
-            .and_then(|d| d.to_f64())
+        c::require_non_empty(&req.payment_method, "payment_method")?;
+        let cur = self.currency().await?;
+        let amount = c::money_to_f64_checked(req.payment_amount.as_ref(), &cur)?
             .ok_or_else(|| Status::invalid_argument("payment_amount is required"))?;
         let payment = svc::create_ledger_payment(
             &self.pool,
@@ -730,7 +781,6 @@ impl LedgerService for LedgerGrpc {
         )
         .await
         .map_err(to_status)?;
-        let cur = self.currency().await?;
         self.publish_change();
         Ok(Response::new(pb::CreateLedgerPaymentResponse {
             payment: Some(ledger_payment_pb(&payment, &cur)),
@@ -746,12 +796,13 @@ impl LedgerService for LedgerGrpc {
             .await
             .map_err(to_status)?;
         let req = request.into_inner();
+        let cur = self.currency().await?;
+        c::require_non_empty(&req.payment_method, "payment_method")?;
         let mut ledger_ids = Vec::with_capacity(req.ledgers.len());
         for name in &req.ledgers {
             ledger_ids.push(c::require_name(name, "ledgers")?);
         }
-        let amount = c::money_to_decimal(req.payment_amount.as_ref())
-            .and_then(|d| d.to_f64())
+        let amount = c::money_to_f64_checked(req.payment_amount.as_ref(), &cur)?
             .ok_or_else(|| Status::invalid_argument("payment_amount is required"))?;
         let res = svc::create_company_ledger_payment(
             &self.pool,
@@ -769,7 +820,6 @@ impl LedgerService for LedgerGrpc {
         )
         .await
         .map_err(to_status)?;
-        let cur = self.currency().await?;
         self.publish_change();
         Ok(Response::new(pb::CreateCompanyLedgerPaymentResponse {
             payments: res
@@ -799,8 +849,9 @@ impl LedgerService for LedgerGrpc {
                 || async {
                     let ledger_id = c::require_name(&req.ledger, "ledgers")?;
                     let payment_id = c::require_name(&req.name, "ledgerPayments")?;
+                    let cur = self.currency().await?;
                     let payment_amount =
-                        c::money_to_decimal(req.payment_amount.as_ref()).and_then(|d| d.to_f64());
+                        c::money_to_f64_checked(req.payment_amount.as_ref(), &cur)?;
                     let payment = svc::update_ledger_payment(
                         &self.pool,
                         ledger_id,
@@ -816,7 +867,6 @@ impl LedgerService for LedgerGrpc {
                     )
                     .await
                     .map_err(to_status)?;
-                    let cur = self.currency().await?;
                     self.publish_change();
                     Ok(Response::new(pb::UpdateLedgerPaymentResponse {
                         payment: Some(ledger_payment_pb(&payment, &cur)),

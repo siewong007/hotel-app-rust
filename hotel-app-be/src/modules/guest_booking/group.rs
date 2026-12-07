@@ -458,7 +458,7 @@ pub async fn quote_group(
                         complimentary_dates: Some(
                             dates.iter().map(|date| date.to_string()).collect(),
                         ),
-                        tourism_type: None,
+                        tourism_type: request.tourism_type.clone(),
                     },
                 )
                 .await

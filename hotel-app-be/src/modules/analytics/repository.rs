@@ -646,7 +646,8 @@ async fn generate_balance_sheet(
 
     let tax_rate_pct = tax_schedule_cache::resolve_service_tax_rate_for_date(pool, end_date).await;
     let tax_rate = tax_rate_pct / Decimal::new(100, 0);
-    let service_tax = room_revenue * tax_rate;
+    let net_room_revenue = (room_revenue / (Decimal::ONE + tax_rate)).round_dp(2);
+    let service_tax = room_revenue - net_room_revenue;
 
     let accounts = vec![
         serde_json::json!({
@@ -664,8 +665,8 @@ async fn generate_balance_sheet(
         serde_json::json!({
             "name": "Room Revenue",
             "debit": 0,
-            "credit": room_revenue,
-            "balance": -room_revenue
+            "credit": net_room_revenue,
+            "balance": -net_room_revenue
         }),
         serde_json::json!({
             "name": "Sales Tax Payable",
@@ -676,7 +677,7 @@ async fn generate_balance_sheet(
     ];
 
     let total_debit = room_revenue;
-    let total_credit = room_revenue + deposits + service_tax;
+    let total_credit = net_room_revenue + deposits + service_tax;
     let total_balance = total_debit - total_credit;
 
     Ok(serde_json::json!({
@@ -742,10 +743,21 @@ async fn generate_journal_by_type(
         }));
         total_debit += amount;
 
-        // Credit entry (Service Tax)
+        // Credit entries: extract service tax & net room revenue from tax-inclusive amount
         let tax_rate = tax_schedule_cache::resolve_service_tax_rate_for_date(pool, date).await
             / Decimal::new(100, 0);
-        let service_tax = amount * tax_rate;
+        let room_charge = (amount / (Decimal::ONE + tax_rate)).round_dp(2);
+        let service_tax = amount - room_charge;
+        transactions.push(serde_json::json!({
+            "date": date_rfc3339,
+            "folio": folio.clone().unwrap_or_default(),
+            "account_code": "400",
+            "description": "[Room Revenue]",
+            "debit": 0,
+            "credit": room_charge,
+            "room": room.clone(),
+        }));
+        total_credit += room_charge;
         transactions.push(serde_json::json!({
             "date": date_rfc3339,
             "folio": folio.unwrap_or_default(),

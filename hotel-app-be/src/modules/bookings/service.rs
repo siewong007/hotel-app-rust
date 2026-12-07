@@ -474,7 +474,7 @@ async fn perform_release(
         ));
     }
     let has_completed_payment: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM payments WHERE booking_id = $1 AND status = 'completed' \
+        "SELECT EXISTS(SELECT 1 FROM payments WHERE booking_id = $1 AND status IN ('completed', 'processing') \
          AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage'))",
     )
     .bind(booking_id)
@@ -483,7 +483,7 @@ async fn perform_release(
     .map_err(ApiError::from)?;
     if has_completed_payment {
         return Err(ApiError::Conflict(
-            "Cannot release hold: a completed room payment exists.".to_string(),
+            "Cannot release hold: a completed or in-flight room payment exists.".to_string(),
         ));
     }
     if let Some(gid) = group_id {

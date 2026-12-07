@@ -16,8 +16,6 @@
 //     the exact shapes the service declares (extra pb/REST fields the FE
 //     type doesn't name are dropped, same as the typed REST view).
 
-import { ConnectError, Code } from '@connectrpc/connect';
-
 import { APIError } from '../client';
 import { guestClient } from '../grpcClient';
 import {
@@ -30,6 +28,7 @@ import {
   stringToGdate,
   enumToRest,
   restToEnum,
+  toGrpcError,
 } from './convert';
 import {
   GuestType as PbGuestType,
@@ -58,16 +57,6 @@ import type {
   GuestUpdateRequest,
   TourismType,
 } from '../../types';
-
-function toGrpcError(error: unknown, fallback: string): APIError {
-  if (error instanceof ConnectError) {
-    if (error.code === Code.Unauthenticated) {
-      return new APIError(error.message, 401);
-    }
-    return new APIError(error.message || fallback);
-  }
-  return error instanceof APIError ? error : new APIError(fallback);
-}
 
 // ---------------------------------------------------------------------------
 // pb → REST shapes
@@ -454,7 +443,9 @@ export async function updateGuest(
   input: Partial<GuestUpdateRequest>,
 ): Promise<Guest> {
   try {
-    const paths = Object.keys(input).filter(k => GUEST_UPDATE_FIELDS.has(k));
+    const paths = Object.entries(input)
+      .filter(([k, v]) => v !== undefined && GUEST_UPDATE_FIELDS.has(k))
+      .map(([k]) => k);
     const res = await guestClient().updateGuest({
       guest: guestToPb(input, guestId),
       updateMask: { paths },

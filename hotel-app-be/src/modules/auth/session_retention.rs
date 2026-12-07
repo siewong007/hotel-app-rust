@@ -213,11 +213,20 @@ const DELETE_USER_SESSIONS_SQL: &str = "
     )";
 
 const REVOKE_IDLE_SQL: &str = "
-    UPDATE refresh_tokens
-    SET is_revoked = true, revoked_at = CURRENT_TIMESTAMP
-    WHERE revoked_at IS NULL AND is_revoked = false
-      AND expires_at > CURRENT_TIMESTAMP
-      AND COALESCE(last_used_at, created_at) < CURRENT_TIMESTAMP - make_interval(days => $1)";
+    WITH idle_revoked AS (
+        UPDATE refresh_tokens
+        SET is_revoked = true, revoked_at = CURRENT_TIMESTAMP
+        WHERE revoked_at IS NULL AND is_revoked = false
+          AND expires_at > CURRENT_TIMESTAMP
+          AND COALESCE(last_used_at, created_at) < CURRENT_TIMESTAMP - make_interval(days => $1)
+        RETURNING id
+    ),
+    deleted_portal AS (
+        DELETE FROM guest_portal_sessions gps
+        USING idle_revoked ir
+        WHERE gps.refresh_session_id = ir.id
+    )
+    SELECT COUNT(*) FROM idle_revoked";
 
 /// One retention sweep under `policy`. Idempotent: running it twice, or on
 /// two replicas at once during a leader hand-over, deletes the same rows.
@@ -227,12 +236,12 @@ pub async fn purge(pool: &DbPool, policy: &RetentionPolicy) -> Result<PurgeRepor
     // Idle first, so a session it revokes starts its revoked grace now rather
     // than being deleted in the same sweep.
     if policy.idle_days > 0 {
-        report.idle_revoked = sqlx::query(REVOKE_IDLE_SQL)
+        let idle_revoked: i64 = sqlx::query_scalar(REVOKE_IDLE_SQL)
             .bind(policy.idle_days)
-            .execute(pool)
+            .fetch_one(pool)
             .await
-            .map_err(|error| ApiError::Database(format!("idle session revoke failed: {error}")))?
-            .rows_affected();
+            .map_err(|error| ApiError::Database(format!("idle session revoke failed: {error}")))?;
+        report.idle_revoked = idle_revoked.max(0) as u64;
         if report.idle_revoked > 0 {
             crate::core::auth::AuthService::invalidate_all_session_caches(pool).await;
         }

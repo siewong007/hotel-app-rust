@@ -586,6 +586,27 @@ fn every_rest_route_is_guarded_or_explicitly_allowlisted() {
     );
 }
 
+/// Explicit, pinned set of gRPC RPCs that delegate authorization directly to
+/// an audited handler forwarding `auth.headers` (`rooms.rs`) or enforce
+/// self-scoped / service-layer ownership checks (`guests.rs`) rather than
+/// calling inline `check_permission`.
+const GRPC_DELEGATED_OR_SELF_SCOPED_RPCS: &[&str] = &[
+    // Self-scoped or service-enforced in `modules::guests::service` (matches REST):
+    "guests.rs::list_guests",
+    "guests.rs::get_guest_credits",
+    "guests.rs::list_my_guests",
+    "guests.rs::list_my_guests_with_credits",
+    // Forward `auth.headers.clone()` into `room_service::*_handler` which
+    // enforces `rooms:read` / `ROOM_OPERATIONS_READ` + `reject_guest_only`:
+    "rooms.rs::get_room_detailed_status",
+    "rooms.rs::list_room_occupancy",
+    "rooms.rs::get_occupancy_summary",
+    "rooms.rs::list_room_type_occupancy",
+    "rooms.rs::list_rooms_with_occupancy",
+    "rooms.rs::get_room_occupancy",
+    "rooms.rs::get_room_type",
+];
+
 #[test]
 fn every_grpc_rpc_enforces_authentication_and_authorization() {
     let grpc_dir = crate_root().join("src/grpc");
@@ -616,8 +637,12 @@ fn every_grpc_rpc_enforces_authentication_and_authorization() {
         "expected gRPC service files in src/grpc"
     );
 
+    let expected_delegated: BTreeSet<&str> =
+        GRPC_DELEGATED_OR_SELF_SCOPED_RPCS.iter().copied().collect();
+    let mut observed_delegated = BTreeSet::new();
     let mut total_rpcs = 0usize;
-    let mut unguarded = Vec::new();
+    let mut unauthenticated = Vec::new();
+    let mut unauthorized = Vec::new();
 
     for file_name in service_files {
         let src = read_stripped(&grpc_dir.join(&file_name));
@@ -652,9 +677,32 @@ fn every_grpc_rpc_enforces_authentication_and_authorization() {
                     };
                     let body = &block[fbrace..=fend];
                     total_rpcs += 1;
-                    if !body.contains("authenticate") && !body.contains("require_permission") {
-                        unguarded.push(format!("{file_name}::{rpc_name}"));
+                    let key = format!("{file_name}::{rpc_name}");
+
+                    if !body.contains("authenticate") {
+                        unauthenticated.push(key.clone());
                     }
+
+                    let has_inline_authz = body.contains("check_permission")
+                        || body.contains("check_any_permission")
+                        || body.contains("require_permission")
+                        || body.contains("reject_guest_only");
+
+                    if !has_inline_authz {
+                        if let Some(&pinned) = expected_delegated.get(key.as_str()) {
+                            observed_delegated.insert(pinned);
+                            if file_name == "rooms.rs" {
+                                assert!(
+                                    body.contains("room_service::")
+                                        && body.contains("auth.headers"),
+                                    "delegated room RPC {key} must forward auth.headers into room_service::*"
+                                );
+                            }
+                        } else {
+                            unauthorized.push(key);
+                        }
+                    }
+
                     fn_pos = fend + 1;
                 }
             }
@@ -663,9 +711,18 @@ fn every_grpc_rpc_enforces_authentication_and_authorization() {
     }
 
     assert!(
-        unguarded.is_empty(),
-        "Found gRPC RPC(s) missing auth/permission enforcement:\n  {}",
-        unguarded.join("\n  ")
+        unauthenticated.is_empty(),
+        "Found gRPC RPC(s) missing authenticate():\n  {}",
+        unauthenticated.join("\n  ")
+    );
+    assert!(
+        unauthorized.is_empty(),
+        "Found gRPC RPC(s) missing authorization guard:\n  {}",
+        unauthorized.join("\n  ")
+    );
+    assert_eq!(
+        observed_delegated, expected_delegated,
+        "Delegated/self-scoped gRPC allowlist drifted from source"
     );
     assert_eq!(total_rpcs, 96, "expected 96 Tonic RPCs across 8 services");
 }

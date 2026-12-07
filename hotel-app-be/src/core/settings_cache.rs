@@ -5,6 +5,7 @@
 //! on every request while still allowing admin changes to take effect quickly.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -32,6 +33,7 @@ struct CachedSetting {
 struct SettingsCache {
     entries: Mutex<HashMap<String, CachedSetting>>,
     ttl: Duration,
+    epoch: AtomicU64,
 }
 
 impl SettingsCache {
@@ -43,7 +45,12 @@ impl SettingsCache {
         Self {
             entries: Mutex::new(HashMap::new()),
             ttl: Duration::from_secs(ttl_secs),
+            epoch: AtomicU64::new(0),
         }
+    }
+
+    fn current_epoch(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
     }
 
     fn get(&self, key: &str) -> Option<Option<String>> {
@@ -56,8 +63,14 @@ impl SettingsCache {
         }
     }
 
-    fn store(&self, key: &str, value: Option<String>) {
+    fn store(&self, expected_epoch: u64, key: &str, value: Option<String>) {
+        if self.epoch.load(Ordering::Acquire) != expected_epoch {
+            return;
+        }
         let mut map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if self.epoch.load(Ordering::Acquire) != expected_epoch {
+            return;
+        }
         map.insert(
             key.to_string(),
             CachedSetting {
@@ -73,6 +86,7 @@ pub async fn get_optional_string(pool: &DbPool, key: &str) -> Option<String> {
     if let Some(cached) = CACHE.get(key) {
         return cached;
     }
+    let epoch = CACHE.current_epoch();
 
     match sqlx::query_scalar::<_, Option<String>>(
         "SELECT value FROM system_settings WHERE key = $1",
@@ -83,7 +97,7 @@ pub async fn get_optional_string(pool: &DbPool, key: &str) -> Option<String> {
     {
         Ok(opt) => {
             let value = opt.flatten();
-            CACHE.store(key, value.clone());
+            CACHE.store(epoch, key, value.clone());
             value
         }
         Err(e) => {
@@ -144,6 +158,15 @@ pub async fn get_positive_decimal(pool: &DbPool, key: &str, default: Decimal) ->
     }
 }
 
+pub async fn get_non_negative_decimal(pool: &DbPool, key: &str, default: Decimal) -> Decimal {
+    let value = get_decimal(pool, key, default).await;
+    if value >= Decimal::ZERO {
+        value
+    } else {
+        default
+    }
+}
+
 /// Drop a cached key locally and on every replica, via NOTIFY.
 pub async fn invalidate_key(pool: &DbPool, key: &str) {
     clear_key(key);
@@ -154,11 +177,10 @@ pub async fn invalidate_key(pool: &DbPool, key: &str) {
 /// replica converges; the cache-bus listener calls this on remote
 /// notifications, and tests use it to reset fixtures locally.
 pub fn clear_key(key: &str) {
-    CACHE
-        .entries
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(key);
+    let mut map = CACHE.entries.lock().unwrap_or_else(|e| e.into_inner());
+    CACHE.epoch.fetch_add(1, Ordering::AcqRel);
+    map.remove(key);
+    drop(map);
     clear_public_settings_cache();
 }
 
@@ -173,11 +195,10 @@ pub async fn invalidate_all(pool: &DbPool) {
 /// Local-process clear of the whole cache. Callers broadcast via
 /// [`invalidate_all`]; the listener calls this on a `settings:*` payload.
 pub fn clear_all() {
-    CACHE
-        .entries
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
+    let mut map = CACHE.entries.lock().unwrap_or_else(|e| e.into_inner());
+    CACHE.epoch.fetch_add(1, Ordering::AcqRel);
+    map.clear();
+    drop(map);
     clear_public_settings_cache();
 }
 

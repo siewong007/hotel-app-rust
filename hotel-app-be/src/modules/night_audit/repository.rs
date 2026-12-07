@@ -530,15 +530,13 @@ pub async fn backfill_booking_posted_nights(
 
     let is_hourly = check_in == check_out;
     let nights_total = (check_out - check_in).num_days().max(1);
-    let tourism_tax_per_night = if is_tourist && tourism_tax_amount > Decimal::ZERO {
-        if is_hourly {
-            tourism_tax_amount
-        } else {
-            (tourism_tax_amount / Decimal::from(nights_total)).round_dp(2)
-        }
-    } else {
-        Decimal::ZERO
-    };
+    let schedules = tax_schedule_cache::load_active_schedules(pool).await;
+    let tourism_tax_fallback = crate::core::settings_cache::get_non_negative_decimal(
+        pool,
+        "tourism_tax_rate",
+        Decimal::from(10),
+    )
+    .await;
 
     let base_extra_bed = if extra_bed_charge_full > Decimal::ZERO && !is_hourly {
         (extra_bed_charge_full / Decimal::from(nights_total)).round_dp(2)
@@ -570,6 +568,18 @@ pub async fn backfill_booking_posted_nights(
             let tax_rate_pct =
                 tax_schedule_cache::resolve_service_tax_rate_for_date(pool, date).await;
             let divisor = Decimal::ONE + tax_rate_pct / Decimal::new(100, 0);
+            let tourism_tax_per_night = if is_tourist && tourism_tax_amount > Decimal::ZERO {
+                tax_schedule_cache::nightly_tourism_tax_for_date(
+                    &schedules,
+                    tourism_tax_fallback,
+                    check_in,
+                    check_out,
+                    tourism_tax_amount,
+                    date,
+                )
+            } else {
+                Decimal::ZERO
+            };
             let night_rate = if is_complimentary
                 && (complimentary_start_date
                     .zip(complimentary_end_date)
@@ -874,7 +884,7 @@ pub async fn fetch_breakdowns_for_dates(
         FROM night_audit_posted_nights napn
         JOIN bookings b ON napn.booking_id = b.id
         WHERE napn.audit_date = ANY($1)
-          AND b.status != 'voided'
+          AND b.status NOT IN ('voided', 'comp_void')
         GROUP BY napn.audit_date, COALESCE(b.payment_method, 'Unknown'), COALESCE(b.source, 'Unknown')
         "#,
     )
@@ -1198,8 +1208,23 @@ pub async fn generate_journal_sections(
                     }
 
                     if is_tourist && tourism_tax_amount > Decimal::ZERO {
-                        let nights = (check_out_date - check_in_date).num_days().max(1);
-                        let per_night = (tourism_tax_amount / Decimal::from(nights)).round_dp(2);
+                        let preview_schedules =
+                            tax_schedule_cache::load_active_schedules(pool).await;
+                        let preview_ttx_fallback =
+                            crate::core::settings_cache::get_non_negative_decimal(
+                                pool,
+                                "tourism_tax_rate",
+                                Decimal::from(10),
+                            )
+                            .await;
+                        let per_night = tax_schedule_cache::nightly_tourism_tax_for_date(
+                            &preview_schedules,
+                            preview_ttx_fallback,
+                            check_in_date,
+                            check_out_date,
+                            tourism_tax_amount,
+                            audit_date,
+                        );
                         if per_night > Decimal::ZERO {
                             entries.push(JournalEntry {
                                 booking_number: booking_number.clone(),
@@ -1266,8 +1291,8 @@ pub async fn generate_journal_sections(
             OR (p.status = 'refunded' AND COALESCE(LOWER(TRIM(p.payment_type)), '') != 'refund')
             OR (p.status = 'void' AND p.void_reversal_date IS NOT NULL)
         )
-        AND COALESCE(LOWER(TRIM(p.payment_type)), '') != 'refund'
-        AND (b.status != 'voided' OR p.void_reversal_date IS NOT NULL OR p.status = 'refunded')
+        AND COALESCE(LOWER(TRIM(p.payment_type)), '') NOT IN ('refund', 'deposit_forfeited')
+        AND (b.status NOT IN ('voided', 'comp_void') OR p.void_reversal_date IS NOT NULL OR p.status = 'refunded')
         AND p.created_at >= ($1::date::timestamp AT TIME ZONE $2)
         AND p.created_at < (($1::date + 1)::timestamp AT TIME ZONE $2)
         ORDER BY r.room_number
@@ -1346,7 +1371,7 @@ pub async fn generate_journal_sections(
         WHERE COALESCE(LOWER(TRIM(p.payment_type)), '') = 'refund'
         AND (p.status <> 'void' OR p.void_reversal_date IS NOT NULL)
         AND (
-            b.status != 'voided'
+            b.status NOT IN ('voided', 'comp_void')
             OR p.void_reversal_date IS NOT NULL
             OR COALESCE(p.notes, '') LIKE 'Room charge refunded%'
         )

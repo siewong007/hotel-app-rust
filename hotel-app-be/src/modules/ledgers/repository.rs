@@ -406,7 +406,15 @@ pub async fn create_customer_ledger(
         })
         .transpose()?;
 
+    let mut tx = pool.begin().await.map_err(ApiError::from)?;
+
     if let Some(booking_id) = request.booking_id {
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(9_201_000_000_i64 ^ booking_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?;
+
         let existing_query = format!(
             r#"
             SELECT {}
@@ -421,6 +429,7 @@ pub async fn create_customer_ledger(
               AND posting_date IS NOT DISTINCT FROM $8
               AND transaction_date IS NOT DISTINCT FROM $9
               AND void_at IS NULL
+              AND status <> 'void'
             ORDER BY id DESC
             LIMIT 1
             "#,
@@ -437,7 +446,7 @@ pub async fn create_customer_ledger(
             .bind(&request.room_number)
             .bind(posting_date)
             .bind(transaction_date)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(|e| ApiError::Database(e.to_string()))?;
 
@@ -446,7 +455,6 @@ pub async fn create_customer_ledger(
         }
     }
 
-    let mut tx = pool.begin().await.map_err(ApiError::from)?;
     let invoice_number = crate::services::invoice_numbers::next_invoice_number_tx(&mut tx).await?;
 
     let query_str = format!(
@@ -2180,6 +2188,31 @@ async fn ensure_ledger_payment_is_mutable_tx(
     Ok(row.try_get("payment_day")?)
 }
 
+async fn lock_mutable_ledger_for_payment_tx(
+    tx: &mut DbTransaction<'_>,
+    ledger_id: i64,
+) -> Result<Decimal, ApiError> {
+    let row = sqlx::query(
+        "SELECT COALESCE(status, 'pending') AS status, \
+                COALESCE(amount, 0) AS amount, \
+                COALESCE(is_reversal, false) AS is_reversal \
+         FROM customer_ledgers WHERE id = $1 FOR UPDATE",
+    )
+    .bind(ledger_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| ApiError::Database(e.to_string()))?
+    .ok_or_else(|| ApiError::NotFound("Customer ledger not found".to_string()))?;
+    let status: String = row.try_get("status")?;
+    let is_reversal: bool = row.try_get("is_reversal")?;
+    if status == "void" || is_reversal || has_active_reversal_tx(tx, ledger_id).await? {
+        return Err(ApiError::Conflict(
+            "Cannot modify payments on a void or reversed ledger entry".to_string(),
+        ));
+    }
+    Ok(row.try_get("amount")?)
+}
+
 pub async fn update_ledger_payment(
     pool: &DbPool,
     ledger_id: i64,
@@ -2190,6 +2223,8 @@ pub async fn update_ledger_payment(
     // locked FOR UPDATE up front, so a concurrent payment write on the same
     // ledger cannot read a stale total/paid_amount and lose a contribution.
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+
+    let total_amount = lock_mutable_ledger_for_payment_tx(&mut tx, ledger_id).await?;
 
     let existing_payment_day =
         ensure_ledger_payment_is_mutable_tx(&mut tx, ledger_id, payment_id).await?;
@@ -2202,16 +2237,6 @@ pub async fn update_ledger_payment(
     }
     crate::modules::payments::repository::ensure_business_date_open_tx(&mut tx, payment_date_ts)
         .await?;
-
-    // Lock the ledger row now; its amount is used both for the over-payment
-    // guard below and for the final status recompute.
-    let total_amount: Decimal = sqlx::query_scalar(
-        "SELECT COALESCE(amount, 0) FROM customer_ledgers WHERE id = $1 FOR UPDATE",
-    )
-    .bind(ledger_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
 
     // Validate the optional new amount and guard against over-payment (the sum
     // of the other payments plus this one must not exceed the ledger total).
@@ -2322,20 +2347,14 @@ pub async fn delete_ledger_payment(
     // the same ledger cannot read a stale paid_amount.
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
 
+    let total_amount = lock_mutable_ledger_for_payment_tx(&mut tx, ledger_id).await?;
+
     let existing_payment_day =
         ensure_ledger_payment_is_mutable_tx(&mut tx, ledger_id, payment_id).await?;
     if let Some(existing_day) = existing_payment_day {
         crate::modules::payments::repository::ensure_business_date_open_tx(&mut tx, existing_day)
             .await?;
     }
-
-    let total_amount: Decimal = sqlx::query_scalar(
-        "SELECT COALESCE(amount, 0) FROM customer_ledgers WHERE id = $1 FOR UPDATE",
-    )
-    .bind(ledger_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
 
     // Delete the payment
     sqlx::query("DELETE FROM customer_ledger_payments WHERE id = $1")

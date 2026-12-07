@@ -61,3 +61,22 @@ pub async fn mark_all_notifications_read_handler(
     service::mark_all_notifications_read(&pool, user_id).await?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
+
+pub async fn get_integrity_check_handler(
+    State(pool): State<DbPool>,
+) -> Result<Json<super::integrity::IntegrityReport>, ApiError> {
+    Ok(Json(super::integrity::run_integrity_check(&pool).await?))
+}
+
+pub async fn reconcile_integrity_handler(
+    State(pool): State<DbPool>,
+    actor_id: i64,
+    ip_address: Option<String>,
+    user_agent: Option<String>,
+    payload: super::integrity::ReconcileRequest,
+) -> Result<Json<super::integrity::ReconcileResponse>, ApiError> {
+    Ok(Json(
+        super::integrity::reconcile_integrity(&pool, actor_id, ip_address, user_agent, payload)
+            .await?,
+    ))
+}

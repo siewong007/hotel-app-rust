@@ -93,3 +93,46 @@ export interface StaffNotificationsResponse {
   action_pending_count?: number;
   items: StaffNotificationItem[];
 }
+
+export type IntegritySeverity = 'ok' | 'warning' | 'critical';
+export type IntegrityOverallStatus = 'healthy' | 'warning' | 'critical';
+
+export interface IntegrityCheckItem {
+  id: string;
+  category: string;
+  title: string;
+  severity: IntegritySeverity;
+  drift_count: number;
+  auto_healable: boolean;
+  sample_ids: number[];
+  summary: string;
+  details: Record<string, unknown>;
+}
+
+export interface IntegrityReport {
+  checked_at: string;
+  overall_status: IntegrityOverallStatus;
+  total_checks: number;
+  failing_checks: number;
+  total_drift_items: number;
+  checks: IntegrityCheckItem[];
+}
+
+export interface ReconcileRequest {
+  check_ids?: string[];
+  dry_run?: boolean;
+}
+
+export interface ReconcileActionResult {
+  check_id: string;
+  healed_count: number;
+  skipped_count: number;
+  notes: string;
+}
+
+export interface ReconcileResponse {
+  reconciled_at: string;
+  dry_run: boolean;
+  results: ReconcileActionResult[];
+  post_report: IntegrityReport;
+}

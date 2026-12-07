@@ -126,8 +126,57 @@ pub fn money_to_f64(m: Option<&common::Money>) -> Option<f64> {
 }
 
 /// `Money` → major-unit `Decimal` for exact decimal inputs (÷ 100 at 2dp).
+#[allow(dead_code)]
 pub fn money_to_decimal(m: Option<&common::Money>) -> Option<Decimal> {
     m.map(|m| Decimal::new(m.amount_minor, 2))
+}
+
+/// Validates `currency_code` (empty means property currency; otherwise must
+/// match `expected_currency` case-insensitively) and decodes minor units.
+pub fn money_to_decimal_checked(
+    m: Option<&common::Money>,
+    expected_currency: &str,
+) -> Result<Option<Decimal>, tonic::Status> {
+    let Some(m) = m else {
+        return Ok(None);
+    };
+    let code = m.currency_code.trim();
+    if !code.is_empty() && !code.eq_ignore_ascii_case(expected_currency) {
+        return Err(tonic::Status::invalid_argument(format!(
+            "Money currency_code '{code}' does not match property currency '{expected_currency}'"
+        )));
+    }
+    Ok(Some(Decimal::new(m.amount_minor, 2)))
+}
+
+pub fn money_to_f64_checked(
+    m: Option<&common::Money>,
+    expected_currency: &str,
+) -> Result<Option<f64>, tonic::Status> {
+    Ok(money_to_decimal_checked(m, expected_currency)?.and_then(|d| d.to_f64()))
+}
+
+pub fn require_non_empty<'a>(raw: &'a str, field: &str) -> Result<&'a str, tonic::Status> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(tonic::Status::invalid_argument(format!(
+            "{field} must not be empty"
+        )));
+    }
+    Ok(trimmed)
+}
+
+pub fn require_update_mask<'a>(
+    mask: Option<&'a prost_types::FieldMask>,
+    field: &str,
+) -> Result<&'a [String], tonic::Status> {
+    let paths = mask.map(|m| m.paths.as_slice()).unwrap_or(&[]);
+    if paths.is_empty() {
+        return Err(tonic::Status::invalid_argument(format!(
+            "{field} must specify at least one path"
+        )));
+    }
+    Ok(paths)
 }
 
 /// Parses a string decimal (such as `total_amount` selected as text) into `Money`.

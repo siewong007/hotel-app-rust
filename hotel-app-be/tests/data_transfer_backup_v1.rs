@@ -2297,3 +2297,322 @@ async fn cancelled_import_admission_releases_slot_and_rolls_back_its_writes() {
     retry.close().await.unwrap();
     assert!(!exists, "cancelled import transaction must roll back");
 }
+
+#[tokio::test]
+async fn business_restore_preserves_excluded_user_and_ekyc_guest_links() {
+    use hotel_app_be::models::{
+        BackupImportMode, ExportScope, ImportExecuteRequest, ImportJobState,
+    };
+    use hotel_app_be::modules::data_transfer::jobs as data_transfer_jobs;
+    use hotel_app_be::modules::data_transfer::service::export_booking_data_body;
+
+    let Some(pool) = setup_pg_pool().await else {
+        return;
+    };
+    let _fixture = FIXTURE_LOCK.lock().await;
+
+    sqlx::query("DELETE FROM guest_portal_sessions WHERE id IN (920948301)")
+        .execute(&pool)
+        .await
+        .expect("pre-clean portal session");
+    sqlx::query("DELETE FROM user_guests WHERE id IN (920948302)")
+        .execute(&pool)
+        .await
+        .expect("pre-clean user_guests");
+    sqlx::query("DELETE FROM guests WHERE id IN (920948001, 920948002)")
+        .execute(&pool)
+        .await
+        .expect("pre-clean guests");
+
+    // Insert target guest 920948001 (present in backup) and extra guest 920948002 (absent).
+    sqlx::query(
+        "INSERT INTO guests (id, uuid, nick_name, first_name, last_name, email, phone, is_active) \
+         OVERRIDING SYSTEM VALUE VALUES \
+         (920948001, '019a4f20-7c01-7b9e-9f01-920948001001', 'dt-keep', 'Restore', 'Keep', 'dt-keep@example.invalid', '+60120000001', true), \
+         (920948002, '019a4f20-7c01-7b9e-9f01-920948002001', 'dt-prune', 'Restore', 'Prune', 'dt-prune@example.invalid', '+60120000002', true)",
+    )
+    .execute(&pool)
+    .await
+    .expect("guests must insert");
+
+    // Excluded protected rows referencing guest 920948001 (users.guest_id is ON DELETE SET NULL,
+    // user_guests & guest_portal_sessions are ON DELETE CASCADE).
+    sqlx::query(
+        "INSERT INTO users (id, username, email, user_type, guest_id, is_active, is_verified) \
+         OVERRIDING SYSTEM VALUE VALUES \
+         (920948101, 'dt_preserve_guest_user', 'dt-preserve@example.invalid', 'guest', 920948001, true, true) \
+         ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username, email = EXCLUDED.email, \
+         guest_id = 920948001, is_active = true, deleted_at = NULL",
+    )
+    .execute(&pool)
+    .await
+    .expect("guest user must upsert");
+    sqlx::query(
+        "INSERT INTO user_guests (id, user_id, guest_id) OVERRIDING SYSTEM VALUE \
+         VALUES (920948302, 920948101, 920948001)",
+    )
+    .execute(&pool)
+    .await
+    .expect("user_guests link must insert");
+    sqlx::query(
+        "INSERT INTO guest_portal_sessions (id, guest_id, token_hash, expires_at) OVERRIDING SYSTEM VALUE \
+         VALUES (920948301, 920948001, 'dt-restore-preserve-hash', CURRENT_TIMESTAMP + INTERVAL '1 day')",
+    )
+    .execute(&pool)
+    .await
+    .expect("portal session must insert");
+
+    // Export a full business backup, then remove stale guest 920948002 from it.
+    let actor_id = any_user_id(&pool).await;
+    let body = export_booking_data_body(&pool, actor_id, ExportScope::Full, None)
+        .await
+        .expect("export full backup");
+    let bytes = axum::body::to_bytes(body, usize::MAX)
+        .await
+        .expect("collect export bytes");
+    let mut doc: Value = serde_json::from_slice(&bytes).expect("parse exported backup");
+    {
+        let rows = doc["tables"]["public.guests"]
+            .as_array_mut()
+            .expect("guests array");
+        rows.retain(|r| r["id"].as_i64() != Some(920_948_002));
+        let guest_len = rows.len() as u64;
+        doc["integrity"]["entityRows"]["public.guests"] = json!(guest_len);
+        let total: u64 = doc["tables"]
+            .as_object()
+            .expect("tables object")
+            .values()
+            .filter_map(|v| v.as_array().map(|a| a.len() as u64))
+            .sum();
+        doc["integrity"]["rows"] = json!(total);
+    }
+
+    let upload = data_transfer_jobs::stage_backup_upload(Body::from(
+        serde_json::to_vec(&doc).expect("serialize modified backup"),
+    ))
+    .await
+    .expect("stage upload");
+
+    let job = data_transfer_jobs::start_import_job(
+        &pool,
+        actor_id,
+        ImportExecuteRequest {
+            upload_id: upload.upload_id,
+            mode: BackupImportMode::Restore,
+            on_conflict: None,
+            tables: vec![],
+            confirm: true,
+            passphrase: None,
+        },
+    )
+    .await
+    .expect("start restore job");
+
+    let status = wait_for_job(job.job_id).await;
+    assert_eq!(
+        status.status,
+        ImportJobState::Succeeded,
+        "business restore failed: {:?}",
+        status.error
+    );
+
+    let linked_guest_id: Option<i64> =
+        sqlx::query_scalar("SELECT guest_id FROM users WHERE id = 920948101")
+            .fetch_one(&pool)
+            .await
+            .expect("query user guest_id");
+    assert_eq!(
+        linked_guest_id,
+        Some(920_948_001),
+        "users.guest_id must not be NULLed by Business Restore"
+    );
+
+    let ug_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_guests WHERE id = 920948302")
+        .fetch_one(&pool)
+        .await
+        .expect("query user_guests");
+    assert_eq!(ug_count, 1, "user_guests must survive Business Restore");
+
+    let gps_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM guest_portal_sessions WHERE id = 920948301")
+            .fetch_one(&pool)
+            .await
+            .expect("query guest_portal_sessions");
+    assert_eq!(
+        gps_count, 1,
+        "guest_portal_sessions must survive Business Restore"
+    );
+
+    let pruned_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM guests WHERE id = 920948002)")
+            .fetch_one(&pool)
+            .await
+            .expect("check pruned guest");
+    assert!(
+        !pruned_exists,
+        "unreferenced stale guest absent from backup must be pruned"
+    );
+
+    sqlx::query("DELETE FROM guest_portal_sessions WHERE id = 920948301")
+        .execute(&pool)
+        .await
+        .expect("cleanup portal session");
+    sqlx::query("DELETE FROM user_guests WHERE id = 920948302")
+        .execute(&pool)
+        .await
+        .expect("cleanup user_guests");
+    // public.users cannot be DELETEd because trg_audit_logs_append_only forbids
+    // audit_logs_user_id_fkey1 ON DELETE SET NULL; detach guest_id & deactivate.
+    sqlx::query(
+        "UPDATE users SET guest_id = NULL, is_active = false, deleted_at = CURRENT_TIMESTAMP WHERE id = 920948101",
+    )
+    .execute(&pool)
+    .await
+    .expect("cleanup user link");
+    sqlx::query("DELETE FROM guests WHERE id = 920948001")
+        .execute(&pool)
+        .await
+        .expect("cleanup guest");
+}
+
+#[tokio::test]
+async fn system_restore_succeeds_with_audit_logs_and_deactivates_stale_users() {
+    use hotel_app_be::models::{
+        BackupImportMode, ExportScope, ImportExecuteRequest, ImportJobState,
+    };
+    use hotel_app_be::modules::data_transfer::jobs as data_transfer_jobs;
+    use hotel_app_be::modules::data_transfer::service::export_booking_data_body;
+
+    let Some(pool) = setup_pg_pool().await else {
+        return;
+    };
+    let _fixture = FIXTURE_LOCK.lock().await;
+
+    let stale_audited_id: i64 = 920_948_202;
+    let stale_unref_id: i64 = 920_948_203;
+    sqlx::query(
+        "INSERT INTO users (id, username, email, user_type, is_active, is_verified) \
+         OVERRIDING SYSTEM VALUE VALUES \
+         ($1, 'dt_stale_audit_user', 'dt-stale-audit@example.invalid', 'staff', true, true), \
+         ($2, 'dt_stale_unref_user', 'dt-stale-unref@example.invalid', 'staff', true, true) \
+         ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username, email = EXCLUDED.email, \
+         is_active = true, deleted_at = NULL",
+    )
+    .bind(stale_audited_id)
+    .bind(stale_unref_id)
+    .execute(&pool)
+    .await
+    .expect("stale users insert");
+
+    // Append an immutable audit_logs row referencing stale_audited_id — plus even an
+    // unreferenced user cannot be DELETEd because audit_logs_user_id_fkey1 triggers
+    // statement-level BEFORE UPDATE ON public.audit_logs.
+    sqlx::query(
+        "INSERT INTO audit_logs (user_id, action, resource_type, resource_id, details) \
+         VALUES ($1, 'dt_system_restore_test_marker', 'users', $1, '{}'::jsonb)",
+    )
+    .bind(stale_audited_id)
+    .execute(&pool)
+    .await
+    .expect("audit_logs insert");
+
+    let actor_id = any_user_id(&pool).await;
+    let passphrase = "Strong-Test-Passphrase-99!";
+    let body = export_booking_data_body(
+        &pool,
+        actor_id,
+        ExportScope::System,
+        Some(passphrase.to_string()),
+    )
+    .await
+    .expect("export system backup");
+    let encrypted_bytes = axum::body::to_bytes(body, usize::MAX)
+        .await
+        .expect("collect system export");
+    let mut reader = hotel_app_be::modules::data_transfer::crypto::DecryptingReader::new(
+        encrypted_bytes.as_ref(),
+        passphrase,
+    )
+    .expect("decrypt system backup envelope");
+    let mut plain_bytes = Vec::new();
+    std::io::Read::read_to_end(&mut reader, &mut plain_bytes).expect("read decrypted JSON");
+    let mut doc: Value = serde_json::from_slice(&plain_bytes).expect("parse system backup");
+    {
+        let users = doc["tables"]["public.users"]
+            .as_array_mut()
+            .expect("users array");
+        users.retain(|r| {
+            !matches!(r["id"].as_i64(), Some(id) if id == stale_audited_id || id == stale_unref_id)
+        });
+        let users_len = users.len() as u64;
+        doc["integrity"]["entityRows"]["public.users"] = json!(users_len);
+        let total: u64 = doc["tables"]
+            .as_object()
+            .expect("tables object")
+            .values()
+            .filter_map(|v| v.as_array().map(|a| a.len() as u64))
+            .sum();
+        doc["integrity"]["rows"] = json!(total);
+    }
+
+    let upload = data_transfer_jobs::stage_backup_upload(Body::from(
+        serde_json::to_vec(&doc).expect("serialize system backup"),
+    ))
+    .await
+    .expect("stage system restore");
+
+    let job = data_transfer_jobs::start_import_job(
+        &pool,
+        actor_id,
+        ImportExecuteRequest {
+            upload_id: upload.upload_id,
+            mode: BackupImportMode::Restore,
+            on_conflict: None,
+            tables: vec![],
+            confirm: true,
+            passphrase: None,
+        },
+    )
+    .await
+    .expect("start system restore job");
+
+    let status = wait_for_job(job.job_id).await;
+    assert_eq!(
+        status.status,
+        ImportJobState::Succeeded,
+        "system restore failed: {:?}",
+        status.error
+    );
+
+    for (stale_id, expected_email) in [
+        (stale_audited_id, "archived-920948202@archived.invalid"),
+        (stale_unref_id, "archived-920948203@archived.invalid"),
+    ] {
+        let (is_active, deleted_at_present, email): (bool, bool, String) = sqlx::query_as(
+            "SELECT is_active, deleted_at IS NOT NULL, email FROM users WHERE id = $1",
+        )
+        .bind(stale_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read retained stale user");
+        assert!(!is_active, "stale user {stale_id} must be deactivated");
+        assert!(
+            deleted_at_present,
+            "stale user {stale_id} must have deleted_at set"
+        );
+        assert_eq!(email, expected_email);
+    }
+
+    let audit_user_id: Option<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM audit_logs WHERE action = 'dt_system_restore_test_marker' AND resource_id = $1 LIMIT 1",
+    )
+    .bind(stale_audited_id)
+    .fetch_one(&pool)
+    .await
+    .expect("audit_logs row must remain intact");
+    assert_eq!(
+        audit_user_id,
+        Some(stale_audited_id),
+        "append-only audit_logs user_id must not be mutated"
+    );
+}

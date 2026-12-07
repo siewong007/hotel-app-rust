@@ -19,6 +19,7 @@
 //! one replica converges the others without waiting out the TTL.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -142,6 +143,7 @@ struct CachedUser {
 struct RbacCache {
     entries: Mutex<HashMap<i64, CachedUser>>,
     ttl: Duration,
+    epoch: AtomicU64,
 }
 
 impl RbacCache {
@@ -149,7 +151,12 @@ impl RbacCache {
         Self {
             entries: Mutex::new(HashMap::new()),
             ttl: configured_ttl(),
+            epoch: AtomicU64::new(0),
         }
+    }
+
+    fn current_epoch(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
     }
 
     /// Return the cached `(permissions, roles, account)` for a user if still fresh.
@@ -169,13 +176,20 @@ impl RbacCache {
 
     fn store(
         &self,
+        expected_epoch: u64,
         user_id: i64,
         ttl: Duration,
         permissions: Arc<HashSet<String>>,
         roles: Arc<HashSet<String>>,
         account: AccountFlags,
     ) {
+        if self.epoch.load(Ordering::Acquire) != expected_epoch {
+            return;
+        }
         let mut map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if self.epoch.load(Ordering::Acquire) != expected_epoch {
+            return;
+        }
         if map.len() >= MAX_CACHE_ENTRIES && !map.contains_key(&user_id) {
             map.retain(|_, entry| entry.loaded_at.elapsed() < entry.ttl);
             if map.len() >= MAX_CACHE_ENTRIES {
@@ -212,6 +226,7 @@ async fn resolve(pool: &DbPool, user_id: i64) -> Result<RbacEntry, sqlx::Error> 
     if let Some(hit) = CACHE.get(user_id) {
         return Ok(hit);
     }
+    let epoch = CACHE.current_epoch();
 
     let (
         permissions_vec,
@@ -248,7 +263,14 @@ async fn resolve(pool: &DbPool, user_id: i64) -> Result<RbacEntry, sqlx::Error> 
 
     let permissions = Arc::new(permissions);
     let roles = Arc::new(roles);
-    CACHE.store(user_id, ttl, permissions.clone(), roles.clone(), account);
+    CACHE.store(
+        epoch,
+        user_id,
+        ttl,
+        permissions.clone(),
+        roles.clone(),
+        account,
+    );
     Ok((permissions, roles, account))
 }
 
@@ -310,11 +332,9 @@ pub async fn invalidate_all(pool: &DbPool) {
 /// replica converges; the cache-bus listener calls this on remote
 /// notifications, and tests use it to reset fixtures locally.
 pub fn clear_all() {
-    CACHE
-        .entries
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
+    let mut map = CACHE.entries.lock().unwrap_or_else(|e| e.into_inner());
+    CACHE.epoch.fetch_add(1, Ordering::AcqRel);
+    map.clear();
 }
 
 #[cfg(test)]

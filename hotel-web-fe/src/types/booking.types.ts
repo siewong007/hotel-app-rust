@@ -217,6 +217,9 @@ export interface BookingUpdateRequest {
   extra_bed_charge?: number;
   daily_rates?: Record<string, number>;
   cleaning_preference?: boolean | null;
+  is_tourist?: boolean;
+  tourism_tax_amount?: number;
+  late_checkout_penalty?: number;
 }
 
 /**

@@ -593,6 +593,12 @@ impl AuthService {
         let user_id: i64 = row.try_get("user_id")?;
         let session_id: String = row.try_get("session_id")?;
         Self::invalidate_session_cache_for_session(pool, &session_id).await;
+        if let Ok(sid) = uuid::Uuid::parse_str(&session_id) {
+            sqlx::query("DELETE FROM guest_portal_sessions WHERE refresh_session_id = $1")
+                .bind(sid)
+                .execute(pool)
+                .await?;
+        }
         Self::revoke_guest_portal_sessions_if_no_active_sessions(pool, user_id).await?;
         Ok(Some((user_id, session_id)))
     }
@@ -629,6 +635,12 @@ impl AuthService {
             && !session_id.is_empty()
         {
             Self::invalidate_session_cache_for_session(pool, session_id).await;
+            if let Ok(sid) = uuid::Uuid::parse_str(session_id) {
+                sqlx::query("DELETE FROM guest_portal_sessions WHERE refresh_session_id = $1")
+                    .bind(sid)
+                    .execute(pool)
+                    .await?;
+            }
         }
         Ok(revoked)
     }
@@ -786,6 +798,12 @@ impl AuthService {
             == 1;
         if revoked {
             Self::invalidate_session_cache_for_session(pool, session_id).await;
+            if let Ok(sid) = uuid::Uuid::parse_str(session_id) {
+                sqlx::query("DELETE FROM guest_portal_sessions WHERE refresh_session_id = $1")
+                    .bind(sid)
+                    .execute(pool)
+                    .await?;
+            }
             Self::revoke_guest_portal_sessions_if_no_active_sessions(pool, user_id).await?;
         }
         Ok(revoked)
