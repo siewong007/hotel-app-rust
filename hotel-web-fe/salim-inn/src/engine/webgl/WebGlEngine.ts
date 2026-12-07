@@ -45,6 +45,7 @@ import {
   type Vec3Like,
 } from '../../math/math';
 import { sceneEdits, type FrameKey } from '../../experience/FrameKey';
+import { fetchArrayBufferWithProgress, KNOWN_ASSET_BYTES } from '../../utils/fetchProgress';
 import { CookedShaderUniforms, createCookedMaterial } from './cookedShaders';
 import { CookedPost } from './CookedPost';
 import type { EngineCameraState, EngineStats, FilmEngine } from '../FilmEngine';
@@ -231,17 +232,21 @@ export class WebGlEngine implements FilmEngine {
     }
     this.resize(tier, dpr, width, height);
 
-    await onStep('Fetching cooked world...', 0.18);
-    const [manRes, extRes] = await Promise.all([
+    await onStep('charting', 0.06);
+    const [manRes, extBuf] = await Promise.all([
       fetch('/salim-inn/cooked/manifest.json'),
-      fetch('/salim-inn/cooked/exterior.bin'),
+      fetchArrayBufferWithProgress('/salim-inn/cooked/exterior.bin', {
+        expectedBytes: KNOWN_ASSET_BYTES.exteriorBin,
+        onProgress: (_loaded, _total, frac) => {
+          void onStep('world', 0.08 + frac * 0.44);
+        },
+      }),
       preloadSalimWasm(),
     ]);
-    if (!manRes.ok || !extRes.ok) {
-      throw new Error(`Cooked asset fetch failed (${manRes.status}, ${extRes.status})`);
+    if (!manRes.ok) {
+      throw new Error(`Cooked asset fetch failed (${manRes.status})`);
     }
     this.manifest = (await manRes.json()) as CookedManifest;
-    const extBuf = await extRes.arrayBuffer();
     const extChunk = decodeChunk(extBuf);
     this.downlightCount = this.manifest.downlightWash.positions.length;
 
@@ -261,7 +266,7 @@ export class WebGlEngine implements FilmEngine {
     this.uniforms.uDLBox.value.set(...this.manifest.downlightWash.box);
     this.uniforms.uDLK.value = this.manifest.downlightWash.intensity;
 
-    await onStep('Loading cooked textures...', 0.42);
+    await onStep('textures', 0.52);
     const neededTexIds = new Set<number>([this.manifest.groundShadow.textureId]);
     for (const m of [...extChunk.meshes, ...extChunk.instanced]) {
       const desc = this.manifest.materials[m.materialId];
@@ -270,11 +275,13 @@ export class WebGlEngine implements FilmEngine {
       if (desc.normalMapId >= 0) neededTexIds.add(desc.normalMapId);
       if (desc.roughnessMapId >= 0) neededTexIds.add(desc.roughnessMapId);
     }
-    await this.loadTextures([...neededTexIds]);
+    await this.loadTextures([...neededTexIds], (f) => {
+      void onStep('textures', 0.52 + f * 0.26);
+    });
     this.uniforms.uGroundShadowMap.value =
       this.texMap.get(this.manifest.groundShadow.textureId) ?? null;
 
-    await onStep('Building exterior scene...', 0.68);
+    await onStep('geometry', 0.80);
     this.atmosphere = new Atmosphere(this.scene);
     this.atmosphere.sun.castShadow = false;
     this.roomCentrePos = {
@@ -323,7 +330,7 @@ export class WebGlEngine implements FilmEngine {
     this.bakedSky = skySignature(this.look);
     this.applyTier(tier, dpr);
 
-    await onStep('Warming exterior pipelines...', 0.88);
+    await onStep('tuning', 0.90);
     await gl.compileAsync(this.scene, this.camera);
   }
 
@@ -370,14 +377,28 @@ export class WebGlEngine implements FilmEngine {
     this.scene.add(this.walkRings.group);
   }
 
-  private async loadTextures(ids: number[]): Promise<void> {
+  private async loadTextures(
+    ids: number[],
+    onProgress?: (fraction: number) => void,
+  ): Promise<void> {
     const missing = ids.filter((id) => id >= 0 && !this.texMap.has(id));
-    if (!missing.length) return;
+    if (!missing.length) {
+      onProgress?.(1);
+      return;
+    }
     const gsId = this.manifest.groundShadow.textureId;
+    let completed = 0;
+    const reportOne = () => {
+      completed++;
+      onProgress?.(completed / missing.length);
+    };
     await Promise.all(
       missing.map(async (id) => {
         const desc: CookedTextureDesc | undefined = this.manifest.textures[id];
-        if (!desc) return;
+        if (!desc) {
+          reportOne();
+          return;
+        }
         const resp = await fetch(desc.url);
         if (!resp.ok) throw new Error(`Texture fetch failed ${desc.url}: ${resp.status}`);
         const blob = await resp.blob();
@@ -410,6 +431,7 @@ export class WebGlEngine implements FilmEngine {
         }
         tex.needsUpdate = true;
         this.texMap.set(id, tex);
+        reportOne();
       }),
     );
   }

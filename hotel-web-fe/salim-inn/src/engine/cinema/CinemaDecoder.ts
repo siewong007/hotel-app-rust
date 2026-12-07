@@ -1,4 +1,5 @@
 import { clamp } from '../../math/math';
+import { fetchArrayBufferWithProgress } from '../../utils/fetchProgress';
 
 export interface CinemaSegmentMeta {
   id: string;
@@ -106,7 +107,7 @@ export class CinemaDecoder {
     return this.lastDelivered;
   }
 
-  async init(): Promise<void> {
+  async init(onProgress?: (fraction: number) => void): Promise<void> {
     const ok = await CinemaDecoder.isSupported(this.manifest);
     if (!ok) throw new Error(`WebCodecs codec unsupported: ${this.manifest.codec}`);
 
@@ -134,7 +135,7 @@ export class CinemaDecoder {
     });
 
     if (this.manifest.segments.length > 0) {
-      await this.ensureSegment(this.manifest.segments[0]);
+      await this.ensureSegment(this.manifest.segments[0], onProgress);
       // Pre-warm remaining rail segments lazily in background
       for (let i = 1; i < this.manifest.segments.length; i++) {
         void this.ensureSegment(this.manifest.segments[i]);
@@ -143,15 +144,23 @@ export class CinemaDecoder {
     }
   }
 
-  private async ensureSegment(meta: CinemaSegmentMeta): Promise<ScinSegment> {
+  private async ensureSegment(
+    meta: CinemaSegmentMeta,
+    onProgress?: (fraction: number) => void,
+  ): Promise<ScinSegment> {
     const cached = this.segments.get(meta.id);
-    if (cached) return cached;
+    if (cached) {
+      onProgress?.(1);
+      return cached;
+    }
     const inflight = this.loading.get(meta.id);
     if (inflight) return inflight;
     const req = (async () => {
-      const res = await fetch(meta.url);
-      if (!res.ok) throw new Error(`SCIN fetch failed (${meta.url}): ${res.status}`);
-      const seg = parseScin(await res.arrayBuffer());
+      const buf = await fetchArrayBufferWithProgress(meta.url, {
+        expectedBytes: meta.bytes,
+        onProgress: onProgress ? (_loaded, _total, frac) => onProgress(frac) : undefined,
+      });
+      const seg = parseScin(buf);
       this.segments.set(meta.id, seg);
       return seg;
     })();

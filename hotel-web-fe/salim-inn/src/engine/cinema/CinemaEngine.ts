@@ -104,7 +104,7 @@ export class CinemaEngine implements FilmEngine {
     const pxW = Math.max(1, Math.round(this.width * this.dpr));
     const pxH = Math.max(1, Math.round(this.height * this.dpr));
 
-    await onStep('Checking hardware video decoder...', 0.15);
+    await onStep('charting', 0.08);
     const [manRes, cinRes] = await Promise.all([
       fetch('/salim-inn/cooked/manifest.json'),
       fetch('/salim-inn/cinema/manifest.json'),
@@ -207,8 +207,10 @@ export class CinemaEngine implements FilmEngine {
       sceneEdits.bump();
     });
 
-    await onStep('Warming hardware rail...', 0.55);
-    await this.decoder.init();
+    await onStep('world', 0.14);
+    await this.decoder.init((f) => {
+      void onStep('world', 0.14 + f * 0.72);
+    });
     this.roomCtrl = new RoomController(
       this.manifest.salimFrame.matrix,
       this.manifest.rooms.roomOrigin,
@@ -217,7 +219,7 @@ export class CinemaEngine implements FilmEngine {
       this.initialRoomCode,
     );
     await this.gpu.device.queue.onSubmittedWorkDone();
-    await onStep('Cinema rail ready', 0.95);
+    await onStep('tuning', 0.94);
   }
 
   private rebuildBindGroup(roomView: GPUTextureView): void {

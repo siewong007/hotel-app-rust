@@ -340,14 +340,31 @@
 </div>
 
 <div class="preloader" id="preloader" role="status" aria-live="polite">
-<svg class="preloader__mark" viewBox="0 0 64 64" aria-hidden="true">
-<path d="M13 27 32 13l19 14" />
-<path d="M42 28c0-6-20-6-20 1 0 8 20 4 20 13 0 8-20 8-20 1" />
-<path d="M16 51h32" />
+<div class="preloader__curtain preloader__curtain--left" aria-hidden="true"></div>
+<div class="preloader__curtain preloader__curtain--right" aria-hidden="true"></div>
+<div class="preloader__seam" aria-hidden="true"><span></span></div>
+<div class="preloader__lockup">
+<div class="preloader__emblem">
+<svg class="preloader__mark" viewBox="0 0 64 64" width="76" height="76" aria-hidden="true">
+<rect class="preloader__tile" width="64" height="64" rx="15" />
+<rect class="preloader__frame" x="1.5" y="1.5" width="61" height="61" rx="13.5" />
+<path class="preloader__stroke preloader__stroke--roof" pathLength="1" d="M13 27 32 13l19 14" />
+<path class="preloader__stroke preloader__stroke--s" pathLength="1" d="M42 28c0-6-20-6-20 1 0 8 20 4 20 13 0 8-20 8-20 1" />
+<path class="preloader__stroke preloader__stroke--base" pathLength="1" d="M16 51h32" />
 </svg>
-<p class="preloader__name">SALIM INN <span>· </span><span data-i18n="brand.place">Farley, Sibu</span></p>
+<div class="preloader__sheen" aria-hidden="true"></div>
+</div>
+<p class="preloader__name">SALIM INN</p>
+<p class="preloader__place" data-i18n="brand.place">Farley, Sibu</p>
+<div class="preloader__meter" aria-hidden="true">
+<span class="preloader__rule"></span>
+<span class="preloader__pct">00</span>
+<span class="preloader__rule"></span>
+</div>
 <div class="preloader__bar" aria-hidden="true"><span></span></div>
-<p class="preloader__label" data-i18n="preloader.loading">Loading the neighbourhood</p>
+<p class="preloader__label" data-i18n="preloader.phases.charting">Charting Farley, Sibu</p>
+</div>
+<a class="preloader__skip" href="/guest-portal?view=booking" target="_top" data-i18n="preloader.skipToBook">Skip to book</a>
 </div>
 
 <div class="debug" id="debug" hidden></div>

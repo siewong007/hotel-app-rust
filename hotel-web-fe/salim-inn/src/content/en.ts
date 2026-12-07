@@ -9,6 +9,9 @@ const minRate = Math.min(...Object.values(WEB_RATES));
 /** The scene build's steps (World.build), named as its perf marks are. */
 export type BuildStep = 'Sky and light' | 'Ground and rivers' | 'Roads' | 'Farley Commercial Centre' | 'Car parks' | 'Sibu' | 'Trees';
 
+/** High-level loading stages shown to visitors while 3D assets stream. */
+export type PreloaderPhase = 'charting' | 'world' | 'textures' | 'geometry' | 'tuning' | 'ready';
+
 /** The whole page's copy. Every bundle implements this shape — a missing
  *  string is a type error, not a silent English fallback. */
 export interface Copy {
@@ -69,6 +72,9 @@ export interface Copy {
     ready: string;
     /** Start-up calibration (film.ts). */
     tuning: string;
+    skipToBook: string;
+    interiorLoading: string;
+    phases: Record<PreloaderPhase, string>;
     /** The scene build's steps, keyed by the English names its perf marks use (World.build). */
     steps: Record<BuildStep, string>;
   };
@@ -352,6 +358,16 @@ export const en: Copy = {
     almost: 'Almost there',
     ready: 'Scroll to begin',
     tuning: 'Tuning the picture',
+    skipToBook: 'Skip to book',
+    interiorLoading: 'Preparing the lobby & rooms',
+    phases: {
+      charting: 'Charting Farley, Sibu',
+      world: 'Shaping the neighbourhood',
+      textures: 'Weaving light & textures',
+      geometry: 'Preparing your arrival',
+      tuning: 'Warming the dusk lights',
+      ready: 'Welcome to Salim Inn',
+    },
     steps: {
       'Sky and light': 'Sky and light',
       'Ground and rivers': 'Ground and rivers',

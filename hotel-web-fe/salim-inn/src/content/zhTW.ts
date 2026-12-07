@@ -134,6 +134,16 @@ export const zhTW: Copy = {
     almost: '即將完成',
     ready: '捲動開始',
     tuning: '正在調校畫面',
+    skipToBook: '直接預訂',
+    interiorLoading: '正在準備大堂與客房',
+    phases: {
+      charting: '正在描繪詩巫 Farley',
+      world: '正在呈現周邊街區',
+      textures: '正在載入光影與質感',
+      geometry: '正在佈置抵達場景',
+      tuning: '正在點亮黃昏燈光',
+      ready: '歡迎來到 Salim Inn',
+    },
     steps: {
       'Sky and light': '天空與光線',
       'Ground and rivers': '地面與河流',

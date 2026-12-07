@@ -59,7 +59,7 @@ const start = () => {
     // no film (offline mid-load, a blocked chunk): the poster and the page's
     // own sections stay, and the preloader steps aside
     console.error(err);
-    document.getElementById('preloader')?.classList.add('is-done');
+    document.getElementById('preloader')?.classList.add('is-revealing', 'is-done');
   });
 };
 // after the first contentful paint has been presented (the paint entry is

@@ -28,6 +28,7 @@ import {
 } from '../../math/math';
 import { RING_MINUTES, ringRadius } from '../../data/neighbourhood';
 import { sceneEdits, type FrameKey } from '../../experience/FrameKey';
+import { fetchArrayBufferWithProgress, KNOWN_ASSET_BYTES } from '../../utils/fetchProgress';
 import type { CookedCameraChapter, CookedManifest } from '../../cooked/types';
 import type { EngineCameraState, EngineStats, FilmEngine } from '../FilmEngine';
 
@@ -143,20 +144,25 @@ export class SplatEngine implements FilmEngine {
     this.gpu = await WebGpuDevice.create(canvas, pxW, pxH);
     this.gpu.onDeviceLost = (msg) => this.onDeviceLost?.(msg);
 
-    await onStep('Fetching Gaussian splats...', 0.25);
-    const [manRes, spzRes] = await Promise.all([
+    await onStep('charting', 0.08);
+    const [manRes, spzBuf] = await Promise.all([
       fetch('/salim-inn/cooked/manifest.json'),
-      fetch('/salim-inn/splats/salim-world.spz'),
+      fetchArrayBufferWithProgress('/salim-inn/splats/salim-world.spz', {
+        expectedBytes: KNOWN_ASSET_BYTES.splatSpz,
+        onProgress: (_loaded, _total, frac) => {
+          void onStep('world', 0.10 + frac * 0.58);
+        },
+      }),
     ]);
-    if (!manRes.ok || !spzRes.ok) {
-      throw new Error(`Splat fetch failed (${manRes.status}, ${spzRes.status})`);
+    if (!manRes.ok) {
+      throw new Error(`Splat manifest fetch failed (${manRes.status})`);
     }
     this.manifest = (await manRes.json()) as CookedManifest;
     this.downlightCount = this.manifest.downlightWash.positions.length;
     this.salimFrameMat.set(this.manifest.salimFrame.matrix);
 
-    await onStep('Uploading splat buffers & indirect radix sort...', 0.65);
-    const rawSpz = await decompressGzip(await spzRes.arrayBuffer());
+    await onStep('geometry', 0.72);
+    const rawSpz = await decompressGzip(spzBuf);
     const dev = this.gpu.device;
     this.splatsBuf = await withSpzV2Scratch(rawSpz, ({ numPoints, packed, backend, decodeMs }) => {
       this.numSplats = numPoints;
@@ -373,7 +379,7 @@ export class SplatEngine implements FilmEngine {
       this.initialRoomCode,
     );
     await dev.queue.onSubmittedWorkDone();
-    await onStep('3D Gaussian splats ready', 0.95);
+    await onStep('tuning', 0.94);
   }
 
   private ensureRoomEngine(): Promise<void> {
