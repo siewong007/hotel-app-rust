@@ -218,6 +218,69 @@ impl CachedPdfFont {
         }
         total
     }
+
+    fn measurer(&self, font_size_pt: f32) -> LineWidthMeasurer<'_> {
+        LineWidthMeasurer::new(self.raw_bytes.as_slice(), font_size_pt)
+    }
+}
+
+struct LineWidthMeasurer<'a> {
+    inner: Option<(
+        skrifa::charmap::Charmap<'a>,
+        skrifa::metrics::GlyphMetrics<'a>,
+    )>,
+    ascii_advances: [f32; 128],
+    non_ascii: HashMap<char, f32>,
+    font_size_pt: f32,
+}
+
+impl<'a> LineWidthMeasurer<'a> {
+    fn new(raw_bytes: &'a [u8], font_size_pt: f32) -> Self {
+        let fallback_w = font_size_pt * 0.55;
+        let Ok(font_ref) = FontRef::from_index(raw_bytes, 0) else {
+            return Self {
+                inner: None,
+                ascii_advances: [fallback_w; 128],
+                non_ascii: HashMap::new(),
+                font_size_pt,
+            };
+        };
+        let charmap = font_ref.charmap();
+        let metrics = font_ref.glyph_metrics(SkrifaSize::new(font_size_pt), LocationRef::default());
+        let default_adv = font_size_pt * 0.5;
+        let mut ascii_advances = [default_adv; 128];
+        for (code, slot) in ascii_advances.iter_mut().enumerate() {
+            let ch = char::from(code as u8);
+            let gid = charmap.map(ch).unwrap_or_default();
+            *slot = metrics.advance_width(gid).unwrap_or(default_adv);
+        }
+        Self {
+            inner: Some((charmap, metrics)),
+            ascii_advances,
+            non_ascii: HashMap::new(),
+            font_size_pt,
+        }
+    }
+
+    fn char_width(&mut self, ch: char) -> f32 {
+        if (ch as u32) < 128 {
+            return self.ascii_advances[ch as usize];
+        }
+        if let Some(&cached) = self.non_ascii.get(&ch) {
+            return cached;
+        }
+        let width = match &self.inner {
+            Some((charmap, metrics)) => {
+                let gid = charmap.map(ch).unwrap_or_default();
+                metrics
+                    .advance_width(gid)
+                    .unwrap_or(self.font_size_pt * 0.5)
+            }
+            None => self.font_size_pt * 0.55,
+        };
+        self.non_ascii.insert(ch, width);
+        width
+    }
 }
 
 thread_local! {
@@ -249,6 +312,7 @@ fn wrap_text(
     if text.is_empty() || max_width_pt <= 4.0 {
         return vec![text.to_string()];
     }
+    let mut measurer = font.measurer(font_size_pt);
     let mut lines = Vec::new();
     for raw_line in text.split('\n') {
         if raw_line.is_empty() {
@@ -256,30 +320,33 @@ fn wrap_text(
             continue;
         }
         let mut current = String::new();
-        let mut last_break_byte: Option<usize> = None;
+        let mut current_w = 0.0f32;
+        let mut last_break: Option<(usize, f32)> = None;
         for ch in raw_line.chars() {
+            let cw = measurer.char_width(ch);
             current.push(ch);
+            current_w += cw;
             if ch.is_whitespace() || matches!(ch, '-' | '/' | '_') {
-                last_break_byte = Some(current.len());
+                last_break = Some((current.len(), current_w));
             }
-            if font.measure_width(&current, font_size_pt) > max_width_pt
-                && current.chars().count() > 1
-            {
-                if let Some(bp) = last_break_byte.filter(|&b| b > 0 && b < current.len()) {
+            if current_w > max_width_pt && current.chars().count() > 1 {
+                if let Some((bp, wb)) = last_break.filter(|&(b, _)| b > 0 && b < current.len()) {
                     let head = current[..bp].trim_end().to_string();
                     let tail = current[bp..].to_string();
                     if !head.is_empty() {
                         lines.push(head);
                     }
                     current = tail;
-                    last_break_byte = None;
+                    current_w = (current_w - wb).max(0.0);
+                    last_break = None;
                 } else {
                     let last = current.pop();
                     if !current.is_empty() {
                         lines.push(current);
                     }
                     current = last.map(|c| c.to_string()).unwrap_or_default();
-                    last_break_byte = None;
+                    current_w = cw;
+                    last_break = None;
                 }
             }
         }
@@ -1773,5 +1840,42 @@ mod tests {
             "expected krilla to subset folio CJK font + vector QR under 200 KiB, got {} bytes",
             pdf.len()
         );
+    }
+
+    #[test]
+    fn wrap_text_handles_50kb_input_in_linear_time() {
+        let cjk_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../hotel-web-fe/src/assets/fonts/NotoSansCJKsc-Regular.ttf");
+        let font = CachedPdfFont::from_bytes(std::fs::read(&cjk_path).expect("font present"))
+            .expect("valid font");
+        let text = "Deluxe Room 302 Check-in Summary ".repeat(1600);
+        let start = std::time::Instant::now();
+        let wrapped = wrap_text(&font, &text, 9.0, 120.0);
+        let elapsed = start.elapsed();
+        assert!(wrapped.len() > 100);
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "expected O(L) wrap_text on ~52KB to finish quickly, took {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn prop_wrap_text_preserves_tokens() {
+        let cjk_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../hotel-web-fe/src/assets/fonts/NotoSansCJKsc-Regular.ttf");
+        let font = CachedPdfFont::from_bytes(std::fs::read(&cjk_path).expect("font present"))
+            .expect("valid font");
+        proptest::proptest!(|(words in proptest::collection::vec("[A-Za-z0-9]{1,12}", 1..40))| {
+            let input = words.join(" ");
+            let wrapped = wrap_text(&font, &input, 9.0, 140.0);
+            proptest::prop_assert!(!wrapped.is_empty());
+            let rejoined: String = wrapped
+                .iter()
+                .flat_map(|line| line.chars())
+                .filter(|c| !c.is_whitespace())
+                .collect();
+            let orig_compact: String = input.chars().filter(|c| !c.is_whitespace()).collect();
+            proptest::prop_assert_eq!(rejoined, orig_compact);
+        });
     }
 }

@@ -9,6 +9,7 @@ import {
   initPricingWasmSync,
   isPricingWasmReady,
   resetPricingWasmForTests,
+  simulateChannelPricingFast,
 } from './pricingClient';
 
 describe('Wave 2 Phase C financial WASM kernels vs JS parity', () => {
@@ -276,5 +277,47 @@ describe('Wave 2 Phase C financial WASM kernels vs JS parity', () => {
         { id: 103, allocated: 0, remainingBalance: 50, fullySettled: false },
       ],
     });
+  });
+
+  it('matches JS vs WASM parity for ADR 018 nightly tax arrays and net_rate channels', () => {
+    const scenario = {
+      checkInDate: '2026-10-01',
+      checkOutDate: '2026-10-03',
+      roomNightlyRates: [106, 108],
+      customRatePerNight: 107,
+      roomCount: 1,
+      isHourly: false,
+      serviceTaxRate: 8,
+      tourismTaxRate: 10,
+      isTourist: true,
+      isComplimentary: false,
+      extraBedCharge: 0,
+      discountAmount: 0,
+      depositPaid: false,
+      depositAmount: 0,
+      amountPaid: 0,
+      nightlyServiceTaxRates: [6, 8],
+      nightlyTourismTaxRates: [10, 15],
+    };
+    resetPricingWasmForTests();
+    const jsQuote = calculateStayQuote(scenario);
+    initPricingWasmSync(wasmBytes);
+    const wasmQuote = calculateStayQuote(scenario);
+    expect(wasmQuote).toEqual(jsQuote);
+    expect(wasmQuote.tourismTax).toBe(25);
+
+    const chInput = {
+      nights: [{ date: '2026-10-01', sourceRate: 100, netRate: 82 }],
+      commissionPercent: 18,
+      pricingModel: 'net_rate' as const,
+    };
+    resetPricingWasmForTests();
+    const jsCh = simulateChannelPricingFast(chInput);
+    initPricingWasmSync(wasmBytes);
+    const wasmCh = simulateChannelPricingFast(chInput);
+    expect(wasmCh).toEqual(jsCh);
+    expect(wasmCh.totalNet).toBe(82);
+    expect(wasmCh.totalSelling).toBe(100);
+    expect(wasmCh.totalCommission).toBe(18);
   });
 });

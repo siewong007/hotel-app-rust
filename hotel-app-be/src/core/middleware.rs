@@ -178,25 +178,14 @@ pub async fn require_any_permission_helper(
 /// Callers already hold the actor id from `require_permission_helper`, so a
 /// separate headers-taking wrapper would only re-parse the token.
 pub async fn is_guest_only_user(pool: &DbPool, user_id: i64) -> Result<bool, ApiError> {
-    let account_flags: Option<(bool, bool)> = sqlx::query_as(
-        "SELECT is_super_admin, (user_type::text = 'guest') \
-         FROM users WHERE id = $1 AND deleted_at IS NULL",
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
-    let Some((is_super_admin, is_guest_user_type)) = account_flags else {
-        return Ok(false);
-    };
-    if is_super_admin {
-        return Ok(false);
-    }
-    let roles = super::rbac_cache::effective_roles(pool, user_id)
+    let (roles, account) = super::rbac_cache::effective_roles_and_account(pool, user_id)
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
+    if !account.exists || account.is_super_admin {
+        return Ok(false);
+    }
     let has_guest_role = roles.contains("guest");
-    if !has_guest_role && !is_guest_user_type {
+    if !has_guest_role && !account.is_guest_user_type {
         return Ok(false);
     }
     let has_non_guest_role = roles.iter().any(|role| role != "guest");
@@ -214,16 +203,11 @@ pub async fn reject_guest_only(pool: &DbPool, user_id: i64) -> Result<(), ApiErr
 /// Restrict guest self-service routes to accounts whose `user_type` is
 /// `'guest'` and actively linked to a guest profile.
 pub async fn require_guest_user(pool: &DbPool, user_id: i64) -> Result<(), ApiError> {
-    let is_guest: Option<bool> = sqlx::query_scalar(
-        "SELECT (user_type::text = 'guest' AND is_active = true) \
-         FROM users WHERE id = $1 AND deleted_at IS NULL",
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
+    let (_, account) = super::rbac_cache::effective_roles_and_account(pool, user_id)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
 
-    if is_guest != Some(true) {
+    if !(account.exists && account.is_guest_user_type && account.is_active) {
         crate::core::metrics::incr(&crate::core::metrics::PERMISSION_DENIED);
         return Err(ApiError::Forbidden("Guest account required".to_string()));
     }
@@ -316,6 +300,91 @@ pub async fn ensure_super_admin(pool: &DbPool, user_id: i64) -> Result<(), ApiEr
             "Only super administrators can perform this operation".to_string(),
         ))
     }
+}
+
+/// Type-level permission string binding used by [`RequirePermission`] and
+/// [`RequireStaffPermission`].
+pub trait PermissionSpec: Send + Sync + 'static {
+    const PERMISSION: &'static str;
+}
+
+/// Axum extractor that verifies the JWT and checks `P::PERMISSION`, resolving
+/// directly to the authenticated caller's `user_id`.
+#[derive(Debug, Clone, Copy)]
+pub struct RequirePermission<P: PermissionSpec>(pub i64, std::marker::PhantomData<P>);
+
+impl<P: PermissionSpec> RequirePermission<P> {
+    pub fn user_id(self) -> i64 {
+        self.0
+    }
+}
+
+impl<P: PermissionSpec> axum::extract::FromRequestParts<DbPool> for RequirePermission<P> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &DbPool,
+    ) -> Result<Self, Self::Rejection> {
+        let user_id = require_permission_helper(state, &parts.headers, P::PERMISSION).await?;
+        Ok(Self(user_id, std::marker::PhantomData))
+    }
+}
+
+/// Axum extractor that verifies the JWT, checks `P::PERMISSION`, and rejects
+/// guest-only accounts via [`reject_guest_only`].
+#[derive(Debug, Clone, Copy)]
+pub struct RequireStaffPermission<P: PermissionSpec>(pub i64, std::marker::PhantomData<P>);
+
+impl<P: PermissionSpec> RequireStaffPermission<P> {
+    pub fn user_id(self) -> i64 {
+        self.0
+    }
+}
+
+impl<P: PermissionSpec> axum::extract::FromRequestParts<DbPool> for RequireStaffPermission<P> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &DbPool,
+    ) -> Result<Self, Self::Rejection> {
+        let user_id = require_permission_helper(state, &parts.headers, P::PERMISSION).await?;
+        reject_guest_only(state, user_id).await?;
+        Ok(Self(user_id, std::marker::PhantomData))
+    }
+}
+
+/// Axum extractor that verifies the bearer JWT and resolves the caller's `user_id`.
+#[derive(Debug, Clone, Copy)]
+pub struct AuthenticatedUser(pub i64);
+
+impl axum::extract::FromRequestParts<DbPool> for AuthenticatedUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &DbPool,
+    ) -> Result<Self, Self::Rejection> {
+        let user_id = require_auth(&parts.headers).await?;
+        Ok(Self(user_id))
+    }
+}
+
+/// Declare zero-sized marker structs implementing [`PermissionSpec`] for declarative
+/// Axum route-level authorization extractors.
+#[macro_export]
+macro_rules! define_permissions {
+    ($( $vis:vis struct $name:ident = $perm:literal; )*) => {
+        $(
+            #[derive(Debug, Clone, Copy)]
+            $vis struct $name;
+
+            impl $crate::core::middleware::PermissionSpec for $name {
+                const PERMISSION: &'static str = $perm;
+            }
+        )*
+    };
 }
 
 #[cfg(test)]

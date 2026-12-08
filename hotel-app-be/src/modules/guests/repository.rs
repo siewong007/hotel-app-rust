@@ -13,6 +13,7 @@ use crate::modules::auth::repository::is_guest_name_unique_violation;
 use crate::utils::pagination::Pagination;
 use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::Row;
+use std::collections::HashMap;
 
 pub struct GuestRepository;
 
@@ -746,11 +747,26 @@ impl GuestRepository {
                 WITH payment_totals AS (
                     SELECT
                         p.booking_id,
-                        COALESCE(SUM(CASE WHEN p.status = 'completed' THEN p.amount ELSE 0 END), 0)
-                        - COALESCE(SUM(CASE
-                            WHEN p.status = 'refunded' THEN COALESCE(p.refund_amount, p.amount)
-                            ELSE COALESCE(p.refund_amount, 0)
-                        END), 0) AS net_paid_amount
+                        GREATEST(
+                            COALESCE(SUM(CASE
+                                WHEN p.status = 'completed'
+                                  AND COALESCE(p.payment_type, 'booking') <> 'refund'
+                                THEN p.amount - COALESCE(p.refund_amount, 0) ELSE 0
+                            END), 0)
+                            - GREATEST(
+                                COALESCE(SUM(CASE
+                                    WHEN COALESCE(p.payment_type, 'booking') = 'refund' AND p.status <> 'void'
+                                    THEN p.amount ELSE 0
+                                END), 0)
+                                - COALESCE(SUM(CASE
+                                    WHEN p.status = 'refunded'
+                                      AND COALESCE(p.payment_type, 'booking') <> 'refund'
+                                    THEN GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0) ELSE 0
+                                END), 0),
+                                0
+                            ),
+                            0
+                        ) AS net_paid_amount
                     FROM payments p
                     JOIN bookings b_scope ON b_scope.id = p.booking_id
                     WHERE b_scope.guest_id = $1
@@ -895,11 +911,30 @@ impl GuestRepository {
                 WITH payment_totals AS (
                     SELECT
                         p.booking_id,
-                        COALESCE(SUM(CASE WHEN p.status = 'completed' THEN p.amount ELSE 0 END), 0) AS total_paid,
                         COALESCE(SUM(CASE
-                            WHEN p.status = 'refunded' THEN COALESCE(p.refund_amount, p.amount)
-                            ELSE COALESCE(p.refund_amount, 0)
-                        END), 0) AS total_refunded
+                            WHEN p.status = 'completed'
+                              AND COALESCE(p.payment_type, 'booking') <> 'refund'
+                            THEN p.amount ELSE 0
+                        END), 0) AS total_paid,
+                        (
+                            COALESCE(SUM(CASE
+                                WHEN p.status = 'completed'
+                                  AND COALESCE(p.payment_type, 'booking') <> 'refund'
+                                THEN COALESCE(p.refund_amount, 0) ELSE 0
+                            END), 0)
+                            + GREATEST(
+                                COALESCE(SUM(CASE
+                                    WHEN COALESCE(p.payment_type, 'booking') = 'refund' AND p.status <> 'void'
+                                    THEN p.amount ELSE 0
+                                END), 0)
+                                - COALESCE(SUM(CASE
+                                    WHEN p.status = 'refunded'
+                                      AND COALESCE(p.payment_type, 'booking') <> 'refund'
+                                    THEN GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0) ELSE 0
+                                END), 0),
+                                0
+                            )
+                        ) AS total_refunded
                     FROM payments p
                     JOIN bookings b_scope ON b_scope.id = p.booking_id
                     WHERE b_scope.guest_id = $1
@@ -964,11 +999,30 @@ impl GuestRepository {
                 WITH payment_totals AS (
                     SELECT
                         p.booking_id,
-                        COALESCE(SUM(CASE WHEN p.status = 'completed' THEN p.amount ELSE 0 END), 0) AS total_paid,
                         COALESCE(SUM(CASE
-                            WHEN p.status = 'refunded' THEN COALESCE(p.refund_amount, p.amount)
-                            ELSE COALESCE(p.refund_amount, 0)
-                        END), 0) AS total_refunded
+                            WHEN p.status = 'completed'
+                              AND COALESCE(p.payment_type, 'booking') <> 'refund'
+                            THEN p.amount ELSE 0
+                        END), 0) AS total_paid,
+                        (
+                            COALESCE(SUM(CASE
+                                WHEN p.status = 'completed'
+                                  AND COALESCE(p.payment_type, 'booking') <> 'refund'
+                                THEN COALESCE(p.refund_amount, 0) ELSE 0
+                            END), 0)
+                            + GREATEST(
+                                COALESCE(SUM(CASE
+                                    WHEN COALESCE(p.payment_type, 'booking') = 'refund' AND p.status <> 'void'
+                                    THEN p.amount ELSE 0
+                                END), 0)
+                                - COALESCE(SUM(CASE
+                                    WHEN p.status = 'refunded'
+                                      AND COALESCE(p.payment_type, 'booking') <> 'refund'
+                                    THEN GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0) ELSE 0
+                                END), 0),
+                                0
+                            )
+                        ) AS total_refunded
                     FROM payments p
                     JOIN bookings b_scope ON b_scope.id = p.booking_id
                     WHERE b_scope.guest_id = $1
@@ -1514,23 +1568,53 @@ impl GuestRepository {
     }
 
     pub async fn room_credits_by_guest(pool: &DbPool, guest_id: i64) -> Vec<GuestRoomCreditRow> {
-        sqlx::query_as::<_, GuestRoomCreditRow>(
+        Self::room_credits_by_guests(pool, &[guest_id])
+            .await
+            .remove(&guest_id)
+            .unwrap_or_default()
+    }
+
+    pub async fn room_credits_by_guests(
+        pool: &DbPool,
+        guest_ids: &[i64],
+    ) -> HashMap<i64, Vec<GuestRoomCreditRow>> {
+        if guest_ids.is_empty() {
+            return HashMap::new();
+        }
+        let rows = sqlx::query(
             r#"
             SELECT
+                gcc.guest_id,
                 gcc.room_type_id,
                 rt.name as room_type_name,
                 rt.code as room_type_code,
                 gcc.nights_available
             FROM guest_complimentary_credits gcc
             INNER JOIN room_types rt ON gcc.room_type_id = rt.id
-            WHERE gcc.guest_id = $1 AND gcc.nights_available > 0
-            ORDER BY rt.name
+            WHERE gcc.guest_id = ANY($1) AND gcc.nights_available > 0
+            ORDER BY gcc.guest_id, rt.name
             "#,
         )
-        .bind(guest_id)
+        .bind(guest_ids)
         .fetch_all(pool)
         .await
-        .unwrap_or_default()
+        .unwrap_or_default();
+
+        let mut grouped: HashMap<i64, Vec<GuestRoomCreditRow>> =
+            HashMap::with_capacity(guest_ids.len());
+        for row in rows {
+            let Ok(guest_id) = row.try_get::<i64, _>("guest_id") else {
+                continue;
+            };
+            let item = GuestRoomCreditRow {
+                room_type_id: row.try_get("room_type_id").unwrap_or_default(),
+                room_type_name: row.try_get("room_type_name").unwrap_or_default(),
+                room_type_code: row.try_get("room_type_code").unwrap_or_default(),
+                nights_available: row.try_get("nights_available").unwrap_or_default(),
+            };
+            grouped.entry(guest_id).or_default().push(item);
+        }
+        grouped
     }
 }
 

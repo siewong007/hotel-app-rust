@@ -6311,8 +6311,8 @@ mod round3_regressions {
             .expect("fetch seeded room type");
 
         let room_rate_id: i64 = sqlx::query_scalar(
-            "INSERT INTO room_rates (rate_plan_id, room_type_id, price, effective_from) \
-             VALUES ($1, $2, 120.00, DATE '2026-12-01') RETURNING id",
+            "INSERT INTO room_rates (rate_plan_id, room_type_id, price, effective_from, effective_to) \
+             VALUES ($1, $2, 120.00, DATE '2026-12-01', DATE '2026-12-05') RETURNING id",
         )
         .bind(rate_plan_id)
         .bind(room_type_id)

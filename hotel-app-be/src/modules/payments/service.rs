@@ -311,6 +311,7 @@ pub async fn create_payment(
     };
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    lock_group_of_booking_tx(&mut tx, request.booking_id).await?;
     PaymentRepository::lock_booking_for_payment_tx(&mut tx, request.booking_id).await?;
     ensure_booking_accepts_payment_tx(&mut tx, request.booking_id).await?;
     let today = crate::core::db::hotel_today(&mut *tx).await?;
@@ -338,6 +339,7 @@ pub async fn create_payment(
         return Ok(payment);
     }
     recompute_payment_status_tx(&mut tx, payment.booking_id).await?;
+    PaymentRepository::refresh_booking_invoice_settlement_tx(&mut tx, payment.booking_id).await?;
     tx.commit().await.map_err(ApiError::from)?;
     try_queue_paid_online_booking_room_assignment(pool, payment.booking_id).await;
 
@@ -411,6 +413,7 @@ pub async fn record_payment(
     );
 
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    lock_group_of_booking_tx(&mut tx, request.booking_id).await?;
     PaymentRepository::lock_booking_for_payment_tx(&mut tx, request.booking_id).await?;
     ensure_booking_accepts_payment_tx(&mut tx, request.booking_id).await?;
     if payment_type == "booking" {
@@ -561,6 +564,10 @@ pub async fn record_payment(
         PaymentRepository::sync_booking_deposit_mirror_tx(&mut tx, request.booking_id).await?;
     }
     recompute_payment_status_tx(&mut tx, request.booking_id).await?;
+    if settles_guest_bill(Some(payment_type)) {
+        PaymentRepository::refresh_booking_invoice_settlement_tx(&mut tx, request.booking_id)
+            .await?;
+    }
 
     let mut confirmed_by_this_payment = false;
     if payment_type == "booking" && settles_balance_in_full {
@@ -1136,6 +1143,7 @@ pub async fn update_payment(
 ) -> Result<serde_json::Value, ApiError> {
     let booking_id = PaymentRepository::payment_booking_id(pool, payment_id).await?;
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    lock_group_of_booking_tx(&mut tx, booking_id).await?;
     PaymentRepository::lock_booking_for_payment_tx(&mut tx, booking_id).await?;
     let (before, row) =
         PaymentRepository::update_payment_tx(&mut tx, booking_id, payment_id, &request).await?;
@@ -1278,6 +1286,7 @@ pub async fn delete_payment(
     )
     .await?;
     recompute_payment_status_tx(&mut tx, booking_id).await?;
+    PaymentRepository::refresh_booking_invoice_settlement_tx(&mut tx, booking_id).await?;
     crate::modules::loyalty::service::reverse_payment_points_tx(
         &mut tx,
         payment_id,
@@ -1547,18 +1556,25 @@ async fn load_checkout_receipt(
     // receipt still shows as outstanding.
     let paid = sqlx::query_scalar::<_, rust_decimal::Decimal>(
         r#"
-        SELECT COALESCE(SUM(amount) FILTER (
-            WHERE status = 'completed'
-              AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
-        ), 0)
-        - COALESCE((
-            SELECT SUM(amount)
-            FROM payments
-            WHERE booking_id = $1
-              AND status <> 'void'
-              AND COALESCE(payment_type, 'booking') = 'refund'
-              AND COALESCE(notes, '') LIKE 'Room charge refunded%'
-        ), 0)
+        SELECT GREATEST(
+            COALESCE(SUM(amount - COALESCE(refund_amount, 0)) FILTER (
+                WHERE status = 'completed'
+                  AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+            ), 0)
+            - GREATEST(
+                COALESCE(SUM(amount) FILTER (
+                    WHERE status <> 'void'
+                      AND COALESCE(payment_type, 'booking') = 'refund'
+                      AND COALESCE(notes, '') LIKE 'Room charge refunded%'
+                ), 0)
+                - COALESCE(SUM(GREATEST(amount - COALESCE(refund_amount, 0), 0)) FILTER (
+                    WHERE status = 'refunded'
+                      AND COALESCE(payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+                ), 0),
+                0
+            ),
+            0
+        )
         FROM payments
         WHERE booking_id = $1
         "#,
@@ -2319,13 +2335,31 @@ pub async fn capture_paypal_payment(
     }
     if live_payment_status == "pending" {
         sqlx::query(
-            "UPDATE payments SET status = 'processing' WHERE id = $1 AND status = 'pending'",
+            "UPDATE payments SET status = 'processing', processed_at = CURRENT_TIMESTAMP \
+             WHERE id = $1 AND status = 'pending'",
         )
         .bind(payment_id)
         .execute(&mut *proc_tx)
         .await
         .map_err(ApiError::from)?;
-    } else if live_payment_status != "processing" {
+    } else if live_payment_status == "processing" {
+        let claimed = sqlx::query(
+            "UPDATE payments SET processed_at = CURRENT_TIMESTAMP \
+             WHERE id = $1 AND status = 'processing' \
+               AND (processed_at IS NULL OR processed_at < CURRENT_TIMESTAMP - INTERVAL '60 seconds')",
+        )
+        .bind(payment_id)
+        .execute(&mut *proc_tx)
+        .await
+        .map_err(ApiError::from)?
+        .rows_affected();
+        if claimed == 0 {
+            return Err(ApiError::Conflict(
+                "Payment capture is already in progress. Please wait a moment and check status."
+                    .to_string(),
+            ));
+        }
+    } else {
         return Err(ApiError::BadRequest(
             "This PayPal payment is no longer available for capture.".to_string(),
         ));
@@ -2333,6 +2367,29 @@ pub async fn capture_paypal_payment(
     proc_tx.commit().await.map_err(ApiError::from)?;
 
     let outcome = super::paypal_client::capture_order(order_id).await?;
+    if outcome.status == "PENDING" {
+        AuditLog::log_event(
+            pool,
+            AuditEvent {
+                user_id: None,
+                action: "paypal_capture_pending",
+                resource_type: "payment",
+                resource_id: Some(payment_id),
+                details: Some(serde_json::json!({
+                    "booking_id": booking.id,
+                    "order_id": order_id,
+                    "status": outcome.status,
+                })),
+                ..Default::default()
+            },
+        )
+        .await?;
+        return Ok(PaymentActionResponse {
+            payment_id,
+            status: "processing".to_string(),
+            booking_status: None,
+        });
+    }
     if outcome.status != "COMPLETED" {
         release_failed_paypal_payment(
             pool,
@@ -2421,7 +2478,7 @@ pub async fn capture_paypal_payment(
     }
 
     match complete_and_confirm(pool, payment_id, booking.id, None, "payment_captured").await {
-        Err(ApiError::BadRequest(_)) => {
+        Err(ApiError::BadRequest(reason)) => {
             // The webhook reconciliation path can complete this payment between
             // our capture call and this transaction. Losing that race is
             // success, not an error, from the guest's point of view.
@@ -2433,13 +2490,90 @@ pub async fn capture_paypal_payment(
                     booking_status: Some("confirmed".to_string()),
                 })
             } else {
-                Err(ApiError::BadRequest(
-                    "This PayPal payment is no longer available for capture.".to_string(),
+                flag_paypal_capture_conflict(
+                    pool,
+                    "payment",
+                    payment_id,
+                    booking.id,
+                    Some(order_id),
+                    None,
+                    &reason,
+                )
+                .await?;
+                Err(ApiError::Conflict(
+                    "Your PayPal payment was captured, but booking confirmation hit a state conflict. Our staff has been alerted — please do not pay again.".to_string(),
                 ))
             }
         }
+        Err(ApiError::Conflict(reason)) => {
+            flag_paypal_capture_conflict(
+                pool,
+                "payment",
+                payment_id,
+                booking.id,
+                Some(order_id),
+                None,
+                &reason,
+            )
+            .await?;
+            Err(ApiError::Conflict(
+                "Your PayPal payment was captured, but booking confirmation hit a state conflict. Our staff has been alerted — please do not pay again.".to_string(),
+            ))
+        }
         other => other,
     }
+}
+
+async fn flag_paypal_capture_conflict(
+    pool: &DbPool,
+    resource_type: &str,
+    resource_id: i64,
+    booking_id: i64,
+    order_id: Option<&str>,
+    group_payment_ref: Option<&str>,
+    reason: &str,
+) -> Result<(), ApiError> {
+    AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: None,
+            action: "paypal_capture_conflict",
+            resource_type,
+            resource_id: Some(resource_id),
+            details: Some(serde_json::json!({
+                "source": "paypal_capture",
+                "booking_id": booking_id,
+                "order_id": order_id,
+                "group_payment_ref": group_payment_ref,
+                "reason": reason,
+            })),
+            ..Default::default()
+        },
+    )
+    .await?;
+    let subject = booking_id.to_string();
+    crate::modules::system::notifications::notify_staff(
+        pool,
+        crate::modules::system::notifications::StaffNotificationDraft {
+            audience_permission: "payments:read",
+            kind: "paypal_capture_conflict",
+            subject: Some(&subject),
+            title: "PayPal capture conflict requires review",
+            body: Some(reason),
+        },
+    )
+    .await;
+    crate::core::alerting::emit_alert(
+        crate::core::alerting::AlertSeverity::Critical,
+        "paypal_capture_conflict",
+        &format!("PayPal capture conflict on {resource_type} #{resource_id}"),
+        reason,
+        &format!(
+            "paypal_capture_conflict:{resource_type}:{resource_id}:{}",
+            order_id.unwrap_or("none")
+        ),
+    );
+    Ok(())
 }
 
 /// Release a PayPal attempt that definitively did not complete. This is kept
@@ -3277,6 +3411,7 @@ async fn complete_and_confirm(
     audit_action: &str,
 ) -> Result<PaymentActionResponse, ApiError> {
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    lock_group_of_booking_tx(&mut tx, booking_id).await?;
     let response =
         complete_and_confirm_tx(&mut tx, payment_id, booking_id, actor_user_id, audit_action)
             .await?;
@@ -3359,6 +3494,7 @@ async fn complete_and_confirm_tx(
     }
 
     recompute_payment_status_tx(tx, booking_id).await?;
+    PaymentRepository::refresh_booking_invoice_settlement_tx(tx, booking_id).await?;
 
     AuditLog::log_event_tx(
         tx,
@@ -4340,14 +4476,21 @@ async fn unpaid_group_rooms_tx(
     let rooms: Vec<UnpaidGroupRoom> = sqlx::query_as(
         "SELECT b.id, b.booking_number, COALESCE(b.status, 'pending'), \
          (b.total_amount + COALESCE(b.tourism_tax_amount, 0) + COALESCE(b.extra_bed_charge, 0)) \
-         - (COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id \
-             AND p.status = 'completed' \
-             AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0) \
-           - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id \
-             AND p.status <> 'void' AND COALESCE(p.payment_type, 'booking') = 'refund' \
-             AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'), 0)), \
+         - GREATEST( \
+             COALESCE((SELECT SUM(p.amount - COALESCE(p.refund_amount, 0)) FROM payments p WHERE p.booking_id = b.id \
+                 AND p.status = 'completed' \
+                 AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0) \
+             - GREATEST( \
+                 COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id \
+                     AND p.status <> 'void' AND COALESCE(p.payment_type, 'booking') = 'refund' \
+                     AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'), 0) \
+                 - COALESCE((SELECT SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FROM payments p WHERE p.booking_id = b.id \
+                     AND p.status = 'refunded' \
+                     AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')), 0), \
+                 0), \
+             0), \
          b.currency \
-         FROM bookings b WHERE b.booking_group_id = $1 AND b.status <> 'voided' \
+         FROM bookings b WHERE b.booking_group_id = $1 AND b.status NOT IN ('voided', 'comp_void') \
          AND COALESCE(b.payment_status, 'unpaid') IN ('unpaid', 'unpaid_deposit', 'partial') \
          ORDER BY b.id",
     )
@@ -5040,6 +5183,7 @@ pub async fn capture_group_paypal_payment(
     booking_ids.sort_unstable();
     booking_ids.dedup();
     let mut proc_tx = pool.begin().await.map_err(ApiError::from)?;
+    lock_group_of_booking_tx(&mut proc_tx, lead_booking_id).await?;
     for bk_id in &booking_ids {
         PaymentRepository::lock_booking_for_payment_tx(&mut proc_tx, *bk_id).await?;
         let status = PaymentRepository::booking_status_for_payment_tx(&mut proc_tx, *bk_id).await?;
@@ -5049,9 +5193,25 @@ pub async fn capture_group_paypal_payment(
             )));
         }
     }
+    let in_flight: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM payments \
+         WHERE id = ANY($1) AND status = 'processing' \
+           AND processed_at IS NOT NULL \
+           AND processed_at >= CURRENT_TIMESTAMP - INTERVAL '60 seconds')",
+    )
+    .bind(&claim_ids)
+    .fetch_one(&mut *proc_tx)
+    .await
+    .map_err(ApiError::from)?;
+    if in_flight {
+        return Err(ApiError::Conflict(
+            "Payment capture is already in progress. Please wait a moment and check status."
+                .to_string(),
+        ));
+    }
     let claimed = sqlx::query(
-        "UPDATE payments SET status = 'processing' \
-         WHERE id = ANY($1) AND status = 'pending'",
+        "UPDATE payments SET status = 'processing', processed_at = CURRENT_TIMESTAMP \
+         WHERE id = ANY($1) AND status IN ('pending', 'processing')",
     )
     .bind(&claim_ids)
     .execute(&mut *proc_tx)
@@ -5075,6 +5235,31 @@ pub async fn capture_group_paypal_payment(
     };
 
     let outcome = super::paypal_client::capture_order(order_id).await?;
+    if outcome.status == "PENDING" {
+        AuditLog::log_event(
+            pool,
+            AuditEvent {
+                user_id: None,
+                action: "paypal_capture_pending",
+                resource_type: "booking_group",
+                resource_id: Some(group_id),
+                details: Some(serde_json::json!({
+                    "lead_payment_id": lead_payment_id,
+                    "lead_booking_id": lead_booking_id,
+                    "group_payment_ref": reference,
+                    "order_id": order_id,
+                    "status": outcome.status,
+                })),
+                ..Default::default()
+            },
+        )
+        .await?;
+        return Ok(PaymentActionResponse {
+            payment_id: lead_payment_id,
+            status: "processing".to_string(),
+            booking_status: None,
+        });
+    }
     if outcome.status != "COMPLETED" {
         release_all(format!(
             "PayPal returned {} before completing the payment.",
@@ -5154,16 +5339,41 @@ pub async fn capture_group_paypal_payment(
 
     match complete_group_paypal(pool, &reference).await {
         Ok(()) => Ok(done()),
-        Err(ApiError::BadRequest(_)) => {
+        Err(ApiError::BadRequest(reason)) => {
             // The webhook may have completed the group first.
             let now = group_paypal_rows(pool, &reference).await?;
             if now.iter().all(|r| r.2 == "completed") {
                 Ok(done())
             } else {
-                Err(ApiError::BadRequest(
-                    "This PayPal payment is no longer available for capture.".to_string(),
+                flag_paypal_capture_conflict(
+                    pool,
+                    "booking_group",
+                    group_id,
+                    lead_booking_id,
+                    Some(order_id),
+                    Some(&reference),
+                    &reason,
+                )
+                .await?;
+                Err(ApiError::Conflict(
+                    "Your PayPal payment was captured, but group booking confirmation hit a state conflict. Our staff has been alerted — please do not pay again.".to_string(),
                 ))
             }
+        }
+        Err(ApiError::Conflict(reason)) => {
+            flag_paypal_capture_conflict(
+                pool,
+                "booking_group",
+                group_id,
+                lead_booking_id,
+                Some(order_id),
+                Some(&reference),
+                &reason,
+            )
+            .await?;
+            Err(ApiError::Conflict(
+                "Your PayPal payment was captured, but group booking confirmation hit a state conflict. Our staff has been alerted — please do not pay again.".to_string(),
+            ))
         }
         Err(other) => Err(other),
     }

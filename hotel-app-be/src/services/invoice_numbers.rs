@@ -81,15 +81,22 @@ pub async fn backfill_missing_booking_invoices(pool: &DbPool) -> Result<usize, A
                            COALESCE(
                                bk_charge.paid_amount,
                                GREATEST(
-                                   COALESCE(SUM(p.amount) FILTER (
+                                   COALESCE(SUM(p.amount - COALESCE(p.refund_amount, 0)) FILTER (
                                        WHERE p.status = 'completed'
                                          AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
                                    ), 0)
-                                   - COALESCE(SUM(p.amount) FILTER (
-                                       WHERE p.status <> 'void'
-                                         AND COALESCE(p.payment_type, 'booking') = 'refund'
-                                         AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'
-                                   ), 0),
+                                   - GREATEST(
+                                       COALESCE(SUM(p.amount) FILTER (
+                                           WHERE p.status <> 'void'
+                                             AND COALESCE(p.payment_type, 'booking') = 'refund'
+                                             AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'
+                                       ), 0)
+                                       - COALESCE(SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FILTER (
+                                           WHERE p.status = 'refunded'
+                                             AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+                                       ), 0),
+                                       0
+                                   ),
                                    0
                                )
                            ) AS completed_paid

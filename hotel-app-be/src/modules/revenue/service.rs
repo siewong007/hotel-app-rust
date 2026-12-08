@@ -51,9 +51,9 @@ impl RevenueService {
         pool: &DbPool,
         query: RevenueOverviewQuery,
     ) -> Result<RevenueOverview, ApiError> {
-        let range = resolve_range(pool, &query).await?;
-        let days = (range.to - range.from).num_days() + 1;
         let today = hotel_today(pool).await.map_err(ApiError::from)?;
+        let range = resolve_range_with_today(today, &query)?;
+        let days = (range.to - range.from).num_days() + 1;
         // Same-length window immediately before the reported range.
         let previous = RevenueRange {
             from: range.from - Duration::days(days),
@@ -200,19 +200,16 @@ impl RevenueService {
     }
 }
 
-async fn resolve_range(
-    pool: &DbPool,
+fn resolve_range_with_today(
+    today: NaiveDate,
     query: &RevenueOverviewQuery,
 ) -> Result<RevenueRange, ApiError> {
     match (&query.from, &query.to) {
         (Some(from), Some(to)) => revenue_range(from, to),
-        (None, None) => {
-            let to = hotel_today(pool).await.map_err(ApiError::from)?;
-            Ok(RevenueRange {
-                from: to - Duration::days(DEFAULT_RANGE_DAYS - 1),
-                to,
-            })
-        }
+        (None, None) => Ok(RevenueRange {
+            from: today - Duration::days(DEFAULT_RANGE_DAYS - 1),
+            to: today,
+        }),
         _ => Err(ApiError::BadRequest(
             "'from' and 'to' must be provided together".to_string(),
         )),

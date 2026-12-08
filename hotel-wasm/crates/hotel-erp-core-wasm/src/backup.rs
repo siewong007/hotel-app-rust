@@ -194,4 +194,21 @@ mod tests {
         assert!(gz.compressed);
         assert_eq!(gz.format, "gzip");
     }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+
+            #[test]
+            fn prop_inspect_backup_header_never_panics_on_arbitrary_bytes(
+                bytes in prop::collection::vec(any::<u8>(), 0..=1024),
+            ) {
+                let out = inspect_backup_header(&bytes);
+                prop_assert!(!out.format.is_empty());
+            }
+        }
+    }
 }

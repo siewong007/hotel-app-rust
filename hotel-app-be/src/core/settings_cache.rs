@@ -5,14 +5,25 @@
 //! on every request while still allowing admin changes to take effect quickly.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use axum::body::Bytes;
 use rust_decimal::Decimal;
+use sha2::{Digest, Sha256};
 
 use super::{config, db::DbPool};
 
 static CACHE: LazyLock<SettingsCache> = LazyLock::new(SettingsCache::new);
+static PUBLIC_SETTINGS_CACHE: LazyLock<Mutex<Option<CachedPublicSettings>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+struct CachedPublicSettings {
+    loaded_at: Instant,
+    json: Bytes,
+    etag: String,
+}
 
 struct CachedSetting {
     loaded_at: Instant,
@@ -22,6 +33,7 @@ struct CachedSetting {
 struct SettingsCache {
     entries: Mutex<HashMap<String, CachedSetting>>,
     ttl: Duration,
+    epoch: AtomicU64,
 }
 
 impl SettingsCache {
@@ -33,7 +45,12 @@ impl SettingsCache {
         Self {
             entries: Mutex::new(HashMap::new()),
             ttl: Duration::from_secs(ttl_secs),
+            epoch: AtomicU64::new(0),
         }
+    }
+
+    fn current_epoch(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
     }
 
     fn get(&self, key: &str) -> Option<Option<String>> {
@@ -46,8 +63,14 @@ impl SettingsCache {
         }
     }
 
-    fn store(&self, key: &str, value: Option<String>) {
+    fn store(&self, expected_epoch: u64, key: &str, value: Option<String>) {
+        if self.epoch.load(Ordering::Acquire) != expected_epoch {
+            return;
+        }
         let mut map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if self.epoch.load(Ordering::Acquire) != expected_epoch {
+            return;
+        }
         map.insert(
             key.to_string(),
             CachedSetting {
@@ -63,6 +86,7 @@ pub async fn get_optional_string(pool: &DbPool, key: &str) -> Option<String> {
     if let Some(cached) = CACHE.get(key) {
         return cached;
     }
+    let epoch = CACHE.current_epoch();
 
     match sqlx::query_scalar::<_, Option<String>>(
         "SELECT value FROM system_settings WHERE key = $1",
@@ -73,7 +97,7 @@ pub async fn get_optional_string(pool: &DbPool, key: &str) -> Option<String> {
     {
         Ok(opt) => {
             let value = opt.flatten();
-            CACHE.store(key, value.clone());
+            CACHE.store(epoch, key, value.clone());
             value
         }
         Err(e) => {
@@ -134,6 +158,15 @@ pub async fn get_positive_decimal(pool: &DbPool, key: &str, default: Decimal) ->
     }
 }
 
+pub async fn get_non_negative_decimal(pool: &DbPool, key: &str, default: Decimal) -> Decimal {
+    let value = get_decimal(pool, key, default).await;
+    if value >= Decimal::ZERO {
+        value
+    } else {
+        default
+    }
+}
+
 /// Drop a cached key locally and on every replica, via NOTIFY.
 pub async fn invalidate_key(pool: &DbPool, key: &str) {
     clear_key(key);
@@ -144,11 +177,11 @@ pub async fn invalidate_key(pool: &DbPool, key: &str) {
 /// replica converges; the cache-bus listener calls this on remote
 /// notifications, and tests use it to reset fixtures locally.
 pub fn clear_key(key: &str) {
-    CACHE
-        .entries
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(key);
+    let mut map = CACHE.entries.lock().unwrap_or_else(|e| e.into_inner());
+    CACHE.epoch.fetch_add(1, Ordering::AcqRel);
+    map.remove(key);
+    drop(map);
+    clear_public_settings_cache();
 }
 
 /// Drop every cached key locally and on every replica, via NOTIFY. Bulk
@@ -162,9 +195,79 @@ pub async fn invalidate_all(pool: &DbPool) {
 /// Local-process clear of the whole cache. Callers broadcast via
 /// [`invalidate_all`]; the listener calls this on a `settings:*` payload.
 pub fn clear_all() {
-    CACHE
-        .entries
+    let mut map = CACHE.entries.lock().unwrap_or_else(|e| e.into_inner());
+    CACHE.epoch.fetch_add(1, Ordering::AcqRel);
+    map.clear();
+    drop(map);
+    clear_public_settings_cache();
+}
+
+pub fn get_public_settings_cached() -> Option<(Bytes, String)> {
+    let guard = PUBLIC_SETTINGS_CACHE
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
+        .unwrap_or_else(|e| e.into_inner());
+    let entry = guard.as_ref()?;
+    if entry.loaded_at.elapsed() < CACHE.ttl {
+        Some((entry.json.clone(), entry.etag.clone()))
+    } else {
+        None
+    }
+}
+
+pub fn store_public_settings_cached(json: Bytes) -> String {
+    let etag = compute_public_settings_etag(&json);
+    let mut guard = PUBLIC_SETTINGS_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    *guard = Some(CachedPublicSettings {
+        loaded_at: Instant::now(),
+        json,
+        etag: etag.clone(),
+    });
+    etag
+}
+
+pub fn clear_public_settings_cache() {
+    *PUBLIC_SETTINGS_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn compute_public_settings_etag(json: &[u8]) -> String {
+    let digest = Sha256::digest(json);
+    let prefix = hex::encode(&digest[..8]);
+    format!("W/\"{prefix}\"")
+}
+
+/// Returns `true` when an `If-None-Match` header value matches `current_etag`.
+/// Accepts wildcard `*`, comma-separated ETag lists, and weak (`W/"..."`) vs
+/// strong (`"..."`) equivalence per RFC 9110 §13.1.2.
+pub fn etag_matches_if_none_match(header_value: &str, current_etag: &str) -> bool {
+    let current_opaque = current_etag.strip_prefix("W/").unwrap_or(current_etag);
+    header_value.split(',').any(|candidate| {
+        let trimmed = candidate.trim();
+        if trimmed == "*" {
+            return true;
+        }
+        let candidate_opaque = trimmed.strip_prefix("W/").unwrap_or(trimmed);
+        candidate_opaque == current_opaque
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn etag_matching_handles_weak_strong_lists_and_wildcard() {
+        let etag = compute_public_settings_etag(b"{\"ok\":true}");
+        assert!(etag.starts_with("W/\""));
+        assert!(etag_matches_if_none_match(&etag, &etag));
+        let strong = etag.strip_prefix("W/").unwrap_or(&etag);
+        assert!(etag_matches_if_none_match(strong, &etag));
+        assert!(etag_matches_if_none_match("*", &etag));
+        let list = format!("W/\"deadbeef\", {etag}, \"other\"");
+        assert!(etag_matches_if_none_match(&list, &etag));
+        assert!(!etag_matches_if_none_match("W/\"deadbeef\"", &etag));
+    }
 }

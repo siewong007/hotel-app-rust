@@ -421,4 +421,49 @@ mod tests {
             t0 + Duration::from_secs(3601)
         ));
     }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn forbidden_v4_strat() -> impl Strategy<Value = Ipv4Addr> {
+            prop_oneof![
+                (any::<u8>(), any::<u8>(), any::<u8>())
+                    .prop_map(|(b, c, d)| Ipv4Addr::new(127, b, c, d)),
+                (any::<u8>(), any::<u8>(), any::<u8>())
+                    .prop_map(|(b, c, d)| Ipv4Addr::new(10, b, c, d)),
+                (16u8..=31u8, any::<u8>(), any::<u8>())
+                    .prop_map(|(b, c, d)| Ipv4Addr::new(172, b, c, d)),
+                (any::<u8>(), any::<u8>()).prop_map(|(c, d)| Ipv4Addr::new(192, 168, c, d)),
+                (64u8..=127u8, any::<u8>(), any::<u8>())
+                    .prop_map(|(b, c, d)| Ipv4Addr::new(100, b, c, d)),
+                (any::<u8>(), any::<u8>()).prop_map(|(c, d)| Ipv4Addr::new(169, 254, c, d)),
+                (any::<u8>(), any::<u8>(), any::<u8>())
+                    .prop_map(|(b, c, d)| Ipv4Addr::new(0, b, c, d)),
+                (224u8..=239u8, any::<u8>(), any::<u8>(), any::<u8>())
+                    .prop_map(|(a, b, c, d)| Ipv4Addr::new(a, b, c, d)),
+            ]
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(96))]
+
+            #[test]
+            fn prop_is_forbidden_ip_blocks_all_private_and_mapped_ranges(
+                v4 in forbidden_v4_strat(),
+                ula_hi in 0xfc00u16..=0xfdffu16,
+                ll_hi in 0xfe80u16..=0xfebfu16,
+                s1 in any::<u16>(),
+                s2 in any::<u16>(),
+                s3 in any::<u16>(),
+            ) {
+                prop_assert!(is_forbidden_ip(IpAddr::V4(v4)));
+                prop_assert!(is_forbidden_ip(IpAddr::V6(v4.to_ipv6_mapped())));
+                let ula = Ipv6Addr::new(ula_hi, s1, s2, s3, 0, 0, 0, 1);
+                let ll = Ipv6Addr::new(ll_hi, s1, s2, s3, 0, 0, 0, 1);
+                prop_assert!(is_forbidden_ip(IpAddr::V6(ula)));
+                prop_assert!(is_forbidden_ip(IpAddr::V6(ll)));
+            }
+        }
+    }
 }

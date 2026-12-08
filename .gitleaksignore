@@ -76,3 +76,8 @@ d08ec5b5835d0ffffb1a8f5c5979873058bd4e01:hotel-app-be/tests/security_audit_regre
 d08ec5b5835d0ffffb1a8f5c5979873058bd4e01:hotel-app-be/tests/security_audit_regressions.rs:generic-api-key:2860
 d08ec5b5835d0ffffb1a8f5c5979873058bd4e01:hotel-app-be/tests/security_audit_regressions.rs:generic-api-key:2874
 
+# system_integrity.rs test fixture: low-purpose synthetic token_hash value
+# in cleanup SQL for orphaned-session integration test. Not a credential;
+# commit 9ecf76b05 is already pushed, so pin its fingerprint.
+9ecf76b055117c4a2600a93dda8d9f9f3758ab04:hotel-app-be/tests/system_integrity.rs:generic-api-key:86
+

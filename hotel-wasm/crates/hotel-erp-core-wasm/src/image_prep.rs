@@ -127,13 +127,22 @@ pub fn read_jpeg_exif_orientation(bytes: &[u8]) -> u8 {
                 return 1;
             }
             let ifd0 = read_u32(&tiff[4..8]) as usize;
-            if ifd0 + 2 > tiff.len() {
+            let Some(count_off) = ifd0.checked_add(2) else {
+                return 1;
+            };
+            if count_off > tiff.len() {
                 return 1;
             }
-            let count = read_u16(&tiff[ifd0..ifd0 + 2]) as usize;
+            let count = read_u16(&tiff[ifd0..count_off]) as usize;
             for idx in 0..count {
-                let entry_off = ifd0 + 2 + idx * 12;
-                if entry_off + 12 > tiff.len() {
+                let Some(entry_off) = idx.checked_mul(12).and_then(|o| count_off.checked_add(o))
+                else {
+                    break;
+                };
+                let Some(entry_end) = entry_off.checked_add(12) else {
+                    break;
+                };
+                if entry_end > tiff.len() {
                     break;
                 }
                 let tag = read_u16(&tiff[entry_off..entry_off + 2]);
@@ -169,7 +178,10 @@ pub fn strip_png_metadata(bytes: &[u8]) -> Vec<u8> {
         let Some(total) = len.checked_add(12) else {
             return bytes.to_vec();
         };
-        if pos + total > bytes.len() {
+        let Some(chunk_end) = pos.checked_add(total) else {
+            return bytes.to_vec();
+        };
+        if chunk_end > bytes.len() {
             return bytes.to_vec();
         }
         let chunk_type = &bytes[pos + 4..pos + 8];
@@ -205,7 +217,9 @@ pub fn strip_webp_metadata(bytes: &[u8]) -> Vec<u8> {
             bytes[pos + 6],
             bytes[pos + 7],
         ]) as usize;
-        let padded = size + (size & 1);
+        let Some(padded) = size.checked_add(size & 1) else {
+            return bytes.to_vec();
+        };
         let Some(chunk_end) = pos.checked_add(8).and_then(|v| v.checked_add(padded)) else {
             return bytes.to_vec();
         };
@@ -251,7 +265,10 @@ pub fn strip_image_metadata(bytes: &[u8]) -> Vec<u8> {
 pub fn assess_luma_sharpness(luma: &[u8], width: u32, height: u32) -> f32 {
     let w = width as usize;
     let h = height as usize;
-    if w < 3 || h < 3 || luma.len() < w * h {
+    let Some(expected) = w.checked_mul(h) else {
+        return 0.0;
+    };
+    if w < 3 || h < 3 || luma.len() < expected {
         return 0.0;
     }
 
@@ -520,5 +537,21 @@ mod tests {
         assert_eq!(cleaned_webp[vp8x_pos + 8] & (0x08 | 0x04), 0);
         let new_riff_len = u32::from_le_bytes(cleaned_webp[4..8].try_into().expect("len"));
         assert_eq!(new_riff_len as usize, cleaned_webp.len() - 8);
+    }
+
+    #[test]
+    fn handles_overflow_ifd_and_dimensions_without_panicking() {
+        let mut tiff_overflow =
+            b"\xFF\xD8\xFF\xE1\x00\x14Exif\0\0II\x2A\x00\xFF\xFF\xFF\xFF".to_vec();
+        tiff_overflow.extend_from_slice(&[0u8; 4]);
+        assert_eq!(read_jpeg_exif_orientation(&tiff_overflow), 1);
+
+        let webp_overflow = [
+            b'R', b'I', b'F', b'F', 12, 0, 0, 0, b'W', b'E', b'B', b'P', b'E', b'X', b'I', b'F',
+            0xFF, 0xFF, 0xFF, 0xFF,
+        ];
+        assert_eq!(strip_webp_metadata(&webp_overflow), webp_overflow.to_vec());
+
+        assert_eq!(assess_luma_sharpness(&[0u8; 16], u32::MAX, u32::MAX), 0.0);
     }
 }

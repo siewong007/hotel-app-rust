@@ -48,7 +48,7 @@ async fn create_ticket(
     Json(input): Json<CreateMaintenanceTicketRequest>,
 ) -> Result<Json<MaintenanceTicket>, ApiError> {
     let user_id = require_permission_helper(&pool, &headers, "maintenance:write").await?;
-    handlers::create_ticket_handler(State(pool), Extension(user_id), Json(input)).await
+    handlers::create_ticket_handler(State(pool), Extension(user_id), headers, Json(input)).await
 }
 
 async fn update_ticket(

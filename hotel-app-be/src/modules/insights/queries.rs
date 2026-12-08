@@ -37,8 +37,9 @@ WITH current_bookings AS (
         status as booking_status,
         check_in_date
     FROM bookings
-    WHERE status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout',
-                     'pending', 'pending_payment', 'pending_confirmation')
+    WHERE status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout',
+                     'pending', 'pending_payment', 'pending_confirmation',
+                     'partial_complimentary', 'fully_complimentary')
       AND check_out_date >= $1
     ORDER BY room_id,
         CASE
@@ -222,12 +223,13 @@ pub async fn revenue_for_date_range(
 
 /// Open folio balance per booking — posted, non-voided ledger lines only.
 const LEDGER_BALANCE: &str = r#"
-LEFT JOIN (
-    SELECT booking_id, SUM(balance_due) AS balance
-    FROM customer_ledgers
-    WHERE is_posted = true AND void_at IS NULL AND booking_id IS NOT NULL
-    GROUP BY booking_id
-) cl ON cl.booking_id = b.id
+LEFT JOIN LATERAL (
+    SELECT SUM(cl.balance_due) AS balance
+    FROM customer_ledgers cl
+    WHERE cl.booking_id = b.id
+      AND cl.is_posted = true
+      AND cl.void_at IS NULL
+) cl ON true
 "#;
 
 fn fmt_time(value: Option<chrono::NaiveTime>) -> String {

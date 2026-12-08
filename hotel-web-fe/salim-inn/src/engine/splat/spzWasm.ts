@@ -28,6 +28,20 @@ const SIMD_PROBE = new Uint8Array([
 let wasmReady = false;
 let wasmMemory: WebAssembly.Memory | null = null;
 let initPromise: Promise<boolean> | null = null;
+let spzScratchBorrowed = false;
+
+export type SyncOnly<T> = T extends PromiseLike<unknown> ? never : T;
+
+function assertSyncResult<T>(value: T): T {
+  if (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as { then?: unknown }).then === 'function'
+  ) {
+    throw new Error('Async callback return value is forbidden inside WASM scratch borrow');
+  }
+  return value;
+}
 
 export function supportsWasmSimd128(): boolean {
   try {
@@ -47,6 +61,7 @@ export function resetSpzWasmForTests(): void {
   wasmReady = false;
   wasmMemory = null;
   initPromise = null;
+  spzScratchBorrowed = false;
 }
 
 export function isSalimWasmReady(): boolean {
@@ -108,30 +123,49 @@ export async function decodeAndPackSpzV2(raw: ArrayBuffer | Uint8Array): Promise
   };
 }
 
+export function assertSyncScratchResult<T>(value: T): T {
+  return assertSyncResult(value);
+}
+
 /**
- * Zero-copy WASM scratch SPZ v2 decoder returning a `Float32Array` view directly into
- * linear memory when SIMD128 WASM is active. Callers MUST consume (`createBuffer` / upload)
- * the returned `packed` slice synchronously before any subsequent WASM call or `await`.
+ * Borrow-scoped zero-copy WASM scratch SPZ v2 decoder returning `onPacked(...)`.
+ * The `packed` `Float32Array` points directly into WASM linear memory and MUST NOT
+ * escape `onPacked` across any `await` or nested WASM call.
  */
-export async function decodeAndPackSpzV2View(raw: ArrayBuffer | Uint8Array): Promise<DecodedPackedSplats> {
+export async function withSpzV2Scratch<T>(
+  raw: ArrayBuffer | Uint8Array,
+  onPacked: (decoded: DecodedPackedSplats) => SyncOnly<T>,
+): Promise<T> {
   const t0 = performance.now();
   const rawBytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
 
   if (await preloadSalimWasm() && wasmMemory) {
+    if (spzScratchBorrowed) {
+      throw new Error('Nested SPZ WASM scratch borrow is forbidden');
+    }
+    spzScratchBorrowed = true;
+    let decodedView: DecodedPackedSplats | null = null;
     try {
-      const numPoints = decode_and_pack_spz_v2_into_scratch(rawBytes);
-      const ptr = salim_scratch_f32_ptr();
-      const packed = new Float32Array(wasmMemory.buffer, ptr, numPoints * 16);
-      return {
-        numPoints,
-        packed,
-        backend: 'wasm-simd',
-        decodeMs: performance.now() - t0,
-      };
-    } catch {
-      // Fall back to copying/JS below
+      try {
+        const numPoints = decode_and_pack_spz_v2_into_scratch(rawBytes);
+        const ptr = salim_scratch_f32_ptr();
+        decodedView = {
+          numPoints,
+          packed: new Float32Array(wasmMemory.buffer, ptr, numPoints * 16),
+          backend: 'wasm-simd',
+          decodeMs: performance.now() - t0,
+        };
+      } catch {
+        decodedView = null;
+      }
+      if (decodedView) {
+        return assertSyncResult(onPacked(decodedView));
+      }
+    } finally {
+      spzScratchBorrowed = false;
     }
   }
 
-  return decodeAndPackSpzV2(rawBytes);
+  const fallback = await decodeAndPackSpzV2(rawBytes);
+  return assertSyncResult(onPacked(fallback));
 }

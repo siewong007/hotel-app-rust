@@ -27,7 +27,7 @@ data class SupportUiState(
     val items: List<SupportConversationSummaryDto> = emptyList(),
     val metrics: SupportQueueMetricsDto = SupportQueueMetricsDto(),
     val queueFilter: String = "all",
-    val statusFilter: String = "open",
+    val statusFilter: String = "all",
     val searchQuery: String = "",
     val selectedDetail: SupportConversationDetailDto? = null,
     val isLoadingDetail: Boolean = false,

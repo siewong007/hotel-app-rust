@@ -327,6 +327,7 @@ const BOOKING_UPDATE_FIELDS = new Map<string, string>([
   ['clear_company', 'clear_company'],
   ['payment_note', 'payment_note'],
   ['remarks', 'remarks'],
+  ['booking_remarks', 'remarks'],
   ['special_requests', 'special_requests'],
   ['source', 'source'],
   ['booking_channel_id', 'booking_channel_id'],
@@ -362,6 +363,9 @@ function bookingUpdatePatchToPb(u: BookingUpdateRequest): {
     paymentStatus: u.payment_status,
     postType: u.post_type,
     rateCode: u.rate_code,
+    isTourist: u.is_tourist,
+    tourismTaxAmount: majorToMoney(u.tourism_tax_amount),
+    lateCheckoutPenalty: majorToMoney(u.late_checkout_penalty),
     paymentMethod: u.payment_method,
     marketCode: u.market_code,
     discountPercentage: numberToDecimal(u.discount_percentage),
@@ -643,7 +647,9 @@ export async function checkInGuest(
 ): Promise<Booking> {
   try {
     const guestPaths = checkinData?.guest_update
-      ? Object.keys(checkinData.guest_update).filter(k => GUEST_UPDATE_FIELDS.has(k))
+      ? Object.entries(checkinData.guest_update)
+          .filter(([k, v]) => v !== undefined && GUEST_UPDATE_FIELDS.has(k))
+          .map(([k]) => k)
       : [];
     const bookingPatch = checkinData?.booking_update
       ? bookingUpdatePatchToPb(checkinData.booking_update)

@@ -2271,4 +2271,221 @@ mod postgres_tests {
 
         teardown(&pool).await;
     }
+
+    #[tokio::test]
+    async fn grpc_negative_rbac_currency_room_not_found_and_refund_defaults() {
+        let Some((pool, _guard)) = setup_pg_pool().await else {
+            return;
+        };
+        let token = fixtures(&pool).await;
+
+        let guest_actor_id: i64 = 981_009;
+        sqlx::query(
+            "INSERT INTO users (id, username, email, full_name, user_type, is_active, is_verified) \
+             OVERRIDING SYSTEM VALUE VALUES ($1, 'rm981_guest_only', 'rm981-guest-only@hotel.local', 'RM981 Guest Actor', 'guest', true, true) \
+             ON CONFLICT (id) DO UPDATE SET user_type = 'guest', is_active = true, is_verified = true",
+        )
+        .bind(guest_actor_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let guest_token = session_token(&pool, guest_actor_id).await;
+
+        let room_svc = RoomGrpc::new(pool.clone());
+        let room_type_svc = RoomTypeGrpc::new(pool.clone());
+        let booking_svc = BookingGrpc::new(pool.clone());
+        let ledger_svc = LedgerGrpc::new(pool.clone());
+        let payment_svc = PaymentGrpc::new(pool.clone());
+
+        // 1. Negative RBAC: guest token denied on staff RPCs across domains.
+        let r_denied = room_svc
+            .list_rooms(request_with_token(
+                rmpb::ListRoomsRequest::default(),
+                &guest_token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(r_denied.code(), Code::PermissionDenied);
+
+        let b_denied = booking_svc
+            .list_bookings(request_with_token(
+                bkpb::ListBookingsRequest::default(),
+                &guest_token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(b_denied.code(), Code::PermissionDenied);
+
+        let l_denied = ledger_svc
+            .list_ledgers(request_with_token(
+                lgpb::ListLedgersRequest::default(),
+                &guest_token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(l_denied.code(), Code::PermissionDenied);
+
+        let p_denied = payment_svc
+            .get_payment_calculation(request_with_token(
+                pmpb::GetPaymentCalculationRequest {
+                    booking: "bookings/1".to_string(),
+                },
+                &guest_token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(p_denied.code(), Code::PermissionDenied);
+
+        // 2. GetRoom on missing and soft-deleted room returns NotFound.
+        let missing_room = room_svc
+            .get_room(request_with_token(
+                rmpb::GetRoomRequest {
+                    name: "rooms/99999999".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(missing_room.code(), Code::NotFound);
+
+        sqlx::query("UPDATE rooms SET is_active = false WHERE id = $1")
+            .bind(ROOM_B)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let inactive_room = room_svc
+            .get_room(request_with_token(
+                rmpb::GetRoomRequest {
+                    name: format!("rooms/{ROOM_B}"),
+                },
+                &token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(inactive_room.code(), Code::NotFound);
+        sqlx::query("UPDATE rooms SET is_active = true WHERE id = $1")
+            .bind(ROOM_B)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // 3. Mismatched Money.currency_code rejected with InvalidArgument.
+        let bad_cur = room_type_svc
+            .create_room_type(request_with_token(
+                rmpb::CreateRoomTypeRequest {
+                    room_type: Some(rmpb::RoomType {
+                        code: "BADCUR981".to_string(),
+                        name: "Bad Currency".to_string(),
+                        base_price: Some(hotel_app_be::grpc::pb::hotel::common::v1::Money {
+                            amount_minor: 10_000,
+                            currency_code: "USD".to_string(),
+                        }),
+                        max_occupancy: 2,
+                        ..Default::default()
+                    }),
+                    request_id: "rm981-bad-cur-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(bad_cur.code(), Code::InvalidArgument);
+
+        // 4. Empty update_mask rejected with InvalidArgument + RefundDeposit defaults empty method to "cash".
+        let today = chrono::Utc::now().date_naive();
+        let check_in = (today + chrono::Duration::days(20))
+            .format("%Y-%m-%d")
+            .to_string();
+        let check_out = (today + chrono::Duration::days(22))
+            .format("%Y-%m-%d")
+            .to_string();
+        let booking = booking_svc
+            .create_booking(request_with_token(
+                bkpb::CreateBookingRequest {
+                    input: Some(bkpb::BookingCreateInput {
+                        guest: format!("guests/{GUEST_A}"),
+                        room: format!("rooms/{ROOM_A}"),
+                        check_in_date: check_in,
+                        check_out_date: check_out,
+                        payment_method: Some("cash".to_string()),
+                        payment_status: Some("unpaid".to_string()),
+                        deposit_paid: Some(true),
+                        deposit_amount: Some(hotel_app_be::grpc::pb::hotel::common::v1::Money {
+                            amount_minor: 5_000,
+                            currency_code: "MYR".to_string(),
+                        }),
+                        deposit_payment_method: Some("cash".to_string()),
+                        ..Default::default()
+                    }),
+                    request_id: "rm981-neg-bk-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("create booking for negative & refund_deposit test")
+            .into_inner()
+            .booking
+            .unwrap();
+
+        let empty_mask = booking_svc
+            .update_booking(request_with_token(
+                bkpb::UpdateBookingRequest {
+                    name: booking.name.clone(),
+                    patch: Some(bkpb::BookingUpdatePatch {
+                        remarks: Some("ignored".to_string()),
+                        ..Default::default()
+                    }),
+                    update_mask: Some(prost_types::FieldMask { paths: vec![] }),
+                    request_id: "rm981-empty-mask-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .unwrap_err();
+        assert_eq!(empty_mask.code(), Code::InvalidArgument);
+
+        payment_svc
+            .record_payment(request_with_token(
+                pmpb::RecordPaymentRequest {
+                    booking: booking.name.clone(),
+                    amount: Some(hotel_app_be::grpc::pb::hotel::common::v1::Money {
+                        amount_minor: 5_000,
+                        currency_code: "MYR".to_string(),
+                    }),
+                    payment_method: "cash".to_string(),
+                    payment_type: Some("deposit".to_string()),
+                    transaction_reference: Some("DEP-981-DEFAULT".to_string()),
+                    notes: Some("Deposit held for refund default test".to_string()),
+                    payment_date: None,
+                    idempotency_key: "rm981-dep-rec-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("record deposit payment");
+
+        let refund_resp = payment_svc
+            .refund_deposit(request_with_token(
+                pmpb::RefundDepositRequest {
+                    booking: booking.name.clone(),
+                    amount: Some(hotel_app_be::grpc::pb::hotel::common::v1::Money {
+                        amount_minor: 5_000,
+                        currency_code: "MYR".to_string(),
+                    }),
+                    payment_method: String::new(),
+                    transaction_reference: None,
+                    note: "Empty method defaults to cash".to_string(),
+                    request_id: "rm981-refund-default-1".to_string(),
+                },
+                &token,
+            ))
+            .await
+            .expect("refund_deposit with empty payment_method should default to cash")
+            .into_inner();
+        let refunded_entry = refund_resp.payment.expect("refund payment entry");
+        assert_eq!(refunded_entry.payment_method, "cash");
+
+        cleanup_actor(&pool, guest_actor_id).await;
+        teardown(&pool).await;
+    }
 }

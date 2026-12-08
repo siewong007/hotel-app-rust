@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import fc from 'fast-check';
 import type { CustomerLedger } from '../../../../types';
 import { readWasmBinary } from '../../../../test/loadWasm';
 import {
@@ -60,5 +61,64 @@ describe('company payment FIFO allocation preview', () => {
     const preview = previewCompanyFifoAllocation(100.0, ledgers);
     expect(preview.totalAllocated).toBe(80);
     expect(preview.unallocatedExcess).toBe(20);
+  });
+
+  it('conserves money, avoids negative balances, and follows strict FIFO order under arbitrary inputs', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 5_000_000 }),
+        fc.array(
+          fc.record({
+            id: fc.integer({ min: 1, max: 100_000 }),
+            cents: fc.integer({ min: 1, max: 500_000 }),
+            dayOffset: fc.integer({ min: 1, max: 28 }),
+          }),
+          { minLength: 0, maxLength: 20 },
+        ),
+        (paymentCents, rawSpecs) => {
+          const seen = new Set<number>();
+          const ledgers = rawSpecs
+            .filter((s) => {
+              if (seen.has(s.id)) return false;
+              seen.add(s.id);
+              return true;
+            })
+            .map((s) =>
+              makeLedger(
+                s.id,
+                `INV-${s.id}`,
+                Number((s.cents / 100).toFixed(2)),
+                `2026-10-${String(s.dayOffset).padStart(2, '0')}`,
+              ),
+            );
+
+          const paymentAmount = Number((paymentCents / 100).toFixed(2));
+          const preview = previewCompanyFifoAllocationFallback(paymentAmount, ledgers);
+          const wasmPreview = previewCompanyFifoAllocation(paymentAmount, ledgers);
+
+          expect(Math.round((preview.totalAllocated + preview.unallocatedExcess) * 100)).toBe(
+            paymentCents,
+          );
+          if (paymentAmount > 0 && ledgers.length > 0) {
+            expect(Math.round((wasmPreview.totalAllocated + wasmPreview.unallocatedExcess) * 100)).toBe(
+              paymentCents,
+            );
+          }
+
+          let sawPartial = false;
+          for (const row of preview.rows) {
+            expect(row.allocated).toBeGreaterThanOrEqual(0);
+            expect(row.balanceAfter).toBeGreaterThanOrEqual(0);
+            if (sawPartial) {
+              expect(row.allocated).toBe(0);
+            }
+            if (!row.fullySettled) {
+              sawPartial = true;
+            }
+          }
+        },
+      ),
+      { numRuns: 100 },
+    );
   });
 });

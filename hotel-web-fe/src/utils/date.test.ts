@@ -8,6 +8,7 @@ import {
   isHotelDatePast,
   parseLocalDate,
   toHotelDateString,
+  toHotelInstantIso,
 } from './date';
 
 describe('date utilities', () => {
@@ -155,5 +156,21 @@ describe('hotel-timezone business dates', () => {
     localStorage.setItem('hotelSettings', JSON.stringify({ timezone: 'America/New_York' }));
     // The same instant is 19:05 the evening before in New York (EDT, -04).
     expect(hotelMinutesOfDay(new Date('2026-10-10T23:05:00Z'))).toBe(19 * 60 + 5);
+  });
+
+  it('matches built-in locale formatting for date-only, naive, and zoned values and round-trips toHotelInstantIso', () => {
+    expect(formatHotelDateTime('2026-07-26', '-', 'en')).toBe(new Date(2026, 6, 26).toLocaleDateString('en-US'));
+    expect(formatHotelDateTime('2026-07-26 09:15:30', '-', 'ms')).toBe(
+      new Date('2026-07-26 09:15:30').toLocaleString('ms-MY')
+    );
+    const instant = '2026-07-25T16:30:00Z';
+    expect(formatHotelDateTime(instant, '-', 'zh-TW')).toBe(
+      new Date(instant).toLocaleString('zh-TW', { timeZone: 'Asia/Kuala_Lumpur' })
+    );
+
+    const iso = toHotelInstantIso('2026-07-26', 12, 30);
+    expect(iso).not.toBeNull();
+    expect(toHotelDateString(iso)).toBe('2026-07-26');
+    expect(hotelMinutesOfDay(new Date(iso!))).toBe(12 * 60 + 30);
   });
 });

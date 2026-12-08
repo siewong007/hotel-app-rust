@@ -324,11 +324,15 @@ export class WebGpuDevice {
         GPU_TEXTURE_USAGE.COPY_DST |
         GPU_TEXTURE_USAGE.RENDER_ATTACHMENT,
     });
-    this.device.queue.copyExternalImageToTexture(
-      { source: bitmap, flipY: false },
-      { texture: tex, mipLevel: 0 },
-      [w, h, 1],
-    );
+    try {
+      this.device.queue.copyExternalImageToTexture(
+        { source: bitmap, flipY: false },
+        { texture: tex, mipLevel: 0 },
+        [w, h, 1],
+      );
+    } finally {
+      bitmap.close();
+    }
     if (mips > 1) {
       const enc = this.device.createCommandEncoder({ label: `mips-${label ?? ''}` });
       for (let level = 1; level < mips; level++) {

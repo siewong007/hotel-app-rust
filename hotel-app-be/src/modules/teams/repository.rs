@@ -280,23 +280,4 @@ impl TeamRepository {
 
         Ok(())
     }
-
-    /// Replace a team's conferred roles in one transaction, writing
-    /// `granted_by` for every surviving row.
-    #[allow(dead_code)]
-    pub async fn replace_roles(
-        pool: &DbPool,
-        team_id: i64,
-        role_ids: &[i64],
-        actor_user_id: i64,
-    ) -> Result<(), ApiError> {
-        let mut tx = pool
-            .begin()
-            .await
-            .map_err(|e| ApiError::Database(e.to_string()))?;
-        Self::replace_roles_tx(&mut tx, team_id, role_ids, actor_user_id).await?;
-        tx.commit()
-            .await
-            .map_err(|e| ApiError::Database(e.to_string()))
-    }
 }

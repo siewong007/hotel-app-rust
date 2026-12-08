@@ -6,12 +6,16 @@
 
 import { Code, ConnectError } from '@connectrpc/connect';
 import { fromJson, toJson } from '@bufbuild/protobuf';
-import { timestampDate, ValueSchema } from '@bufbuild/protobuf/wkt';
+import { timestampDate, timestampFromDate, ValueSchema } from '@bufbuild/protobuf/wkt';
 import type { JsonValue } from '@bufbuild/protobuf';
 import type { Timestamp, Value } from '@bufbuild/protobuf/wkt';
 
-import { APIError } from '../client';
+import { APIError, toApiError } from '../client';
 import { t } from '../../i18n';
+import {
+  emitApiNotification,
+  getApiNotificationSeverity,
+} from '../../utils/apiNotifications';
 
 import type { Money } from '../../gen/hotel/common/v1/types_pb';
 import type { Decimal } from '../../gen/google/type/decimal_pb';
@@ -81,13 +85,17 @@ export function ratePlanName(id: number | string): string {
 }
 
 export function toGrpcError(error: unknown, fallback = t('generic', undefined, 'errors')): APIError {
-  if (error instanceof ConnectError) {
-    if (error.code === Code.Unauthenticated) {
-      return new APIError(error.message, 401);
-    }
-    return new APIError(error.message || fallback);
+  if (error instanceof APIError) return error;
+  const apiErr = toApiError(error, fallback);
+  if (error instanceof ConnectError && error.code !== Code.Unauthenticated) {
+    const statusCode = apiErr.statusCode ?? 500;
+    emitApiNotification({
+      message: apiErr.message,
+      severity: getApiNotificationSeverity({ error: apiErr.message }, statusCode),
+      statusCode,
+    });
   }
-  return error instanceof APIError ? error : new APIError(fallback);
+  return apiErr;
 }
 
 /** Money (minor units) → REST major-unit number. */
@@ -124,12 +132,30 @@ export function gdateToString(d: GoogleDate | undefined): string | undefined {
   return `${d.year}-${pad(d.month)}-${pad(d.day)}`;
 }
 
-/** "YYYY-MM-DD" → google.type.Date. */
+/** "YYYY-MM-DD" → google.type.Date (rejecting invalid calendar dates). */
 export function stringToGdate(s: string | undefined): GoogleDate | undefined {
   if (!s) return undefined;
-  const [y, m, d] = s.split('-').map(Number);
-  if (!y || !m || !d) return undefined;
+  const match = s.trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/);
+  if (!match) return undefined;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  if (y < 1 || m < 1 || m > 12 || d < 1) return undefined;
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  if (d > daysInMonth) return undefined;
   return { $typeName: 'google.type.Date', year: y, month: m, day: d };
+}
+
+/** "YYYY-MM-DD" or RFC3339 timestamp string → google.protobuf.Timestamp. */
+export function isoOrYmdToTimestamp(s: string | undefined): Timestamp | undefined {
+  if (!s) return undefined;
+  const trimmed = s.trim();
+  if (!trimmed) return undefined;
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? new Date(`${trimmed}T00:00:00Z`)
+    : new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  return timestampFromDate(parsed);
 }
 
 /** google.protobuf.Value → plain JSON (items_used / images round-trip verbatim). */

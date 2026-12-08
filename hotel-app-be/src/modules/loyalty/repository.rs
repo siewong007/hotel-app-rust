@@ -153,14 +153,6 @@ impl LoyaltyRepository {
         Ok(row_to_tier(&row))
     }
 
-    pub async fn best_tier_for_metric(
-        pool: &DbPool,
-        metric: &str,
-        value: f64,
-    ) -> Result<LoyaltyTier, ApiError> {
-        Self::best_tier_for_metric_tx(pool, metric, value).await
-    }
-
     pub async fn next_tier_for_metric(
         pool: &DbPool,
         metric: &str,

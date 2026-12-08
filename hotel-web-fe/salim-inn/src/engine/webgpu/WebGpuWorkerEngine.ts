@@ -99,6 +99,19 @@ export class WebGpuWorkerEngine implements FilmEngine {
 
     const offscreen = canvas.transferControlToOffscreen();
     this.worker = new Worker(new URL('./webgpu.worker.ts', import.meta.url), { type: 'module' });
+    const failWorker = (reason: string) => {
+      this.frameInFlight = false;
+      this.queuedFrame = null;
+      for (const [, p] of this.pending) p.reject(new Error(reason));
+      this.pending.clear();
+      this.onDeviceLost?.(reason);
+    };
+    this.worker.onerror = (ev) => {
+      failWorker(`WebGPU worker error: ${ev.message || 'unknown error'}`);
+    };
+    this.worker.onmessageerror = () => {
+      failWorker('WebGPU worker message deserialization failed');
+    };
     this.worker.onmessage = (ev: MessageEvent<WorkerReply>) => {
       const m = ev.data;
       if (m.type === 'step') {
@@ -441,6 +454,21 @@ export class WebGpuWorkerEngine implements FilmEngine {
   }
 
   dispose(): void {
-    this.worker?.postMessage({ type: 'dispose' } satisfies WorkerCmd);
+    const w = this.worker;
+    this.worker = null!;
+    this.frameInFlight = false;
+    this.queuedFrame = null;
+    for (const [, p] of this.pending) {
+      p.reject(new Error('WebGPU worker disposed'));
+    }
+    this.pending.clear();
+    if (w) {
+      try {
+        w.postMessage({ type: 'dispose' } satisfies WorkerCmd);
+      } catch {
+        // Ignore postMessage failures during teardown
+      }
+      w.terminate();
+    }
   }
 }

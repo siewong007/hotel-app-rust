@@ -240,6 +240,78 @@ pub(super) async fn backup_database_inner(
 pub(super) const ALLOWED_RESTORE_EXTENSIONS: &[&str] =
     &["btree_gist", "pg_stat_statements", "pg_trgm"];
 
+const RESTORE_TEMP_ROLE: &str = "hotel_restore";
+
+/// Scan schema DDL produced by `pg_restore --schema-only -f -` for dangerous
+/// PostgreSQL primitives (shell execution, untrusted languages, superuser role
+/// manipulation, server filesystem functions) before executing any restore SQL.
+pub(super) fn find_unsafe_restore_ddl(sql: &str) -> Option<String> {
+    const FORBIDDEN_PATTERNS: &[&str] = &[
+        "FROM PROGRAM",
+        "TO PROGRAM",
+        "LANGUAGE C",
+        "LANGUAGE 'C'",
+        "LANGUAGE \"C\"",
+        "LANGUAGE PLPYTHON",
+        "LANGUAGE PLPERL",
+        "LANGUAGE PLTCL",
+        "LANGUAGE PLSH",
+        "LANGUAGE UNTRUSTED",
+        "ALTER SYSTEM",
+        "SET ROLE",
+        "SET SESSION AUTHORIZATION",
+        "CREATE ROLE",
+        "ALTER ROLE",
+        "PG_READ_FILE",
+        "PG_READ_BINARY_FILE",
+        "PG_LS_DIR",
+        "PG_EXECUTE_SERVER_PROGRAM",
+        "LO_IMPORT",
+        "LO_EXPORT",
+        "DBLINK",
+    ];
+    for raw_line in sql.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("--") {
+            continue;
+        }
+        let upper = trimmed.to_ascii_uppercase();
+        for pattern in FORBIDDEN_PATTERNS {
+            if upper.contains(pattern) {
+                return Some(trimmed.chars().take(160).collect());
+            }
+        }
+    }
+    None
+}
+
+/// Filter `pg_restore --list` TOC output for non-superuser restore by removing
+/// `EXTENSION` and `COMMENT - EXTENSION` items (allowlisted extensions are
+/// pre-installed by the bootstrap superuser prior to running `pg_restore`).
+pub(super) fn filter_restore_toc_list(toc: &str) -> String {
+    let mut out = String::with_capacity(toc.len());
+    for raw_line in toc.lines() {
+        let trimmed = raw_line.trim();
+        let mut drop_entry = false;
+        if !trimmed.is_empty() && !trimmed.starts_with(';') {
+            let mut parts = trimmed.split_whitespace();
+            let _archive_id = parts.next();
+            let _oid = parts.next();
+            let _classoid = parts.next();
+            let remainder: Vec<&str> = parts.collect();
+            let upper = remainder.join(" ").to_ascii_uppercase();
+            if upper.starts_with("EXTENSION ") || upper.starts_with("COMMENT - EXTENSION ") {
+                drop_entry = true;
+            }
+        }
+        if !drop_entry {
+            out.push_str(raw_line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 pub(super) fn find_unsafe_restore_toc_entry(toc: &str) -> Option<String> {
     for raw_line in toc.lines() {
         let line = raw_line.trim();
@@ -333,6 +405,35 @@ pub(super) async fn verify_backup_dump(
         return Err(PostgresError::MigrationFailed(format!(
             "Backup contains disallowed PostgreSQL restore object: {}",
             unsafe_entry
+        )));
+    }
+
+    let mut ddl_cmd = tokio::process::Command::new(&pg_restore_path);
+    ddl_cmd
+        .args(["--schema-only", "-f", "-", &dump_path.to_string_lossy()])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    ddl_cmd.creation_flags(CREATE_NO_WINDOW);
+    let ddl_output = ddl_cmd.output().await?;
+    if !ddl_output.status.success() {
+        let details = command_output_details("pg_restore --schema-only inspection", &ddl_output);
+        if delete_on_failure {
+            let _ = std::fs::remove_file(dump_path);
+        }
+        return Err(PostgresError::MigrationFailed(format!(
+            "Backup schema inspection failed: {}",
+            details
+        )));
+    }
+    let schema_ddl = String::from_utf8_lossy(&ddl_output.stdout);
+    if let Some(unsafe_sql) = find_unsafe_restore_ddl(&schema_ddl) {
+        if delete_on_failure {
+            let _ = std::fs::remove_file(dump_path);
+        }
+        return Err(PostgresError::MigrationFailed(format!(
+            "Backup contains disallowed PostgreSQL DDL: {}",
+            unsafe_sql
         )));
     }
 
@@ -642,7 +743,8 @@ pub struct RestoreSummary {
 }
 
 /// Restore a custom-format (`pg_dump -F c`) backup into the freshly-created
-/// database using the bundled `pg_restore`.
+/// database using an unprivileged temporary PostgreSQL role (`hotel_restore`)
+/// with pre-installed allowlisted extensions and filtered TOC list.
 pub(super) async fn restore_backup_dump(
     app_handle: &AppHandle,
     backup_path: &Path,
@@ -656,6 +758,115 @@ pub(super) async fn restore_backup_dump(
         ));
     }
 
+    // Enumerate & filter the archive TOC (stripping EXTENSION entries that are
+    // pre-installed as superuser before non-superuser restore).
+    let mut list_cmd = tokio::process::Command::new(&pg_restore_path);
+    list_cmd
+        .args(["--list", &backup_path.to_string_lossy()])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    list_cmd.creation_flags(CREATE_NO_WINDOW);
+    let list_output = list_cmd.output().await?;
+    if !list_output.status.success() {
+        let details = command_output_details("pg_restore --list before restore", &list_output);
+        return Err(PostgresError::MigrationFailed(format!(
+            "Database restore TOC enumeration failed: {}",
+            details
+        )));
+    }
+    let toc = String::from_utf8_lossy(&list_output.stdout);
+    if let Some(unsafe_entry) = find_unsafe_restore_toc_entry(&toc) {
+        return Err(PostgresError::MigrationFailed(format!(
+            "Backup contains disallowed PostgreSQL restore object: {}",
+            unsafe_entry
+        )));
+    }
+
+    let mut ddl_cmd = tokio::process::Command::new(&pg_restore_path);
+    ddl_cmd
+        .args(["--schema-only", "-f", "-", &backup_path.to_string_lossy()])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    ddl_cmd.creation_flags(CREATE_NO_WINDOW);
+    let ddl_output = ddl_cmd.output().await?;
+    if !ddl_output.status.success() {
+        let details =
+            command_output_details("pg_restore --schema-only before restore", &ddl_output);
+        return Err(PostgresError::MigrationFailed(format!(
+            "Backup schema inspection failed: {}",
+            details
+        )));
+    }
+    let schema_ddl = String::from_utf8_lossy(&ddl_output.stdout);
+    if let Some(unsafe_sql) = find_unsafe_restore_ddl(&schema_ddl) {
+        return Err(PostgresError::MigrationFailed(format!(
+            "Backup contains disallowed PostgreSQL DDL: {}",
+            unsafe_sql
+        )));
+    }
+
+    let filtered_toc = filter_restore_toc_list(&toc);
+
+    std::fs::create_dir_all(backups_directory())?;
+    let toc_list_path = backups_directory().join(format!(
+        ".restore-toc-{}-{}.list",
+        std::process::id(),
+        chrono::Utc::now().timestamp_millis()
+    ));
+    {
+        let mut opts = OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&toc_list_path)?;
+        file.write_all(filtered_toc.as_bytes())?;
+        file.flush()?;
+    }
+
+    // Create/refresh ephemeral NOSUPERUSER restore role with per-run password,
+    // and ensure allowlisted extensions are pre-installed by the superuser so
+    // non-superuser restore works on both fresh-reset and upgrade databases.
+    let pw_bytes: [u8; 32] = rand::rng().random();
+    let restore_password = hex::encode(pw_bytes);
+    let ext_sql: String = ALLOWED_RESTORE_EXTENSIONS
+        .iter()
+        .map(|ext| format!("CREATE EXTENSION IF NOT EXISTS \"{ext}\";\n"))
+        .collect();
+    let setup_role_sql = format!(
+        "{ext_sql}\
+         DO $$\n\
+         BEGIN\n\
+           IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = {role_lit}) THEN\n\
+             CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD {pw_lit};\n\
+           ELSE\n\
+             ALTER ROLE {role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD {pw_lit};\n\
+           END IF;\n\
+         END $$;\n\
+         GRANT ALL PRIVILEGES ON DATABASE {db} TO {role};\n\
+         GRANT ALL ON SCHEMA public TO {role};\n",
+        role = RESTORE_TEMP_ROLE,
+        role_lit = sql_string_literal(RESTORE_TEMP_ROLE),
+        pw_lit = sql_string_literal(&restore_password),
+        db = POSTGRES_DB,
+    );
+    if let Err(err) = run_psql_stdin_sql_in_database(
+        app_handle,
+        POSTGRES_DB,
+        "create non-superuser restore role",
+        &setup_role_sql,
+        None,
+    )
+    .await
+    {
+        let _ = std::fs::remove_file(&toc_list_path);
+        return Err(err);
+    }
+
     let current_path = std::env::var("PATH").unwrap_or_default();
     let new_path = format!(
         "{}{}{}",
@@ -664,6 +875,7 @@ pub(super) async fn restore_backup_dump(
         current_path
     );
     let port = POSTGRES_PORT.to_string();
+    let toc_arg = format!("--use-list={}", toc_list_path.to_string_lossy());
 
     let mut cmd = tokio::process::Command::new(&pg_restore_path);
     cmd.args([
@@ -672,16 +884,16 @@ pub(super) async fn restore_backup_dump(
         "-p",
         &port,
         "-U",
-        POSTGRES_USER,
+        RESTORE_TEMP_ROLE,
         "-d",
         POSTGRES_DB,
-        "--clean",
-        "--if-exists",
+        &toc_arg,
         "--no-owner",
         "--no-privileges",
+        "--exit-on-error",
         &backup_path.to_string_lossy(),
     ])
-    .env("PGPASSWORD", read_or_create_postgres_password()?)
+    .env("PGPASSWORD", &restore_password)
     .env("PGREQUIREAUTH", "scram-sha-256")
     .env("PATH", &new_path)
     .current_dir(&pgsql_bin)
@@ -691,7 +903,32 @@ pub(super) async fn restore_backup_dump(
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let output = cmd.output().await?;
+    let output = cmd.output().await;
+    let _ = std::fs::remove_file(&toc_list_path);
+
+    let cleanup_sql = format!(
+        "DO $$\n\
+         BEGIN\n\
+           IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = {role_lit}) THEN\n\
+             REASSIGN OWNED BY {role} TO {owner};\n\
+             DROP OWNED BY {role};\n\
+             DROP ROLE {role};\n\
+           END IF;\n\
+         END $$;\n",
+        role = RESTORE_TEMP_ROLE,
+        role_lit = sql_string_literal(RESTORE_TEMP_ROLE),
+        owner = POSTGRES_USER,
+    );
+    let cleanup_res = run_psql_stdin_sql_in_database(
+        app_handle,
+        POSTGRES_DB,
+        "cleanup temporary restore role",
+        &cleanup_sql,
+        None,
+    )
+    .await;
+
+    let output = output?;
     if !output.status.success() {
         let details = command_output_details("pg_restore database restore", &output);
         log::error!("Database restore failed: {}", details);
@@ -700,6 +937,7 @@ pub(super) async fn restore_backup_dump(
             details
         )));
     }
+    cleanup_res?;
 
     Ok(())
 }
@@ -1055,6 +1293,19 @@ pub(super) async fn reset_database_for_restore(
         "postgres",
         "psql reset desktop database",
         &sql,
+        None,
+    )
+    .await?;
+
+    let ext_sql: String = ALLOWED_RESTORE_EXTENSIONS
+        .iter()
+        .map(|ext| format!("CREATE EXTENSION IF NOT EXISTS \"{ext}\";\n"))
+        .collect();
+    run_psql_stdin_sql_in_database(
+        app_handle,
+        POSTGRES_DB,
+        "preinstall allowlisted extensions before restore",
+        &ext_sql,
         None,
     )
     .await?;

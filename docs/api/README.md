@@ -11,7 +11,7 @@ cd hotel-app-be
 HOTEL_APP_UPDATE_OPENAPI=1 cargo test --all-features --test openapi_drift
 ```
 
-The OpenAPI document is a method+path index (477 operations across 400
+The OpenAPI document is a method+path index (507 operations across 424
 paths). This page documents the cross-cutting contract every endpoint shares;
 for per-endpoint request/response shapes read the handler and model files —
 `src/modules/<domain>/handlers.rs` and `src/modules/<domain>/models.rs` are
@@ -101,29 +101,36 @@ version older than `ConsentDocument::current_version()` (`2026-11-18`) fail with
 
 ## Endpoint domains
 
-Grouped by path prefix. Counts are operations in `openapi.json`, 477 in total across
-400 paths, recounted 2026-12-05 by iterating `paths[*]` methods; each operation is
+Grouped by path prefix. Counts are operations in `openapi.json`, 507 in total across
+424 paths, recounted 2026-12-07 by iterating `paths[*]` methods; each operation is
 counted under the first matching row:
 
 | Prefix | Ops | Domain |
 |---|---|---|
-| `/api/admin/*` | 67 | Back-office: communications, loyalty, promotions, payments, segments, vouchers, online-inventory |
+| `/api/admin/*` | 71 | Back-office: communications, loyalty, promotions, payments, segments, vouchers, online-inventory |
 | `/api/guest-portal/*` | 62 | Guest self-service: auth, single/group bookings, pre-check-in, eKYC, payments, vouchers, support, preferences |
 | `/api/guests*` | 31 | Guest records + guest-relations interactions/preferences/reviews |
 | `/api/bookings*`, `/api/booking/*` | 43 | Single & group booking lifecycle + public anonymous booking |
 | `/api/rooms*`, `/api/room-types*`, `/api/room-rates*`, `/api/room-type-prices*` | 39 | Inventory and pricing |
 | `/api/auth/*` | 23 | Login/refresh/logout, password, passkey, 2FA, Google |
 | `/api/users*` | 17 | Staff user management |
-| `/api/ekyc*` | 16 | eKYC submissions + review queue |
+| `/api/ekyc*` | 17 | eKYC submissions + review queue |
 | `/api/rbac/*` | 15 | Role/permission management |
-| `/api/ledgers*`, `/api/payments*`, `/api/invoices*` | 32 | Money, invoices, settlement locks |
+| `/api/ledgers*`, `/api/payments*`, `/api/invoices*` | 33 | Money, invoices, settlement locks |
 | `/api/profile*` | 14 | Self-service profile/settings |
 | `/api/teams*` | 8 | Team management |
 | `/api/data-transfer/*` | 9 | `hotel-backup` JSON export + staged import pipeline — see below |
 | `/api/night-audit*`, `/api/audit-logs*`, `/api/analytics*`, `/api/insights*`, `/api/reports*` | 21 | Ops intelligence |
-| `/api/{booking-groups,housekeeping,maintenance,support,communications,settings,booking-channels,companies,search,rate-plans,market-codes,rate-codes,rate-management,complimentary,revenue,promotions,loyalty,guest-relations,system,updates,channel-*}*` | 77 | Assorted domains |
+| `/api/{booking-groups,code-setup,housekeeping,maintenance,support,communications,settings,booking-channels,companies,search,rate-plans,market-codes,rate-codes,rate-management,complimentary,revenue,promotions,loyalty,guest-relations,system,updates,channel-*,tax-schedules,number-sequences}*` | 101 | Assorted domains |
 | `/api/webhooks/paypal` | 1 | PayPal signature-verified events |
 | `/health`, `/ws/status` | 2 | Infrastructure probes (root level) |
+
+### System integrity & self-healing reconciliation
+
+Guarded by `settings:manage` (`src/modules/system/integrity.rs`):
+
+- `GET /api/system/integrity-check` — runs 10 read-only checks inside `SET TRANSACTION READ ONLY` covering booking payment status algebra, materialized invoice settlements, ledger balance sync, orphaned/expired guest portal sessions, stuck PayPal `'processing'` locks (`> 15 min`), incomplete/unbalanced night audits, room-vs-booking occupancy mismatches, invalid active booking/room links, overlapping active tax schedules, and required `number_sequences`.
+- `POST /api/system/integrity-check/reconcile` — `{check_ids?, dry_run?}` previews or reconciles eligible drift classes (`booking_payment_status_drift`, `invoice_settlement_drift`, `ledger_balance_drift`, `orphaned_guest_portal_sessions`) under `FOR UPDATE` locks, records `AuditLog`, and emits critical operational alerts if critical drift remains.
 
 ### Data transfer
 
@@ -173,6 +180,9 @@ root-level paths — a strangler migration, not a second API surface
 | `hotel.housekeeping.v1.HousekeepingService` | `/hotel.housekeeping.v1.HousekeepingService/<Method>` |
 | `hotel.housekeeping.v1.MaintenanceService` | `/hotel.housekeeping.v1.MaintenanceService/<Method>` |
 | `hotel.guests.v1.GuestService` | `/hotel.guests.v1.GuestService/<Method>` |
+| `hotel.bookings.v1.BookingService` | `/hotel.bookings.v1.BookingService/<Method>` |
+| `hotel.payments.v1.PaymentService` | `/hotel.payments.v1.PaymentService/<Method>` |
+| `hotel.ledgers.v1.LedgerService` | `/hotel.ledgers.v1.LedgerService/<Method>` |
 
 gRPC health is always mounted; reflection (v1 + v1alpha) is mounted only in
 `development` by default (`GRPC_REFLECTION_ENABLED=true` opts in elsewhere).

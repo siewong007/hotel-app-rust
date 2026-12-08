@@ -94,12 +94,9 @@ fn linearDepth(d: f32) -> f32 {
   return (u.farPlane * u.nearPlane) / max(u.farPlane - d * (u.farPlane - u.nearPlane), 1e-4);
 }
 
-fn lumaPerceptual(c: vec3<f32>) -> f32 {
-  return sqrt(max(dot(c, vec3<f32>(0.299, 0.587, 0.114)), 0.0));
-}
-
-fn tonemapQuick(c: vec3<f32>) -> vec3<f32> {
-  return agxToneMap(c * u.exposure);
+fn lumaFxaa(c: vec3<f32>) -> f32 {
+  let y = max(dot(c * u.exposure, vec3<f32>(0.299, 0.587, 0.114)), 0.0);
+  return sqrt(y / (1.0 + y));
 }
 
 @fragment
@@ -109,15 +106,15 @@ fn fsComp(in: VsOut) -> @location(0) vec4<f32> {
   var col = e;
 
   // Lightweight FXAA 3.11 edge blend in HDR sample space when not blurred by DOF
-  let lM = lumaPerceptual(tonemapQuick(e));
+  let lM = lumaFxaa(e);
   let sN = textureSampleLevel(hdrTex, linSamp, uv + vec2<f32>(0.0, -u.texelSize.y), 0.0).rgb;
   let sS = textureSampleLevel(hdrTex, linSamp, uv + vec2<f32>(0.0,  u.texelSize.y), 0.0).rgb;
   let sW = textureSampleLevel(hdrTex, linSamp, uv + vec2<f32>(-u.texelSize.x, 0.0), 0.0).rgb;
   let sE = textureSampleLevel(hdrTex, linSamp, uv + vec2<f32>( u.texelSize.x, 0.0), 0.0).rgb;
-  let lN = lumaPerceptual(tonemapQuick(sN));
-  let lS = lumaPerceptual(tonemapQuick(sS));
-  let lW = lumaPerceptual(tonemapQuick(sW));
-  let lE = lumaPerceptual(tonemapQuick(sE));
+  let lN = lumaFxaa(sN);
+  let lS = lumaFxaa(sS);
+  let lW = lumaFxaa(sW);
+  let lE = lumaFxaa(sE);
   let lMin = min(lM, min(min(lN, lS), min(lW, lE)));
   let lMax = max(lM, max(max(lN, lS), max(lW, lE)));
   let lRange = lMax - lMin;

@@ -262,14 +262,14 @@ proto-mirror-check: ## Check the backend proto mirror matches proto/hotel/
 # ─── Versioning ───────────────────────────────────────────────────────────────
 
 version: ## Print the canonical project version
-	node scripts/version.mjs show
+	bun scripts/version.mjs show
 
 version-check: ## Verify VERSION matches backend, frontend, desktop, and Android manifests
-	node scripts/version.mjs check
+	bun scripts/version.mjs check
 
 version-bump: ## Bump project version across all manifests (usage: make version-bump TO=patch|minor|major|X.Y.Z)
 	@test -n "$(TO)" || { echo "Usage: make version-bump TO=patch|minor|major|X.Y.Z" >&2; exit 1; }
-	node scripts/version.mjs bump "$(TO)"
+	bun scripts/version.mjs bump "$(TO)"
 
 # ─── Clean ────────────────────────────────────────────────────────────────────
 

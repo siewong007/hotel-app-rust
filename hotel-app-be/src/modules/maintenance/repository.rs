@@ -50,6 +50,7 @@ pub struct NewMaintenanceTicket<'a> {
     pub estimated_hours: Option<rust_decimal::Decimal>,
     pub scheduled_date: Option<DateTime<Utc>>,
     pub images: Option<serde_json::Value>,
+    pub idempotency_key: Option<&'a str>,
 }
 
 fn images_from_row(row: &DbRow) -> Option<serde_json::Value> {
@@ -118,6 +119,47 @@ pub async fn find_ticket(
     ticket_id: i64,
 ) -> Result<Option<MaintenanceTicket>, ApiError> {
     find_ticket_with_executor(pool, ticket_id).await
+}
+
+pub async fn find_ticket_by_idempotency_key(
+    pool: &DbPool,
+    reported_by: i64,
+    idempotency_key: &str,
+) -> Result<Option<MaintenanceTicket>, ApiError> {
+    find_ticket_by_idempotency_key_with_executor(pool, reported_by, idempotency_key).await
+}
+
+pub async fn find_ticket_by_idempotency_key_tx(
+    tx: &mut DbTransaction<'_>,
+    reported_by: i64,
+    idempotency_key: &str,
+) -> Result<Option<MaintenanceTicket>, ApiError> {
+    find_ticket_by_idempotency_key_with_executor(&mut **tx, reported_by, idempotency_key).await
+}
+
+async fn find_ticket_by_idempotency_key_with_executor<'e, E>(
+    executor: E,
+    reported_by: i64,
+    idempotency_key: &str,
+) -> Result<Option<MaintenanceTicket>, ApiError>
+where
+    E: sqlx::Executor<'e, Database = crate::core::db::DbDatabase>,
+{
+    let query = format!(
+        "{} WHERE t.reported_by = {} AND t.idempotency_key = {}",
+        TICKET_SELECT,
+        crate::param!(1),
+        crate::param!(2)
+    );
+
+    let row = sqlx::query(sqlx::AssertSqlSafe(&*query))
+        .bind(reported_by)
+        .bind(idempotency_key)
+        .fetch_optional(executor)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+
+    Ok(row.map(row_to_ticket))
 }
 
 async fn find_ticket_with_executor<'e, E>(
@@ -206,16 +248,6 @@ WHERE ($1::text IS NULL OR t.status = $1)
     Ok((total, rows.into_iter().map(row_to_ticket).collect()))
 }
 
-pub async fn insert_ticket(
-    pool: &DbPool,
-    ticket: NewMaintenanceTicket<'_>,
-) -> Result<MaintenanceTicket, ApiError> {
-    let ticket_id = insert_ticket_id(pool, ticket).await?;
-    find_ticket(pool, ticket_id)
-        .await?
-        .ok_or_else(|| ApiError::Database("Created maintenance ticket was not found".to_string()))
-}
-
 pub async fn insert_ticket_tx(
     tx: &mut DbTransaction<'_>,
     ticket: NewMaintenanceTicket<'_>,
@@ -236,9 +268,9 @@ where
     let query = r#"
 INSERT INTO maintenance_tickets (
     room_id, ticket_number, title, description, category, priority,
-    assigned_to, reported_by, estimated_cost, estimated_hours, scheduled_date, images
+    assigned_to, reported_by, estimated_cost, estimated_hours, scheduled_date, images, idempotency_key
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 RETURNING id
 "#;
 
@@ -260,9 +292,19 @@ RETURNING id
         .bind(estimated_hours)
         .bind(ticket.scheduled_date)
         .bind(images_bind)
+        .bind(ticket.idempotency_key)
         .fetch_one(executor)
         .await
-        .map_err(|e| ApiError::Database(e.to_string()))
+        .map_err(|e| {
+            if let sqlx::Error::Database(db_err) = &e
+                && db_err.code().as_deref() == Some("23505")
+                && db_err.constraint() == Some("idx_maintenance_tickets_idempotency")
+            {
+                ApiError::Conflict("Duplicate maintenance ticket idempotency key".to_string())
+            } else {
+                ApiError::Database(e.to_string())
+            }
+        })
 }
 
 pub async fn find_ticket_for_update_tx(
@@ -334,65 +376,6 @@ WHERE id = $1
         .map_err(|e| ApiError::Database(e.to_string()))?;
 
     find_ticket_with_executor(&mut **tx, ticket_id)
-        .await?
-        .ok_or_else(|| ApiError::NotFound("Maintenance ticket not found".to_string()))
-}
-
-#[allow(dead_code)]
-pub async fn patch_ticket(
-    pool: &DbPool,
-    ticket_id: i64,
-    patch: &MaintenanceTicketPatch,
-) -> Result<MaintenanceTicket, ApiError> {
-    let query = r#"
-UPDATE maintenance_tickets
-SET title = COALESCE($2, title),
-    description = COALESCE($3, description),
-    category = COALESCE($4, category),
-    priority = COALESCE($5, priority),
-    status = COALESCE($6, status),
-    assigned_to = CASE WHEN $15::bool THEN NULL ELSE COALESCE($7, assigned_to) END,
-    estimated_cost = COALESCE($8, estimated_cost),
-    actual_cost = COALESCE($9, actual_cost),
-    estimated_hours = COALESCE($10, estimated_hours),
-    actual_hours = COALESCE($11, actual_hours),
-    scheduled_date = COALESCE($12, scheduled_date),
-    resolution_notes = COALESCE($13, resolution_notes),
-    images = COALESCE($14, images),
-    started_at = CASE WHEN $6 = 'in_progress' AND started_at IS NULL THEN CURRENT_TIMESTAMP ELSE started_at END,
-    resolved_at = CASE WHEN $6 IN ('resolved', 'closed') AND resolved_at IS NULL THEN CURRENT_TIMESTAMP ELSE resolved_at END,
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = $1
-"#;
-
-    let images_bind = patch.images.clone();
-
-    let estimated_cost = crate::core::db::opt_decimal_to_db(patch.estimated_cost);
-    let actual_cost = crate::core::db::opt_decimal_to_db(patch.actual_cost);
-    let estimated_hours = crate::core::db::opt_decimal_to_db(patch.estimated_hours);
-    let actual_hours = crate::core::db::opt_decimal_to_db(patch.actual_hours);
-
-    sqlx::query(query)
-        .bind(ticket_id)
-        .bind(patch.title.as_deref())
-        .bind(patch.description.as_deref())
-        .bind(patch.category.as_deref())
-        .bind(patch.priority.as_deref())
-        .bind(patch.status.as_deref())
-        .bind(patch.assigned_to)
-        .bind(estimated_cost)
-        .bind(actual_cost)
-        .bind(estimated_hours)
-        .bind(actual_hours)
-        .bind(patch.scheduled_date)
-        .bind(patch.resolution_notes.as_deref())
-        .bind(images_bind)
-        .bind(patch.clear_assignee)
-        .execute(pool)
-        .await
-        .map_err(|e| ApiError::Database(e.to_string()))?;
-
-    find_ticket(pool, ticket_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("Maintenance ticket not found".to_string()))
 }

@@ -277,9 +277,10 @@ export async function prepareEkycImageUpload(file: File): Promise<PreparedEkycIm
 
   if (typeof workingFile.arrayBuffer === 'function') {
     const rawBytes = new Uint8Array(await workingFile.arrayBuffer());
+    const rawLength = rawBytes.byteLength;
     if (isMetadataStrippableImage(workingFile, rawBytes)) {
       const cleaned = await stripImageMetadataAsync(rawBytes);
-      if (cleaned && cleaned.length > 0 && cleaned.length < rawBytes.length) {
+      if (cleaned && cleaned.length > 0 && cleaned.length < rawLength) {
         const cleanedCopy = cleaned.slice();
         workingFile = new File([cleanedCopy], workingFile.name, {
           type: workingFile.type || 'image/jpeg',

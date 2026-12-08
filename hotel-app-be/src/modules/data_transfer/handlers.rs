@@ -160,14 +160,16 @@ pub async fn execute_import_handler(
         .await?;
     let connection =
         super::repository::DataTransferRepository::try_import_connection(&pool).await?;
-    let tier =
-        data_transfer_jobs::enforce_import_permissions(&pool, user_id, &headers, &request).await?;
+    let (tier, preloaded_file) =
+        data_transfer_jobs::enforce_import_permissions_and_load(&pool, user_id, &headers, &request)
+            .await?;
     let response = data_transfer_jobs::start_import_job_with_connection(
         &pool,
         user_id,
         request,
         connection,
         Some(tier),
+        preloaded_file,
     )
     .await?;
     Ok((StatusCode::ACCEPTED, Json(response)).into_response())

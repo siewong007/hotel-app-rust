@@ -1006,4 +1006,38 @@ mod tests {
         add_unique_rule(&mut rules, "new");
         assert_eq!(rules.len(), 2);
     }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(96))]
+
+            #[test]
+            fn prop_validate_image_bytes_never_panics_and_requires_magic(
+                bytes in prop::collection::vec(any::<u8>(), 0..=256),
+            ) {
+                let res = validate_image_bytes(&bytes);
+                let expected_ok = !bytes.is_empty() && image_extension(&bytes).is_some();
+                prop_assert_eq!(res.is_ok(), expected_ok);
+            }
+
+            #[test]
+            fn prop_validate_existing_ekyc_path_blocks_traversal_and_cross_owner(
+                user_id in 1i64..=10_000,
+                other_id in 10_001i64..=20_000,
+                segment in "[A-Za-z0-9._\\\\/-]{1,24}",
+                kind in 0u8..4u8,
+            ) {
+                let path = match kind {
+                    0 => format!("{EKYC_UPLOAD_DIR}/../{segment}.jpg"),
+                    1 => format!("{EKYC_UPLOAD_DIR}\\{user_id}_{segment}.jpg"),
+                    2 => format!("{EKYC_UPLOAD_DIR}/{other_id}_{segment}.jpg"),
+                    _ => format!("/etc/{user_id}_{segment}"),
+                };
+                prop_assert!(validate_existing_ekyc_path(&path, user_id).is_err());
+            }
+        }
+    }
 }

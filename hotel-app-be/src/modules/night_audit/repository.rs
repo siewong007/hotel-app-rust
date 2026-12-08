@@ -314,11 +314,14 @@ pub async fn list_audit_runs(
         ApiError::Database(e.to_string())
     })?;
 
-    let mut result: Vec<NightAuditRunWithUser> = Vec::new();
+    let audit_dates: Vec<NaiveDate> = rows.iter().map(|row| row.get("audit_date")).collect();
+    let mut breakdowns = fetch_breakdowns_for_dates(pool, &audit_dates).await;
+
+    let mut result: Vec<NightAuditRunWithUser> = Vec::with_capacity(rows.len());
     for row in rows.iter() {
         let audit_date: NaiveDate = row.get("audit_date");
         let (payment_method_breakdown, booking_channel_breakdown) =
-            fetch_breakdown_for_date(pool, audit_date).await;
+            breakdowns.remove(&audit_date).unwrap_or_default();
 
         result.push(NightAuditRunWithUser {
             id: row.get("id"),
@@ -527,15 +530,13 @@ pub async fn backfill_booking_posted_nights(
 
     let is_hourly = check_in == check_out;
     let nights_total = (check_out - check_in).num_days().max(1);
-    let tourism_tax_per_night = if is_tourist && tourism_tax_amount > Decimal::ZERO {
-        if is_hourly {
-            tourism_tax_amount
-        } else {
-            (tourism_tax_amount / Decimal::from(nights_total)).round_dp(2)
-        }
-    } else {
-        Decimal::ZERO
-    };
+    let schedules = tax_schedule_cache::load_active_schedules(pool).await;
+    let tourism_tax_fallback = crate::core::settings_cache::get_non_negative_decimal(
+        pool,
+        "tourism_tax_rate",
+        Decimal::from(10),
+    )
+    .await;
 
     let base_extra_bed = if extra_bed_charge_full > Decimal::ZERO && !is_hourly {
         (extra_bed_charge_full / Decimal::from(nights_total)).round_dp(2)
@@ -567,6 +568,18 @@ pub async fn backfill_booking_posted_nights(
             let tax_rate_pct =
                 tax_schedule_cache::resolve_service_tax_rate_for_date(pool, date).await;
             let divisor = Decimal::ONE + tax_rate_pct / Decimal::new(100, 0);
+            let tourism_tax_per_night = if is_tourist && tourism_tax_amount > Decimal::ZERO {
+                tax_schedule_cache::nightly_tourism_tax_for_date(
+                    &schedules,
+                    tourism_tax_fallback,
+                    check_in,
+                    check_out,
+                    tourism_tax_amount,
+                    date,
+                )
+            } else {
+                Decimal::ZERO
+            };
             let night_rate = if is_complimentary
                 && (complimentary_start_date
                     .zip(complimentary_end_date)
@@ -851,64 +864,93 @@ pub async fn fetch_audit_run_by_id(
     })
 }
 
+/// Compute payment-method and booking-channel revenue breakdowns across multiple audit dates.
+pub async fn fetch_breakdowns_for_dates(
+    pool: &DbPool,
+    audit_dates: &[NaiveDate],
+) -> HashMap<NaiveDate, (Vec<RevenueBreakdownItem>, Vec<RevenueBreakdownItem>)> {
+    if audit_dates.is_empty() {
+        return HashMap::new();
+    }
+
+    let rows = sqlx::query(
+        r#"
+        SELECT
+            napn.audit_date,
+            COALESCE(b.payment_method, 'Unknown') as payment_method,
+            COALESCE(b.source, 'Unknown') as source,
+            COUNT(*)::int as row_count,
+            COALESCE(SUM(napn.total_posted), 0) as total_amount
+        FROM night_audit_posted_nights napn
+        JOIN bookings b ON napn.booking_id = b.id
+        WHERE napn.audit_date = ANY($1)
+          AND b.status NOT IN ('voided', 'comp_void')
+        GROUP BY napn.audit_date, COALESCE(b.payment_method, 'Unknown'), COALESCE(b.source, 'Unknown')
+        "#,
+    )
+    .bind(audit_dates)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    type BreakdownCountMap = HashMap<String, (i32, Decimal)>;
+    type DateBreakdownMaps = HashMap<NaiveDate, (BreakdownCountMap, BreakdownCountMap)>;
+
+    let mut by_date: DateBreakdownMaps = HashMap::with_capacity(audit_dates.len());
+
+    for row in &rows {
+        let audit_date: NaiveDate = row.get("audit_date");
+        let pm: String = row.get("payment_method");
+        let src: String = row.get("source");
+        let row_count: i32 = row.get("row_count");
+        let amt = row_mappers::get_decimal(row, "total_amount");
+
+        let (pm_map, bc_map) = by_date.entry(audit_date).or_default();
+
+        let e = pm_map.entry(pm).or_insert((0, Decimal::ZERO));
+        e.0 += row_count;
+        e.1 += amt;
+
+        let e = bc_map.entry(src).or_insert((0, Decimal::ZERO));
+        e.0 += row_count;
+        e.1 += amt;
+    }
+
+    by_date
+        .into_iter()
+        .map(|(audit_date, (pm_map, bc_map))| {
+            let pm_breakdown = pm_map
+                .into_iter()
+                .map(|(category, (count, amount))| RevenueBreakdownItem {
+                    category,
+                    count,
+                    amount,
+                })
+                .collect();
+
+            let bc_breakdown = bc_map
+                .into_iter()
+                .map(|(category, (count, amount))| RevenueBreakdownItem {
+                    category,
+                    count,
+                    amount,
+                })
+                .collect();
+
+            (audit_date, (pm_breakdown, bc_breakdown))
+        })
+        .collect()
+}
+
 /// Compute payment-method and booking-channel revenue breakdowns from posted night records.
 pub async fn fetch_breakdown_for_date(
     pool: &DbPool,
     audit_date: NaiveDate,
 ) -> (Vec<RevenueBreakdownItem>, Vec<RevenueBreakdownItem>) {
-    let rows = sqlx::query(
-        r#"
-        SELECT
-            COALESCE(b.payment_method, 'Unknown') as payment_method,
-            COALESCE(b.source, 'Unknown') as source,
-            napn.total_posted as room_rate
-        FROM night_audit_posted_nights napn
-        JOIN bookings b ON napn.booking_id = b.id
-        WHERE napn.audit_date = $1
-          AND b.status != 'voided'
-        "#,
-    )
-    .bind(audit_date)
-    .fetch_all(pool)
-    .await
-    .unwrap_or_default();
-
-    let mut pm_map: HashMap<String, (i32, Decimal)> = HashMap::new();
-    let mut bc_map: HashMap<String, (i32, Decimal)> = HashMap::new();
-
-    for row in &rows {
-        let pm: String = row.get("payment_method");
-        let src: String = row.get("source");
-        let amt = row_mappers::get_decimal(row, "room_rate");
-
-        let e = pm_map.entry(pm).or_insert((0, Decimal::ZERO));
-        e.0 += 1;
-        e.1 += amt;
-
-        let e = bc_map.entry(src).or_insert((0, Decimal::ZERO));
-        e.0 += 1;
-        e.1 += amt;
-    }
-
-    let pm_breakdown = pm_map
-        .into_iter()
-        .map(|(category, (count, amount))| RevenueBreakdownItem {
-            category,
-            count,
-            amount,
-        })
-        .collect();
-
-    let bc_breakdown = bc_map
-        .into_iter()
-        .map(|(category, (count, amount))| RevenueBreakdownItem {
-            category,
-            count,
-            amount,
-        })
-        .collect();
-
-    (pm_breakdown, bc_breakdown)
+    fetch_breakdowns_for_dates(pool, &[audit_date])
+        .await
+        .remove(&audit_date)
+        .unwrap_or_default()
 }
 
 /// Build journal sections from bookings and payments for a given audit date.
@@ -1166,8 +1208,23 @@ pub async fn generate_journal_sections(
                     }
 
                     if is_tourist && tourism_tax_amount > Decimal::ZERO {
-                        let nights = (check_out_date - check_in_date).num_days().max(1);
-                        let per_night = (tourism_tax_amount / Decimal::from(nights)).round_dp(2);
+                        let preview_schedules =
+                            tax_schedule_cache::load_active_schedules(pool).await;
+                        let preview_ttx_fallback =
+                            crate::core::settings_cache::get_non_negative_decimal(
+                                pool,
+                                "tourism_tax_rate",
+                                Decimal::from(10),
+                            )
+                            .await;
+                        let per_night = tax_schedule_cache::nightly_tourism_tax_for_date(
+                            &preview_schedules,
+                            preview_ttx_fallback,
+                            check_in_date,
+                            check_out_date,
+                            tourism_tax_amount,
+                            audit_date,
+                        );
                         if per_night > Decimal::ZERO {
                             entries.push(JournalEntry {
                                 booking_number: booking_number.clone(),
@@ -1234,8 +1291,8 @@ pub async fn generate_journal_sections(
             OR (p.status = 'refunded' AND COALESCE(LOWER(TRIM(p.payment_type)), '') != 'refund')
             OR (p.status = 'void' AND p.void_reversal_date IS NOT NULL)
         )
-        AND COALESCE(LOWER(TRIM(p.payment_type)), '') != 'refund'
-        AND (b.status != 'voided' OR p.void_reversal_date IS NOT NULL OR p.status = 'refunded')
+        AND COALESCE(LOWER(TRIM(p.payment_type)), '') NOT IN ('refund', 'deposit_forfeited')
+        AND (b.status NOT IN ('voided', 'comp_void') OR p.void_reversal_date IS NOT NULL OR p.status = 'refunded')
         AND p.created_at >= ($1::date::timestamp AT TIME ZONE $2)
         AND p.created_at < (($1::date + 1)::timestamp AT TIME ZONE $2)
         ORDER BY r.room_number
@@ -1314,7 +1371,7 @@ pub async fn generate_journal_sections(
         WHERE COALESCE(LOWER(TRIM(p.payment_type)), '') = 'refund'
         AND (p.status <> 'void' OR p.void_reversal_date IS NOT NULL)
         AND (
-            b.status != 'voided'
+            b.status NOT IN ('voided', 'comp_void')
             OR p.void_reversal_date IS NOT NULL
             OR COALESCE(p.notes, '') LIKE 'Room charge refunded%'
         )

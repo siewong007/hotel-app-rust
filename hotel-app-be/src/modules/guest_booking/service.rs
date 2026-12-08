@@ -1,7 +1,11 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde_json::json;
 use uuid::Uuid;
+
+use crate::modules::booking_channels::models::ChannelPricingRule;
 
 use super::availability::{AvailabilityEvent, AvailabilityHub};
 use super::models::{
@@ -116,6 +120,50 @@ fn base_rate_for_date(room_type: &RoomTypeInventory, date: NaiveDate) -> Decimal
     }
 }
 
+fn compute_nightly_rates(
+    room_type: &RoomTypeInventory,
+    stay: ValidatedStay,
+    custom_prices: Option<&HashMap<NaiveDate, Decimal>>,
+    channel_rules: &[ChannelPricingRule],
+) -> Vec<NightlyRate> {
+    let mut rates = Vec::new();
+    let mut date = stay.check_in_date;
+    while date < stay.check_out_date {
+        // Public pricing is the room's sold rate only: an explicit
+        // online-inventory custom price wins over every channel rule,
+        // otherwise base/weekday/weekend → channel rule. Rate plans are a
+        // staff-side tool and never auto-apply online; complimentary nights
+        // are credit redemptions handled downstream.
+        let (rate_plan_code, amount, rule_id) =
+            if let Some(custom_price) = custom_prices.and_then(|prices| prices.get(&date)) {
+                ("ONLINE_CUSTOM".to_string(), *custom_price, None)
+            } else {
+                let priced = crate::modules::booking_channels::pricing::price_night(
+                    date,
+                    base_rate_for_date(room_type, date),
+                    channel_rules,
+                    room_type.id,
+                    None,
+                );
+                match priced.selling_price {
+                    Some(sell) => (priced.rule_label, sell, priced.rule_id),
+                    // A net-rate rule on the direct channel is meaningless — the
+                    // PMS owns this channel's sell price — so the night falls back
+                    // to the source rate instead of leaving the portal unpriced.
+                    None => ("BASE".to_string(), priced.source_rate, None),
+                }
+            };
+        rates.push(NightlyRate {
+            date,
+            rate_plan_code,
+            amount,
+            rule_id,
+        });
+        date += Duration::days(1);
+    }
+    rates
+}
+
 async fn nightly_rates(
     pool: &DbPool,
     room_type: &RoomTypeInventory,
@@ -143,42 +191,12 @@ async fn nightly_rates(
         }
         _ => Vec::new(),
     };
-    let mut rates = Vec::new();
-    let mut date = stay.check_in_date;
-    while date < stay.check_out_date {
-        // Public pricing is the room's sold rate only: an explicit
-        // online-inventory custom price wins over every channel rule,
-        // otherwise base/weekday/weekend → channel rule. Rate plans are a
-        // staff-side tool and never auto-apply online; complimentary nights
-        // are credit redemptions handled downstream.
-        let (rate_plan_code, amount, rule_id) = if let Some(custom_price) = custom_prices.get(&date)
-        {
-            ("ONLINE_CUSTOM".to_string(), *custom_price, None)
-        } else {
-            let priced = crate::modules::booking_channels::pricing::price_night(
-                date,
-                base_rate_for_date(room_type, date),
-                &channel_rules,
-                room_type.id,
-                None,
-            );
-            match priced.selling_price {
-                Some(sell) => (priced.rule_label, sell, priced.rule_id),
-                // A net-rate rule on the direct channel is meaningless — the
-                // PMS owns this channel's sell price — so the night falls back
-                // to the source rate instead of leaving the portal unpriced.
-                None => ("BASE".to_string(), priced.source_rate, None),
-            }
-        };
-        rates.push(NightlyRate {
-            date,
-            rate_plan_code,
-            amount,
-            rule_id,
-        });
-        date += Duration::days(1);
-    }
-    Ok(rates)
+    Ok(compute_nightly_rates(
+        room_type,
+        stay,
+        Some(&custom_prices),
+        &channel_rules,
+    ))
 }
 
 /// The complimentary-night credits in play for one quote.
@@ -520,6 +538,7 @@ pub async fn search(
     guest_id: Option<i64>,
     query: BookingSearchQuery,
 ) -> Result<Vec<GuestBookingOffer>, ApiError> {
+    let _ = guest_id;
     let stay = validate_stay(
         pool,
         &query.check_in_date,
@@ -533,55 +552,97 @@ pub async fn search(
     // combined capacity falls short). Prices don't depend on head count.
     let room_types =
         Repository::list_inventory(pool, stay.check_in_date, stay.check_out_date, 1).await?;
+    if room_types.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let room_type_ids: Vec<i64> = room_types.iter().map(|rt| rt.id).collect();
+    let (allocations_map, custom_prices_map, extra_beds_map, direct_channel_id, currency) = tokio::try_join!(
+        Repository::online_allocations_for_stay_batch(
+            pool,
+            &room_type_ids,
+            stay.check_in_date,
+            stay.check_out_date,
+        ),
+        Repository::online_custom_prices_for_stay_batch(
+            pool,
+            &room_type_ids,
+            stay.check_in_date,
+            stay.check_out_date,
+        ),
+        super::group::extra_bed_policies_batch(pool, &room_type_ids),
+        Repository::direct_booking_channel(pool),
+        async { Ok::<String, ApiError>(currency(pool).await) },
+    )?;
+
+    let channel_rules = match direct_channel_id {
+        Some(channel_id) if stay.check_out_date > stay.check_in_date => {
+            crate::modules::booking_channels::repository::active_pricing_rules(
+                pool,
+                &[channel_id],
+                stay.check_in_date,
+                stay.check_out_date - Duration::days(1),
+            )
+            .await?
+        }
+        _ => Vec::new(),
+    };
+
     let mut offers = Vec::with_capacity(room_types.len());
-    for room_type in room_types {
-        let room_type = apply_online_allocation(pool, room_type, stay).await?;
+    for mut room_type in room_types {
+        let (walk_in_reserved_rooms, online_booking_enabled) = allocations_map
+            .get(&room_type.id)
+            .copied()
+            .unwrap_or((0, true));
+        room_type.available_rooms = if online_booking_enabled {
+            (room_type.available_rooms - walk_in_reserved_rooms).max(0)
+        } else {
+            0
+        };
         if room_type.available_rooms == 0 {
             continue;
         }
-        let images = room_type.images.clone();
-        let features = room_type.features.clone();
-        let description = room_type.description.clone();
-        let max_occupancy = room_type.max_occupancy;
-        let bed_type = room_type.bed_type.clone();
-        let bed_count = room_type.bed_count;
-        let available_rooms = room_type.available_rooms;
-        let extra_beds = super::group::extra_bed_policy(pool, room_type.id).await?;
-        // Search prices the stay as-is; credits are chosen later, on the
-        // selected room type, so no per-room-type credit lookup happens here.
-        let quote = quote_for_inventory(
-            pool,
-            guest_id,
-            room_type,
-            stay_for_room(stay, max_occupancy),
-            None,
-            &ComplimentaryContext::default(),
-            None,
-        )
-        .await?;
+        let room_stay = stay_for_room(stay, room_type.max_occupancy);
+        if room_stay.adults + room_stay.children > room_type.max_occupancy {
+            return Err(ApiError::BadRequest(
+                "The selected room type cannot accommodate this party".to_string(),
+            ));
+        }
+        let extra_beds = extra_beds_map
+            .get(&room_type.id)
+            .ok_or_else(|| ApiError::NotFound("Room type not found".to_string()))?;
+
+        let custom_prices = custom_prices_map.get(&room_type.id);
+        let rates = compute_nightly_rates(&room_type, room_stay, custom_prices, &channel_rules);
+        let subtotal = rates
+            .iter()
+            .fold(Decimal::ZERO, |total, rate| total + rate.amount)
+            .round_dp(2);
+        let settled = settlement(&rates, &[], None)?;
+
         offers.push(GuestBookingOffer {
-            room_type_id: quote.room_type_id,
-            room_type_code: quote.room_type_code,
-            room_type_name: quote.room_type_name,
-            description,
-            max_occupancy,
-            bed_type,
-            bed_count,
-            images,
-            features,
-            available_rooms,
+            room_type_id: room_type.id,
+            room_type_code: room_type.code,
+            room_type_name: room_type.name,
+            description: room_type.description,
+            max_occupancy: room_type.max_occupancy,
+            bed_type: room_type.bed_type,
+            bed_count: room_type.bed_count,
+            images: room_type.images,
+            features: room_type.features,
+            available_rooms: room_type.available_rooms,
             max_extra_beds: if extra_beds.allows {
                 extra_beds.max.max(0)
             } else {
                 0
             },
             extra_bed_charge: extra_beds.charge,
-            currency: quote.currency,
-            nightly_rates: quote.nightly_rates,
-            subtotal: quote.subtotal,
-            discount_amount: quote.discount_amount,
-            tax_amount: quote.tax_amount,
-            total_amount: quote.total_amount,
+            currency: currency.clone(),
+            nightly_rates: rates,
+            subtotal,
+            discount_amount: settled.discount_amount,
+            tax_amount: Decimal::ZERO,
+            total_amount: settled.total_amount,
         });
     }
     Ok(offers)

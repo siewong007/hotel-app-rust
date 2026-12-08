@@ -168,3 +168,54 @@ mod tests {
         assert_eq!(default_credit_assignment(9, &nights, 2).concat().len(), 4);
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(8)]
+    fn prove_prorate_fixed_discount_conservation() {
+        let s0: i64 = kani::any();
+        let s1: i64 = kani::any();
+        let s2: i64 = kani::any();
+        let disc: i64 = kani::any();
+        kani::assume((0..=50_000).contains(&s0));
+        kani::assume((0..=50_000).contains(&s1));
+        kani::assume((0..=50_000).contains(&s2));
+        kani::assume((0..=100_000).contains(&disc));
+
+        let subtotals = [
+            Decimal::new(s0, 2),
+            Decimal::new(s1, 2),
+            Decimal::new(s2, 2),
+        ];
+        let discount = Decimal::new(disc, 2);
+        let shares = prorate_fixed_discount(discount, &subtotals);
+
+        assert_eq!(shares.len(), subtotals.len());
+        let total_sub: Decimal = subtotals.iter().copied().sum();
+        let mut share_sum = Decimal::ZERO;
+        for (share, sub) in shares.iter().zip(subtotals.iter()) {
+            assert!(*share >= Decimal::ZERO);
+            assert!(*share <= *sub);
+            share_sum += *share;
+        }
+        assert_eq!(share_sum, discount.min(total_sub));
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn prove_room_type_lock_order_strictly_ascending() {
+        let a: i64 = kani::any();
+        let b: i64 = kani::any();
+        let c: i64 = kani::any();
+        let ordered = room_type_lock_order(&[a, b, c]);
+        for pair in ordered.windows(2) {
+            assert!(pair[0] < pair[1]);
+        }
+        assert!(ordered.contains(&a));
+        assert!(ordered.contains(&b));
+        assert!(ordered.contains(&c));
+    }
+}

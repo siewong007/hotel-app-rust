@@ -3,6 +3,7 @@ package com.hotelapp.staff
 import android.app.Application
 import android.content.Intent
 import androidx.core.content.FileProvider
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import com.hotelapp.staff.core.auth.AuthState
 import com.hotelapp.staff.core.auth.SessionManager
 import com.hotelapp.staff.core.auth.StaffCredentialHelper
@@ -63,6 +64,7 @@ import com.hotelapp.staff.data.repository.RoomsRepository
 import com.hotelapp.staff.data.repository.SearchRepository
 import com.hotelapp.staff.data.repository.ServerRepository
 import com.hotelapp.staff.data.repository.SupportRepository
+import com.hotelapp.staff.widget.HotelOpsWidget
 import com.hotelapp.staff.widget.WidgetRefreshWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -156,17 +158,39 @@ class AppContainer(val application: Application) {
     private val settingsApi: SettingsApi = retrofit.create(SettingsApi::class.java)
     private val authApi: AuthApi = retrofit.create(AuthApi::class.java)
     private val passkeyApi: PasskeyApi = retrofit.create(PasskeyApi::class.java)
-    private val bookingsApi: BookingsApi = retrofit.create(BookingsApi::class.java)
-    private val roomsApi: RoomsApi = retrofit.create(RoomsApi::class.java)
-    private val housekeepingApi: HousekeepingApi = retrofit.create(HousekeepingApi::class.java)
-    private val maintenanceApi: MaintenanceApi = retrofit.create(MaintenanceApi::class.java)
-    private val guestsApi: GuestsApi = retrofit.create(GuestsApi::class.java)
-    private val notificationsApi: NotificationsApi = retrofit.create(NotificationsApi::class.java)
-    private val searchApi: SearchApi = retrofit.create(SearchApi::class.java)
-    private val paymentsApi: PaymentsApi = retrofit.create(PaymentsApi::class.java)
-    private val ekycApi: EkycApi = retrofit.create(EkycApi::class.java)
-    private val operationsApi: OperationsApi = retrofit.create(OperationsApi::class.java)
-    private val supportApi: SupportApi = retrofit.create(SupportApi::class.java)
+    private val bookingsApi: BookingsApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(BookingsApi::class.java)
+    }
+    private val roomsApi: RoomsApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(RoomsApi::class.java)
+    }
+    private val housekeepingApi: HousekeepingApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(HousekeepingApi::class.java)
+    }
+    private val maintenanceApi: MaintenanceApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(MaintenanceApi::class.java)
+    }
+    private val guestsApi: GuestsApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(GuestsApi::class.java)
+    }
+    private val notificationsApi: NotificationsApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(NotificationsApi::class.java)
+    }
+    private val searchApi: SearchApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(SearchApi::class.java)
+    }
+    private val paymentsApi: PaymentsApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(PaymentsApi::class.java)
+    }
+    private val ekycApi: EkycApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(EkycApi::class.java)
+    }
+    private val operationsApi: OperationsApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(OperationsApi::class.java)
+    }
+    private val supportApi: SupportApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(SupportApi::class.java)
+    }
 
     private val sessionCleanupMutex = Mutex()
     private val _isAppLocked = MutableStateFlow(false)
@@ -284,17 +308,39 @@ class AppContainer(val application: Application) {
         onInteractiveLogin = { markUnlockedInProcess() },
         cancelInFlightRequests = ::cancelInFlightNetwork,
     )
-    val bookingsRepository: BookingsRepository = DefaultBookingsRepository(bookingsApi)
-    val roomsRepository: RoomsRepository = DefaultRoomsRepository(roomsApi)
-    val housekeepingRepository: HousekeepingRepository = DefaultHousekeepingRepository(housekeepingApi)
-    val maintenanceRepository: MaintenanceRepository = DefaultMaintenanceRepository(maintenanceApi)
-    val guestsRepository: GuestsRepository = DefaultGuestsRepository(guestsApi)
-    val notificationsRepository: NotificationsRepository = DefaultNotificationsRepository(notificationsApi)
-    val searchRepository: SearchRepository = DefaultSearchRepository(searchApi)
-    val paymentsRepository: PaymentsRepository = DefaultPaymentsRepository(paymentsApi)
-    val ekycRepository: EkycRepository = DefaultEkycRepository(ekycApi)
-    val operationsRepository: OperationsRepository = DefaultOperationsRepository(operationsApi)
-    val supportRepository: SupportRepository = DefaultSupportRepository(supportApi)
+    val bookingsRepository: BookingsRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultBookingsRepository(bookingsApi)
+    }
+    val roomsRepository: RoomsRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultRoomsRepository(roomsApi)
+    }
+    val housekeepingRepository: HousekeepingRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultHousekeepingRepository(housekeepingApi)
+    }
+    val maintenanceRepository: MaintenanceRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultMaintenanceRepository(maintenanceApi)
+    }
+    val guestsRepository: GuestsRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultGuestsRepository(guestsApi)
+    }
+    val notificationsRepository: NotificationsRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultNotificationsRepository(notificationsApi)
+    }
+    val searchRepository: SearchRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultSearchRepository(searchApi)
+    }
+    val paymentsRepository: PaymentsRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultPaymentsRepository(paymentsApi)
+    }
+    val ekycRepository: EkycRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultEkycRepository(ekycApi)
+    }
+    val operationsRepository: OperationsRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultOperationsRepository(operationsApi)
+    }
+    val supportRepository: SupportRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultSupportRepository(supportApi)
+    }
 
     fun triggerSyncNow() {
         SyncPendingMutationsWorker.schedule(application, replace = true)
@@ -309,11 +355,22 @@ class HotelStaffApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        InvoicePdfPrinter.clearCachedInvoices(this)
-        runCatching { File(cacheDir, "receipts").deleteRecursively() }
         container = AppContainer(this)
         container.staffNotificationManager.ensureChannels()
-        WidgetRefreshWorker.schedulePeriodic(this)
+        appScope.launch {
+            runCatching { InvoicePdfPrinter.clearCachedInvoices(this@HotelStaffApp) }
+            runCatching { File(cacheDir, "receipts").deleteRecursively() }
+            val hasWidget = runCatching {
+                GlanceAppWidgetManager(this@HotelStaffApp)
+                    .getGlanceIds(HotelOpsWidget::class.java)
+                    .isNotEmpty()
+            }.getOrDefault(false)
+            if (hasWidget) {
+                WidgetRefreshWorker.schedulePeriodic(this@HotelStaffApp)
+            } else {
+                WidgetRefreshWorker.cancelPeriodic(this@HotelStaffApp)
+            }
+        }
 
         appScope.launch {
             var wasAuthenticated = false

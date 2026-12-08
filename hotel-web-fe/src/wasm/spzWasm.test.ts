@@ -3,9 +3,9 @@ import { readWasmBinary } from '../test/loadWasm';
 import { decodeSpzV2, packSplatsForGpu } from '../../salim-inn/src/engine/splat/spzDecode';
 import {
   decodeAndPackSpzV2,
-  decodeAndPackSpzV2View,
   initSpzWasmSync,
   resetSpzWasmForTests,
+  withSpzV2Scratch,
 } from '../../salim-inn/src/engine/splat/spzWasm';
 
 const SPZ_MAGIC = 0x5053474e;
@@ -92,7 +92,11 @@ describe('salim-splat-wasm parity', () => {
       expect(Math.abs(wasmResult.packed[i] - jsPacked[i])).toBeLessThan(1e-5);
     }
 
-    const viewResult = await decodeAndPackSpzV2View(rawBuf);
+    const viewResult = await withSpzV2Scratch(rawBuf, (decoded) => ({
+      backend: decoded.backend,
+      numPoints: decoded.numPoints,
+      packed: decoded.packed.slice(),
+    }));
     expect(viewResult.backend).toBe('wasm-simd');
     expect(viewResult.numPoints).toBe(jsDecoded.numPoints);
     expect(viewResult.packed.length).toBe(jsPacked.length);

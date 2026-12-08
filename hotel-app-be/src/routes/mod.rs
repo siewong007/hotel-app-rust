@@ -542,6 +542,7 @@ pub fn create_router(pool: DbPool) -> Router {
                     axum::http::header::AUTHORIZATION,
                     axum::http::header::CONTENT_TYPE,
                     axum::http::header::ACCEPT,
+                    axum::http::header::IF_NONE_MATCH,
                     // Turnstile token on /auth/login and /auth/register. Omitting
                     // it breaks the preflight for cross-origin deployments only —
                     // the development branch above allows any header, so this is
@@ -561,6 +562,7 @@ pub fn create_router(pool: DbPool) -> Router {
                         crate::modules::data_transfer::routes::BACKUP_PASSPHRASE_HEADER,
                     ),
                     axum::http::HeaderName::from_static("x-booking-access-token"),
+                    axum::http::HeaderName::from_static("x-client-tab-id"),
                     axum::http::HeaderName::from_static(DESKTOP_CLIENT_TOKEN_HEADER),
                     axum::http::HeaderName::from_static("x-requested-with"),
                     // Connect/gRPC-Web request headers — needed for cross-origin
@@ -574,7 +576,8 @@ pub fn create_router(pool: DbPool) -> Router {
                     axum::http::HeaderName::from_static("connect-protocol-version"),
                 ])
                 .expose_headers([
-                    // gRPC-Web carries status in trailer headers the browser
+                    axum::http::header::ETAG,
+                    // Connect/gRPC-Web status in trailer headers the browser
                     // can only read when exposed.
                     axum::http::HeaderName::from_static("grpc-status"),
                     axum::http::HeaderName::from_static("grpc-message"),
@@ -782,6 +785,27 @@ mod client_timezone_tests {
         }
         assert_eq!(sanitize_client_timezone(&"A".repeat(65)), None);
     }
+
+    mod property_tests {
+        use super::sanitize_client_timezone;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(96))]
+
+            #[test]
+            fn prop_sanitize_client_timezone_enforces_segment_and_length_bounds(
+                s in "\\PC{0,90}",
+            ) {
+                if let Some(tz) = sanitize_client_timezone(&s) {
+                    prop_assert!(!tz.is_empty() && tz.len() <= 64);
+                    prop_assert!(tz.split('/').count() <= 3);
+                    prop_assert!(tz.split('/').all(|seg| !seg.is_empty()));
+                    prop_assert!(tz.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '/')));
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -912,5 +936,61 @@ mod desktop_guard_tests {
             .unwrap();
         let resp = app.oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn ipv4_strat() -> impl Strategy<Value = std::net::Ipv4Addr> {
+            (any::<u8>(), any::<u8>(), any::<u8>(), any::<u8>())
+                .prop_map(|(a, b, c, d)| std::net::Ipv4Addr::new(a, b, c, d))
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(96))]
+
+            #[test]
+            fn prop_extract_client_ip_is_immune_to_leftmost_spoofing(
+                spoof1 in ipv4_strat(),
+                spoof2 in "[a-zA-Z0-9.:_-]{1,20}",
+                real_ip in ipv4_strat(),
+                peer_ip in ipv4_strat(),
+                trust_proxy in any::<bool>(),
+            ) {
+                let mut headers = axum::http::HeaderMap::new();
+                headers.append(
+                    "x-forwarded-for",
+                    spoof1.to_string().parse().expect("valid header"),
+                );
+                headers.append(
+                    "x-forwarded-for",
+                    format!("{spoof2}, {real_ip}").parse().expect("valid header"),
+                );
+                let peer = SocketAddr::new(IpAddr::V4(peer_ip), 4444);
+                let resolved = extract_client_ip_with(trust_proxy, &headers, peer);
+                let expected = if trust_proxy { IpAddr::V4(real_ip) } else { IpAddr::V4(peer_ip) };
+                prop_assert_eq!(resolved, expected);
+            }
+
+            #[test]
+            fn prop_is_allowed_desktop_host_rejects_non_loopback(
+                base in prop_oneof![Just("localhost"), Just("127.0.0.1"), Just("[::1]")],
+                port in prop::option::of(1u16..=65535),
+                suffix in "[a-z]{1,8}",
+                bad_port in "[A-Za-z!@]{1,6}",
+            ) {
+                let valid = match port {
+                    Some(p) => format!("{base}:{p}"),
+                    None => base.to_string(),
+                };
+                prop_assert!(is_allowed_desktop_host(&valid));
+
+                let prefixed = format!("{base}.{suffix}");
+                prop_assert!(!is_allowed_desktop_host(&prefixed));
+                let bad_port_host = format!("{base}:{bad_port}");
+                prop_assert!(!is_allowed_desktop_host(&bad_port_host));
+            }
+        }
     }
 }

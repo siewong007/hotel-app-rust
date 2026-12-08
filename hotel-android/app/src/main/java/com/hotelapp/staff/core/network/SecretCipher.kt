@@ -24,6 +24,8 @@ class AndroidKeystoreCipher(
 ) : SecretCipher {
 
     private val keyLock = Any()
+    @Volatile
+    private var cachedKey: SecretKey? = null
 
     override fun encrypt(plain: ByteArray): ByteArray = synchronized(keyLock) {
         return try {
@@ -76,6 +78,7 @@ class AndroidKeystoreCipher(
     }
 
     private fun resetKey() {
+        cachedKey = null
         runCatching {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (keyStore.containsAlias(keyAlias)) {
@@ -85,9 +88,13 @@ class AndroidKeystoreCipher(
     }
 
     private fun getOrCreateKey(): SecretKey {
+        cachedKey?.let { return it }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = keyStore.getKey(keyAlias, null) as? SecretKey
-        if (existing != null) return existing
+        if (existing != null) {
+            cachedKey = existing
+            return existing
+        }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(
@@ -99,7 +106,9 @@ class AndroidKeystoreCipher(
             .setKeySize(256)
             .build()
         generator.init(spec)
-        return generator.generateKey()
+        val generated = generator.generateKey()
+        cachedKey = generated
+        return generated
     }
 
     companion object {

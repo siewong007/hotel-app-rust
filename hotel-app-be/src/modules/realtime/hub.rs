@@ -161,6 +161,8 @@ pub(crate) async fn handle_push_only_ws_message(
 pub struct DataChangeEvent {
     pub event_type: &'static str,
     pub domain: Cow<'static, str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin_client_id: Option<String>,
 }
 
 /// One sender per process, registered by the first hub built. The cache-bus
@@ -214,9 +216,18 @@ impl DataChangeHub {
     /// other replica via `hotel_data_changed`, stamped with this instance's
     /// id so the echo is dropped on arrival.
     pub fn publish_data_changed(&self, domain: &'static str) {
+        self.publish_data_changed_with_origin(domain, None);
+    }
+
+    pub fn publish_data_changed_with_origin(
+        &self,
+        domain: &'static str,
+        origin_client_id: Option<String>,
+    ) {
         let _ = self.sender.send(DataChangeEvent {
             event_type: "data_changed",
             domain: Cow::Borrowed(domain),
+            origin_client_id,
         });
         if let Some(pool) = &self.pool {
             let pool = pool.clone();
@@ -320,5 +331,24 @@ mod tests {
         let _g4 = limiter
             .try_acquire(WS_SCOPE_STAFF, 10)
             .expect("slot released on drop");
+    }
+
+    #[test]
+    fn data_change_event_serializes_origin_client_id_only_when_present() {
+        let without_origin = super::DataChangeEvent {
+            event_type: "data_changed",
+            domain: std::borrow::Cow::Borrowed("bookings"),
+            origin_client_id: None,
+        };
+        let json_without = serde_json::to_string(&without_origin).expect("serialize");
+        assert!(!json_without.contains("origin_client_id"));
+
+        let with_origin = super::DataChangeEvent {
+            event_type: "data_changed",
+            domain: std::borrow::Cow::Borrowed("bookings"),
+            origin_client_id: Some("tab-1".to_string()),
+        };
+        let json_with = serde_json::to_string(&with_origin).expect("serialize");
+        assert!(json_with.contains("\"origin_client_id\":\"tab-1\""));
     }
 }

@@ -1,6 +1,6 @@
 # Documentation Index
 
-Canonical documentation map (`2026-12-05`). **One canonical file owns each subject** — update facts in the single owning document rather than restating them elsewhere. If two documents disagree, the code wins and the stale doc is fixed.
+Canonical documentation map (`2026-12-07`). **One canonical file owns each subject** — update facts in the single owning document rather than restating them elsewhere. If two documents disagree, the code wins and the stale doc is fixed.
 
 **Rule of truth:** source code > schema/seed > routes/services > config/deploy files > tests > docs.
 
@@ -11,6 +11,7 @@ Canonical documentation map (`2026-12-05`). **One canonical file owns each subje
 | `docs/` | Cross-cutting system specs: feature registry, development, dependencies, design system, security, open work |
 | `docs/api/` | REST, gRPC, WebSocket, and auth contract + generated `openapi.json` |
 | `docs/architecture/` | System architecture, flows, transports, CRM boundary, and ADRs |
+| `docs/formal/` | TLA+ safety models, Kani harness map, and automated auth-matrix / borrow-isolation proofs |
 | `docs/guides/` | Operational & user guides: deployment/VPS/PG upgrade, desktop, Android, data transfer, i18n, Chinese user guides |
 
 ## Canonical Document Map (One File per Subject)
@@ -20,7 +21,8 @@ Canonical documentation map (`2026-12-05`). **One canonical file owns each subje
 | Project overview, quick start, stack summary | [`../README.md`](../README.md) |
 | System architecture, flows, gRPC-Web & Guest Relations | [`architecture/overview.md`](architecture/overview.md) |
 | Landing page (`salim-inn`) 10×–1,000× performance & engine roadmap | [`architecture/landing-performance-roadmap.md`](architecture/landing-performance-roadmap.md) |
-| Architecture Decision Records (ADRs 001–017) | [`architecture/decision-records.md`](architecture/decision-records.md) |
+| Architecture Decision Records (ADRs 001–023) | [`architecture/decision-records.md`](architecture/decision-records.md) |
+| Formal verification & invariant enforcement | [`formal/README.md`](formal/README.md) |
 | Feature delivery registry | [`features.md`](features.md) |
 | API contract (REST, auth, errors, rate limits, WS, gRPC index) | [`api/README.md`](api/README.md) + [`api/openapi.json`](api/openapi.json) |
 | Dev setup, commands, testing & troubleshooting | [`development.md`](development.md) |

@@ -95,6 +95,8 @@ required_payload=(
   database/patches/_end.sql
   database/patches/0002_code_setup.sql
   database/patches/0003_number_sequences_and_effective_schedules.sql
+  database/patches/0004_maintenance_idempotency.sql
+  database/patches/0005_integrity_and_session_hardening.sql
   database/db-least-privilege.sql
 )
 for payload in "${required_payload[@]}"; do
@@ -334,6 +336,8 @@ install_release_files() {
   install -m 0644 "$RELEASE_DIR/database/patches/_end.sql" "$APP_DIR/database/patches/_end.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0002_code_setup.sql" "$APP_DIR/database/patches/0002_code_setup.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0003_number_sequences_and_effective_schedules.sql" "$APP_DIR/database/patches/0003_number_sequences_and_effective_schedules.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0004_maintenance_idempotency.sql" "$APP_DIR/database/patches/0004_maintenance_idempotency.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0005_integrity_and_session_hardening.sql" "$APP_DIR/database/patches/0005_integrity_and_session_hardening.sql"
   install -m 0644 "$RELEASE_DIR/database/db-least-privilege.sql" "$APP_DIR/database/db-least-privilege.sql"
   # The backend image runs as uid/gid 1000. Bind-mounted application state must
   # stay writable by that non-root user across container replacements.
@@ -1495,12 +1499,14 @@ staging.saliminn.my {
             fields {
                 request>uri regexp "(/guest-portal/(?:booking|pre-checkin|auto-checkin)/|/booking/recover-payment/|(?:/communications)?/unsubscribe/)[A-Za-z0-9._~-]{16,}|([?&]token=)[^&#]+" "${1}${2}REDACTED"
                 request>headers>Sec-WebSocket-Protocol delete
+                request>headers>Sec-Websocket-Protocol delete
                 request>headers>X-Booking-Access-Token delete
                 request>headers>X-Desktop-Client-Token delete
                 request>headers>X-Staging-Access delete
                 request>headers>X-Step-Up delete
                 request>headers>X-Backup-Passphrase delete
                 resp_headers>Sec-WebSocket-Protocol delete
+                resp_headers>Sec-Websocket-Protocol delete
             }
         }
     }

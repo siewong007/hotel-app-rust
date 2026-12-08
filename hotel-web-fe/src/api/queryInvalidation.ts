@@ -1,7 +1,36 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { queryKeys } from './queryKeys';
 
+function createClientTabId(): string {
+  const randomUuid = globalThis.crypto?.randomUUID?.();
+  if (randomUuid) return randomUuid;
+  return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export const CLIENT_TAB_ID: string = createClientTabId();
+
+const inFlightTickInvalidations = new WeakMap<QueryClient, Set<string>>();
+
+export function resetInvalidationDedupeForTests(client?: QueryClient): void {
+  if (client) {
+    inFlightTickInvalidations.delete(client);
+  }
+}
+
 const invalidate = (queryClient: QueryClient, queryKey: QueryKey) => {
+  let seen = inFlightTickInvalidations.get(queryClient);
+  if (!seen) {
+    seen = new Set<string>();
+    inFlightTickInvalidations.set(queryClient, seen);
+    queueMicrotask(() => {
+      inFlightTickInvalidations.delete(queryClient);
+    });
+  }
+  const cacheKey = JSON.stringify(queryKey);
+  if (seen.has(cacheKey)) {
+    return;
+  }
+  seen.add(cacheKey);
   void queryClient.invalidateQueries({ queryKey });
 };
 

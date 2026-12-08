@@ -84,9 +84,16 @@ export class CookedPost {
   private camera: THREE.PerspectiveCamera;
   private mainPass: EffectPass;
 
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+  constructor(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    options?: { multisampling?: number },
+  ) {
     this.camera = camera;
-    const msaaSamples = Math.min(4, renderer.capabilities.maxSamples || 0);
+    const maxSamples = renderer.capabilities.maxSamples || 0;
+    const requestedSamples = options?.multisampling ?? 4;
+    const msaaSamples = Math.min(requestedSamples, maxSamples);
     this.composer = new EffectComposer(renderer, {
       frameBufferType: THREE.HalfFloatType,
       multisampling: msaaSamples,

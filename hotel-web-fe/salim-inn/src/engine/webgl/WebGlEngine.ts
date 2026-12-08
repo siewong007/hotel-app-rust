@@ -45,17 +45,19 @@ import {
   type Vec3Like,
 } from '../../math/math';
 import { sceneEdits, type FrameKey } from '../../experience/FrameKey';
+import { fetchArrayBufferWithProgress, KNOWN_ASSET_BYTES } from '../../utils/fetchProgress';
 import { CookedShaderUniforms, createCookedMaterial } from './cookedShaders';
 import { CookedPost } from './CookedPost';
 import type { EngineCameraState, EngineStats, FilmEngine } from '../FilmEngine';
-import type {
-  CookedCameraChapter,
-  CookedChunkData,
-  CookedInstancedData,
-  CookedManifest,
-  CookedMaterialDesc,
-  CookedMeshData,
-  CookedTextureDesc,
+import {
+  FLAG_SHARED_GEO,
+  type CookedCameraChapter,
+  type CookedChunkData,
+  type CookedInstancedData,
+  type CookedManifest,
+  type CookedMaterialDesc,
+  type CookedMeshData,
+  type CookedTextureDesc,
 } from '../../cooked/types';
 
 const LOOK_KEYS = Object.keys(NO_WEATHER) as (keyof Look)[];
@@ -106,9 +108,11 @@ export class WebGlEngine implements FilmEngine {
   private texMap = new Map<number, THREE.Texture>();
   private transformedTexCache = new Map<string, THREE.Texture>();
   private matCache = new Map<string, THREE.Material>();
+  private pendingBitmaps = new Set<ImageBitmap>();
 
   private atmosphere!: Atmosphere;
   private roomEnv: THREE.Texture | null = null;
+  private roomEnvRt: THREE.WebGLRenderTarget | null = null;
   private bakedSky = '';
   private readonly skyRead = new Float64Array(5).fill(NaN);
 
@@ -183,6 +187,7 @@ export class WebGlEngine implements FilmEngine {
   private dpr = 1;
   private aspect = 16 / 9;
   private maxAniso = 8;
+  private hasRenderedOnce = false;
   private readonly tmpVec = new THREE.Vector3();
   private roomCentrePos: Vec3Like = { x: 0, y: 0, z: 0 };
 
@@ -220,21 +225,28 @@ export class WebGlEngine implements FilmEngine {
     this.maxAniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
     this.camera = new THREE.PerspectiveCamera(45, this.aspect, 0.15, 20000);
     if (!this.noPost) {
-      this.post = new CookedPost(gl, this.scene, this.camera);
+      const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      const multisampling =
+        tier.name === 'low' || (isMobile && tier.name === 'medium') ? 0 : undefined;
+      this.post = new CookedPost(gl, this.scene, this.camera, { multisampling });
     }
     this.resize(tier, dpr, width, height);
 
-    await onStep('Fetching cooked world...', 0.18);
-    const [manRes, extRes] = await Promise.all([
+    await onStep('charting', 0.06);
+    const [manRes, extBuf] = await Promise.all([
       fetch('/salim-inn/cooked/manifest.json'),
-      fetch('/salim-inn/cooked/exterior.bin'),
+      fetchArrayBufferWithProgress('/salim-inn/cooked/exterior.bin', {
+        expectedBytes: KNOWN_ASSET_BYTES.exteriorBin,
+        onProgress: (_loaded, _total, frac) => {
+          void onStep('world', 0.08 + frac * 0.44);
+        },
+      }),
       preloadSalimWasm(),
     ]);
-    if (!manRes.ok || !extRes.ok) {
-      throw new Error(`Cooked asset fetch failed (${manRes.status}, ${extRes.status})`);
+    if (!manRes.ok) {
+      throw new Error(`Cooked asset fetch failed (${manRes.status})`);
     }
     this.manifest = (await manRes.json()) as CookedManifest;
-    const extBuf = await extRes.arrayBuffer();
     const extChunk = decodeChunk(extBuf);
     this.downlightCount = this.manifest.downlightWash.positions.length;
 
@@ -254,7 +266,7 @@ export class WebGlEngine implements FilmEngine {
     this.uniforms.uDLBox.value.set(...this.manifest.downlightWash.box);
     this.uniforms.uDLK.value = this.manifest.downlightWash.intensity;
 
-    await onStep('Loading cooked textures...', 0.42);
+    await onStep('textures', 0.52);
     const neededTexIds = new Set<number>([this.manifest.groundShadow.textureId]);
     for (const m of [...extChunk.meshes, ...extChunk.instanced]) {
       const desc = this.manifest.materials[m.materialId];
@@ -263,11 +275,13 @@ export class WebGlEngine implements FilmEngine {
       if (desc.normalMapId >= 0) neededTexIds.add(desc.normalMapId);
       if (desc.roughnessMapId >= 0) neededTexIds.add(desc.roughnessMapId);
     }
-    await this.loadTextures([...neededTexIds]);
+    await this.loadTextures([...neededTexIds], (f) => {
+      void onStep('textures', 0.52 + f * 0.26);
+    });
     this.uniforms.uGroundShadowMap.value =
       this.texMap.get(this.manifest.groundShadow.textureId) ?? null;
 
-    await onStep('Building exterior scene...', 0.68);
+    await onStep('geometry', 0.80);
     this.atmosphere = new Atmosphere(this.scene);
     this.atmosphere.sun.castShadow = false;
     this.roomCentrePos = {
@@ -316,7 +330,7 @@ export class WebGlEngine implements FilmEngine {
     this.bakedSky = skySignature(this.look);
     this.applyTier(tier, dpr);
 
-    await onStep('Warming exterior pipelines...', 0.88);
+    await onStep('tuning', 0.90);
     await gl.compileAsync(this.scene, this.camera);
   }
 
@@ -363,14 +377,28 @@ export class WebGlEngine implements FilmEngine {
     this.scene.add(this.walkRings.group);
   }
 
-  private async loadTextures(ids: number[]): Promise<void> {
+  private async loadTextures(
+    ids: number[],
+    onProgress?: (fraction: number) => void,
+  ): Promise<void> {
     const missing = ids.filter((id) => id >= 0 && !this.texMap.has(id));
-    if (!missing.length) return;
+    if (!missing.length) {
+      onProgress?.(1);
+      return;
+    }
     const gsId = this.manifest.groundShadow.textureId;
+    let completed = 0;
+    const reportOne = () => {
+      completed++;
+      onProgress?.(completed / missing.length);
+    };
     await Promise.all(
       missing.map(async (id) => {
         const desc: CookedTextureDesc | undefined = this.manifest.textures[id];
-        if (!desc) return;
+        if (!desc) {
+          reportOne();
+          return;
+        }
         const resp = await fetch(desc.url);
         if (!resp.ok) throw new Error(`Texture fetch failed ${desc.url}: ${resp.status}`);
         const blob = await resp.blob();
@@ -378,7 +406,13 @@ export class WebGlEngine implements FilmEngine {
         const bitmap = await createImageBitmap(blob, {
           imageOrientation: isGs ? 'none' : 'flipY',
         });
+        this.pendingBitmaps.add(bitmap);
         const tex = new THREE.Texture(bitmap);
+        tex.onUpdate = () => {
+          this.pendingBitmaps.delete(bitmap);
+          bitmap.close();
+          tex.onUpdate = null;
+        };
         tex.flipY = false; // Handled via createImageBitmap
         tex.colorSpace = desc.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         if (isGs) {
@@ -397,6 +431,7 @@ export class WebGlEngine implements FilmEngine {
         }
         tex.needsUpdate = true;
         this.texMap.set(id, tex);
+        reportOne();
       }),
     );
   }
@@ -477,9 +512,31 @@ export class WebGlEngine implements FilmEngine {
     }
 
     if (m.indexCount > 0 && m.indices.length > 0) {
-      geo.setIndex(new THREE.BufferAttribute(m.indices, 1));
+      const copiedIndices = m.indices.slice();
+      geo.setIndex(new THREE.BufferAttribute(copiedIndices, 1));
     }
     return geo;
+  }
+
+  private createSingleMeshFromCache(
+    m: CookedMeshData,
+    index: number,
+    cache: Map<string, THREE.BufferGeometry>,
+  ): THREE.Mesh {
+    const desc = this.manifest.materials[m.materialId];
+    const vcKey = desc.vertexColors ? 1 : 0;
+    let geo: THREE.BufferGeometry | undefined;
+    if ((m.flags & FLAG_SHARED_GEO) && m.geoRef !== undefined) {
+      geo = cache.get(`${m.geoRef}:${vcKey}`);
+    }
+    if (!geo) {
+      geo = this.buildBufferGeometry(m, desc.vertexColors);
+      cache.set(`${index}:${vcKey}`, geo);
+      if ((m.flags & FLAG_SHARED_GEO) && m.geoRef !== undefined) {
+        cache.set(`${m.geoRef}:${vcKey}`, geo);
+      }
+    }
+    return this.createSingleMesh(m, geo);
   }
 
   private createSingleMesh(m: CookedMeshData, geoOverride?: THREE.BufferGeometry): THREE.Mesh {
@@ -564,8 +621,11 @@ export class WebGlEngine implements FilmEngine {
   async loadInterior(onUrgent: () => boolean): Promise<void> {
     if (this.interiorReady) return;
     const envPmrem = new THREE.PMREMGenerator(this.renderer);
-    const rt = envPmrem.fromScene(new RoomEnvironment(), 0.04);
+    const roomEnvScene = new RoomEnvironment();
+    const rt = envPmrem.fromScene(roomEnvScene, 0.04);
+    this.roomEnvRt = rt;
     this.roomEnv = rt.texture;
+    roomEnvScene.dispose();
     envPmrem.dispose();
 
     const [intRes, roomsRes] = await Promise.all([
@@ -646,8 +706,10 @@ export class WebGlEngine implements FilmEngine {
     this.zoneGroups.set('corridor', corridorZone);
     this.interiorRoot.add(lobbyZone, corridorZone);
 
-    for (const m of intChunk.meshes) {
-      const obj = this.createSingleMesh(m);
+    const intSharedGeo = new Map<string, THREE.BufferGeometry>();
+    for (let i = 0; i < intChunk.meshes.length; i++) {
+      const m = intChunk.meshes[i];
+      const obj = this.createSingleMeshFromCache(m, i, intSharedGeo);
       if (m.nodeTag.startsWith('keyCard:')) {
         const idx = Number(m.nodeTag.split(':')[1] ?? '0');
         (keyPivots[idx] ?? lobbyZone).add(obj);
@@ -686,8 +748,10 @@ export class WebGlEngine implements FilmEngine {
 
     const propGroupsBase = new Map<string, THREE.Group>();
     const propMeshesSrc = new Map<string, Array<{ mesh: THREE.Mesh; m: CookedMeshData }>>();
+    const roomsSharedGeo = new Map<string, THREE.BufferGeometry>();
 
-    for (const m of roomsChunk.meshes) {
+    for (let i = 0; i < roomsChunk.meshes.length; i++) {
+      const m = roomsChunk.meshes[i];
       const tag = m.nodeTag;
       if (tag.startsWith('roomProp:')) {
         const poolKey = tag.slice('roomProp:'.length);
@@ -700,13 +764,13 @@ export class WebGlEngine implements FilmEngine {
           this.roomGroup.add(grp);
           this.roomProps.set(poolKey, grp);
         }
-        const obj = this.createSingleMesh(m);
+        const obj = this.createSingleMeshFromCache(m, i, roomsSharedGeo);
         grp.add(obj);
         propMeshesSrc.get(poolKey)!.push({ mesh: obj, m });
         continue;
       }
 
-      const obj = this.createSingleMesh(m);
+      const obj = this.createSingleMeshFromCache(m, i, roomsSharedGeo);
       this.roomTaggedObjs.push({ nodeTag: tag, obj });
 
       if (tag === 'roomLeftWall' || tag === 'roomLeftWallMesh' || tag === 'roomBath' || tag.startsWith('roomShower')) {
@@ -781,6 +845,7 @@ export class WebGlEngine implements FilmEngine {
     this.height = Math.max(1, height);
     this.dpr = dpr;
     this.aspect = this.width / this.height;
+    this.hasRenderedOnce = false;
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.width, this.height, false);
     this.post?.setSize(this.width, this.height);
@@ -788,8 +853,14 @@ export class WebGlEngine implements FilmEngine {
   }
 
   applyTier(tier: Tier, dpr: number): void {
+    const dprChanged = this.dpr !== dpr;
     this.dpr = dpr;
+    this.hasRenderedOnce = false;
     this.renderer.setPixelRatio(dpr);
+    if (dprChanged && this.width > 0 && this.height > 0) {
+      this.renderer.setSize(this.width, this.height, false);
+      this.post?.setSize(this.width, this.height);
+    }
     this.tierDensityScale = tier.name === 'high' ? 1 : tier.name === 'medium' ? 0.65 : 0;
     if (this.rain) this.rain.enabled = tier.name !== 'low';
     if (this.seasonalParticles) this.seasonalParticles.enabled = tier.name !== 'low';
@@ -1166,7 +1237,9 @@ export class WebGlEngine implements FilmEngine {
     }
   }
 
-  render(dt: number, _settled: boolean): void {
+  render(dt: number, settled: boolean): void {
+    if (settled && this.hasRenderedOnce) return;
+    this.hasRenderedOnce = true;
     this.renderer.info.reset();
     if (!this.post) {
       this.renderer.render(this.scene, this.camera);
@@ -1285,10 +1358,32 @@ export class WebGlEngine implements FilmEngine {
 
   dispose(): void {
     this.post?.dispose();
+    const geos = new Set<THREE.BufferGeometry>();
+    const mats = new Set<THREE.Material>();
+    this.scene.traverse((obj) => {
+      const candidate = obj as THREE.Object3D & {
+        geometry?: THREE.BufferGeometry;
+        material?: THREE.Material | THREE.Material[];
+      };
+      if (candidate.geometry) geos.add(candidate.geometry);
+      if (Array.isArray(candidate.material)) {
+        for (const m of candidate.material) mats.add(m);
+      } else if (candidate.material) {
+        mats.add(candidate.material);
+      }
+    });
+    for (const g of geos) g.dispose();
+    for (const m of mats) m.dispose();
+    this.atmosphere?.dispose();
+    for (const bmp of this.pendingBitmaps) bmp.close();
+    this.pendingBitmaps.clear();
     for (const t of this.texMap.values()) t.dispose();
     for (const t of this.transformedTexCache.values()) t.dispose();
     for (const m of this.matCache.values()) m.dispose();
+    this.roomEnvRt?.dispose();
+    this.roomEnvRt = null;
     this.roomEnv?.dispose();
+    this.roomEnv = null;
     this.renderer.dispose();
   }
 }

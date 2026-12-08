@@ -38,8 +38,8 @@ import type { Trading } from '../../atmosphere/hours';
 import { decodeChunk } from '../../cooked/decode';
 import {
   computeInstancedWorldSphereFast,
-  packWebGpuInstancesView,
-  packWebGpuVerticesView,
+  withWebGpuInstancesScratch,
+  withWebGpuVerticesScratch,
 } from '../../cooked/sscnWasm';
 import { preloadSalimWasm } from '../splat/spzWasm';
 import { RoomController } from '../../cooked/RoomController';
@@ -75,6 +75,7 @@ import {
   type Vec3Like,
 } from '../../math/math';
 import { sceneEdits, type FrameKey } from '../../experience/FrameKey';
+import { fetchArrayBufferWithProgress, KNOWN_ASSET_BYTES } from '../../utils/fetchProgress';
 import type { EngineCameraState, EngineStats, FilmEngine } from '../FilmEngine';
 import {
   FLAG_SHARED_GEO,
@@ -183,6 +184,14 @@ interface PackedGeoGpu {
   shared: boolean;
 }
 
+type ScenePipelineKind =
+  | 'opaqueCull'
+  | 'opaqueNoCull'
+  | 'opaqueAlphaTestCull'
+  | 'opaqueAlphaTestNoCull'
+  | 'alpha'
+  | 'add';
+
 interface GpuMeshBatch {
   slotIndex: number;
   drawOffset: number;
@@ -211,7 +220,7 @@ interface GpuMeshBatch {
   isInstanced: boolean;
   instanceBuf: GPUBuffer | null;
   instanceCount: number;
-  pipelineKind: 'opaqueCull' | 'opaqueNoCull' | 'alpha' | 'add';
+  pipelineKind: ScenePipelineKind;
   texBindGroup: GPUBindGroup;
   visible: boolean;
   isStatic: boolean;
@@ -259,9 +268,9 @@ export class WebGpuEngine implements FilmEngine {
   private skyBindGroup!: GPUBindGroup;
 
   // Scene pipelines (single, window, & instanced)
-  private pSingle = {} as Record<'opaqueCull' | 'opaqueNoCull' | 'alpha' | 'add', GPURenderPipeline>;
+  private pSingle = {} as Record<ScenePipelineKind, GPURenderPipeline>;
   private pWindow!: GPURenderPipeline;
-  private pInst = {} as Record<'opaqueCull' | 'opaqueNoCull' | 'alpha' | 'add', GPURenderPipeline>;
+  private pInst = {} as Record<ScenePipelineKind, GPURenderPipeline>;
 
   // FX
   private fxBuf!: GPUBuffer;
@@ -291,6 +300,7 @@ export class WebGpuEngine implements FilmEngine {
 
   // Texture packs & shader bind caches
   private ktx2PackCache = new Map<string, Promise<Map<number, Uint8Array> | null>>();
+  private lastDofWeight = 0;
 
   // Scene batches & bundles
   private batches: GpuMeshBatch[] = [];
@@ -385,18 +395,23 @@ export class WebGpuEngine implements FilmEngine {
       this.gpu.onDeviceLost = (msg) => this.onDeviceLost?.(msg);
     }
 
-    await onStep('Fetching cooked world...', 0.18);
+    await onStep('charting', 0.06);
     if (this.roomOnly) {
-      const [manRes, roomsRes] = await Promise.all([
+      const [manRes, roomsBuf] = await Promise.all([
         fetch('/salim-inn/cooked/manifest.json'),
-        fetch('/salim-inn/cooked/rooms.bin'),
+        fetchArrayBufferWithProgress('/salim-inn/cooked/rooms.bin', {
+          expectedBytes: KNOWN_ASSET_BYTES.roomsBin,
+          onProgress: (_loaded, _total, frac) => {
+            void onStep('world', 0.08 + frac * 0.34);
+          },
+        }),
         preloadSalimWasm(),
       ]);
-      if (!manRes.ok || !roomsRes.ok) {
-        throw new Error(`Cooked room fetch failed (${manRes.status}, ${roomsRes.status})`);
+      if (!manRes.ok) {
+        throw new Error(`Cooked room fetch failed (${manRes.status})`);
       }
       this.manifest = (await manRes.json()) as CookedManifest;
-      const roomsChunk = decodeChunk(await roomsRes.arrayBuffer());
+      const roomsChunk = decodeChunk(roomsBuf);
       this.downlightCount = this.manifest.downlightWash.positions.length;
       this.salimFrameMat.set(this.manifest.salimFrame.matrix);
       if (this.manifest.keyCardParentMatrix) this.keyCardParentMat.set(this.manifest.keyCardParentMatrix);
@@ -407,7 +422,7 @@ export class WebGpuEngine implements FilmEngine {
       };
 
       this.initGpuResources();
-      await onStep('Loading room textures...', 0.45);
+      await onStep('textures', 0.45);
       const texIds = new Set<number>();
       for (const m of roomsChunk.meshes) {
         const d = this.manifest.materials[m.materialId];
@@ -416,7 +431,9 @@ export class WebGpuEngine implements FilmEngine {
         if (d.normalMapId >= 0) texIds.add(d.normalMapId);
         if (d.roughnessMapId >= 0) texIds.add(d.roughnessMapId);
       }
-      await this.loadTextures([...texIds], 'rooms');
+      await this.loadTextures([...texIds], 'rooms', (f) => {
+        void onStep('textures', 0.45 + f * 0.27);
+      });
       this.rebuildFrameBindGroup();
       this.rebuildBloomAndCompBindGroups();
       this.roomController = new RoomController(
@@ -426,25 +443,30 @@ export class WebGpuEngine implements FilmEngine {
         this.manifest.rooms.railX1,
         this.initialRoomCode,
       );
-      await onStep('Uploading room geometry...', 0.72);
+      await onStep('geometry', 0.75);
       this.uploadChunk(roomsChunk, true);
       this.flushDrawUniforms();
       this.interiorReady = true;
       await this.gpu.device.queue.onSubmittedWorkDone();
-      await onStep('WebGPU room ready', 0.92);
+      await onStep('tuning', 0.94);
       return;
     }
 
-    const [manRes, extRes] = await Promise.all([
+    const [manRes, extBuf] = await Promise.all([
       fetch('/salim-inn/cooked/manifest.json'),
-      fetch('/salim-inn/cooked/exterior.bin'),
+      fetchArrayBufferWithProgress('/salim-inn/cooked/exterior.bin', {
+        expectedBytes: KNOWN_ASSET_BYTES.exteriorBin,
+        onProgress: (_loaded, _total, frac) => {
+          void onStep('world', 0.08 + frac * 0.48);
+        },
+      }),
       preloadSalimWasm(),
     ]);
-    if (!manRes.ok || !extRes.ok) {
-      throw new Error(`Cooked asset fetch failed (${manRes.status}, ${extRes.status})`);
+    if (!manRes.ok) {
+      throw new Error(`Cooked asset fetch failed (${manRes.status})`);
     }
     this.manifest = (await manRes.json()) as CookedManifest;
-    const extChunk = decodeChunk(await extRes.arrayBuffer());
+    const extChunk = decodeChunk(extBuf);
     this.downlightCount = this.manifest.downlightWash.positions.length;
     this.salimFrameMat.set(this.manifest.salimFrame.matrix);
     if (this.manifest.keyCardParentMatrix) this.keyCardParentMat.set(this.manifest.keyCardParentMatrix);
@@ -456,7 +478,7 @@ export class WebGpuEngine implements FilmEngine {
 
     this.initGpuResources();
 
-    await onStep('Loading cooked textures...', 0.45);
+    await onStep('textures', 0.56);
     const texIds = new Set<number>([this.manifest.groundShadow.textureId]);
     for (const m of [...extChunk.meshes, ...extChunk.instanced]) {
       const d = this.manifest.materials[m.materialId];
@@ -465,17 +487,19 @@ export class WebGpuEngine implements FilmEngine {
       if (d.normalMapId >= 0) texIds.add(d.normalMapId);
       if (d.roughnessMapId >= 0) texIds.add(d.roughnessMapId);
     }
-    await this.loadTextures([...texIds], 'exterior');
+    await this.loadTextures([...texIds], 'exterior', (f) => {
+      void onStep('textures', 0.56 + f * 0.28);
+    });
 
     this.rebuildFrameBindGroup();
     this.rebuildBloomAndCompBindGroups();
 
-    await onStep('Uploading geometry...', 0.72);
+    await onStep('geometry', 0.86);
     this.uploadChunk(extChunk);
     this.flushDrawUniforms();
     this.buildFxGeometry(tier);
     await this.gpu.device.queue.onSubmittedWorkDone();
-    await onStep('WebGPU ready', 0.92);
+    await onStep('tuning', 0.96);
   }
 
   private initGpuResources(): void {
@@ -614,6 +638,7 @@ export class WebGpuEngine implements FilmEngine {
       mode: 'single' | 'window' | 'instanced',
       cull: 'back' | 'none',
       depthWrite: boolean,
+      fragmentEntry: 'fsSceneOpaque' | 'fsSceneAlphaTest',
       blend?: { color: { srcFactor: string; dstFactor: string; operation?: string }; alpha: { srcFactor: string; dstFactor: string; operation?: string } },
     ) =>
       dev.createRenderPipeline({
@@ -630,7 +655,7 @@ export class WebGpuEngine implements FilmEngine {
         },
         fragment: {
           module: sceneMod,
-          entryPoint: 'fsScene',
+          entryPoint: fragmentEntry,
           targets: [{ format: hdrFmt, blend }],
         },
         primitive: { topology: 'triangle-list', cullMode: cull, frontFace: 'ccw' },
@@ -647,17 +672,21 @@ export class WebGpuEngine implements FilmEngine {
       alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
     };
 
-    this.pSingle.opaqueCull = mkScenePipe('single', 'back', true);
-    this.pSingle.opaqueNoCull = mkScenePipe('single', 'none', true);
-    this.pSingle.alpha = mkScenePipe('single', 'none', false, alphaBlend);
-    this.pSingle.add = mkScenePipe('single', 'none', false, addBlend);
+    this.pSingle.opaqueCull = mkScenePipe('single', 'back', true, 'fsSceneOpaque');
+    this.pSingle.opaqueNoCull = mkScenePipe('single', 'none', true, 'fsSceneOpaque');
+    this.pSingle.opaqueAlphaTestCull = mkScenePipe('single', 'back', true, 'fsSceneAlphaTest');
+    this.pSingle.opaqueAlphaTestNoCull = mkScenePipe('single', 'none', true, 'fsSceneAlphaTest');
+    this.pSingle.alpha = mkScenePipe('single', 'none', false, 'fsSceneAlphaTest', alphaBlend);
+    this.pSingle.add = mkScenePipe('single', 'none', false, 'fsSceneAlphaTest', addBlend);
 
-    this.pWindow = mkScenePipe('window', 'back', true);
+    this.pWindow = mkScenePipe('window', 'back', true, 'fsSceneOpaque');
 
-    this.pInst.opaqueCull = mkScenePipe('instanced', 'back', true);
-    this.pInst.opaqueNoCull = mkScenePipe('instanced', 'none', true);
-    this.pInst.alpha = mkScenePipe('instanced', 'none', false, alphaBlend);
-    this.pInst.add = mkScenePipe('instanced', 'none', false, addBlend);
+    this.pInst.opaqueCull = mkScenePipe('instanced', 'back', true, 'fsSceneOpaque');
+    this.pInst.opaqueNoCull = mkScenePipe('instanced', 'none', true, 'fsSceneOpaque');
+    this.pInst.opaqueAlphaTestCull = mkScenePipe('instanced', 'back', true, 'fsSceneAlphaTest');
+    this.pInst.opaqueAlphaTestNoCull = mkScenePipe('instanced', 'none', true, 'fsSceneAlphaTest');
+    this.pInst.alpha = mkScenePipe('instanced', 'none', false, 'fsSceneAlphaTest', alphaBlend);
+    this.pInst.add = mkScenePipe('instanced', 'none', false, 'fsSceneAlphaTest', addBlend);
 
     // Sky pipeline
     this.skyBuf = dev.createBuffer({ size: 256, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST });
@@ -844,14 +873,20 @@ export class WebGpuEngine implements FilmEngine {
     });
   }
 
-  private fetchKtx2Pack(dir: string): Promise<Map<number, Uint8Array> | null> {
+  private fetchKtx2Pack(
+    dir: string,
+    expectedBytes?: number,
+    onProgress?: (fraction: number) => void,
+  ): Promise<Map<number, Uint8Array> | null> {
     const existing = this.ktx2PackCache.get(dir);
     if (existing) return existing;
     const p = (async () => {
       try {
-        const res = await fetch(`/salim-inn/cooked/${dir}.pack`);
-        if (!res.ok) return null;
-        return parseKtx2Pack(await res.arrayBuffer());
+        const buf = await fetchArrayBufferWithProgress(`/salim-inn/cooked/${dir}.pack`, {
+          expectedBytes,
+          onProgress: onProgress ? (_loaded, _total, frac) => onProgress(frac) : undefined,
+        });
+        return parseKtx2Pack(buf);
       } catch {
         return null;
       }
@@ -863,9 +898,13 @@ export class WebGpuEngine implements FilmEngine {
   private async loadTextures(
     ids: number[],
     packScope?: 'exterior' | 'interior' | 'rooms',
+    onProgress?: (fraction: number) => void,
   ): Promise<void> {
     const missing = ids.filter((id) => id >= 0 && !this.texViews.has(id));
-    if (!missing.length) return;
+    if (!missing.length) {
+      onProgress?.(1);
+      return;
+    }
     const gsId = this.manifest.groundShadow.textureId;
     const useBc7 = Boolean(this.manifest.ktx2?.bc7 && this.gpu.hasBc7);
     const useAstc = !useBc7 && Boolean(this.manifest.ktx2?.astc && this.gpu.hasAstc);
@@ -875,14 +914,30 @@ export class WebGpuEngine implements FilmEngine {
       this.manifest.ktx2?.splitPacks && packScope
         ? `textures-${packScope}-${fmtName}`
         : dir;
+    const expectedPackBytes =
+      packScope === 'exterior'
+        ? KNOWN_ASSET_BYTES.exteriorTexPack
+        : packScope === 'rooms'
+          ? KNOWN_ASSET_BYTES.roomsTexPack
+          : undefined;
     const packMap =
       (useBc7 || useAstc) && this.manifest.ktx2?.pack
-        ? await this.fetchKtx2Pack(packName)
+        ? await this.fetchKtx2Pack(packName, expectedPackBytes, (f) => onProgress?.(f * 0.85))
         : null;
-    await Promise.all(
+    let completed = 0;
+    const uploadBase = packMap ? 0.85 : 0;
+    const uploadSpan = 1 - uploadBase;
+    const reportOne = () => {
+      completed++;
+      onProgress?.(uploadBase + (completed / missing.length) * uploadSpan);
+    };
+    const uploadPromise = Promise.all(
       missing.map(async (id) => {
         const desc = this.manifest.textures[id];
-        if (!desc) return;
+        if (!desc) {
+          reportOne();
+          return;
+        }
         const packedBytes = packMap?.get(id);
         if (packedBytes) {
           this.texViews.set(
@@ -891,6 +946,7 @@ export class WebGpuEngine implements FilmEngine {
               this.gpu.uploadKtx2Texture(parsed, desc.label),
             ),
           );
+          reportOne();
           return;
         }
         if ((useBc7 || useAstc) && !this.manifest.ktx2?.pack) {
@@ -903,6 +959,7 @@ export class WebGpuEngine implements FilmEngine {
                 this.gpu.uploadKtx2Texture(parsed, desc.label),
               ),
             );
+            reportOne();
             return;
           }
         }
@@ -920,8 +977,14 @@ export class WebGpuEngine implements FilmEngine {
           desc.label,
         );
         this.texViews.set(id, uploaded);
+        reportOne();
       }),
     );
+    await uploadPromise;
+    onProgress?.(1);
+    if (packMap) {
+      this.ktx2PackCache.delete(packName);
+    }
   }
 
   private getTexBindGroup(desc: CookedMaterialDesc): GPUBindGroup {
@@ -1045,9 +1108,9 @@ export class WebGpuEngine implements FilmEngine {
   }
 
   private packVertexBuffers(m: CookedMeshData): PackedGeoGpu {
-    const raw = packWebGpuVerticesView(m);
-
-    const vBuf0 = this.gpu.createBuffer(raw, GPU_BUFFER_USAGE.VERTEX, m.name);
+    const vBuf0 = withWebGpuVerticesScratch(m, (raw) =>
+      this.gpu.createBuffer(raw, GPU_BUFFER_USAGE.VERTEX, m.name),
+    );
     let vBuf1: GPUBuffer | null = null;
     const hasWinAttrs = Boolean(m.winAttrs);
     if (m.winAttrs) {
@@ -1117,18 +1180,22 @@ export class WebGpuEngine implements FilmEngine {
     const { sphere, allowCull } = this.computeWorldSphere(m, worldMat, instData);
     let instanceBuf: GPUBuffer | null = null;
     if (instData) {
-      const iraw = packWebGpuInstancesView(instData);
-      instanceBuf = this.gpu.createBuffer(iraw, GPU_BUFFER_USAGE.VERTEX, `${m.name}-inst`);
+      instanceBuf = withWebGpuInstancesScratch(instData, (iraw) =>
+        this.gpu.createBuffer(iraw, GPU_BUFFER_USAGE.VERTEX, `${m.name}-inst`),
+      );
     }
 
+    const needsAlphaTestShader = desc.alphaTest > 0 || desc.kind === 'lampPool';
     const pipelineKind: GpuMeshBatch['pipelineKind'] =
       desc.blending === 'additive'
         ? 'add'
         : desc.transparent
           ? 'alpha'
-          : desc.side === 2
-            ? 'opaqueNoCull'
-            : 'opaqueCull';
+          : needsAlphaTestShader
+            ? (desc.side === 2 ? 'opaqueAlphaTestNoCull' : 'opaqueAlphaTestCull')
+            : desc.side === 2
+              ? 'opaqueNoCull'
+              : 'opaqueCull';
 
     const effectiveStatic = isStatic && Boolean(geo.iBuf);
     const batch: GpuMeshBatch = {
@@ -1344,14 +1411,19 @@ export class WebGpuEngine implements FilmEngine {
     const pxH = Math.max(1, Math.round(this.height * this.dpr));
     this.gpu.resizeTargets(pxW, pxH);
     this.rebuildBloomAndCompBindGroups();
-    this.staticBundlesDirty = true;
     sceneEdits.bump();
   }
 
   applyTier(tier: Tier, dpr: number): void {
+    const dprChanged = this.dpr !== dpr;
     this.tier = tier;
     this.dpr = dpr;
-    this.staticBundlesDirty = true;
+    if (dprChanged && this.width > 0 && this.height > 0 && this.gpu) {
+      const pxW = Math.max(1, Math.round(this.width * this.dpr));
+      const pxH = Math.max(1, Math.round(this.height * this.dpr));
+      this.gpu.resizeTargets(pxW, pxH);
+      this.rebuildBloomAndCompBindGroups();
+    }
     sceneEdits.bump();
   }
 
@@ -1481,7 +1553,7 @@ export class WebGpuEngine implements FilmEngine {
       sampleCount: 1,
     };
 
-    const rec = (passes: Array<'opaqueCull' | 'opaqueNoCull' | 'alpha' | 'add'>): GPURenderBundle => {
+    const rec = (passes: ScenePipelineKind[]): GPURenderBundle => {
       const enc = dev.createRenderBundleEncoder(desc);
       enc.setBindGroup(0, this.frameBindGroup);
       for (const pKind of passes) {
@@ -1519,7 +1591,12 @@ export class WebGpuEngine implements FilmEngine {
       return enc.finish();
     };
 
-    this.staticOpaqueBundle = rec(['opaqueCull', 'opaqueNoCull']);
+    this.staticOpaqueBundle = rec([
+      'opaqueCull',
+      'opaqueNoCull',
+      'opaqueAlphaTestCull',
+      'opaqueAlphaTestNoCull',
+    ]);
     this.staticAlphaBundle = rec(['alpha', 'add']);
     this.staticBundlesDirty = false;
   }
@@ -1534,6 +1611,7 @@ export class WebGpuEngine implements FilmEngine {
     gradeSplit: number,
   ): void {
     this.tier = tier;
+    this.lastDofWeight = dofWeight;
     this.simTime += dt;
     this.currentProgress = p;
 
@@ -1682,7 +1760,7 @@ export class WebGpuEngine implements FilmEngine {
     fd[48] = gs.minX; fd[49] = gs.minZ; fd[50] = 1 / (gs.maxX - gs.minX); fd[51] = 1 / (gs.maxZ - gs.minZ);
     fd.set(this.manifest.downlightWash.toLocal, 52);
     fd.set(this.manifest.downlightWash.box, 68);
-    fd[72] = this.downlightCount; fd[73] = day; fd[74] = night; fd[75] = 0;
+    fd[72] = Math.min(32, this.downlightCount); fd[73] = day; fd[74] = night; fd[75] = 0;
     const dlPositions = this.manifest.downlightWash.positions;
     for (let i = 0; i < Math.min(32, dlPositions.length); i++) {
       fd[76 + i * 4] = dlPositions[i][0];
@@ -2220,7 +2298,7 @@ export class WebGpuEngine implements FilmEngine {
         view: this.gpu.depthView,
         depthClearValue: 1,
         depthLoadOp: 'clear',
-        depthStoreOp: 'store',
+        depthStoreOp: this.tier.dof && this.lastDofWeight > 0.005 ? 'store' : 'discard',
       },
       timestampWrites: this.gpu.getTimestampWrites(),
     });
@@ -2231,7 +2309,8 @@ export class WebGpuEngine implements FilmEngine {
     const triangles = stats.triangles;
 
     // 2. Single-pass Shared-Memory SPD Bloom downsample -> 4 upsample passes
-    if (this.tier.bloom > 0) {
+    const postEnabled = this.initOpts.post ?? this.cachedPostQueryFlag;
+    if (postEnabled && this.tier.bloom > 0) {
       const bp = enc.beginComputePass();
       if (this.bloomSpdPipe && this.bloomSpdBG) {
         const lvl0 = this.gpu.bloomDown[0];
@@ -2431,6 +2510,7 @@ export class WebGpuEngine implements FilmEngine {
     this.fallbackWhiteTex?.destroy();
     this.fallbackNormTex?.destroy();
     for (const t of this.texViews.values()) t.tex.destroy();
+    this.ktx2PackCache.clear();
     if (this.ownsGpu) this.gpu.dispose();
   }
 }

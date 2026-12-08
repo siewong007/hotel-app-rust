@@ -1,4 +1,5 @@
 pub mod handlers;
+pub mod integrity;
 pub mod models;
 pub mod notifications;
 pub mod repository;

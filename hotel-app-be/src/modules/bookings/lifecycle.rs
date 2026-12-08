@@ -879,6 +879,12 @@ pub async fn stale_unpaid_hold_ids(
                 AND p.status = 'completed'
                 AND COALESCE(p.payment_type, 'booking') != 'refund'
           ), 0) = 0
+          AND NOT EXISTS (
+              SELECT 1 FROM payments p2
+              WHERE p2.booking_id = b.id
+                AND p2.status = 'processing'
+                AND COALESCE(p2.payment_type, 'booking') != 'refund'
+          )
           -- A multi-room group is held and released as one unit: while any
           -- room has money in or a claim under review, no room is released.
           AND (b.booking_group_id IS NULL OR NOT EXISTS (
@@ -1245,7 +1251,7 @@ pub(crate) async fn create_booking_tx(
     let conflict_query = r#"
         SELECT EXISTS(
             SELECT 1 FROM bookings
-            WHERE room_id = $1 AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
+            WHERE room_id = $1 AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
             AND daterange(
                     check_in_date,
                     GREATEST(check_out_date, check_in_date + 1),
@@ -1734,37 +1740,10 @@ pub async fn update_booking_handler(
             existing_booking.status
         )));
     }
-    if new_status != existing_booking.status {
-        if matches!(
-            existing_booking.status.as_str(),
-            "checked_out" | "completed"
-        ) && !matches!(new_status.as_str(), "checked_out" | "completed")
-        {
-            return Err(ApiError::BadRequest(format!(
-                "Checked-out bookings in status '{}' cannot be reopened via update.",
-                existing_booking.status
-            )));
-        }
-        if matches!(new_status.as_str(), "checked_in" | "auto_checked_in")
-            && !matches!(
-                existing_booking.status.as_str(),
-                "checked_in" | "auto_checked_in"
-            )
-        {
-            return Err(ApiError::BadRequest(
-                "Check-in must be performed through the dedicated check-in endpoint.".to_string(),
-            ));
-        }
-        if matches!(
-            existing_booking.status.as_str(),
-            "pending" | "pending_payment" | "pending_confirmation"
-        ) && matches!(new_status.as_str(), "checked_out" | "completed")
-        {
-            return Err(ApiError::BadRequest(format!(
-                "Cannot move booking directly from '{}' to '{}'; confirm payment and check in first.",
-                existing_booking.status, new_status
-            )));
-        }
+    if new_status != existing_booking.status
+        && let Err(reason) = validate_patch_status_transition(&existing_booking.status, &new_status)
+    {
+        return Err(ApiError::BadRequest(reason));
     }
     if input.payment_status.as_deref() == Some("cancelled") {
         return Err(ApiError::BadRequest(
@@ -1827,7 +1806,7 @@ pub async fn update_booking_handler(
             SELECT EXISTS(
                 SELECT 1 FROM bookings
                 WHERE room_id = $1 AND id != $4
-                AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
+                AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
                 AND daterange(
                     check_in_date,
                     GREATEST(check_out_date, check_in_date + 1),
@@ -2152,33 +2131,36 @@ pub async fn update_booking_handler(
         new_channel_snapshot = Some(quote.snapshot(channel_id));
     }
 
-    let (canonical_is_tourist, canonical_tourism_tax_amount) =
-        canonical_tourism_tax_for_guest(&pool, existing_booking.guest_id, check_in, check_out)
-            .await?;
+    let tourism_tax_inputs_changed = input.is_tourist.is_some()
+        || input.tourism_tax_amount.is_some()
+        || input.check_in_date.is_some()
+        || input.check_out_date.is_some();
+    let (canonical_is_tourist, canonical_tourism_tax_amount) = if tourism_tax_inputs_changed {
+        let (is_tourist, tax_amount) =
+            canonical_tourism_tax_for_guest(&pool, existing_booking.guest_id, check_in, check_out)
+                .await?;
+        (Some(is_tourist), Some(tax_amount))
+    } else {
+        (None, None)
+    };
     let clear_company = input.clear_company.unwrap_or(false);
     let ota_reference = sanitize_ota_reference(input.ota_reference.as_deref());
 
-    // The guard must hold checkout until the full invoice is settled — room
-    // charges plus the tourism tax and extra bed the invoice still bills.
-    // `record_payment` validates against the same billable_total
-    // (`PaymentWorkflowSummaryRow::billable_total`), so compare the post-update
-    // effective amounts: the canonical tourism tax recomputed above, the
-    // input-or-existing extra bed charge, and the new or existing room total.
-    // `Booking` does not carry extra_bed_charge, so read the stored value only
-    // when this update doesn't set it.
+    let (stored_tourism_tax, stored_extra_bed): (Decimal, Decimal) = sqlx::query_as(
+        "SELECT COALESCE(tourism_tax_amount, 0), COALESCE(extra_bed_charge, 0) FROM bookings WHERE id = $1",
+    )
+    .bind(booking_id)
+    .fetch_one(&pool)
+    .await
+    .map_err(ApiError::from)?;
+
+    let effective_tourism_tax = canonical_tourism_tax_amount.unwrap_or(stored_tourism_tax);
     let effective_extra_bed = match input.extra_bed_charge.and_then(Decimal::from_f64_retain) {
         Some(charge) => charge,
-        None => sqlx::query_scalar::<_, Option<Decimal>>(
-            "SELECT extra_bed_charge FROM bookings WHERE id = $1",
-        )
-        .bind(booking_id)
-        .fetch_one(&pool)
-        .await
-        .map_err(ApiError::from)?
-        .unwrap_or(Decimal::ZERO),
+        None => stored_extra_bed,
     };
     let billable_total = new_total_amount.unwrap_or(existing_booking.total_amount)
-        + canonical_tourism_tax_amount
+        + effective_tourism_tax
         + effective_extra_bed;
 
     let default_terms_days =
@@ -2189,6 +2171,14 @@ pub async fn update_booking_handler(
     // Acquire group lock BEFORE booking row lock (canonical lock order matching
     // group checkout / guest cancellation) so concurrent updates/cancels cannot deadlock.
     let expected_group_id = booking_group_id(&mut *tx, booking_id).await?;
+    if expected_group_id.is_some()
+        && (input.check_in_date.is_some() || input.check_out_date.is_some())
+        && check_out <= check_in
+    {
+        return Err(ApiError::BadRequest(
+            "Group booking check-out date must be after check-in date".to_string(),
+        ));
+    }
     if let Some(group_id) = expected_group_id {
         crate::modules::booking_groups::repository::BookingGroupRepository::lock_tx(
             &mut tx, group_id,
@@ -2218,7 +2208,7 @@ pub async fn update_booking_handler(
             SELECT EXISTS(
                 SELECT 1 FROM bookings
                 WHERE room_id = $1 AND id != $4
-                AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
+                AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary') AND status != 'voided'
                 AND daterange(
                     check_in_date,
                     GREATEST(check_out_date, check_in_date + 1),
@@ -2361,8 +2351,8 @@ pub async fn update_booking_handler(
                 rate_override_weekday = COALESCE($19, rate_override_weekday),
                 rate_override_weekend = COALESCE($19, rate_override_weekend),
                 special_requests = COALESCE($20, special_requests),
-                is_tourist = $21,
-                tourism_tax_amount = $22,
+                is_tourist = COALESCE($21, is_tourist),
+                tourism_tax_amount = COALESCE($22, tourism_tax_amount),
                 extra_bed_count = COALESCE($23, extra_bed_count),
                 extra_bed_charge = COALESCE($24, extra_bed_charge),
                 daily_rates = COALESCE($25, daily_rates),
@@ -2465,9 +2455,39 @@ pub async fn update_booking_handler(
                     input.remarks.as_deref().unwrap_or("Booking voided"),
                 )
                 .await?;
-                nights_credited = restore_complimentary_credits_tx(&mut tx, &booking).await?;
+                nights_credited =
+                    restore_complimentary_credits_tx(&mut tx, &existing_booking).await?;
                 if nights_credited > 0 {
                     booking.status = "comp_void".to_string();
+                }
+                if matches!(
+                    old_status,
+                    "checked_in" | "auto_checked_in" | "late_checkout"
+                ) {
+                    let other_in_house: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM bookings WHERE room_id = $1 AND id <> $2 \
+                         AND status IN ('checked_in', 'auto_checked_in', 'late_checkout'))",
+                    )
+                    .bind(booking.room_id)
+                    .bind(booking_id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(|e| ApiError::Database(e.to_string()))?;
+                    if !other_in_house {
+                        sqlx::query(
+                            "UPDATE rooms SET status = 'available', updated_at = CURRENT_TIMESTAMP \
+                             WHERE id = $1 AND status = 'occupied'",
+                        )
+                        .bind(booking.room_id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| ApiError::Database(e.to_string()))?;
+                        crate::modules::rooms::queries::reconcile_room_holds(
+                            &mut *tx,
+                            Some(booking.room_id),
+                        )
+                        .await?;
+                    }
                 }
                 crate::modules::payments::service::recompute_payment_status_tx(&mut tx, booking_id)
                     .await?;
@@ -2534,32 +2554,34 @@ pub async fn update_booking_handler(
     // constraints (positive_amount, paid_amount <= amount). Runs on `tx`
     // (money path): a failed sync now rolls back the booking edit instead of
     // leaving the ledger silently out of sync with the new total.
-    if let Some(new_total) = new_total_amount {
-        let delta = new_total - existing_booking.total_amount;
-        if !delta.is_zero() {
-            let sync_res = sqlx::query(
-                r#"UPDATE customer_ledgers
-                    SET amount = amount + $1
-                  WHERE booking_id = $2
-                    AND status IN ('pending', 'partial')
-                    AND post_type = 'room_charge'
-                    AND amount + $1 > 0
-                    AND amount + $1 >= paid_amount"#,
-            )
-            .bind(delta)
-            .bind(booking_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| ApiError::Database(e.to_string()))?;
+    let old_billable = existing_booking.total_amount + stored_tourism_tax + stored_extra_bed;
+    let delta = billable_total - old_billable;
+    if !delta.is_zero() {
+        let sync_res = sqlx::query(
+            r#"UPDATE customer_ledgers
+                SET amount = amount + $1,
+                    net_amount = CASE WHEN net_amount IS NOT NULL THEN net_amount + $1 ELSE NULL END,
+                    status = CASE WHEN amount + $1 <= paid_amount THEN 'paid' ELSE status END
+              WHERE booking_id = $2
+                AND status IN ('pending', 'partial')
+                AND post_type = 'room_charge'
+                AND COALESCE(is_reversal, false) = false
+                AND amount + $1 > 0
+                AND amount + $1 >= paid_amount"#,
+        )
+        .bind(delta)
+        .bind(booking_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
 
-            if sync_res.rows_affected() > 0 {
-                log::info!(
-                    "Synced customer_ledgers.amount by delta {} on {} row(s) for booking {}",
-                    delta,
-                    sync_res.rows_affected(),
-                    booking_id
-                );
-            }
+        if sync_res.rows_affected() > 0 {
+            log::info!(
+                "Synced customer_ledgers.amount by delta {} on {} row(s) for booking {}",
+                delta,
+                sync_res.rows_affected(),
+                booking_id
+            );
         }
     }
 
@@ -2765,7 +2787,7 @@ pub async fn update_booking_handler(
                 // Staff must clean the room before the next guest can check in.
                 let other_occupied: bool = sqlx::query_scalar(
                     "SELECT EXISTS(SELECT 1 FROM bookings WHERE room_id = $1 AND id <> $2 \
-                     AND status IN ('checked_in', 'auto_checked_in'))",
+                     AND status IN ('checked_in', 'auto_checked_in', 'late_checkout'))",
                 )
                 .bind(new_room_id)
                 .bind(booking_id)
@@ -2964,7 +2986,7 @@ pub async fn reactivate_booking_handler(
         SELECT EXISTS(
             SELECT 1 FROM bookings
             WHERE room_id = $1
-              AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation')
+              AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
               AND status != 'voided'
               AND id != $4
               AND daterange(
@@ -3394,7 +3416,16 @@ pub async fn restore_complimentary_credits_tx(
     tx: &mut DbTransaction<'_>,
     booking: &Booking,
 ) -> Result<i32, ApiError> {
-    if matches!(booking.status.as_str(), "checked_out" | "comp_void") {
+    if matches!(
+        booking.status.as_str(),
+        "checked_in"
+            | "auto_checked_in"
+            | "late_checkout"
+            | "checked_out"
+            | "completed"
+            | "no_show"
+            | "comp_void"
+    ) {
         return Ok(0);
     }
     let mut nights_credited = 0;
@@ -4391,7 +4422,7 @@ pub async fn has_reactivation_conflict(
         SELECT EXISTS(
             SELECT 1 FROM bookings
             WHERE room_id = $1
-              AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation')
+              AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
               AND status != 'voided'
               AND id != $4
               AND daterange(
@@ -4450,7 +4481,7 @@ pub async fn confirm_reactivated_booking_and_reserve_room(
         SELECT EXISTS(
             SELECT 1 FROM bookings
             WHERE room_id = $1
-              AND status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
+              AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
               AND id != $4
               AND daterange(
                   check_in_date,
@@ -4613,6 +4644,60 @@ pub async fn group_hold_is_engaged(pool: &DbPool, booking_id: i64) -> Result<boo
     .map_err(|e| ApiError::Database(e.to_string()))
 }
 
+/// Validate a status transition requested via `PATCH /api/bookings/{id}`.
+pub(crate) fn validate_patch_status_transition(current: &str, next: &str) -> Result<(), String> {
+    if current == next {
+        return Ok(());
+    }
+    if matches!(next, "checked_in" | "auto_checked_in") {
+        return Err(
+            "Check-in must be performed through the dedicated check-in endpoint.".to_string(),
+        );
+    }
+    if next == "comp_void" {
+        return Err(
+            "Use 'voided' to void a booking; complimentary credit restoration transitions to 'comp_void' automatically."
+                .to_string(),
+        );
+    }
+    if matches!(current, "voided" | "comp_void" | "no_show") {
+        return Err(format!(
+            "Bookings in status '{current}' cannot be modified or transitioned via update; use reactivate instead."
+        ));
+    }
+    if matches!(current, "checked_out" | "completed") {
+        if matches!(next, "checked_out" | "completed") {
+            return Ok(());
+        }
+        return Err(format!(
+            "Checked-out bookings in status '{current}' cannot be reopened via update."
+        ));
+    }
+    let allowed = match current {
+        "pending" | "pending_payment" | "pending_confirmation" => {
+            matches!(next, "confirmed" | "voided" | "no_show")
+        }
+        "confirmed" | "partial_complimentary" | "fully_complimentary" => {
+            matches!(next, "checked_out" | "completed" | "voided" | "no_show")
+        }
+        "checked_in" | "auto_checked_in" => {
+            matches!(
+                next,
+                "late_checkout" | "checked_out" | "completed" | "voided"
+            )
+        }
+        "late_checkout" => matches!(next, "checked_out" | "completed" | "voided"),
+        _ => false,
+    };
+    if allowed {
+        Ok(())
+    } else {
+        Err(format!(
+            "Cannot transition booking directly from '{current}' to '{next}'."
+        ))
+    }
+}
+
 /// The group a booking belongs to, if any.
 pub async fn booking_group_id<'e, E>(executor: E, booking_id: i64) -> Result<Option<i64>, ApiError>
 where
@@ -4624,4 +4709,80 @@ where
         .await
         .map(Option::flatten)
         .map_err(|e| ApiError::Database(e.to_string()))
+}
+
+#[cfg(test)]
+mod patch_fsm_tests {
+    use proptest::prelude::*;
+
+    use super::validate_patch_status_transition;
+
+    const ALL_STATUSES: &[&str] = &[
+        "pending",
+        "pending_payment",
+        "pending_confirmation",
+        "confirmed",
+        "partial_complimentary",
+        "fully_complimentary",
+        "checked_in",
+        "auto_checked_in",
+        "late_checkout",
+        "checked_out",
+        "completed",
+        "no_show",
+        "voided",
+        "comp_void",
+    ];
+
+    proptest! {
+        #[test]
+        fn prop_patch_fsm_preserves_terminal_and_checkin_invariants(
+            cur_idx in 0..ALL_STATUSES.len(),
+            next_idx in 0..ALL_STATUSES.len(),
+        ) {
+            let cur = ALL_STATUSES[cur_idx];
+            let next = ALL_STATUSES[next_idx];
+            let res = validate_patch_status_transition(cur, next);
+
+            if cur == next {
+                prop_assert!(res.is_ok());
+            } else {
+                // Terminal voided / comp_void / no_show cannot leave via PATCH.
+                if matches!(cur, "voided" | "comp_void" | "no_show") {
+                    prop_assert!(res.is_err());
+                }
+                // Direct check-in via PATCH is always rejected when status changes.
+                if matches!(next, "checked_in" | "auto_checked_in" | "comp_void") {
+                    prop_assert!(res.is_err());
+                }
+                // Pending pre-arrival states can never jump straight to late_checkout / checked_out / completed.
+                if matches!(
+                    cur,
+                    "pending" | "pending_payment" | "pending_confirmation"
+                ) && matches!(next, "late_checkout" | "checked_out" | "completed")
+                {
+                    prop_assert!(res.is_err());
+                }
+                // Confirmed pre-arrival states may transition to checked_out/completed or voided/no_show,
+                // never straight to late_checkout.
+                if matches!(
+                    cur,
+                    "confirmed" | "partial_complimentary" | "fully_complimentary"
+                ) {
+                    if next == "late_checkout" {
+                        prop_assert!(res.is_err());
+                    }
+                    if matches!(next, "checked_out" | "completed") {
+                        prop_assert!(res.is_ok());
+                    }
+                }
+                // In-house guests cannot be turned into no_show or pre-arrival states.
+                if matches!(cur, "checked_in" | "auto_checked_in" | "late_checkout")
+                    && matches!(next, "no_show" | "confirmed" | "pending" | "pending_payment")
+                {
+                    prop_assert!(res.is_err());
+                }
+            }
+        }
+    }
 }

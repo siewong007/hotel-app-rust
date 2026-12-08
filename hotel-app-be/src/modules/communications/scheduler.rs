@@ -21,8 +21,10 @@ use chrono::{Datelike, NaiveDate, Utc};
 use serde_json::json;
 
 use super::email_layout::{self, Cta, GuestEmail};
-use super::models::{AudienceGuest, EmailCampaign};
-use super::repository::{BirthdayTargetParams, CommunicationsRepository as Repo, DeliveryValues};
+use super::models::{AudienceGuest, EmailCampaign, EmailTemplate};
+use super::repository::{
+    BirthdayTargetParams, CommunicationsRepository as Repo, DeliveryValues, OwnedDeliveryValues,
+};
 use super::tokens;
 use super::validation::{self, html_escape};
 use crate::core::db::DbPool;
@@ -339,29 +341,21 @@ pub async fn tick_campaigns(pool: &DbPool) -> Result<usize, ApiError> {
     Ok(expanded)
 }
 
-/// Renders and sanitizes the per-guest body for a campaign delivery.
-/// Template fetch or render failures abort expansion cleanly instead of falling
-/// back to unsanitized campaign markup.
-async fn campaign_body_for_guest(
-    pool: &DbPool,
+fn campaign_body_for_guest_with_template(
     campaign: &EmailCampaign,
+    template: Option<&EmailTemplate>,
     guest: &AudienceGuest,
+    locale: Locale,
 ) -> Result<String, ApiError> {
-    let rendered = match campaign.template_id {
-        Some(template_id) => {
-            let template = Repo::get_template(pool, template_id)
-                .await?
-                .ok_or_else(|| ApiError::NotFound("Campaign template not found".to_string()))?;
-            validation::render_template(
-                &template.body_html,
-                &guest_vars(guest),
-                &template.variables,
-            )?
-        }
+    let rendered = match template {
+        Some(template) => validation::render_template(
+            &template.body_html,
+            &guest_vars(guest),
+            &template.variables,
+        )?,
         None => campaign.body_html.clone(),
     };
     let sanitized = validation::sanitize_email_html(&rendered);
-    let locale = i18n::mail_locale(pool, guest.language_preference.as_deref()).await;
     Ok(format!(
         "{sanitized}{}",
         unsubscribe_footer_html(guest.id, locale)
@@ -373,6 +367,8 @@ async fn expand_campaign(pool: &DbPool, campaign: &EmailCampaign) -> Result<usiz
     // time; a deleted/inactive segment fails closed to zero recipients.
     let scope =
         crate::modules::segments::service::audience_scope_for(pool, campaign.segment_id).await?;
+    let mut cached_template: Option<EmailTemplate> = None;
+    let mut locale_cache: HashMap<Option<String>, Locale> = HashMap::new();
     let mut total = 0;
     loop {
         let batch =
@@ -381,29 +377,48 @@ async fn expand_campaign(pool: &DbPool, campaign: &EmailCampaign) -> Result<usiz
         if batch.is_empty() {
             break;
         }
-        for guest in &batch {
-            let body_html = campaign_body_for_guest(pool, campaign, guest).await?;
-            let idempotency_key = format!("campaign:{}:guest:{}", campaign.id, guest.id);
-            let mut tx = pool.begin().await.map_err(ApiError::from)?;
-            Repo::insert_delivery_tx(
-                &mut tx,
-                DeliveryValues {
-                    campaign_id: Some(campaign.id),
-                    kind: "campaign",
-                    guest_id: guest.id,
-                    topic: &campaign.topic,
-                    recipient_email: &guest.email,
-                    subject: &campaign.subject,
-                    body_html: &body_html,
-                    body_text: campaign.body_text.as_deref(),
-                    voucher_id: None,
-                    idempotency_key: &idempotency_key,
-                },
-            )
-            .await?;
-            tx.commit().await.map_err(ApiError::from)?;
-            total += 1;
+        if let Some(template_id) = campaign.template_id
+            && cached_template.is_none()
+        {
+            let template = Repo::get_template(pool, template_id)
+                .await?
+                .ok_or_else(|| ApiError::NotFound("Campaign template not found".to_string()))?;
+            cached_template = Some(template);
         }
+
+        let mut deliveries = Vec::with_capacity(batch.len());
+        for guest in &batch {
+            let locale = if let Some(cached) = locale_cache.get(&guest.language_preference) {
+                *cached
+            } else {
+                let resolved = i18n::mail_locale(pool, guest.language_preference.as_deref()).await;
+                locale_cache.insert(guest.language_preference.clone(), resolved);
+                resolved
+            };
+            let body_html = campaign_body_for_guest_with_template(
+                campaign,
+                cached_template.as_ref(),
+                guest,
+                locale,
+            )?;
+            deliveries.push(OwnedDeliveryValues {
+                campaign_id: Some(campaign.id),
+                kind: "campaign".to_string(),
+                guest_id: guest.id,
+                topic: campaign.topic.clone(),
+                recipient_email: guest.email.clone(),
+                subject: campaign.subject.clone(),
+                body_html,
+                body_text: campaign.body_text.clone(),
+                voucher_id: None,
+                idempotency_key: format!("campaign:{}:guest:{}", campaign.id, guest.id),
+            });
+        }
+
+        let mut tx = pool.begin().await.map_err(ApiError::from)?;
+        Repo::insert_deliveries_batch_tx(&mut tx, &deliveries).await?;
+        tx.commit().await.map_err(ApiError::from)?;
+        total += deliveries.len();
     }
     Repo::refresh_campaign_total(pool, campaign.id).await?;
     // A campaign with zero recipients completes immediately once running.

@@ -13,7 +13,7 @@ use crate::core::db::{DbPool, DbRow, DbTransaction, decimal_to_db, opt_decimal_t
 use crate::core::error::ApiError;
 use crate::models::row_mappers::{get_bool, get_decimal, get_opt_decimal};
 
-const ACTIVE_BOOKING_STATUSES: &str = "'reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary'";
+const ACTIVE_BOOKING_STATUSES: &str = "'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary'";
 
 fn json_string_list(row: &DbRow, column: &str) -> Vec<String> {
     if let Ok(Some(value)) = row.try_get::<Option<serde_json::Value>, _>(column) {
@@ -122,6 +122,40 @@ pub struct VoucherRedemptionValues<'a> {
 pub struct GuestBookingRepository;
 
 impl GuestBookingRepository {
+    pub async fn online_allocations_for_stay_batch(
+        pool: &DbPool,
+        room_type_ids: &[i64],
+        check_in: NaiveDate,
+        check_out: NaiveDate,
+    ) -> Result<HashMap<i64, (i64, bool)>, ApiError> {
+        if room_type_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = sqlx::query(
+            "SELECT room_type_id, \
+                    COALESCE(MAX(walk_in_reserved_rooms), 0)::bigint AS reserved, \
+                    COALESCE(BOOL_AND(online_booking_enabled), true) AS enabled \
+             FROM online_inventory_allocations \
+             WHERE room_type_id = ANY($1) AND stay_date >= $2 AND stay_date < $3 \
+             GROUP BY room_type_id",
+        )
+        .bind(room_type_ids)
+        .bind(check_in)
+        .bind(check_out)
+        .fetch_all(pool)
+        .await
+        .map_err(ApiError::from)?;
+
+        let mut map = HashMap::with_capacity(rows.len());
+        for row in rows {
+            let room_type_id: i64 = row.try_get("room_type_id").unwrap_or_default();
+            let reserved: i64 = row.try_get("reserved").unwrap_or_default();
+            let enabled: bool = row.try_get("enabled").unwrap_or(true);
+            map.insert(room_type_id, (reserved, enabled));
+        }
+        Ok(map)
+    }
+
     pub async fn online_allocation_for_stay(
         pool: &DbPool,
         room_type_id: i64,
@@ -180,7 +214,7 @@ impl GuestBookingRepository {
                     ) AS gs
                     WHERE r.is_active = true
                       AND COALESCE(r.status, 'available') NOT IN ('maintenance', 'out_of_order')
-                      AND b.status IN ('reserved', 'confirmed', 'checked_in', 'auto_checked_in', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
+                      AND b.status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
                       AND b.check_in_date <= $2::date
                       AND GREATEST(b.check_out_date, b.check_in_date + 1) > $1::date
                     GROUP BY r.room_type_id, gs::date
@@ -384,6 +418,43 @@ impl GuestBookingRepository {
                 Ok(!exists)
             }
         }
+    }
+
+    pub async fn online_custom_prices_for_stay_batch(
+        pool: &DbPool,
+        room_type_ids: &[i64],
+        check_in: NaiveDate,
+        check_out: NaiveDate,
+    ) -> Result<HashMap<i64, HashMap<NaiveDate, Decimal>>, ApiError> {
+        if room_type_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = sqlx::query(
+            "SELECT room_type_id, stay_date, custom_price::text AS custom_price \
+             FROM online_inventory_allocations \
+             WHERE room_type_id = ANY($1) \
+               AND stay_date >= $2 AND stay_date < $3 \
+               AND custom_price IS NOT NULL",
+        )
+        .bind(room_type_ids)
+        .bind(check_in)
+        .bind(check_out)
+        .fetch_all(pool)
+        .await
+        .map_err(ApiError::from)?;
+
+        let mut grouped: HashMap<i64, HashMap<NaiveDate, Decimal>> =
+            HashMap::with_capacity(room_type_ids.len());
+        for row in rows {
+            let room_type_id: i64 = row.try_get("room_type_id").unwrap_or_default();
+            let stay_date: NaiveDate = row.try_get("stay_date").unwrap_or(check_in);
+            let custom_price = get_decimal(&row, "custom_price");
+            grouped
+                .entry(room_type_id)
+                .or_default()
+                .insert(stay_date, custom_price);
+        }
+        Ok(grouped)
     }
 
     pub async fn online_custom_prices_for_stay(
@@ -1172,7 +1243,7 @@ impl GuestBookingRepository {
         let active_holds: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM bookings \
              WHERE guest_id = $1 \
-               AND created_by IS NULL \
+               AND (created_by IS NULL OR LOWER(BTRIM(COALESCE(source, ''))) IN ('website', 'online')) \
                AND status IN ('pending', 'pending_payment') \
                AND COALESCE(payment_status::text, 'unpaid') IN ('unpaid', 'unpaid_deposit') \
                AND (pre_checkin_token_expires_at IS NULL OR pre_checkin_token_expires_at > CURRENT_TIMESTAMP)",

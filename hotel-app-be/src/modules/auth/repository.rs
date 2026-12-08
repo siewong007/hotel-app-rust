@@ -1093,6 +1093,7 @@ impl AuthRepository {
         if let Some(quarantined_id) = quarantined_user_id {
             crate::core::auth::AuthService::invalidate_session_cache_for_user(pool, quarantined_id)
                 .await;
+            crate::core::rbac_cache::invalidate_all(pool).await;
         }
         Ok(GoogleGuestResolution {
             user,

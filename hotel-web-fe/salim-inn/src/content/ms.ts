@@ -134,6 +134,16 @@ export const ms: Copy = {
     almost: 'Hampir siap',
     ready: 'Skrol untuk bermula',
     tuning: 'Melaraskan paparan',
+    skipToBook: 'Langkau ke tempahan',
+    interiorLoading: 'Menyediakan lobi & bilik',
+    phases: {
+      charting: 'Memetakan Farley, Sibu',
+      world: 'Membentuk kejiranan',
+      textures: 'Menyusun cahaya & tekstur',
+      geometry: 'Menyediakan ketibaan anda',
+      tuning: 'Memanaskan lampu senja',
+      ready: 'Selamat datang ke Salim Inn',
+    },
     steps: {
       'Sky and light': 'Langit dan cahaya',
       'Ground and rivers': 'Tanah dan sungai',

@@ -58,6 +58,14 @@ pub async fn issue_step_up(
     request: &StepUpRequest,
 ) -> Result<StepUpResponse, ApiError> {
     let user_id = extract_user_id(access_claims)?;
+    crate::modules::auth::service::ensure_not_locked(
+        pool,
+        user_id,
+        &access_claims.username,
+        None,
+        None,
+    )
+    .await?;
 
     let stored_hash = AuthRepository::password_hash(pool, user_id).await?;
     let password_ok = match stored_hash.as_deref() {
@@ -108,11 +116,24 @@ pub async fn issue_step_up(
             (true, false) => "password verification failed",
             (false, true) => "TOTP verification failed",
         };
+        if stored_hash.is_some() || totp_enabled {
+            let _ = crate::modules::auth::service::record_failed_login(
+                pool,
+                user_id,
+                &access_claims.username,
+                reason,
+                None,
+                None,
+            )
+            .await;
+        }
         audit_step_up(pool, user_id, STEP_UP_DENIED_ACTION, Some(reason)).await;
         return Err(ApiError::Unauthorized(
             "Re-authentication failed — check your credentials and try again.".to_string(),
         ));
     }
+
+    let _ = AuthRepository::unlock_user(pool, user_id).await;
 
     let token = AuthService::issue_step_up_token(
         user_id,

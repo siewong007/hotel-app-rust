@@ -4,7 +4,6 @@
 //! and guest payment claim approvals. Binary receipt downloads, the narrow
 //! PayPal conflict audit feed, invoices, and guest-portal webhooks stay REST.
 
-use rust_decimal::prelude::ToPrimitive;
 use tonic::{Request, Response, Status};
 
 use crate::core::db::DbPool;
@@ -290,8 +289,9 @@ impl PaymentService for PaymentGrpc {
             .map_err(to_status)?;
         let req = request.into_inner();
         let booking_id = c::require_name(&req.booking, "bookings")?;
-        let amount = c::money_to_decimal(req.amount.as_ref())
-            .and_then(|d| d.to_f64())
+        c::require_non_empty(&req.payment_method, "payment_method")?;
+        let cur = self.currency().await?;
+        let amount = c::money_to_f64_checked(req.amount.as_ref(), &cur)?
             .ok_or_else(|| Status::invalid_argument("amount is required"))?;
         let row = svc::record_payment(
             &self.pool,
@@ -309,7 +309,6 @@ impl PaymentService for PaymentGrpc {
         )
         .await
         .map_err(to_status)?;
-        let cur = self.currency().await?;
         self.publish_change();
         Ok(Response::new(pb::RecordPaymentResponse {
             payment: Some(payment_entry_from_json(&row, &cur)),
@@ -333,7 +332,8 @@ impl PaymentService for PaymentGrpc {
                 &req,
                 || async {
                     let payment_id = c::require_name(&req.name, "payments")?;
-                    let amount = c::money_to_decimal(req.amount.as_ref()).and_then(|d| d.to_f64());
+                    let cur = self.currency().await?;
+                    let amount = c::money_to_f64_checked(req.amount.as_ref(), &cur)?;
                     let row = svc::update_payment(
                         &self.pool,
                         auth.user_id,
@@ -349,7 +349,6 @@ impl PaymentService for PaymentGrpc {
                     )
                     .await
                     .map_err(to_status)?;
-                    let cur = self.currency().await?;
                     self.publish_change();
                     Ok(Response::new(pb::UpdatePaymentResponse {
                         payment: Some(payment_entry_from_json(&row, &cur)),
@@ -436,21 +435,21 @@ impl PaymentService for PaymentGrpc {
                 &req,
                 || async {
                     let booking_id = c::require_name(&req.booking, "bookings")?;
-                    let amount = c::money_to_decimal(req.amount.as_ref())
-                        .and_then(|d| d.to_f64())
-                        .unwrap_or(0.0);
+                    let cur = self.currency().await?;
+                    let amount = c::money_to_f64_checked(req.amount.as_ref(), &cur)?.unwrap_or(0.0);
                     let mut body = serde_json::json!({
-                        "payment_method": req.payment_method,
                         "amount": amount,
                         "note": req.note,
                     });
+                    if !req.payment_method.trim().is_empty() {
+                        body["payment_method"] = serde_json::json!(req.payment_method);
+                    }
                     if let Some(ref tr) = req.transaction_reference {
                         body["transaction_reference"] = serde_json::json!(tr);
                     }
                     let res = svc::refund_deposit(&self.pool, auth.user_id, booking_id, body)
                         .await
                         .map_err(to_status)?;
-                    let cur = self.currency().await?;
                     self.publish_change();
                     Ok(Response::new(pb::RefundDepositResponse {
                         payment: Some(payment_entry_from_json(&res, &cur)),
@@ -477,9 +476,8 @@ impl PaymentService for PaymentGrpc {
                 &req,
                 || async {
                     let booking_id = c::require_name(&req.booking, "bookings")?;
-                    let amount = c::money_to_decimal(req.amount.as_ref())
-                        .and_then(|d| d.to_f64())
-                        .unwrap_or(0.0);
+                    let cur = self.currency().await?;
+                    let amount = c::money_to_f64_checked(req.amount.as_ref(), &cur)?.unwrap_or(0.0);
                     let mut body = serde_json::json!({
                         "amount": amount,
                         "reason": req.reason,
@@ -490,7 +488,6 @@ impl PaymentService for PaymentGrpc {
                     let res = svc::forfeit_deposit(&self.pool, auth.user_id, booking_id, body)
                         .await
                         .map_err(to_status)?;
-                    let cur = self.currency().await?;
                     self.publish_change();
                     Ok(Response::new(pb::ForfeitDepositResponse {
                         payment: Some(payment_entry_from_json(&res, &cur)),

@@ -5,12 +5,11 @@ import { filmViewport } from './experience/viewport';
 import Lenis from 'lenis';
 import { Timeline, CHAPTERS, chapterAt } from './experience/Timeline';
 import { DemandLoop } from './experience/DemandLoop';
-import { Preloader, nextFrame } from './experience/Preloader';
+import { Preloader, nextFrame, resolvePreloaderLabel } from './experience/Preloader';
 import { detectTier, FpsGovernor, higherTier, lowerTier, planCalibrationStep } from './experience/Quality';
 import { FrameKey, sceneEdits } from './experience/FrameKey';
 import { DPR_FLOOR_HIDPI, MOBILE_DPR_CAP, TIERS, isMobileLike, type Tier } from './config/quality';
 import type { RoomCode } from './config/site';
-import type { BuildStep } from './content/en';
 import { copy } from './content';
 import { roomLayouts } from './interiors/roomLayouts';
 import { ROOM_VIEWS, viewToWorldLite } from './interiors/roomViewsData';
@@ -68,7 +67,10 @@ if (params.get('ui') === '0') document.documentElement.classList.add('no-ui');
 function webglAvailable(): boolean {
   try {
     const c = document.createElement('canvas');
-    return !!c.getContext('webgl2');
+    const gl = c.getContext('webgl2');
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
   } catch {
     return false;
   }
@@ -84,7 +86,7 @@ let toStill: ((why: string) => void) | null = null;
 async function boot(): Promise<void> {
   const pre = new Preloader();
   const chapters = new Chapters();
-  pre.set(0.04, copy.preloader.loading);
+  pre.set(0.05, copy.preloader.phases.charting);
   await yieldToMain();
 
   const el = (id: string) => document.getElementById(id)!;
@@ -204,16 +206,16 @@ async function boot(): Promise<void> {
     canvas.parentNode?.replaceChild(fresh, canvas);
     canvas = fresh;
   };
+  const onEngineStep = async (label: string, f: number) => {
+    performance.mark(`salim:build:${label}`);
+    pre.set(0.06 + f * 0.82, resolvePreloaderLabel(label, copy));
+  };
   if (!forceWebgl && typeof navigator !== 'undefined' && 'gpu' in navigator) {
     if (forceSplat) {
       try {
         const { SplatEngine } = await import('./engine/splat/SplatEngine');
         const splatEngine = new SplatEngine();
-        await splatEngine.init(canvas, tier, dpr, view.w, view.h, async (label, f) => {
-          performance.mark(`salim:build:${label}`);
-          pre.set(0.08 + f * 0.72, copy.preloader.steps[label as BuildStep] ?? label);
-          await nextFrame();
-        });
+        await splatEngine.init(canvas, tier, dpr, view.w, view.h, onEngineStep);
         engine = splatEngine;
       } catch (splatErr) {
         console.warn('[salim-inn] Splat engine init failed, falling back to WebGPU:', splatErr);
@@ -224,11 +226,7 @@ async function boot(): Promise<void> {
       try {
         const { CinemaEngine } = await import('./engine/cinema/CinemaEngine');
         const cinEngine = new CinemaEngine();
-        await cinEngine.init(canvas, tier, dpr, view.w, view.h, async (label, f) => {
-          performance.mark(`salim:build:${label}`);
-          pre.set(0.08 + f * 0.72, copy.preloader.steps[label as BuildStep] ?? label);
-          await nextFrame();
-        });
+        await cinEngine.init(canvas, tier, dpr, view.w, view.h, onEngineStep);
         engine = cinEngine;
       } catch (cinErr) {
         console.warn('[salim-inn] Cinema engine init failed, falling back to WebGPU:', cinErr);
@@ -239,11 +237,7 @@ async function boot(): Promise<void> {
       try {
         const { WebGpuWorkerEngine } = await import('./engine/webgpu/WebGpuWorkerEngine');
         const workerEngine = new WebGpuWorkerEngine();
-        await workerEngine.init(canvas, tier, dpr, view.w, view.h, async (label, f) => {
-          performance.mark(`salim:build:${label}`);
-          pre.set(0.08 + f * 0.72, copy.preloader.steps[label as BuildStep] ?? label);
-          await nextFrame();
-        });
+        await workerEngine.init(canvas, tier, dpr, view.w, view.h, onEngineStep);
         engine = workerEngine;
       } catch (workerErr) {
         console.warn('[salim-inn] WebGPU Worker init failed, falling back to main thread:', workerErr);
@@ -255,11 +249,7 @@ async function boot(): Promise<void> {
       try {
         const { WebGpuEngine } = await import('./engine/webgpu/WebGpuEngine');
         const gpuEngine = new WebGpuEngine();
-        await gpuEngine.init(canvas, tier, dpr, view.w, view.h, async (label, f) => {
-          performance.mark(`salim:build:${label}`);
-          pre.set(0.08 + f * 0.72, copy.preloader.steps[label as BuildStep] ?? label);
-          await nextFrame();
-        });
+        await gpuEngine.init(canvas, tier, dpr, view.w, view.h, onEngineStep);
         engine = gpuEngine;
       } catch (gpuErr) {
         console.warn('[salim-inn] WebGPU init failed, falling back to WebGL2:', gpuErr);
@@ -273,11 +263,7 @@ async function boot(): Promise<void> {
     const { WebGlEngine } = await import('./engine/webgl/WebGlEngine');
     const glEngine = new WebGlEngine();
     performance.mark('salim:build-start');
-    await glEngine.init(canvas, tier, dpr, view.w, view.h, async (label, f) => {
-      performance.mark(`salim:build:${label}`);
-      pre.set(0.08 + f * 0.72, copy.preloader.steps[label as BuildStep] ?? label);
-      await nextFrame();
-    });
+    await glEngine.init(canvas, tier, dpr, view.w, view.h, onEngineStep);
     engine = glEngine;
   }
   const activeEngine: FilmEngine = engine;
@@ -313,19 +299,6 @@ async function boot(): Promise<void> {
   const ease = (t: number) => 1 - Math.pow(1 - t, 4);
   chapters.onJump = (p) => lenis.scrollTo(scrollForProgress(p), { duration: 2.4, easing: ease, immediate: REDUCED });
   const c8 = CHAPTERS[CHAPTERS.length - 1];
-  wireBookingCtas(
-    (room?: RoomCode) => {
-      panel.preselect(room ?? engine.getRoomCode() ?? 'DLX', !!room);
-      lenis.scrollTo(scrollForProgress(c8.settle), {
-        duration: 3.2,
-        easing: ease,
-        immediate: REDUCED,
-        onComplete: () => panel.focus(),
-      });
-      if (REDUCED) panel.focus();
-    },
-    () => engine.getRoomCode() ?? 'DLX',
-  );
 
   const playBtn = document.getElementById('play') as HTMLButtonElement;
   let playing = false;
@@ -471,7 +444,7 @@ async function boot(): Promise<void> {
     );
   };
 
-  pre.set(0.88, copy.preloader.tuning);
+  pre.set(0.90, copy.preloader.phases.tuning);
   const calibration: string[] = [];
   const CAL_KEY = 'salim-inn:quality:v6';
   const calId = `${engine.backend}|${gpu}|${reason}|${window.devicePixelRatio}|${innerWidth >= 760 ? 'wide' : 'narrow'}`;
@@ -528,11 +501,34 @@ async function boot(): Promise<void> {
   const frameCalls = { calls: 0, triangles: 0, programs: 0, textures: 0, gpuMs: undefined as number | undefined };
   const key = new FrameKey();
   const frames = { drawn: 0, settled: 0 };
-  const interiorHint = document.createElement('p');
+  const interiorHint = document.createElement('div');
   interiorHint.className = 'interior-loading';
   interiorHint.setAttribute('role', 'status');
   interiorHint.setAttribute('aria-live', 'polite');
-  interiorHint.textContent = copy.preloader.loading;
+  const svgNs = 'http://www.w3.org/2000/svg';
+  const hintIcon = document.createElementNS(svgNs, 'svg');
+  hintIcon.setAttribute('viewBox', '0 0 64 64');
+  hintIcon.setAttribute('width', '16');
+  hintIcon.setAttribute('height', '16');
+  hintIcon.setAttribute('aria-hidden', 'true');
+  const hintRoof = document.createElementNS(svgNs, 'path');
+  hintRoof.setAttribute('d', 'M10 34 32 16l22 18');
+  hintRoof.setAttribute('fill', 'none');
+  hintRoof.setAttribute('stroke', 'currentColor');
+  hintRoof.setAttribute('stroke-width', '5');
+  hintRoof.setAttribute('stroke-linecap', 'round');
+  hintRoof.setAttribute('stroke-linejoin', 'round');
+  const hintBase = document.createElementNS(svgNs, 'path');
+  hintBase.setAttribute('d', 'M14 48h36');
+  hintBase.setAttribute('fill', 'none');
+  hintBase.setAttribute('stroke', 'currentColor');
+  hintBase.setAttribute('stroke-width', '4.5');
+  hintBase.setAttribute('stroke-linecap', 'round');
+  hintIcon.append(hintRoof, hintBase);
+  const hintText = document.createElement('span');
+  hintText.className = 'interior-loading__text';
+  hintText.textContent = copy.preloader.interiorLoading;
+  interiorHint.append(hintIcon, hintText);
   document.body.appendChild(interiorHint);
   canvas.addEventListener('webglcontextrestored', () => sceneEdits.bump());
 
@@ -780,16 +776,31 @@ async function boot(): Promise<void> {
   performance.mark('salim:first-frame');
   pre.done();
 
-  if (progressFromScroll() <= 0.15) {
+  if (progressFromScroll() <= 0.08) {
     await new Promise<void>((resolve) => {
       const events = ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+      let idleId: number | null = null;
+      let fallbackTimer: number | null = null;
       const go = () => {
-        window.clearTimeout(timer);
+        if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+          window.cancelIdleCallback(idleId);
+        }
+        if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
         for (const e of events) window.removeEventListener(e, go);
         resolve();
       };
-      const timer = window.setTimeout(go, 400);
       for (const e of events) window.addEventListener(e, go, { passive: true });
+      const conn = (navigator as unknown as {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }).connection;
+      const allowIdlePrefetch = !conn?.saveData && (!conn?.effectiveType || conn.effectiveType === '4g');
+      if (allowIdlePrefetch) {
+        if (typeof window.requestIdleCallback === 'function') {
+          idleId = window.requestIdleCallback(go, { timeout: 1200 });
+        } else {
+          fallbackTimer = window.setTimeout(go, 1200);
+        }
+      }
     });
   }
 
@@ -967,5 +978,5 @@ async function boot(): Promise<void> {
 boot().catch((err) => {
   console.error(err);
   if (toStill) toStill('error');
-  else document.getElementById('preloader')?.classList.add('is-done');
+  else document.getElementById('preloader')?.classList.add('is-revealing', 'is-done');
 });

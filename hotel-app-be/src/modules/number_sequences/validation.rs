@@ -111,6 +111,44 @@ pub fn validate_next_start_value(val: i64) -> Result<i64, ApiError> {
     }
 }
 
+pub fn validate_reset_period_vs_date_format(
+    reset_period: &str,
+    date_format: &str,
+) -> Result<(), ApiError> {
+    let compatible = match reset_period {
+        "daily" => date_format == "YYYYMMDD",
+        "monthly" => matches!(date_format, "YYYYMM" | "YYYYMMDD"),
+        "yearly" => matches!(date_format, "YYYY" | "YYYYMM" | "YYYYMMDD"),
+        "never" => true,
+        _ => false,
+    };
+    if !compatible {
+        return Err(ApiError::BadRequest(format!(
+            "reset_period '{reset_period}' cannot be finer than date_format '{date_format}'"
+        )));
+    }
+    Ok(())
+}
+
+pub fn validate_formatted_length(
+    prefix: &str,
+    separator: &str,
+    date_format: &str,
+    pad_length: i16,
+) -> Result<(), ApiError> {
+    let sep_count = if date_format.is_empty() { 1 } else { 2 };
+    let total_len = prefix.chars().count()
+        + date_format.len()
+        + usize::try_from(pad_length.max(1)).unwrap_or(1)
+        + sep_count * separator.chars().count();
+    if total_len > 46 {
+        return Err(ApiError::BadRequest(format!(
+            "Formatted sequence length ({total_len}) exceeds safe 46-character budget"
+        )));
+    }
+    Ok(())
+}
+
 pub fn period_key_for_date(reset_period: &str, date: NaiveDate) -> String {
     match reset_period {
         "never" => "ALL".to_string(),

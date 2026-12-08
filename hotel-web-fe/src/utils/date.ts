@@ -143,6 +143,36 @@ export const formatHotelDate = (value: BusinessDateValue, fallback = '-'): strin
   }).format(calendarDate);
 };
 
+const hotelDateOnlyLocaleFormatters = new Map<string, Intl.DateTimeFormat>();
+const hotelDateTimeLocaleFormatters = new Map<string, Intl.DateTimeFormat>();
+
+const getDateOnlyLocaleFormatter = (tag: string): Intl.DateTimeFormat => {
+  let formatter = hotelDateOnlyLocaleFormatters.get(tag);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(tag);
+    hotelDateOnlyLocaleFormatters.set(tag, formatter);
+  }
+  return formatter;
+};
+
+const getDateTimeLocaleFormatter = (tag: string, timeZone?: string): Intl.DateTimeFormat => {
+  const key = timeZone ? `${tag}|${timeZone}` : tag;
+  let formatter = hotelDateTimeLocaleFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(tag, {
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+      ...(timeZone ? { timeZone } : {}),
+    });
+    hotelDateTimeLocaleFormatters.set(key, formatter);
+  }
+  return formatter;
+};
+
 // Date + time display: zoned instants render in the hotel timezone; zone-less
 // values keep their literal wall time; date-only values render as a date.
 // All three render in the active interface language (see src/i18n) unless a
@@ -159,21 +189,39 @@ export const formatHotelDateTime = (
     const trimmed = value.trim();
     const dateOnly = DATE_ONLY_RE.exec(trimmed);
     if (dateOnly) {
-      return new Date(
-        Number(dateOnly[1]),
-        Number(dateOnly[2]) - 1,
-        Number(dateOnly[3])
-      ).toLocaleDateString(tag);
+      return getDateOnlyLocaleFormatter(tag).format(
+        new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+      );
     }
     const parsed = new Date(trimmed);
     if (Number.isNaN(parsed.getTime())) return fallback;
     if (NAIVE_DATETIME_RE.test(trimmed) && !TRAILING_ZONE_RE.test(trimmed)) {
-      return parsed.toLocaleString(tag);
+      return getDateTimeLocaleFormatter(tag).format(parsed);
     }
-    return parsed.toLocaleString(tag, { timeZone: getHotelTimeZone() });
+    return getDateTimeLocaleFormatter(tag, getHotelTimeZone()).format(parsed);
   }
   if (Number.isNaN(value.getTime())) return fallback;
-  return value.toLocaleString(tag, { timeZone: getHotelTimeZone() });
+  return getDateTimeLocaleFormatter(tag, getHotelTimeZone()).format(value);
+};
+
+const hotelWallPartFormatters = new Map<string, Intl.DateTimeFormat>();
+
+const getHotelWallPartFormatter = (timeZone: string): Intl.DateTimeFormat => {
+  let formatter = hotelWallPartFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+    hotelWallPartFormatters.set(timeZone, formatter);
+  }
+  return formatter;
 };
 
 // Inverse of instantToHotelDateString for wall-clock targets: the UTC instant
@@ -189,16 +237,7 @@ export const toHotelInstantIso = (
 ): string | null => {
   const match = DATE_ONLY_RE.exec(dateString.trim());
   if (!match) return null;
-  const wallParts = new Intl.DateTimeFormat('en-US', {
-    timeZone: getHotelTimeZone(),
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
+  const wallParts = getHotelWallPartFormatter(getHotelTimeZone());
   const guess = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), hour, minute);
   const parts = wallParts.formatToParts(new Date(guess));
   const part = (type: Intl.DateTimeFormatPartTypes): number =>

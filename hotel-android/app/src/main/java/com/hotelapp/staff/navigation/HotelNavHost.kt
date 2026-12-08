@@ -83,8 +83,10 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -93,9 +95,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -622,9 +624,9 @@ private fun AuthenticatedNavHost(
                             ) {
                                 val hasUrgent = notificationsState.urgentUnreadCount > 0
                                 val reducedMotion = rememberReducedMotion()
-                                val bellPulseAlpha = if (hasUrgent && !reducedMotion) {
+                                val bellPulseAlphaState: State<Float> = if (hasUrgent && !reducedMotion) {
                                     val infinite = rememberInfiniteTransition(label = "bell_urgent_pulse")
-                                    val a by infinite.animateFloat(
+                                    infinite.animateFloat(
                                         initialValue = 1f,
                                         targetValue = 0.5f,
                                         animationSpec = infiniteRepeatable(
@@ -633,9 +635,8 @@ private fun AuthenticatedNavHost(
                                         ),
                                         label = "bell_alpha",
                                     )
-                                    a
                                 } else {
-                                    1f
+                                    remember { mutableFloatStateOf(1f) }
                                 }
                                 val badgeDesc = if (notificationsState.unreadCount > 0) {
                                     "Notifications, ${notificationsState.unreadCount} unread"
@@ -658,7 +659,7 @@ private fun AuthenticatedNavHost(
                                         imageVector = if (hasUrgent) Icons.Outlined.NotificationsActive else Icons.Outlined.Notifications,
                                         contentDescription = badgeDesc,
                                         tint = if (hasUrgent) colors.danger.fg else colors.textPrimary,
-                                        modifier = Modifier.alpha(bellPulseAlpha),
+                                        modifier = Modifier.graphicsLayer { alpha = bellPulseAlphaState.value },
                                     )
                                 }
                             }
@@ -1342,9 +1343,9 @@ private fun RealtimeStatusChip(
         else -> "Live updates disconnected — tap to reconnect"
     }
 
-    val pulseAlpha = if (isOnline && state == RealtimeConnectionState.CONNECTING && !reducedMotion) {
+    val pulseAlphaState: State<Float> = if (isOnline && state == RealtimeConnectionState.CONNECTING && !reducedMotion) {
         val infinite = rememberInfiniteTransition(label = "ws_pulse")
-        val a by infinite.animateFloat(
+        infinite.animateFloat(
             initialValue = 1f,
             targetValue = 0.35f,
             animationSpec = infiniteRepeatable(
@@ -1353,9 +1354,8 @@ private fun RealtimeStatusChip(
             ),
             label = "ws_dot_alpha",
         )
-        a
     } else {
-        1f
+        remember { mutableFloatStateOf(1f) }
     }
 
     TooltipBox(
@@ -1381,7 +1381,7 @@ private fun RealtimeStatusChip(
                     Box(
                         modifier = Modifier
                             .size(7.dp)
-                            .alpha(pulseAlpha)
+                            .graphicsLayer { alpha = pulseAlphaState.value }
                             .clip(CircleShape)
                             .background(tone.fg),
                     )
@@ -1401,7 +1401,7 @@ private fun RealtimeStatusChip(
                     Box(
                         modifier = Modifier
                             .size(8.dp)
-                            .alpha(pulseAlpha)
+                            .graphicsLayer { alpha = pulseAlphaState.value }
                             .clip(CircleShape)
                             .background(tone.fg),
                     )

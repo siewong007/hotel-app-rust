@@ -3,8 +3,10 @@ package com.hotelapp.staff.core.network
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.ProviderException
 
 private class InMemoryCookieStorage : CookieStorage {
     var payload: ByteArray? = null
@@ -79,5 +81,51 @@ class EncryptedCookieJarTest {
         // Logout clears via expired cookie
         jar.saveFromResponse(refreshUrl, listOf(buildCookie("", now - 1_000L)))
         assertTrue(jar.loadForRequest(refreshUrl).isEmpty())
+    }
+
+    @Test
+    fun `preserves persisted cookie jar across transient ProviderException on load and write`() {
+        val storage = InMemoryCookieStorage()
+        val now = 1_000_000L
+        var throwTransient = false
+        val flakyCipher = object : SecretCipher {
+            override fun encrypt(plain: ByteArray): ByteArray {
+                if (throwTransient) throw ProviderException("Keystore unavailable")
+                return plain.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+            }
+
+            override fun decrypt(cipherText: ByteArray): ByteArray {
+                if (throwTransient) throw ProviderException("Keystore unavailable")
+                return cipherText.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+            }
+        }
+        val refreshUrl = "https://hotel.example.com/api/auth/refresh".toHttpUrl()
+        val cookie = Cookie.Builder()
+            .name("refresh_token")
+            .value("rt_keep_me")
+            .hostOnlyDomain("hotel.example.com")
+            .path("/api/auth")
+            .expiresAt(now + 86_400_000L)
+            .httpOnly()
+            .secure()
+            .build()
+
+        val jar1 = EncryptedCookieJar(storage, flakyCipher) { now }
+        jar1.saveFromResponse(refreshUrl, listOf(cookie))
+        val originalCipherBytes = storage.payload?.copyOf()
+        assertNotNull(originalCipherBytes)
+
+        // App restarts while TEE/Keystore is transiently unavailable.
+        throwTransient = true
+        val jar2 = EncryptedCookieJar(storage, flakyCipher) { now }
+        // Clearing expired or failing persist while deferred must NOT wipe storage.
+        jar2.saveFromResponse(refreshUrl, listOf(cookie))
+        assertEquals(originalCipherBytes!!.toList(), storage.payload!!.toList())
+
+        // Once Keystore recovers, cookies deserialize cleanly.
+        throwTransient = false
+        val recovered = jar2.loadForRequest(refreshUrl)
+        assertEquals(1, recovered.size)
+        assertEquals("rt_keep_me", recovered.first().value)
     }
 }

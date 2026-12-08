@@ -32,8 +32,14 @@ use crate::models::AuditEvent;
 use crate::services::audit::AuditLog;
 
 /// Booking statuses meaning the guest has arrived (or the stay is over).
-pub const ARRIVED_STATUSES: &[&str] =
-    &["checked_in", "auto_checked_in", "checked_out", "completed"];
+pub const ARRIVED_STATUSES: &[&str] = &[
+    "checked_in",
+    "auto_checked_in",
+    "late_checkout",
+    "checked_out",
+    "completed",
+    "no_show",
+];
 
 /// Whether a room's voucher share is frozen: it is paid in any part, has a
 /// payment that is completed or still in flight, or the guest has arrived.
@@ -345,13 +351,13 @@ async fn load_remaining_rooms_tx(
                GREATEST(COALESCE(b.total_amount, 0), 0) AS total_amount,
                COALESCE(b.group_voucher_share, 0) AS old_share,
                (COALESCE(b.status, 'pending') IN
-                    ('checked_in', 'auto_checked_in', 'checked_out', 'completed', 'no_show')
+                    ('checked_in', 'auto_checked_in', 'late_checkout', 'checked_out', 'completed', 'no_show')
                 OR COALESCE(b.payment_status::text, 'unpaid') NOT IN ('unpaid', 'unpaid_deposit', 'void', '')
                 OR EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = b.id
                            AND p.status IN ('pending', 'processing', 'completed', 'refunded'))) AS frozen,
                (NOT $4 OR prt.room_type_id IS NOT NULL) AS eligible_room_type,
                (COALESCE(b.status, 'pending') NOT IN
-                    ('voided', 'checked_in', 'auto_checked_in', 'checked_out', 'completed', 'no_show')
+                    ('voided', 'comp_void', 'checked_in', 'auto_checked_in', 'late_checkout', 'checked_out', 'completed', 'no_show')
                 AND COALESCE(b.payment_status::text, 'unpaid') IN ('unpaid', 'unpaid_deposit')
                 AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = b.id
                                 AND p.status IN ('pending', 'processing', 'completed', 'refunded'))
@@ -361,7 +367,7 @@ async fn load_remaining_rooms_tx(
         LEFT JOIN promotion_room_types prt
           ON prt.promotion_id = $3 AND prt.room_type_id = r.room_type_id
         WHERE b.booking_group_id = $1 AND b.id <> $2
-          AND COALESCE(b.status, 'pending') <> 'voided'
+          AND COALESCE(b.status, 'pending') NOT IN ('voided', 'comp_void')
         ORDER BY b.id
         FOR UPDATE OF b
         "#,
@@ -419,7 +425,26 @@ async fn apply_capped_percentage_resplit_tx(
         .map_err(ApiError::from)?;
     shift_allocations_tx(tx, booking_id, -share).await?;
 
-    let mut frozen_shares = Decimal::ZERO;
+    // Voided rooms that were already settled kept their voucher share instead
+    // of releasing it; include those retained shares in `frozen_shares` so
+    // resplitting the remaining rooms can never breach the group cap.
+    let voided_retained_shares: Decimal = sqlx::query_scalar(
+        r#"
+        SELECT COALESCE(SUM(group_voucher_share), 0)
+        FROM bookings
+        WHERE booking_group_id = $1
+          AND id <> $2
+          AND COALESCE(status, '') IN ('voided', 'comp_void')
+          AND COALESCE(group_voucher_share, 0) > 0
+        "#,
+    )
+    .bind(group_id)
+    .bind(booking_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(ApiError::from)?;
+
+    let mut frozen_shares = voided_retained_shares;
     let mut eligible: Vec<(i64, Decimal)> = Vec::new();
     for room in remaining {
         if room.frozen {
@@ -659,7 +684,7 @@ pub async fn return_voucher_if_final_room_tx(
         return Ok(false);
     };
     let others: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM bookings WHERE booking_group_id = $1 AND id <> $2 AND status <> 'voided'",
+        "SELECT COUNT(*) FROM bookings WHERE booking_group_id = $1 AND id <> $2 AND status NOT IN ('voided', 'comp_void')",
     )
     .bind(group_id)
     .bind(booking_id)
@@ -790,7 +815,10 @@ async fn audit_tx(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     fn d(value: &str) -> Decimal {
@@ -804,6 +832,7 @@ mod tests {
         assert!(share_is_frozen("pending_confirmation", "unpaid", true));
         assert!(share_is_frozen("checked_in", "unpaid", false));
         assert!(share_is_frozen("auto_checked_in", "unpaid", false));
+        assert!(share_is_frozen("late_checkout", "unpaid", false));
         assert!(!share_is_frozen("pending_payment", "unpaid", false));
         assert!(!share_is_frozen("confirmed", "unpaid", false));
     }
@@ -851,5 +880,62 @@ mod tests {
         // gets the other 50, not a fresh 50% of its own charge.
         let shares = resplit_capped_percentage(d("50"), d("100"), d("50"), &[d("200")]);
         assert_eq!(shares, vec![d("50.00")]);
+    }
+
+    proptest! {
+        #[test]
+        fn prop_capped_percentage_never_exceeds_cap_or_bases(
+            percent_bp in 100i64..=10_000,
+            cap_cents in 0i64..=50_000,
+            frozen_cents in 0i64..=60_000,
+            bases_cents in proptest::collection::vec(0i64..=50_000, 0..=10),
+        ) {
+            let percent = Decimal::new(percent_bp, 2);
+            let cap = Decimal::new(cap_cents, 2);
+            let frozen = Decimal::new(frozen_cents, 2);
+            let bases: Vec<Decimal> = bases_cents.iter().map(|c| Decimal::new(*c, 2)).collect();
+            let shares = resplit_capped_percentage(percent, cap, frozen, &bases);
+
+            prop_assert_eq!(shares.len(), bases.len());
+            let total_new: Decimal = shares.iter().copied().sum();
+            let remaining_cap = (cap - frozen).max(Decimal::ZERO);
+            prop_assert!(total_new <= remaining_cap);
+            for (share, base) in shares.iter().zip(bases.iter()) {
+                prop_assert!(*share >= Decimal::ZERO);
+                prop_assert!(*share <= *base);
+                prop_assert!(share.scale() <= 2);
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(8)]
+    fn prove_resplit_capped_percentage_never_exceeds_cap() {
+        let pct_bp: i64 = kani::any();
+        let cap_cents: i64 = kani::any();
+        let frozen_cents: i64 = kani::any();
+        let b0_cents: i64 = kani::any();
+        let b1_cents: i64 = kani::any();
+        kani::assume((0..=10_000).contains(&pct_bp));
+        kani::assume((0..=50_000).contains(&cap_cents));
+        kani::assume((0..=50_000).contains(&frozen_cents));
+        kani::assume((0..=50_000).contains(&b0_cents));
+        kani::assume((0..=50_000).contains(&b1_cents));
+
+        let cap = Decimal::new(cap_cents, 2);
+        let frozen = Decimal::new(frozen_cents, 2);
+        let bases = [Decimal::new(b0_cents, 2), Decimal::new(b1_cents, 2)];
+        let shares = resplit_capped_percentage(Decimal::new(pct_bp, 2), cap, frozen, &bases);
+
+        assert_eq!(shares.len(), 2);
+        let sum = shares[0] + shares[1];
+        assert!(sum <= (cap - frozen).max(Decimal::ZERO));
+        assert!(shares[0] >= Decimal::ZERO && shares[0] <= bases[0]);
+        assert!(shares[1] >= Decimal::ZERO && shares[1] <= bases[1]);
     }
 }

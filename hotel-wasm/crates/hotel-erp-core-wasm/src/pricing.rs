@@ -214,6 +214,10 @@ pub struct ChargesInput {
     pub daily_rates: BTreeMap<String, Decimal>,
     #[serde(default, deserialize_with = "de_decimal_map_flexible")]
     pub editable_daily_rates: BTreeMap<String, Decimal>,
+    #[serde(default, deserialize_with = "de_decimal_vec_flexible")]
+    pub nightly_service_tax_rates: Vec<Decimal>,
+    #[serde(default, deserialize_with = "de_decimal_vec_flexible")]
+    pub nightly_tourism_tax_rates: Vec<Decimal>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -313,12 +317,42 @@ pub fn calculate_charges(input: &ChargesInput) -> ChargesBreakdownOutput {
         .min(after_comp);
     let room_subtotal = (after_comp - discount_amount).max(Decimal::ZERO);
 
-    let room_charges = if tax_multiplier.is_zero() {
-        Decimal::ZERO
+    let (room_charges, service_tax) = if input.nightly_service_tax_rates.is_empty() {
+        let rc = if tax_multiplier.is_zero() {
+            Decimal::ZERO
+        } else {
+            round_cents(room_subtotal / tax_multiplier)
+        };
+        (rc, round_cents(room_subtotal - rc))
     } else {
-        round_cents(room_subtotal / tax_multiplier)
+        let count = usize::try_from(nights.max(1)).unwrap_or(1);
+        let mut net_sum = Decimal::ZERO;
+        let mut remaining_gross = room_subtotal;
+        for idx in 0..count {
+            let night_gross = if idx + 1 == count {
+                remaining_gross
+            } else {
+                let share = round_cents(room_subtotal / Decimal::from(count as i64));
+                remaining_gross -= share;
+                share
+            };
+            let rate_pct = input
+                .nightly_service_tax_rates
+                .get(idx)
+                .or_else(|| input.nightly_service_tax_rates.last())
+                .copied()
+                .unwrap_or(input.service_tax_rate)
+                .max(Decimal::ZERO);
+            let mult = Decimal::ONE + (round_cents(rate_pct) / Decimal::from(100));
+            let night_net = if mult.is_zero() {
+                night_gross
+            } else {
+                round_cents(night_gross / mult)
+            };
+            net_sum += night_net;
+        }
+        (net_sum, round_cents(room_subtotal - net_sum))
     };
-    let service_tax = round_cents(room_subtotal - room_charges);
 
     let room_card_deposit = if input.deposit_paid {
         round_cents(input.deposit_amount)
@@ -331,6 +365,27 @@ pub fn calculate_charges(input: &ChargesInput) -> ChargesBreakdownOutput {
         let override_tax = round_cents(input.tourism_tax_amount);
         if override_tax > Decimal::ZERO {
             override_tax
+        } else if !input.nightly_tourism_tax_rates.is_empty() {
+            let billable_n = usize::try_from(
+                (nights_dec - complimentary_nights)
+                    .max(Decimal::ZERO)
+                    .ceil()
+                    .to_i64()
+                    .unwrap_or(0),
+            )
+            .unwrap_or(0);
+            let mut sum = Decimal::ZERO;
+            for idx in 0..billable_n {
+                let rate = input
+                    .nightly_tourism_tax_rates
+                    .get(idx)
+                    .or_else(|| input.nightly_tourism_tax_rates.last())
+                    .copied()
+                    .unwrap_or(input.tourism_tax_rate)
+                    .max(Decimal::ZERO);
+                sum += round_cents(rate);
+            }
+            round_cents(sum)
         } else {
             let billable = (nights_dec - complimentary_nights).max(Decimal::ZERO);
             round_cents(round_cents(input.tourism_tax_rate) * billable)
@@ -492,6 +547,10 @@ pub struct StayQuoteInput {
     pub deposit_amount: Decimal,
     #[serde(deserialize_with = "de_decimal_flexible")]
     pub amount_paid: Decimal,
+    #[serde(default, deserialize_with = "de_decimal_vec_flexible")]
+    pub nightly_service_tax_rates: Vec<Decimal>,
+    #[serde(default, deserialize_with = "de_decimal_vec_flexible")]
+    pub nightly_tourism_tax_rates: Vec<Decimal>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -550,11 +609,27 @@ pub fn calculate_stay_quote(input: &StayQuoteInput) -> StayQuoteOutput {
     let net_room = (room_subtotal - discount_amount).max(Decimal::ZERO);
 
     let tourism_tax = if input.is_tourist && !input.is_complimentary {
-        round_cents(
-            round_cents(input.tourism_tax_rate).max(Decimal::ZERO)
-                * billable_dec
-                * Decimal::from(room_count),
-        )
+        if !input.nightly_tourism_tax_rates.is_empty() {
+            let billable_n = usize::try_from(billable_nights.max(0)).unwrap_or(0);
+            let mut sum = Decimal::ZERO;
+            for idx in 0..billable_n {
+                let rate = input
+                    .nightly_tourism_tax_rates
+                    .get(idx)
+                    .or_else(|| input.nightly_tourism_tax_rates.last())
+                    .copied()
+                    .unwrap_or(input.tourism_tax_rate)
+                    .max(Decimal::ZERO);
+                sum += round_cents(rate);
+            }
+            round_cents(sum * Decimal::from(room_count))
+        } else {
+            round_cents(
+                round_cents(input.tourism_tax_rate).max(Decimal::ZERO)
+                    * billable_dec
+                    * Decimal::from(room_count),
+            )
+        }
     } else {
         Decimal::ZERO
     };
@@ -562,14 +637,43 @@ pub fn calculate_stay_quote(input: &StayQuoteInput) -> StayQuoteOutput {
     let extra_bed_charge = round_cents(input.extra_bed_charge).max(Decimal::ZERO);
     let total_amount = net_room + tourism_tax + extra_bed_charge;
 
-    let tax_mult = Decimal::ONE + (round_cents(input.service_tax_rate) / Decimal::from(100));
     let taxable_subtotal = net_room + extra_bed_charge;
-    let tax_exclusive = if tax_mult.is_zero() {
-        Decimal::ZERO
+    let (tax_exclusive, service_tax) = if input.nightly_service_tax_rates.is_empty() {
+        let tax_mult = Decimal::ONE + (round_cents(input.service_tax_rate) / Decimal::from(100));
+        let ex = if tax_mult.is_zero() {
+            Decimal::ZERO
+        } else {
+            round_cents(taxable_subtotal / tax_mult)
+        };
+        (ex, round_cents(taxable_subtotal - ex))
     } else {
-        round_cents(taxable_subtotal / tax_mult)
+        let count = usize::try_from(billable_nights.max(1)).unwrap_or(1);
+        let mut net_sum = Decimal::ZERO;
+        let mut remaining_gross = taxable_subtotal;
+        for idx in 0..count {
+            let night_gross = if idx + 1 == count {
+                remaining_gross
+            } else {
+                let share = round_cents(taxable_subtotal / Decimal::from(count as i64));
+                remaining_gross -= share;
+                share
+            };
+            let rate_pct = input
+                .nightly_service_tax_rates
+                .get(idx)
+                .or_else(|| input.nightly_service_tax_rates.last())
+                .copied()
+                .unwrap_or(input.service_tax_rate)
+                .max(Decimal::ZERO);
+            let mult = Decimal::ONE + (round_cents(rate_pct) / Decimal::from(100));
+            net_sum += if mult.is_zero() {
+                night_gross
+            } else {
+                round_cents(night_gross / mult)
+            };
+        }
+        (net_sum, round_cents(taxable_subtotal - net_sum))
     };
-    let service_tax = round_cents(taxable_subtotal - tax_exclusive);
 
     let paid = round_cents(input.amount_paid).max(Decimal::ZERO);
     let deposit_credit = if input.deposit_paid {
@@ -978,6 +1082,8 @@ pub struct ChannelPricingInput {
     pub markup_fixed: Decimal,
     #[serde(default, deserialize_with = "de_decimal_flexible")]
     pub commission_percent: Decimal,
+    #[serde(default)]
+    pub pricing_model: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -1010,15 +1116,37 @@ pub fn simulate_channel_pricing(input: &ChannelPricingInput) -> ChannelPricingOu
     let mut total_commission = Decimal::ZERO;
     let mut nights = Vec::with_capacity(input.nights.len());
 
+    let is_net_model = input.pricing_model.as_deref() == Some("net_rate");
+
     for n in &input.nights {
         let src = round_cents(n.source_rate).max(Decimal::ZERO);
-        let selling = match n.selling_price {
-            Some(s) => round_cents(s).max(Decimal::ZERO),
-            None => round_cents(src * markup_factor + input.markup_fixed).max(Decimal::ZERO),
-        };
-        let net = match n.net_rate {
-            Some(nr) => round_cents(nr).max(Decimal::ZERO),
-            None => round_cents(selling * (Decimal::ONE - comm_rate)),
+        let net_first = is_net_model || (n.net_rate.is_some() && n.selling_price.is_none());
+        let (selling, net) = if net_first {
+            let net_val = match n.net_rate {
+                Some(nr) => round_cents(nr).max(Decimal::ZERO),
+                None => round_cents(src * markup_factor + input.markup_fixed).max(Decimal::ZERO),
+            };
+            let sell_val = match n.selling_price {
+                Some(s) => round_cents(s).max(Decimal::ZERO),
+                None => {
+                    if comm_rate > Decimal::ZERO && comm_rate < Decimal::ONE {
+                        round_cents(net_val / (Decimal::ONE - comm_rate))
+                    } else {
+                        net_val
+                    }
+                }
+            };
+            (sell_val, net_val)
+        } else {
+            let sell_val = match n.selling_price {
+                Some(s) => round_cents(s).max(Decimal::ZERO),
+                None => round_cents(src * markup_factor + input.markup_fixed).max(Decimal::ZERO),
+            };
+            let net_val = match n.net_rate {
+                Some(nr) => round_cents(nr).max(Decimal::ZERO),
+                None => round_cents(sell_val * (Decimal::ONE - comm_rate)),
+            };
+            (sell_val, net_val)
         };
         let comm = round_cents((selling - net).max(Decimal::ZERO));
         total_source += src;
@@ -1075,6 +1203,8 @@ mod tests {
             is_tourist: false,
             daily_rates: BTreeMap::new(),
             editable_daily_rates: BTreeMap::new(),
+            nightly_service_tax_rates: Vec::new(),
+            nightly_tourism_tax_rates: Vec::new(),
         }
     }
 
@@ -1170,6 +1300,8 @@ mod tests {
             deposit_paid: false,
             deposit_amount: d("0"),
             amount_paid: d("100"),
+            nightly_service_tax_rates: Vec::new(),
+            nightly_tourism_tax_rates: Vec::new(),
         });
         assert_eq!(q.nights, 2);
         assert_eq!(q.room_subtotal, 648.0);
@@ -1216,6 +1348,7 @@ mod tests {
             markup_percent: d("15"),
             markup_fixed: d("5"),
             commission_percent: d("18"),
+            pricing_model: None,
         });
         assert_eq!(ch.total_selling, 120.0);
         assert_eq!(ch.total_commission, 21.6);
@@ -1235,5 +1368,36 @@ mod tests {
         assert!(bulk.valid);
         assert_eq!(bulk.days, 3);
         assert_eq!(bulk.items[0].projected_price_formatted, "110.00");
+    }
+
+    #[test]
+    fn supports_adr018_per_night_tax_schedules_and_net_rate_channel_model() {
+        let mut inp = base_input();
+        inp.price_per_night = d("106.00");
+        inp.total_amount = d("214.00");
+        inp.is_tourist = true;
+        inp.nightly_service_tax_rates = vec![d("6"), d("8")];
+        inp.nightly_tourism_tax_rates = vec![d("10"), d("15")];
+        let charges = calculate_charges(&inp);
+        // 2 * 106 = 212 room_subtotal => night1: 106/1.06 = 100.00 (tax 6.00), night2: 106/1.08 = 98.15 (tax 7.85)
+        assert_eq!(charges.room_charges, 198.15);
+        assert_eq!(charges.service_tax, 13.85);
+        assert_eq!(charges.tourism_tax, 25.0);
+
+        let net_ch = simulate_channel_pricing(&ChannelPricingInput {
+            nights: vec![ChannelSourceNightInput {
+                date: "2026-12-06".into(),
+                source_rate: d("100.00"),
+                selling_price: None,
+                net_rate: Some(d("82.00")),
+            }],
+            markup_percent: d("0"),
+            markup_fixed: d("0"),
+            commission_percent: d("18"),
+            pricing_model: Some("net_rate".to_string()),
+        });
+        assert_eq!(net_ch.total_net, 82.0);
+        assert_eq!(net_ch.total_selling, 100.0);
+        assert_eq!(net_ch.total_commission, 18.0);
     }
 }

@@ -1,5 +1,6 @@
 use super::config::DatabaseConfig;
 use sqlx::Row;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, RwLock};
 use std::time::{Duration, Instant};
 
@@ -12,16 +13,48 @@ const TIMEZONE_CACHE_TTL: Duration = Duration::from_secs(30);
 static TIMEZONE_CACHE: LazyLock<RwLock<Option<(Instant, String)>>> =
     LazyLock::new(|| RwLock::new(None));
 static TIMEZONE_CHANGED_AT: LazyLock<RwLock<Option<Instant>>> = LazyLock::new(|| RwLock::new(None));
+static TIMEZONE_EPOCH: AtomicU64 = AtomicU64::new(0);
+static HOTEL_TODAY_CACHE: LazyLock<RwLock<Option<(u64, chrono::NaiveDate, Instant)>>> =
+    LazyLock::new(|| RwLock::new(None));
 
 /// Clear the process-local cached hotel timezone so newly opened and existing
 /// pooled connections converge onto the updated `system_settings.timezone`.
 /// Called on timezone setting mutations and cross-replica `cache_bus` notifications.
 pub fn clear_timezone_cache() {
+    TIMEZONE_EPOCH.fetch_add(1, Ordering::SeqCst);
+    if let Ok(mut guard) = HOTEL_TODAY_CACHE.write() {
+        *guard = None;
+    }
     if let Ok(mut guard) = TIMEZONE_CACHE.write() {
         *guard = None;
     }
     if let Ok(mut guard) = TIMEZONE_CHANGED_AT.write() {
         *guard = Some(Instant::now());
+    }
+}
+
+fn compute_hotel_today_ttl(secs_until_midnight: i64, max_ttl: Duration) -> Option<Duration> {
+    if secs_until_midnight <= 1 {
+        return None;
+    }
+    let bounded = ((secs_until_midnight - 1) as u64).min(max_ttl.as_secs());
+    (bounded > 0).then(|| Duration::from_secs(bounded))
+}
+
+fn read_cached_hotel_today(epoch: u64, now: Instant) -> Option<chrono::NaiveDate> {
+    let guard = HOTEL_TODAY_CACHE.read().ok()?;
+    let (cached_epoch, date, expires_at) = (*guard)?;
+    (cached_epoch == epoch && now < expires_at).then_some(date)
+}
+
+fn store_cached_hotel_today(epoch: u64, date: chrono::NaiveDate, expires_at: Instant) {
+    if TIMEZONE_EPOCH.load(Ordering::Acquire) != epoch {
+        return;
+    }
+    if let Ok(mut guard) = HOTEL_TODAY_CACHE.write()
+        && TIMEZONE_EPOCH.load(Ordering::Acquire) == epoch
+    {
+        *guard = Some((epoch, date, expires_at));
     }
 }
 
@@ -138,9 +171,33 @@ pub async fn hotel_today<'e, E>(executor: E) -> Result<chrono::NaiveDate, sqlx::
 where
     E: sqlx::Executor<'e, Database = DbDatabase>,
 {
-    sqlx::query_scalar("SELECT CURRENT_DATE")
-        .fetch_one(executor)
-        .await
+    let epoch = TIMEZONE_EPOCH.load(Ordering::Acquire);
+    if cached_timezone().is_some()
+        && let Some(today) = read_cached_hotel_today(epoch, Instant::now())
+    {
+        return Ok(today);
+    }
+
+    let row = sqlx::query(
+        "SELECT CURRENT_DATE, \
+                GREATEST( \
+                    EXTRACT(EPOCH FROM (((CURRENT_DATE + 1)::timestamp AT TIME ZONE current_setting('TimeZone')) - NOW()))::bigint, \
+                    0 \
+                ), \
+                current_setting('TimeZone')",
+    )
+    .fetch_one(executor)
+    .await?;
+    let today: chrono::NaiveDate = row.try_get(0)?;
+    let secs_until_midnight: i64 = row.try_get(1)?;
+    let session_tz: String = row.try_get(2)?;
+    if TIMEZONE_EPOCH.load(Ordering::Acquire) == epoch {
+        store_cached_timezone(session_tz);
+        if let Some(ttl) = compute_hotel_today_ttl(secs_until_midnight, TIMEZONE_CACHE_TTL) {
+            store_cached_hotel_today(epoch, today, Instant::now() + ttl);
+        }
+    }
+    Ok(today)
 }
 
 /// Generate a time-ordered UUIDv7 string for application-generated identifiers.
@@ -178,5 +235,43 @@ mod tests {
     #[test]
     fn generate_uuid_returns_parseable_uuid_string() {
         assert!(uuid::Uuid::parse_str(&generate_uuid()).is_ok());
+    }
+
+    #[test]
+    fn hotel_today_ttl_never_crosses_midnight_and_caps_at_max() {
+        assert_eq!(compute_hotel_today_ttl(0, TIMEZONE_CACHE_TTL), None);
+        assert_eq!(compute_hotel_today_ttl(1, TIMEZONE_CACHE_TTL), None);
+        assert_eq!(
+            compute_hotel_today_ttl(2, TIMEZONE_CACHE_TTL),
+            Some(Duration::from_secs(1))
+        );
+        assert_eq!(
+            compute_hotel_today_ttl(10, TIMEZONE_CACHE_TTL),
+            Some(Duration::from_secs(9))
+        );
+        assert_eq!(
+            compute_hotel_today_ttl(86_400, TIMEZONE_CACHE_TTL),
+            Some(TIMEZONE_CACHE_TTL)
+        );
+    }
+
+    #[test]
+    fn clear_timezone_cache_invalidates_hotel_today_and_rejects_stale_epoch() {
+        clear_timezone_cache();
+        let epoch = TIMEZONE_EPOCH.load(Ordering::Acquire);
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 6).expect("valid date");
+        let expires = Instant::now() + Duration::from_secs(10);
+
+        store_cached_hotel_today(epoch, date, expires);
+        assert_eq!(read_cached_hotel_today(epoch, Instant::now()), Some(date));
+
+        clear_timezone_cache();
+        let next_epoch = TIMEZONE_EPOCH.load(Ordering::Acquire);
+        assert_eq!(read_cached_hotel_today(next_epoch, Instant::now()), None);
+        assert_eq!(read_cached_hotel_today(epoch, Instant::now()), None);
+
+        store_cached_hotel_today(epoch, date, Instant::now() + Duration::from_secs(10));
+        assert_eq!(read_cached_hotel_today(next_epoch, Instant::now()), None);
+        assert_eq!(read_cached_hotel_today(epoch, Instant::now()), None);
     }
 }

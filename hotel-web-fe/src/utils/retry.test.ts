@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { APIError } from '../api/client';
 import { batchWithRetry, createRetryConfig, retryable, withRetry } from './retry';
 
@@ -201,6 +202,28 @@ describe('createRetryConfig', () => {
       await vi.advanceTimersByTimeAsync(25);
       await expect(promise).resolves.toBe('recovered');
       expect(unavailable).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry PermissionDenied ConnectError and retries Unavailable ConnectError', async () => {
+    vi.useFakeTimers();
+    try {
+      const denied = vi
+        .fn()
+        .mockRejectedValue(new ConnectError('forbidden', Code.PermissionDenied));
+      await expect(withRetry(denied)).rejects.toThrow('forbidden');
+      expect(denied).toHaveBeenCalledTimes(1);
+
+      const transient = vi
+        .fn()
+        .mockRejectedValueOnce(new ConnectError('upstream unavailable', Code.Unavailable))
+        .mockResolvedValueOnce('ok');
+      const promise = withRetry(transient, { initialDelay: 25 });
+      await vi.advanceTimersByTimeAsync(25);
+      await expect(promise).resolves.toBe('ok');
+      expect(transient).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }

@@ -11,10 +11,6 @@
 //   - Responses REST emits but the contract dropped (delete confirmations)
 //     are synthesized with the same literals the REST handler produces.
 
-import { ConnectError, Code } from '@connectrpc/connect';
-import { timestampFromDate } from '@bufbuild/protobuf/wkt';
-
-import { APIError } from '../client';
 import { roomClient, roomTypeClient } from '../grpcClient';
 import {
   nameId,
@@ -28,8 +24,10 @@ import {
   tsToIso,
   gdateToString,
   stringToGdate,
+  isoOrYmdToTimestamp,
   enumToRest,
   restToEnum,
+  toGrpcError,
 } from './convert';
 import { RoomStatus } from '../../gen/hotel/rooms/v1/room_pb';
 import type {
@@ -58,16 +56,6 @@ import type {
   RoomOccupancy,
   RoomTypeOccupancy,
 } from '../../gen/hotel/rooms/v1/room_pb';
-
-function toGrpcError(error: unknown, fallback: string): APIError {
-  if (error instanceof ConnectError) {
-    if (error.code === Code.Unauthenticated) {
-      return new APIError(error.message, 401);
-    }
-    return new APIError(error.message || fallback);
-  }
-  return error instanceof APIError ? error : new APIError(fallback);
-}
 
 // ---------------------------------------------------------------------------
 // pb → REST shapes
@@ -251,7 +239,9 @@ export async function updateRoom(id: string | number, data: Partial<Room>): Prom
     notes: 'notes',
     is_smoking: 'is_smoking',
   };
-  const paths = Object.keys(data).filter(k => k in FIELD_MAP);
+  const paths = Object.entries(data)
+    .filter(([k, v]) => v !== undefined && k in FIELD_MAP)
+    .map(([k]) => FIELD_MAP[k]);
   const res = await roomClient().updateRoom({
     room: {
       name: roomName(id),
@@ -356,9 +346,7 @@ export async function createRoomEvent(
       status: event.status,
       priority: event.priority ?? '',
       notes: event.notes ?? '',
-      ...(event.scheduled_date
-        ? { scheduledDate: timestampFromDate(new Date(`${event.scheduled_date}T00:00:00Z`)) }
-        : {}),
+      ...(event.scheduled_date ? { scheduledDate: isoOrYmdToTimestamp(event.scheduled_date) } : {}),
       createdBy: '',
     },
   });
@@ -493,9 +481,9 @@ export async function updateRoomType(id: number, data: RoomTypeUpdateInput): Pro
     sort_order: 'sort_order',
     images: 'images',
   };
-  const paths = Object.keys(data)
-    .filter(k => k in FIELD_MAP)
-    .map(k => FIELD_MAP[k]);
+  const paths = Object.entries(data)
+    .filter(([k, v]) => v !== undefined && k in FIELD_MAP)
+    .map(([k]) => FIELD_MAP[k]);
   const res = await roomTypeClient().updateRoomType({
     roomType: {
       name: roomTypeName(id),

@@ -49,6 +49,16 @@ pub struct ForeignKeyRef {
     pub parent_column: String,
 }
 
+/// Foreign-key reference pointing at a transferable table from outside the
+/// cleared restore set (or from append-only `public.audit_logs`).
+#[derive(Debug, Clone)]
+pub struct ReferencingFk {
+    pub child_schema: String,
+    pub child_table: String,
+    pub child_column: String,
+    pub parent_column: String,
+}
+
 /// What happened to one row under the import's conflict policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InsertRowOutcome {
@@ -250,7 +260,7 @@ impl DataTransferRepository {
             "SELECT pg_try_advisory_lock({})",
             crate::param!(1)
         )))
-        .bind(820_007_i64)
+        .bind(crate::core::leader::LOCK_DATA_TRANSFER_IMPORT)
         .fetch_one(&mut connection)
         .await?;
         if !acquired {
@@ -539,6 +549,165 @@ impl DataTransferRepository {
             .map_err(ApiError::from)?;
         }
         Ok(())
+    }
+
+    /// Return all single-column foreign keys targeting each table in `tables`,
+    /// split into:
+    /// - `external`: children outside `tables` OR `public.audit_logs` (append-only, never cleared)
+    /// - `all`: every non-self-referential FK targeting that table
+    pub async fn referencing_fks_for_restore(
+        tx: &mut DbTransaction<'_>,
+        tables: &[TransferTable],
+    ) -> Result<
+        (
+            HashMap<String, Vec<ReferencingFk>>,
+            HashMap<String, Vec<ReferencingFk>>,
+        ),
+        ApiError,
+    > {
+        let keys: Vec<String> = tables.iter().map(|t| t.table.key()).collect();
+        if keys.is_empty() {
+            return Ok((HashMap::new(), HashMap::new()));
+        }
+        let key_set: HashSet<&str> = keys.iter().map(String::as_str).collect();
+        let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(
+            r#"
+            SELECT
+                p_ns.nspname || '.' || p_rel.relname AS parent_key,
+                c_ns.nspname AS child_schema,
+                c_rel.relname AS child_table,
+                c_att.attname AS child_column,
+                p_att.attname AS parent_column
+            FROM pg_constraint fk
+            JOIN pg_class p_rel ON p_rel.oid = fk.confrelid
+            JOIN pg_namespace p_ns ON p_ns.oid = p_rel.relnamespace
+            JOIN pg_class c_rel ON c_rel.oid = fk.conrelid
+            JOIN pg_namespace c_ns ON c_ns.oid = c_rel.relnamespace
+            JOIN pg_attribute c_att ON c_att.attrelid = fk.conrelid AND c_att.attnum = fk.conkey[1]
+            JOIN pg_attribute p_att ON p_att.attrelid = fk.confrelid AND p_att.attnum = fk.confkey[1]
+            WHERE fk.contype = 'f'
+              AND array_length(fk.conkey, 1) = 1
+              AND NOT c_rel.relispartition
+              AND fk.conrelid <> fk.confrelid
+              AND p_ns.nspname || '.' || p_rel.relname = ANY($1)
+            ORDER BY 1, 2, 3, 4
+            "#,
+        )
+        .bind(&keys)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(ApiError::from)?;
+
+        let mut external: HashMap<String, Vec<ReferencingFk>> = HashMap::new();
+        let mut all: HashMap<String, Vec<ReferencingFk>> = HashMap::new();
+        for (parent_key, child_schema, child_table, child_column, parent_column) in rows {
+            let child_key = format!("{child_schema}.{child_table}");
+            let fk = ReferencingFk {
+                child_schema,
+                child_table,
+                child_column,
+                parent_column,
+            };
+            if !key_set.contains(child_key.as_str()) || child_key == "public.audit_logs" {
+                external
+                    .entry(parent_key.clone())
+                    .or_default()
+                    .push(fk.clone());
+            }
+            all.entry(parent_key).or_default().push(fk);
+        }
+        Ok((external, all))
+    }
+
+    /// Delete rows from a preserved restore parent table that are absent from
+    /// the backup AND have no referencing child rows anywhere, returning how
+    /// many rows remain in the table because external/child FKs still hold them.
+    pub async fn prune_unreferenced_rows(
+        tx: &mut DbTransaction<'_>,
+        table: &TransferTable,
+        pk_column: &str,
+        keep_pk_texts: &[String],
+        blocking_fks: &[ReferencingFk],
+    ) -> Result<u64, ApiError> {
+        let quoted_pk = quote_identifier(pk_column);
+        let mut predicates = vec![format!("NOT (parent.{quoted_pk}::text = ANY($1::text[]))")];
+        for fk in blocking_fks {
+            let child_qualified = format!(
+                "{}.{}",
+                quote_identifier(&fk.child_schema),
+                quote_identifier(&fk.child_table)
+            );
+            let child_col = quote_identifier(&fk.child_column);
+            let parent_col = quote_identifier(&fk.parent_column);
+            predicates.push(format!(
+                "NOT EXISTS (SELECT 1 FROM {child_qualified} AS child WHERE child.{child_col} = parent.{parent_col})"
+            ));
+        }
+        let where_clause = predicates.join(" AND ");
+        let delete_sql = format!(
+            "DELETE FROM {} AS parent WHERE {where_clause}",
+            table.source()
+        );
+        sqlx::query(sqlx::AssertSqlSafe(&*delete_sql))
+            .bind(keep_pk_texts)
+            .execute(&mut **tx)
+            .await
+            .map_err(ApiError::from)?;
+
+        let retained_sql = format!(
+            "SELECT COUNT(*)::bigint FROM {} AS parent WHERE NOT (parent.{quoted_pk}::text = ANY($1::text[]))",
+            table.source()
+        );
+        let retained: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(&*retained_sql))
+            .bind(keep_pk_texts)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(ApiError::from)?;
+        Ok(retained.max(0) as u64)
+    }
+
+    /// Deactivate and disambiguate stale `public.users` rows that could not be
+    /// deleted during System Restore because `public.audit_logs` references them.
+    pub async fn deactivate_retained_stale_users(
+        tx: &mut DbTransaction<'_>,
+        keep_pk_texts: &[String],
+    ) -> Result<u64, ApiError> {
+        let affected = sqlx::query(
+            r#"
+            UPDATE ONLY "public"."users"
+            SET is_active = false,
+                deleted_at = COALESCE(deleted_at, CURRENT_TIMESTAMP),
+                guest_id = NULL,
+                created_by = NULL,
+                updated_by = NULL,
+                google_subject = NULL,
+                email_verification_token = NULL,
+                username = CASE
+                    WHEN username LIKE '%\_arch\_%' ESCAPE '\' THEN username
+                    ELSE LEFT(username, 70) || '_arch_' || id::text
+                END,
+                email = CASE
+                    WHEN email LIKE 'archived-%@archived.invalid' THEN email
+                    ELSE 'archived-' || id::text || '@archived.invalid'
+                END
+            WHERE NOT (id::text = ANY($1::text[]))
+              AND (
+                  is_active = true
+                  OR deleted_at IS NULL
+                  OR guest_id IS NOT NULL
+                  OR google_subject IS NOT NULL
+                  OR email_verification_token IS NOT NULL
+                  OR created_by IS NOT NULL
+                  OR updated_by IS NOT NULL
+              )
+            "#,
+        )
+        .bind(keep_pk_texts)
+        .execute(&mut **tx)
+        .await
+        .map_err(ApiError::from)?
+        .rows_affected();
+        Ok(affected)
     }
 
     /// Insert one file row into `table` under `conflict_policy`:

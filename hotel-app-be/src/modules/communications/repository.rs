@@ -220,6 +220,20 @@ pub struct DeliveryValues<'a> {
     pub idempotency_key: &'a str,
 }
 
+/// Owned delivery payload for bulk `UNNEST` outbox inserts.
+pub struct OwnedDeliveryValues {
+    pub campaign_id: Option<i64>,
+    pub kind: String,
+    pub guest_id: i64,
+    pub topic: String,
+    pub recipient_email: String,
+    pub subject: String,
+    pub body_html: String,
+    pub body_text: Option<String>,
+    pub voucher_id: Option<i64>,
+    pub idempotency_key: String,
+}
+
 /// Date-window and promotion inputs for the birthday audience query.
 pub struct BirthdayTargetParams<'a> {
     pub month1: i32,
@@ -815,6 +829,66 @@ impl CommunicationsRepository {
         .fetch_optional(&mut **tx)
         .await
         .map_err(ApiError::from)
+    }
+
+    /// Bulk-enqueues a batch of campaign deliveries in a single statement.
+    pub async fn insert_deliveries_batch_tx(
+        tx: &mut DbTransaction<'_>,
+        rows: &[OwnedDeliveryValues],
+    ) -> Result<usize, ApiError> {
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let mut campaign_ids: Vec<Option<i64>> = Vec::with_capacity(rows.len());
+        let mut kinds: Vec<&str> = Vec::with_capacity(rows.len());
+        let mut guest_ids: Vec<i64> = Vec::with_capacity(rows.len());
+        let mut topics: Vec<&str> = Vec::with_capacity(rows.len());
+        let mut recipient_emails: Vec<String> = Vec::with_capacity(rows.len());
+        let mut subjects: Vec<&str> = Vec::with_capacity(rows.len());
+        let mut body_htmls: Vec<&str> = Vec::with_capacity(rows.len());
+        let mut body_texts: Vec<Option<&str>> = Vec::with_capacity(rows.len());
+        let mut voucher_ids: Vec<Option<i64>> = Vec::with_capacity(rows.len());
+        let mut idempotency_keys: Vec<&str> = Vec::with_capacity(rows.len());
+
+        for row in rows {
+            campaign_ids.push(row.campaign_id);
+            kinds.push(row.kind.as_str());
+            guest_ids.push(row.guest_id);
+            topics.push(row.topic.as_str());
+            recipient_emails.push(row.recipient_email.to_lowercase());
+            subjects.push(row.subject.as_str());
+            body_htmls.push(row.body_html.as_str());
+            body_texts.push(row.body_text.as_deref());
+            voucher_ids.push(row.voucher_id);
+            idempotency_keys.push(row.idempotency_key.as_str());
+        }
+
+        let result = query(
+            r#"
+                INSERT INTO email_deliveries
+                    (campaign_id, kind, guest_id, topic, recipient_email, subject,
+                     body_html, body_text, voucher_id, idempotency_key)
+                SELECT * FROM UNNEST(
+                    $1::bigint[], $2::text[], $3::bigint[], $4::text[], $5::text[],
+                    $6::text[], $7::text[], $8::text[], $9::bigint[], $10::text[]
+                )
+                ON CONFLICT (idempotency_key) DO NOTHING
+            "#,
+        )
+        .bind(&campaign_ids)
+        .bind(&kinds)
+        .bind(&guest_ids)
+        .bind(&topics)
+        .bind(&recipient_emails)
+        .bind(&subjects)
+        .bind(&body_htmls)
+        .bind(&body_texts)
+        .bind(&voucher_ids)
+        .bind(&idempotency_keys)
+        .execute(&mut **tx)
+        .await
+        .map_err(ApiError::from)?;
+        Ok(result.rows_affected() as usize)
     }
 
     pub async fn list_deliveries_for_campaign(

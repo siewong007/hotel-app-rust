@@ -3,12 +3,13 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { getAccessToken } from '../auth/tokenStore';
 import { apiUrl } from '../desktop/runtimeApi';
-import { invalidateDomain, type ApiDomain } from '../api/queryInvalidation';
+import { CLIENT_TAB_ID, invalidateDomain, type ApiDomain } from '../api/queryInvalidation';
 import { applyPublicHotelSettings } from '../utils/publicHotelSettings';
 import { requestWebVersionCheck } from '../utils/appVersion';
 
 const RECONNECT_BASE_MS = 3_000;
 const RECONNECT_MAX_MS = 30_000;
+const WS_INVALIDATE_DEBOUNCE_MS = 150;
 const KNOWN_DOMAINS = new Set<ApiDomain>([
   'bookings',
   'guests',
@@ -40,8 +41,25 @@ export function useDataChangeSocket(enabled: boolean): void {
 
     let socket: WebSocket | null = null;
     let reconnectTimer: number | undefined;
+    const pendingTimers = new Map<ApiDomain, number>();
     let attempts = 0;
     let disposed = false;
+
+    const scheduleInvalidate = (domain: ApiDomain) => {
+      const existing = pendingTimers.get(domain);
+      if (existing !== undefined) {
+        window.clearTimeout(existing);
+      }
+      const timer = window.setTimeout(() => {
+        pendingTimers.delete(domain);
+        if (disposed) return;
+        invalidateDomain(queryClient, domain);
+        if (domain === 'settings') {
+          void applyPublicHotelSettings();
+        }
+      }, WS_INVALIDATE_DEBOUNCE_MS);
+      pendingTimers.set(domain, timer);
+    };
 
     const connect = () => {
       const token = getAccessToken();
@@ -63,14 +81,12 @@ export function useDataChangeSocket(enabled: boolean): void {
           const event = JSON.parse(String(message.data)) as {
             event_type?: string;
             domain?: string;
+            origin_client_id?: string;
           };
           if (event.event_type !== 'data_changed') return;
+          if (event.origin_client_id && event.origin_client_id === CLIENT_TAB_ID) return;
           if (event.domain && KNOWN_DOMAINS.has(event.domain as ApiDomain)) {
-            const domain = event.domain as ApiDomain;
-            invalidateDomain(queryClient, domain);
-            if (domain === 'settings') {
-              void applyPublicHotelSettings();
-            }
+            scheduleInvalidate(event.domain as ApiDomain);
           }
         } catch {
           // Ignore malformed or newer server events.
@@ -89,6 +105,10 @@ export function useDataChangeSocket(enabled: boolean): void {
     return () => {
       disposed = true;
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      for (const timer of pendingTimers.values()) {
+        window.clearTimeout(timer);
+      }
+      pendingTimers.clear();
       socket?.close();
     };
   }, [queryClient, enabled]);

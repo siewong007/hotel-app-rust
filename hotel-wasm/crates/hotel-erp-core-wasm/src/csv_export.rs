@@ -93,4 +93,44 @@ mod tests {
         assert_eq!(lines[5], "");
         assert_eq!(lines[6], "\"\"");
     }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(64))]
+
+            #[test]
+            fn prop_csv_export_neutralizes_formula_triggers_and_is_valid_utf8(
+                rows in prop::collection::vec(
+                    prop::collection::vec(
+                        prop_oneof![
+                            "\\PC{0,32}",
+                            "[ \\t\\r\\n=|+@-]{1,6}[A-Za-z0-9\"']{0,16}",
+                        ],
+                        0..=6,
+                    ),
+                    0..=8,
+                ),
+                include_bom in any::<bool>(),
+            ) {
+                let bytes = build_safe_csv_bytes(&rows, include_bom);
+                if include_bom {
+                    prop_assert!(bytes.starts_with(&[0xEF, 0xBB, 0xBF]));
+                }
+                let text = std::str::from_utf8(&bytes).expect("csv must be valid UTF-8");
+                for row in &rows {
+                    for cell in row {
+                        if needs_formula_neutralization(cell) {
+                            let mut expected = String::new();
+                            push_safe_csv_cell(&mut expected, cell);
+                            prop_assert!(expected.starts_with("\"'"));
+                            prop_assert!(text.contains(&expected));
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

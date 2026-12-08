@@ -51,7 +51,7 @@ import com.hotelapp.staff.core.design.HotelSearchBar
 import com.hotelapp.staff.core.design.HotelTheme
 import com.hotelapp.staff.core.design.HotelTooltipIconButton
 import com.hotelapp.staff.core.design.InlineAlertBanner
-import com.hotelapp.staff.core.design.ListCardSkeleton
+import com.hotelapp.staff.core.design.ListCardSkeletonItem
 import com.hotelapp.staff.core.design.StatusPill
 import com.hotelapp.staff.core.design.StatusTone
 import com.hotelapp.staff.core.design.rememberPlatformHaptics
@@ -63,16 +63,15 @@ private val QUEUE_OPTIONS = listOf(
     FilterOption("all", "All Queues"),
     FilterOption("unassigned", "Unassigned"),
     FilterOption("mine", "Mine"),
-    FilterOption("escalated", "Escalated"),
-    FilterOption("sla_at_risk", "SLA Risk"),
+    FilterOption("at_risk", "SLA Risk"),
 )
 
 private val STATUS_OPTIONS = listOf(
-    FilterOption("open", "Open"),
+    FilterOption("all", "All"),
     FilterOption("waiting_for_staff", "Waiting Staff"),
+    FilterOption("waiting_for_guest", "Waiting Guest"),
     FilterOption("resolved", "Resolved"),
     FilterOption("closed", "Closed"),
-    FilterOption("all", "All"),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -192,7 +191,7 @@ fun SupportInboxScreen(
 
                 when {
                     state.isLoading && state.items.isEmpty() -> {
-                        items(4) { ListCardSkeleton() }
+                        items(4) { ListCardSkeletonItem() }
                     }
                     state.error != null && state.items.isEmpty() -> {
                         item {

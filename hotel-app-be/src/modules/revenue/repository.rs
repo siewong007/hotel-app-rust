@@ -67,8 +67,8 @@ impl RevenueRepository {
                 FROM bookings b
                 JOIN rooms r ON r.id = b.room_id
                 CROSS JOIN LATERAL generate_series(
-                    b.check_in_date,
-                    GREATEST(b.check_out_date - 1, b.check_in_date),
+                    GREATEST(b.check_in_date, $1::date),
+                    LEAST(GREATEST(b.check_out_date - 1, b.check_in_date), $2::date),
                     interval '1 day'
                 ) AS gs
                 WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')
@@ -132,8 +132,8 @@ impl RevenueRepository {
                 FROM bookings b
                 JOIN rooms r ON r.id = b.room_id
                 CROSS JOIN LATERAL generate_series(
-                    b.check_in_date,
-                    GREATEST(b.check_out_date - 1, b.check_in_date),
+                    GREATEST(b.check_in_date, $1::date),
+                    LEAST(GREATEST(b.check_out_date - 1, b.check_in_date), $2::date),
                     interval '1 day'
                 ) AS gs
                 WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')

@@ -40,22 +40,6 @@ pub async fn publish(pool: &DbPool, payload: &str) {
         .inspect_err(|e| log::warn!("cache notify failed: {e}"));
 }
 
-/// Spawn the reconnecting LISTEN loop that dispatches notifications on both
-/// channels to the local caches and the realtime hub.
-pub fn spawn_listener(pool: DbPool) {
-    tokio::spawn(async move {
-        loop {
-            match sqlx::postgres::PgListener::connect_with(&pool).await {
-                Ok(mut listener) => {
-                    run_listener_loop(&mut listener).await;
-                }
-                Err(e) => log::warn!("cache listener connect failed: {e}"),
-            }
-            sleep(Duration::from_secs(5)).await;
-        }
-    });
-}
-
 /// Spawn the reconnecting LISTEN loop over a dedicated non-pooled PostgreSQL
 /// connection so request-pool slots are never pinned for process lifetime.
 pub fn spawn_listener_url(database_url: String) {
@@ -76,6 +60,10 @@ async fn run_listener_loop(listener: &mut sqlx::postgres::PgListener) {
     let ready =
         listener.listen(CACHE_CHANNEL).await.is_ok() && listener.listen(DATA_CHANNEL).await.is_ok();
     if ready {
+        // Any NOTIFY fired before LISTEN registered or while the socket was
+        // down was missed; flush all local caches immediately on connect and
+        // every reconnect so no stale state outlives the outage.
+        flush_all_local_caches();
         // `recv` alone cannot distinguish silence from a
         // half-open connection (no traffic looks identical to
         // a dead peer until TCP gives up, ~hours by default).
@@ -150,10 +138,20 @@ fn dispatch(channel: &str, payload: &str) {
                     let _ = tx.send(crate::modules::realtime::hub::DataChangeEvent {
                         event_type: "data_changed",
                         domain: std::borrow::Cow::Owned(rest.to_string()),
+                        origin_client_id: None,
                     });
                 }
             }
         }
         _ => {}
     }
+}
+
+fn flush_all_local_caches() {
+    crate::core::auth::AuthService::clear_session_cache();
+    crate::core::rbac_cache::clear_all();
+    crate::core::settings_cache::clear_all();
+    crate::core::db::clear_timezone_cache();
+    crate::core::code_setup_cache::clear_all();
+    crate::core::tax_schedule_cache::clear_all();
 }

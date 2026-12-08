@@ -1,6 +1,7 @@
 pub mod sscn;
 
 use std::cell::RefCell;
+use std::sync::LazyLock;
 
 use wasm_bindgen::prelude::*;
 
@@ -28,6 +29,34 @@ const SPZ_MAGIC: u32 = 0x5053_474e; // 'NGSP' little-endian
 const SPZ_VERSION: u32 = 2;
 const SH_C0: f32 = 0.282_094_8;
 const SPZ_COLOR_SCALE: f32 = 0.15;
+
+static SPZ_ALPHA_LUT: LazyLock<[f32; 256]> = LazyLock::new(|| {
+    let inv_255 = 1.0f32 / 255.0f32;
+    let mut lut = [0.0f32; 256];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        *slot = (i as f32) * inv_255;
+    }
+    lut
+});
+
+static SPZ_SH0_LUT: LazyLock<[f32; 256]> = LazyLock::new(|| {
+    let inv_255 = 1.0f32 / 255.0f32;
+    let inv_color_scale = 1.0f32 / SPZ_COLOR_SCALE;
+    let mut lut = [0.0f32; 256];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        let dc = ((i as f32) * inv_255 - 0.5) * inv_color_scale;
+        *slot = (0.5 + SH_C0 * dc).clamp(0.0, 1.0);
+    }
+    lut
+});
+
+static SPZ_SCALE_LUT: LazyLock<[f32; 256]> = LazyLock::new(|| {
+    let mut lut = [0.0f32; 256];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        *slot = ((i as f32) * 0.0625 - 10.0).exp();
+    }
+    lut
+});
 
 #[inline]
 fn read_u32_le(bytes: &[u8], offset: usize) -> u32 {
@@ -78,8 +107,9 @@ pub fn decode_spz_v2_into(out: &mut Vec<f32>, raw: &[u8]) -> Result<u32, String>
     let rot_base = scl_base + num_points * 3;
 
     out.resize(num_points * 16, 0.0);
-    let inv_255 = 1.0f32 / 255.0f32;
-    let inv_color_scale = 1.0f32 / SPZ_COLOR_SCALE;
+    let alpha_lut = &*SPZ_ALPHA_LUT;
+    let sh0_lut = &*SPZ_SH0_LUT;
+    let scale_lut = &*SPZ_SCALE_LUT;
     let inv_127_5 = 1.0f32 / 127.5f32;
 
     for i in 0..num_points {
@@ -101,18 +131,17 @@ pub fn decode_spz_v2_into(out: &mut Vec<f32>, raw: &[u8]) -> Result<u32, String>
             out[out_off + c] = (q as f32) * pos_scale;
         }
 
-        out[out_off + 3] = (raw[alp_base + i] as f32) * inv_255;
+        out[out_off + 3] = alpha_lut[raw[alp_base + i] as usize];
 
         // SH0 DC color decode
         for c in 0..3 {
-            let dc = ((raw[c_off + c] as f32) * inv_255 - 0.5) * inv_color_scale;
-            out[out_off + 4 + c] = (0.5 + SH_C0 * dc).clamp(0.0, 1.0);
+            out[out_off + 4 + c] = sh0_lut[raw[c_off + c] as usize];
         }
         out[out_off + 7] = 0.0;
 
         // Log-scale exponentiation
         for c in 0..3 {
-            out[out_off + 8 + c] = ((raw[s_off + c] as f32) * 0.0625 - 10.0).exp();
+            out[out_off + 8 + c] = scale_lut[raw[s_off + c] as usize];
         }
         out[out_off + 11] = 0.0;
 
@@ -456,5 +485,23 @@ mod tests {
         assert_eq!(scratch.len(), 16);
         assert!(scratch.capacity() >= cap_after_two);
         assert!((scratch[0] - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn spz_luts_match_scalar_formulas_bit_exact() {
+        let inv_255 = 1.0f32 / 255.0f32;
+        let inv_color_scale = 1.0f32 / SPZ_COLOR_SCALE;
+        for b in 0..=255u8 {
+            let idx = b as usize;
+            let expected_alpha = (b as f32) * inv_255;
+            assert_eq!(SPZ_ALPHA_LUT[idx].to_bits(), expected_alpha.to_bits());
+
+            let dc = ((b as f32) * inv_255 - 0.5) * inv_color_scale;
+            let expected_sh0 = (0.5 + SH_C0 * dc).clamp(0.0, 1.0);
+            assert_eq!(SPZ_SH0_LUT[idx].to_bits(), expected_sh0.to_bits());
+
+            let expected_scale = ((b as f32) * 0.0625 - 10.0).exp();
+            assert_eq!(SPZ_SCALE_LUT[idx].to_bits(), expected_scale.to_bits());
+        }
     }
 }

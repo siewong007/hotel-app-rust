@@ -68,8 +68,11 @@ describe('SeasonalAmbientOverlay', () => {
     stubMatchMedia(false);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.useRealTimers();
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
     cleanup();
     vi.unstubAllGlobals();
   });

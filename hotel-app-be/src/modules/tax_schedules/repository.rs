@@ -300,7 +300,9 @@ impl TaxScheduleRepository {
         };
         let active_today = Self::find_active_for_date_tx(tx, tax_code, today).await?;
         let Some(schedule) = active_today else {
-            return Ok(None);
+            return Err(ApiError::BadRequest(format!(
+                "An active tax schedule must cover today ({today}) for {tax_code}"
+            )));
         };
         let value = schedule.rate.normalize().to_string();
         SettingsRepository::update_value_by_user_tx(tx, setting_key, &value, user_id).await?;

@@ -41,6 +41,8 @@ export interface WasmChargesInput {
   isTourist: boolean;
   dailyRates: Record<string, number>;
   editableDailyRates: Record<string, number>;
+  nightlyServiceTaxRates?: number[];
+  nightlyTourismTaxRates?: number[];
 }
 
 export interface WasmPromotionInput {
@@ -79,6 +81,8 @@ export interface WasmStayQuoteInput {
   depositPaid: boolean;
   depositAmount: number;
   amountPaid: number;
+  nightlyServiceTaxRates?: number[];
+  nightlyTourismTaxRates?: number[];
 }
 
 export interface WasmStayQuoteOutput {
@@ -444,6 +448,7 @@ export interface WasmChannelPricingInput {
   markupPercent?: number | string;
   markupFixed?: number | string;
   commissionPercent?: number | string;
+  pricingModel?: 'sell_rate' | 'net_rate';
 }
 
 export interface WasmChannelPricingOutput {
@@ -479,16 +484,33 @@ export function simulateChannelPricingFast(
   let totalSellingCents = 0;
   let totalNetCents = 0;
   let totalCommCents = 0;
+  const isNetModel = input.pricingModel === 'net_rate';
   const nights = input.nights.map((n) => {
     const srcCents = Math.max(0, toMinorFallback(n.sourceRate));
-    const sellingCents =
-      n.sellingPrice !== undefined && n.sellingPrice !== null
-        ? Math.max(0, toMinorFallback(n.sellingPrice))
-        : Math.max(0, Math.round(srcCents * (1 + markupPct / 100) + markupFixCents));
-    const netCents =
-      n.netRate !== undefined && n.netRate !== null
-        ? Math.max(0, toMinorFallback(n.netRate))
-        : Math.max(0, Math.round(sellingCents * (1 - commRate)));
+    const netFirst = isNetModel || (n.netRate !== undefined && n.netRate !== null && (n.sellingPrice === undefined || n.sellingPrice === null));
+    let sellingCents: number;
+    let netCents: number;
+    if (netFirst) {
+      netCents =
+        n.netRate !== undefined && n.netRate !== null
+          ? Math.max(0, toMinorFallback(n.netRate))
+          : Math.max(0, Math.round(srcCents * (1 + markupPct / 100) + markupFixCents));
+      sellingCents =
+        n.sellingPrice !== undefined && n.sellingPrice !== null
+          ? Math.max(0, toMinorFallback(n.sellingPrice))
+          : commRate > 0 && commRate < 1
+            ? Math.max(0, Math.round(netCents / (1 - commRate)))
+            : netCents;
+    } else {
+      sellingCents =
+        n.sellingPrice !== undefined && n.sellingPrice !== null
+          ? Math.max(0, toMinorFallback(n.sellingPrice))
+          : Math.max(0, Math.round(srcCents * (1 + markupPct / 100) + markupFixCents));
+      netCents =
+        n.netRate !== undefined && n.netRate !== null
+          ? Math.max(0, toMinorFallback(n.netRate))
+          : Math.max(0, Math.round(sellingCents * (1 - commRate)));
+    }
     const commCents = Math.max(0, sellingCents - netCents);
     totalSourceCents += srcCents;
     totalSellingCents += sellingCents;

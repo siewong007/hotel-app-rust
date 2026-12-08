@@ -2,7 +2,7 @@
 
 Routing index for coding agents. Hard budget: **≤150 lines**, index/routing only — detail goes to
 `.claude/refs/` (on demand), `.claude/rules/` (auto-loaded, keep lean), or `docs/`. Do not add
-here without removing something. Facts verified `2026-12-05`.
+here without removing something. Facts verified `2026-12-07`.
 **What deploys is `origin/master`, not an uncommitted tree** — confirm with `git show origin/master:<path>`.
 Line anchors rot; Grep first. This volume path has a trailing space — quote paths in shell.
 
@@ -18,7 +18,7 @@ Line anchors rot; Grep first. This volume path has a trailing space — quote pa
 | Editing `.claude/`, or after any failure | [.claude/refs/maintenance.md](.claude/refs/maintenance.md) (+ append `lessons.md`) |
 | UI work / i18n / backup & restore | [docs/design-system.md](docs/design-system.md), [docs/guides/internationalization.md](docs/guides/internationalization.md), [docs/guides/data-transfer.md](docs/guides/data-transfer.md) |
 | Deploy, VPS, PG19 upgrade, security | [docs/guides/deployment.md](docs/guides/deployment.md), [docs/security.md](docs/security.md) |
-| Architecture, ADRs (001–017), gRPC | [docs/architecture/overview.md](docs/architecture/overview.md), [docs/architecture/decision-records.md](docs/architecture/decision-records.md) |
+| Architecture, ADRs (001–023), gRPC, formal | [docs/architecture/overview.md](docs/architecture/overview.md), [docs/architecture/decision-records.md](docs/architecture/decision-records.md), [docs/formal/README.md](docs/formal/README.md) |
 | Desktop & Android guides | [docs/guides/desktop.md](docs/guides/desktop.md), [docs/guides/android.md](docs/guides/android.md) |
 | What exists / what's next / index | [docs/features.md](docs/features.md), [docs/ongoing-dev.md](docs/ongoing-dev.md), [docs/README.md](docs/README.md) |
 
@@ -30,6 +30,7 @@ Hotel PMS: bookings, rooms, housekeeping, maintenance, rates, payments, ledgers,
 audit, loyalty, promotions, eKYC, guest portal, analytics. Ships across four projects (no root workspace — run commands from each subdirectory):
 
 - `hotel-app-be/` — Rust 1.95.0 (edition 2024), Axum 0.8, SQLx 0.9, tonic 0.14, PostgreSQL 19, JWT + bcrypt.
+- `hotel-wasm/` — Rust/WASM workspace (ADRs 019–023: `hotel-erp-core-wasm`, `hotel-erp-wasm`, `salim-ktx2-zstd-wasm`, `salim-splat-wasm`).
 - `hotel-web-fe/` — React 19, TypeScript ~6.0, Vite 8, MUI 9, TanStack Query/Router/Table, ky 2, Nivo, Three.js (`salim-inn/`).
 - `hotel-desktop/` — Tauri 2; backend sidecar + embedded PostgreSQL (`19beta2`) in `src-tauri/pgsql/`.
 - `hotel-android/` — Native Kotlin `2.4.21` + Jetpack Compose Material 3 staff app (AGP `9.5.3`, Gradle `9.6.0`, compileSdk `37.1`, targetSdk `36`).
@@ -57,7 +58,7 @@ Root `Makefile`: `dev-be`, `lint`, `format`, `typecheck`, `test`, `build`, `inst
 
 ## Database — PostgreSQL only
 
-`make db-baseline` initializes an empty DB **once** (`0001_v1_baseline.sql` + `seed.sql`); `make db-seed` populates deterministic demo data (`cargo run --bin seed -- --list`; refuses production); `make db-patch` converges a V1 DB, and the backend refuses startup until matched (`core/schema_catalog.rs`). Only `database/postgres/patches/` (`manifest.tsv`, generation 1, empty at `1.1` after folding `0002`–`0038` on `2026-11-29` and `0002`–`0006` on `2026-12-05`; future patches start at `0002`) executes via `apply-patches.sh` and `src-tauri/src/postgres/patches.rs` — details in `hotel-app-be/database/README.md`.
+`make db-baseline` initializes an empty DB **once** (`0001_v1_baseline.sql` + `seed.sql`); `make db-seed` populates deterministic demo data (`cargo run --bin seed -- --list`; refuses production); `make db-patch` converges a V1 DB, and the backend refuses startup until matched (`core/schema_catalog.rs`). Only `database/postgres/patches/` (`manifest.tsv`, generation 1, active post-fold patches `0002`–`0005` / `1.2`–`1.5` after folding `0002`–`0038` on `2026-11-29` and `0002`–`0006` on `2026-12-05`) executes via `apply-patches.sh` and `src-tauri/src/postgres/patches.rs` — details in `hotel-app-be/database/README.md`.
 
 - **PG19 Beta 4 reverted SQL/PGQ and `SPLIT/MERGE PARTITION`** — pre-fold patches 0015/0016 removed both (now in baseline); apply on `19beta3` before GA dump-and-restore (`docs/guides/deployment.md`).
 - **Nothing discovers loose SQL.** Register every `000N_*.sql` in `patches/manifest.tsv`, `deploy/deploy.sh`, `deploy/deploy-staging.sh`, and both `.github/workflows/deploy*.yml` (`tests/postgres_patch_catalog.rs` checks parity).
@@ -66,7 +67,7 @@ Root `Makefile`: `dev-be`, `lint`, `format`, `typecheck`, `test`, `build`, `inst
 
 ## Backend
 
-`modules/<domain>/routes.rs` → auth middleware → `handlers.rs` → `service.rs` → `repository.rs` → `models.rs`. All 40 domains live in `modules/<domain>/` (38 routers `.merge()`d in `routes/mod.rs::create_router`; `consent` and `booking_groups` are internal). Residual globals: `routes/mod.rs`, `services/{audit,account_emails,google_identity,invoice_numbers}.rs`, `repositories/`, `models/`, `src/grpc/` (5 tonic adapters at `/hotel.*`, `make sync-proto`).
+`modules/<domain>/routes.rs` → auth middleware → `handlers.rs` → `service.rs` → `repository.rs` → `models.rs`. All 43 domains live in `modules/<domain>/` (41 merged in `routes/mod.rs::create_router`; `consent` and `booking_groups` internal). Globals: `routes/mod.rs`, `services/{audit,account_emails,google_identity,invoice_numbers}.rs`, `repositories/`, `models/`, `src/grpc/` (8 tonic services / 96 RPCs at `/hotel.*`, `make sync-proto`).
 
 - `core/middleware.rs` (`require_auth`, `check_permission`, `<resource>:manage`); `core/db.rs` (`hotel_today()`, `system_settings.timezone` sets SQL `CURRENT_DATE`); `core/sql_compat.rs` (`param!(N)`, `current_timestamp()`, `current_date()`).
 - `core/i18n.rs` (`en`/`ms`/`zh`/`zh-TW`, `core/locales/`), `services/audit.rs`, `utils/sanitization.rs::Sanitizer`.
@@ -82,7 +83,7 @@ Root `Makefile`: `dev-be`, `lint`, `format`, `typecheck`, `test`, `build`, `inst
 
 ## Testing & CI
 
-Backend: 86 files in `tests/` (judge live PG suites by wall-clock, 0 `#[ignore]`). Frontend: 359 Vitest files (incl. 17 in `salim-inn/`) + Playwright desktop/mobile E2E (`hotel-web-fe/e2e/`). Android: 35 suites / 120 tests (118 offline + 2 env-gated `LiveBackendE2eTest`).
+Backend: 90 files in `tests/` (judge live PG suites by wall-clock, 0 `#[ignore]`). WASM: 60 tests in `hotel-wasm/`. Frontend: 384 Vitest files (`355` in `src/` + `29` in `salim-inn/`) + Playwright E2E (`hotel-web-fe/e2e/`). Android: 37 suites / 134 tests (132 offline + 2 env-gated `LiveBackendE2eTest`).
 `ci.yml` covers secrets/audit, Markdown link check, proto, DB/proto mirrors, FE, BE, PG suite + restored-DB smoke, desktop placeholder builds, and Playwright E2E. `android-ci.yml` runs unit tests, lint, APKs, and `bundleRelease`. `deploy.yml` triggers only from green `master` CI (`staging-power.yml` controls non-prod VPS freeze).
 Never read real `.env` files into docs/logs. Required prod backend vars: `DATABASE_URL`, `JWT_SECRET` (≥32 chars), `TOTP_ENCRYPTION_KEY`, `ALLOWED_ORIGINS` (HTTPS, non-localhost), `PASSKEY_RP_ID`.
 

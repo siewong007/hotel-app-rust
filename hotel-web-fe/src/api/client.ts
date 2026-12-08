@@ -16,7 +16,7 @@ import {
   SKIP_API_NOTIFICATION_HEADER,
 } from '../utils/apiNotifications';
 import { queryClient } from './queryClient';
-import { domainForApiPath, invalidateDomain } from './queryInvalidation';
+import { CLIENT_TAB_ID, domainForApiPath, invalidateDomain } from './queryInvalidation';
 import { clearNotificationHistory } from '../utils/notificationStore';
 import { t } from '../i18n';
 
@@ -388,6 +388,10 @@ export const api = ky.create({
             apiRequest.headers.set('X-Client-Timezone', timeZone);
           }
         }
+        const method = apiRequest.method.toUpperCase();
+        if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && !apiRequest.headers.has('X-Client-Tab-Id')) {
+          apiRequest.headers.set('X-Client-Tab-Id', CLIENT_TAB_ID);
+        }
         const requestPathname = new URL(
           apiRequest.url,
           typeof window === 'undefined' ? 'http://localhost' : window.location.origin,
@@ -496,7 +500,7 @@ export const api = ky.create({
  * payload wins; transport failures (timeout, offline, socket close) collapse
  * to the caller's user-safe fallback — the service tests codify that contract.
  */
-const CONNECT_CODE_TO_HTTP: Partial<Record<Code, number>> = {
+export const CONNECT_CODE_TO_HTTP: Partial<Record<Code, number>> = {
   [Code.Unauthenticated]: 401,
   [Code.PermissionDenied]: 403,
   [Code.NotFound]: 404,

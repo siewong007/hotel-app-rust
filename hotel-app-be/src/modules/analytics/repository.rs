@@ -30,49 +30,39 @@ fn row_i32(row: &DbRow, col: &str) -> i32 {
 }
 
 pub async fn occupancy_report(pool: &DbPool) -> Result<serde_json::Value, ApiError> {
-    let total_rooms: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM rooms WHERE is_active = true")
+    let rooms_fut = async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'available') \
+             FROM rooms WHERE is_active = true",
+        )
         .fetch_one(pool)
         .await
-        .map_err(|e| ApiError::Database(e.to_string()))?;
+        .map_err(|e| ApiError::Database(e.to_string()))
+    };
 
-    let occupied_rooms: i64 = sqlx::query_scalar(
-        r#"
-        SELECT COUNT(DISTINCT room_id) FROM bookings
-        WHERE status NOT IN ('voided', 'comp_void', 'no_show')
-        AND check_in_date <= CURRENT_DATE
-        AND check_out_date > CURRENT_DATE
-        "#,
-    )
-    .fetch_one(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
+    let bookings_fut = async {
+        sqlx::query_as::<_, (i64, Decimal)>(
+            r#"
+            SELECT COUNT(DISTINCT room_id), COALESCE(SUM(total_amount), 0)
+            FROM bookings
+            WHERE status NOT IN ('voided', 'comp_void', 'no_show')
+            AND check_in_date <= CURRENT_DATE
+            AND check_out_date > CURRENT_DATE
+            "#,
+        )
+        .fetch_one(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    };
+
+    let ((total_rooms, available_rooms), (occupied_rooms, revenue)) =
+        tokio::try_join!(rooms_fut, bookings_fut)?;
 
     let occupancy_rate = if total_rooms > 0 {
         (occupied_rooms as f64 / total_rooms as f64) * 100.0
     } else {
         0.0
     };
-
-    // Count only rooms with status 'available' (excludes maintenance, cleaning, out_of_order, etc.)
-
-    let available_rooms: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM rooms WHERE status = 'available' AND is_active = true",
-    )
-    .fetch_one(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
-
-    let revenue: Decimal = sqlx::query_scalar(
-        r#"
-        SELECT COALESCE(SUM(total_amount), 0) FROM bookings
-        WHERE status NOT IN ('voided', 'comp_void', 'no_show')
-        AND check_in_date <= CURRENT_DATE
-        AND check_out_date > CURRENT_DATE
-        "#,
-    )
-    .fetch_one(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
 
     Ok(serde_json::json!({
         "totalRooms": total_rooms,
@@ -85,19 +75,80 @@ pub async fn occupancy_report(pool: &DbPool) -> Result<serde_json::Value, ApiErr
 }
 
 pub async fn booking_analytics(pool: &DbPool) -> Result<serde_json::Value, ApiError> {
-    let total_bookings: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM bookings WHERE status NOT IN ('voided', 'comp_void', 'no_show')",
-    )
-    .fetch_one(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
+    let totals_fut = async {
+        sqlx::query_as::<_, (i64, Option<Decimal>)>(
+            "SELECT COUNT(*), SUM(total_amount) \
+             FROM bookings WHERE status NOT IN ('voided', 'comp_void', 'no_show')",
+        )
+        .fetch_one(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    };
 
-    let revenue_result: Option<Decimal> = sqlx::query_scalar(
-        "SELECT SUM(total_amount) FROM bookings WHERE status NOT IN ('voided', 'comp_void', 'no_show')",
-    )
-    .fetch_one(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
+    let by_type_fut = async {
+        sqlx::query(
+            r#"
+            SELECT rt.name, COUNT(*) as count
+            FROM bookings b
+            INNER JOIN rooms r ON b.room_id = r.id
+            INNER JOIN room_types rt ON r.room_type_id = rt.id
+            WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')
+            GROUP BY rt.name
+            "#,
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    };
+
+    let monthly_fut = async {
+        sqlx::query(
+            r#"
+            SELECT
+                to_char(month_start, 'Mon YYYY') as month_label,
+                bookings,
+                revenue
+            FROM (
+                SELECT
+                    date_trunc('month', check_in_date)::date as month_start,
+                    COUNT(*)::BIGINT as bookings,
+                    COALESCE(SUM(total_amount), 0) as revenue
+                FROM bookings
+                WHERE status NOT IN ('voided', 'comp_void', 'no_show')
+                  AND check_in_date >= (date_trunc('month', CURRENT_DATE) - INTERVAL '5 months')::date
+                GROUP BY month_start
+            ) trend
+            ORDER BY month_start
+            "#,
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    };
+
+    let peak_hour_fut = async {
+        sqlx::query(
+            r#"
+            SELECT EXTRACT(HOUR FROM created_at)::INTEGER as hour, COUNT(*)::BIGINT as bookings
+            FROM bookings
+            WHERE status NOT IN ('voided', 'comp_void', 'no_show')
+              AND created_at IS NOT NULL
+            GROUP BY hour
+            ORDER BY bookings DESC, hour
+            LIMIT 6
+            "#,
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))
+    };
+
+    let (
+        (total_bookings, revenue_result),
+        bookings_by_type_rows,
+        monthly_trend_rows,
+        peak_hour_rows,
+    ) = tokio::try_join!(totals_fut, by_type_fut, monthly_fut, peak_hour_fut)?;
 
     let total_revenue = revenue_result.unwrap_or_default();
 
@@ -107,21 +158,6 @@ pub async fn booking_analytics(pool: &DbPool) -> Result<serde_json::Value, ApiEr
         Decimal::ZERO
     };
 
-    // Bookings by room type
-    let bookings_by_type_rows = sqlx::query(
-        r#"
-        SELECT rt.name, COUNT(*) as count
-        FROM bookings b
-        INNER JOIN rooms r ON b.room_id = r.id
-        INNER JOIN room_types rt ON r.room_type_id = rt.id
-        WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')
-        GROUP BY rt.name
-        "#,
-    )
-    .fetch_all(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
-
     let bookings_by_room_type: serde_json::Map<String, serde_json::Value> = bookings_by_type_rows
         .into_iter()
         .map(|row| {
@@ -130,29 +166,6 @@ pub async fn booking_analytics(pool: &DbPool) -> Result<serde_json::Value, ApiEr
             (room_type, serde_json::Value::Number(count.into()))
         })
         .collect();
-
-    let monthly_trend_rows = sqlx::query(
-        r#"
-        SELECT
-            to_char(month_start, 'Mon YYYY') as month_label,
-            bookings,
-            revenue
-        FROM (
-            SELECT
-                date_trunc('month', check_in_date)::date as month_start,
-                COUNT(*)::BIGINT as bookings,
-                COALESCE(SUM(total_amount), 0) as revenue
-            FROM bookings
-            WHERE status NOT IN ('voided', 'comp_void', 'no_show')
-              AND check_in_date >= (date_trunc('month', CURRENT_DATE) - INTERVAL '5 months')::date
-            GROUP BY month_start
-        ) trend
-        ORDER BY month_start
-        "#,
-    )
-    .fetch_all(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
 
     let monthly_trends: Vec<serde_json::Value> = monthly_trend_rows
         .into_iter()
@@ -167,21 +180,6 @@ pub async fn booking_analytics(pool: &DbPool) -> Result<serde_json::Value, ApiEr
             })
         })
         .collect();
-
-    let peak_hour_rows = sqlx::query(
-        r#"
-        SELECT EXTRACT(HOUR FROM created_at)::INTEGER as hour, COUNT(*)::BIGINT as bookings
-        FROM bookings
-        WHERE status NOT IN ('voided', 'comp_void', 'no_show')
-          AND created_at IS NOT NULL
-        GROUP BY hour
-        ORDER BY bookings DESC, hour
-        LIMIT 6
-        "#,
-    )
-    .fetch_all(pool)
-    .await
-    .map_err(|e| ApiError::Database(e.to_string()))?;
 
     let peak_booking_hours: Vec<i32> = peak_hour_rows
         .into_iter()
@@ -199,8 +197,7 @@ pub async fn booking_analytics(pool: &DbPool) -> Result<serde_json::Value, ApiEr
 }
 
 pub async fn benchmark_report(pool: &DbPool) -> Result<serde_json::Value, ApiError> {
-    let occupancy = occupancy_report(pool).await?;
-    let bookings = booking_analytics(pool).await?;
+    let (occupancy, bookings) = tokio::try_join!(occupancy_report(pool), booking_analytics(pool))?;
 
     let total_rooms = occupancy
         .get("totalRooms")
@@ -649,7 +646,8 @@ async fn generate_balance_sheet(
 
     let tax_rate_pct = tax_schedule_cache::resolve_service_tax_rate_for_date(pool, end_date).await;
     let tax_rate = tax_rate_pct / Decimal::new(100, 0);
-    let service_tax = room_revenue * tax_rate;
+    let net_room_revenue = (room_revenue / (Decimal::ONE + tax_rate)).round_dp(2);
+    let service_tax = room_revenue - net_room_revenue;
 
     let accounts = vec![
         serde_json::json!({
@@ -667,8 +665,8 @@ async fn generate_balance_sheet(
         serde_json::json!({
             "name": "Room Revenue",
             "debit": 0,
-            "credit": room_revenue,
-            "balance": -room_revenue
+            "credit": net_room_revenue,
+            "balance": -net_room_revenue
         }),
         serde_json::json!({
             "name": "Sales Tax Payable",
@@ -679,7 +677,7 @@ async fn generate_balance_sheet(
     ];
 
     let total_debit = room_revenue;
-    let total_credit = room_revenue + deposits + service_tax;
+    let total_credit = net_room_revenue + deposits + service_tax;
     let total_balance = total_debit - total_credit;
 
     Ok(serde_json::json!({
@@ -745,10 +743,21 @@ async fn generate_journal_by_type(
         }));
         total_debit += amount;
 
-        // Credit entry (Service Tax)
+        // Credit entries: extract service tax & net room revenue from tax-inclusive amount
         let tax_rate = tax_schedule_cache::resolve_service_tax_rate_for_date(pool, date).await
             / Decimal::new(100, 0);
-        let service_tax = amount * tax_rate;
+        let room_charge = (amount / (Decimal::ONE + tax_rate)).round_dp(2);
+        let service_tax = amount - room_charge;
+        transactions.push(serde_json::json!({
+            "date": date_rfc3339,
+            "folio": folio.clone().unwrap_or_default(),
+            "account_code": "400",
+            "description": "[Room Revenue]",
+            "debit": 0,
+            "credit": room_charge,
+            "room": room.clone(),
+        }));
+        total_credit += room_charge;
         transactions.push(serde_json::json!({
             "date": date_rfc3339,
             "folio": folio.unwrap_or_default(),
@@ -1987,15 +1996,22 @@ async fn generate_payment_status_report(
         bk_pay AS (
             SELECT p.booking_id,
                    GREATEST(
-                       COALESCE(SUM(p.amount) FILTER (
+                       COALESCE(SUM(p.amount - COALESCE(p.refund_amount, 0)) FILTER (
                            WHERE p.status = 'completed'
                              AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
                        ), 0)
-                       - COALESCE(SUM(p.amount) FILTER (
-                           WHERE p.status <> 'void'
-                             AND COALESCE(p.payment_type, 'booking') = 'refund'
-                             AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'
-                       ), 0),
+                       - GREATEST(
+                           COALESCE(SUM(p.amount) FILTER (
+                               WHERE p.status <> 'void'
+                                 AND COALESCE(p.payment_type, 'booking') = 'refund'
+                                 AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'
+                           ), 0)
+                           - COALESCE(SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FILTER (
+                               WHERE p.status = 'refunded'
+                                 AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+                           ), 0),
+                           0
+                       ),
                        0
                    ) AS completed_paid
             FROM payments p
@@ -2718,4 +2734,46 @@ async fn generate_company_ledger_statement(
             "open_amount": total_open
         }
     }))
+}
+
+#[cfg(test)]
+mod stay_date_telescoping_property_tests {
+    use proptest::prelude::*;
+    use rust_decimal::{Decimal, RoundingStrategy};
+
+    fn night_slice(total: Decimal, nights: i64, k: i64) -> Decimal {
+        let n = Decimal::from(nights);
+        let cur = (total * Decimal::from(k) / n)
+            .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+        let prev = (total * Decimal::from(k - 1) / n)
+            .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+        cur - prev
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(96))]
+
+        #[test]
+        fn prop_stay_date_telescoping_conserves_total_and_is_window_additive(
+            cents in 0i64..=10_000_000,
+            nights in 1i64..=365,
+            split_frac in 0usize..=100,
+        ) {
+            let total = Decimal::new(cents, 2);
+            let slices: Vec<Decimal> = (1..=nights)
+                .map(|k| night_slice(total, nights, k))
+                .collect();
+            let sum_all: Decimal = slices.iter().copied().sum();
+            prop_assert_eq!(sum_all, total);
+
+            let split = (nights as usize * split_frac) / 100;
+            let left: Decimal = slices[..split].iter().copied().sum();
+            let right: Decimal = slices[split..].iter().copied().sum();
+            prop_assert_eq!(left + right, total);
+
+            let min_s = slices.iter().copied().min().expect("non-empty slices");
+            let max_s = slices.iter().copied().max().expect("non-empty slices");
+            prop_assert!(max_s - min_s <= Decimal::new(1, 2));
+        }
+    }
 }

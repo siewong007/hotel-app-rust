@@ -13,19 +13,32 @@ pub fn pack_sscn_webgpu_vertices_into(
     car_kind: Option<&[u8]>,
     vertex_count: usize,
 ) -> Result<usize, String> {
-    if positions.len() < vertex_count * 3 {
+    let pos_len = vertex_count
+        .checked_mul(3)
+        .ok_or_else(|| "SSCN vertex_count * 3 overflow".to_string())?;
+    let uv_len = vertex_count
+        .checked_mul(2)
+        .ok_or_else(|| "SSCN vertex_count * 2 overflow".to_string())?;
+    let ca_len = vertex_count
+        .checked_mul(4)
+        .ok_or_else(|| "SSCN vertex_count * 4 overflow".to_string())?;
+    let byte_len = vertex_count
+        .checked_mul(20)
+        .ok_or_else(|| "SSCN vertex_count * 20 overflow".to_string())?;
+
+    if positions.len() < pos_len {
         return Err("SSCN positions slice shorter than vertex_count * 3".to_string());
     }
-    if normals.len() < vertex_count * 3 {
+    if normals.len() < pos_len {
         return Err("SSCN normals slice shorter than vertex_count * 3".to_string());
     }
     if let Some(uv) = uvs
-        && uv.len() < vertex_count * 2
+        && uv.len() < uv_len
     {
         return Err("SSCN uvs slice shorter than vertex_count * 2".to_string());
     }
     if let Some(ca) = color_ao
-        && ca.len() < vertex_count * 4
+        && ca.len() < ca_len
     {
         return Err("SSCN color_ao slice shorter than vertex_count * 4".to_string());
     }
@@ -40,7 +53,6 @@ pub fn pack_sscn_webgpu_vertices_into(
         return Err("SSCN car_kind slice shorter than vertex_count".to_string());
     }
 
-    let byte_len = vertex_count * 20;
     out.resize(byte_len, 0);
     for i in 0..vertex_count {
         let p_off = i * 3;
@@ -126,21 +138,33 @@ pub fn pack_sscn_webgpu_instances_into(
     ao_sun: Option<&[u8]>,
     instance_count: usize,
 ) -> Result<usize, String> {
-    if matrices.len() < instance_count * 16 {
+    let mat_len = instance_count
+        .checked_mul(16)
+        .ok_or_else(|| "SSCN instance_count * 16 overflow".to_string())?;
+    let col_len = instance_count
+        .checked_mul(4)
+        .ok_or_else(|| "SSCN instance_count * 4 overflow".to_string())?;
+    let ao_len = instance_count
+        .checked_mul(2)
+        .ok_or_else(|| "SSCN instance_count * 2 overflow".to_string())?;
+    let byte_len = instance_count
+        .checked_mul(72)
+        .ok_or_else(|| "SSCN instance_count * 72 overflow".to_string())?;
+
+    if matrices.len() < mat_len {
         return Err("SSCN instance matrices slice shorter than instance_count * 16".to_string());
     }
     if let Some(col) = colors
-        && col.len() < instance_count * 4
+        && col.len() < col_len
     {
         return Err("SSCN instance colors slice shorter than instance_count * 4".to_string());
     }
     if let Some(ao) = ao_sun
-        && ao.len() < instance_count * 2
+        && ao.len() < ao_len
     {
         return Err("SSCN instance ao_sun slice shorter than instance_count * 2".to_string());
     }
 
-    let byte_len = instance_count * 72;
     out.resize(byte_len, 0);
     for i in 0..instance_count {
         let m_off = i * 16;
@@ -223,7 +247,10 @@ pub fn compute_instanced_world_sphere(
             .max(hypot3(world_mat[8], world_mat[9], world_mat[10]));
         return Ok([wx, wy, wz, local_sphere[3] * sc]);
     }
-    if instance_matrices.len() < instance_count * 16 {
+    let mat_len = instance_count
+        .checked_mul(16)
+        .ok_or_else(|| "Instance count * 16 overflow".to_string())?;
+    if instance_matrices.len() < mat_len {
         return Err("Instance matrices shorter than instance_count * 16".to_string());
     }
 
@@ -401,8 +428,14 @@ pub fn split_color_ao_sun(
     vertex_count: usize,
     needs_vertex_colors: bool,
 ) -> Result<Vec<u8>, String> {
+    let ca_len = vertex_count
+        .checked_mul(4)
+        .ok_or_else(|| "vertex_count * 4 overflow".to_string())?;
+    let ao_len = vertex_count
+        .checked_mul(2)
+        .ok_or_else(|| "vertex_count * 2 overflow".to_string())?;
     if let Some(ca) = color_ao
-        && ca.len() < vertex_count * 4
+        && ca.len() < ca_len
     {
         return Err("color_ao slice shorter than vertex_count * 4".to_string());
     }
@@ -412,10 +445,14 @@ pub fn split_color_ao_sun(
         return Err("sun_vis slice shorter than vertex_count".to_string());
     }
 
-    let ao_len = vertex_count * 2;
     let include_rgb = needs_vertex_colors && color_ao.is_some();
     let total_len = if include_rgb {
-        ao_len + vertex_count * 3
+        let rgb_len = vertex_count
+            .checked_mul(3)
+            .ok_or_else(|| "vertex_count * 3 overflow".to_string())?;
+        ao_len
+            .checked_add(rgb_len)
+            .ok_or_else(|| "color_ao output length overflow".to_string())?
     } else {
         ao_len
     };
@@ -561,5 +598,116 @@ mod tests {
         .expect("into smaller");
         assert_eq!(n2, small.len());
         assert_eq!(&scratch[..n2], small.as_slice());
+    }
+
+    #[test]
+    fn overflow_vertex_and_instance_counts_return_errors_instead_of_wrapping() {
+        let mut scratch = Vec::new();
+        let huge_vertices = (usize::MAX / 20) + 1;
+        assert!(
+            pack_sscn_webgpu_vertices_into(
+                &mut scratch,
+                &[],
+                &[],
+                None,
+                None,
+                None,
+                None,
+                huge_vertices
+            )
+            .is_err()
+        );
+        let huge_instances = (usize::MAX / 72) + 1;
+        assert!(
+            pack_sscn_webgpu_instances_into(&mut scratch, &[], None, None, huge_instances).is_err()
+        );
+        assert!(
+            compute_instanced_world_sphere(&[0.0; 4], &[0.0; 16], &[], (usize::MAX / 16) + 1)
+                .is_err()
+        );
+        assert!(split_color_ao_sun(Some(&[]), None, (usize::MAX / 4) + 1, true).is_err());
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn prop_pack_vertices_and_instances_reject_short_or_overflow_inputs(
+            vertex_count in (1000usize..=1_000_000usize),
+        ) {
+            let mut scratch = Vec::new();
+            proptest::prop_assert!(
+                pack_sscn_webgpu_vertices_into(
+                    &mut scratch,
+                    &[0u16; 6],
+                    &[0i8; 6],
+                    None,
+                    None,
+                    None,
+                    None,
+                    vertex_count
+                )
+                .is_err()
+            );
+            proptest::prop_assert!(
+                pack_sscn_webgpu_instances_into(&mut scratch, &[0.0f32; 16], None, None, vertex_count)
+                    .is_err()
+            );
+        }
+
+        #[test]
+        fn prop_dequantize_normals_is_unit_bounded_and_world_sphere_encloses_instances(
+            nx in proptest::prelude::any::<i8>(),
+            ny in proptest::prelude::any::<i8>(),
+            nz in proptest::prelude::any::<i8>(),
+            offsets in proptest::collection::vec((-50.0f32..=50.0f32, -50.0f32..=50.0f32, -50.0f32..=50.0f32), 1..=8),
+            local_r in 0.1f32..=10.0f32,
+        ) {
+            let norm = dequantize_normals(&[nx, ny, nz]);
+            proptest::prop_assert_eq!(norm.len(), 3);
+            for (raw, v) in [nx, ny, nz].into_iter().zip(norm) {
+                proptest::prop_assert!(v.is_finite());
+                proptest::prop_assert!(v.abs() <= (128.0f32 / 127.0f32) + 1e-5);
+                proptest::prop_assert!((v - (f32::from(raw) / 127.0f32)).abs() <= 1e-6);
+            }
+
+            #[rustfmt::skip]
+            let ident = [
+                1.0f32, 0.0, 0.0, 0.0,
+                0.0, 1.0, 0.0, 0.0,
+                0.0, 0.0, 1.0, 0.0,
+                0.0, 0.0, 0.0, 1.0,
+            ];
+            let mut mats = Vec::with_capacity(offsets.len() * 16);
+            for &(tx, ty, tz) in &offsets {
+                let mut m = ident;
+                m[12] = tx;
+                m[13] = ty;
+                m[14] = tz;
+                mats.extend_from_slice(&m);
+            }
+            let sphere = compute_instanced_world_sphere(&[0.0, 0.0, 0.0, local_r], &ident, &mats, offsets.len())
+                .expect("world sphere succeeds");
+            for (tx, ty, tz) in offsets {
+                let dist = ((sphere[0] - tx).powi(2) + (sphere[1] - ty).powi(2) + (sphere[2] - tz).powi(2)).sqrt();
+                proptest::prop_assert!(dist + local_r <= sphere[3] + 1e-3);
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn prove_vertex_and_instance_packers_never_overflow() {
+        let count_u32: u32 = kani::any();
+        kani::assume(count_u32 > 0);
+        let count = count_u32 as usize;
+        let mut scratch = Vec::new();
+        assert!(
+            pack_sscn_webgpu_vertices_into(&mut scratch, &[], &[], None, None, None, None, count,)
+                .is_err()
+        );
+        assert!(pack_sscn_webgpu_instances_into(&mut scratch, &[], None, None, count).is_err());
     }
 }

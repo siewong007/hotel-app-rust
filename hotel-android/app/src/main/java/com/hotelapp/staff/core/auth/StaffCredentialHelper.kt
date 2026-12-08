@@ -218,7 +218,7 @@ class StaffCredentialHelper(context: Context) {
             defaultServerOrigin: String = BuildConfig.DEFAULT_SERVER_URL,
         ): Result<String> {
             val trimmed = rawId.trim()
-            val separatorIndex = trimmed.lastIndexOf('|')
+            val separatorIndex = trimmed.indexOf('|')
             if (separatorIndex < 0) {
                 val expectedOrigin = SessionManager.normalizeOrigin(expectedServerOrigin.trim())
                 val defaultOrigin = SessionManager.normalizeOrigin(defaultServerOrigin.trim())

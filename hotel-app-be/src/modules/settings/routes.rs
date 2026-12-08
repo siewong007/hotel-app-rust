@@ -11,7 +11,7 @@ use axum::{
     Router,
     extract::{Path, State},
     http::HeaderMap,
-    response::Json,
+    response::{Json, Response},
     routing::{get, patch, post},
 };
 
@@ -44,8 +44,9 @@ pub fn routes() -> Router<DbPool> {
 /// identity — without this they fall back to the frontend's built-in defaults.
 async fn get_public_settings(
     State(pool): State<DbPool>,
-) -> Result<Json<Vec<models::PublicSetting>>, ApiError> {
-    handlers::get_public_settings_handler(State(pool)).await
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    handlers::get_public_settings_handler(State(pool), headers).await
 }
 
 async fn get_settings(

@@ -271,23 +271,6 @@ impl SettingsRepository {
         .map_err(|e| ApiError::Database(e.to_string()))
     }
 
-    /// Update an existing setting from a background scheduler without a user actor.
-    pub async fn update_value_system(
-        pool: &DbPool,
-        key: &str,
-        value: &str,
-    ) -> Result<u64, ApiError> {
-        sqlx::query(
-            "UPDATE system_settings SET value = $1, updated_at = CURRENT_TIMESTAMP WHERE key = $2",
-        )
-        .bind(value)
-        .bind(key)
-        .execute(pool)
-        .await
-        .map(|res| res.rows_affected())
-        .map_err(|e| ApiError::Database(e.to_string()))
-    }
-
     pub async fn list_seasonal_schedules(
         pool: &DbPool,
     ) -> Result<Vec<SeasonalThemeSchedule>, ApiError> {

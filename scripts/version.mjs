@@ -1,12 +1,12 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Unified project version manager across VERSION, Cargo.toml/Cargo.lock,
  * package.json, tauri.conf.json, and Android build.gradle.kts.
  *
  * Usage:
- *   node scripts/version.mjs show
- *   node scripts/version.mjs check [--tag vX.Y.Z]
- *   node scripts/version.mjs bump <patch|minor|major|X.Y.Z>
+ *   bun scripts/version.mjs show
+ *   bun scripts/version.mjs check [--tag vX.Y.Z]
+ *   bun scripts/version.mjs bump <patch|minor|major|X.Y.Z>
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -357,7 +357,7 @@ function parseCliArgs(argv) {
   if (command === 'bump') {
     const target = rest[0];
     if (!target || rest.length > 1) {
-      throw new Error('Usage: node scripts/version.mjs bump <patch|minor|major|X.Y.Z>');
+      throw new Error('Usage: bun scripts/version.mjs bump <patch|minor|major|X.Y.Z>');
     }
     return { command: 'bump', target };
   }
@@ -370,9 +370,9 @@ function runCli(argv) {
     console.log(
       [
         'Usage:',
-        '  node scripts/version.mjs show',
-        '  node scripts/version.mjs check [--tag vX.Y.Z]',
-        '  node scripts/version.mjs bump <patch|minor|major|X.Y.Z>',
+        '  bun scripts/version.mjs show',
+        '  bun scripts/version.mjs check [--tag vX.Y.Z]',
+        '  bun scripts/version.mjs bump <patch|minor|major|X.Y.Z>',
       ].join('\n'),
     );
     return;

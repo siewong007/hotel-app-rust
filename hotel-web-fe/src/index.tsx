@@ -54,21 +54,32 @@ async function bootstrap() {
     console.warn('Desktop backend URL initialization failed:', error);
   });
 
-  // Pull the publicly readable hotel settings before the first render so the
-  // login screen shows the configured hotel rather than the built-in defaults.
-  // Loaded in parallel with the app shell; it fails soft and has its own short
-  // timeout, so an unreachable backend cannot hold up the boot.
+  let hasCachedSettings = false;
+  try {
+    hasCachedSettings = Boolean(window.localStorage.getItem('hotelSettings'));
+  } catch {
+    hasCachedSettings = false;
+  }
+
+  const settingsPromise = import('./utils/publicHotelSettings').then((module) =>
+    module.applyPublicHotelSettings()
+  );
+
+  // Returning browsers render immediately from their cached `hotelSettings` and
+  // refresh public settings in the background; first-time visitors wait for the
+  // initial branding payload so the login screen displays the hotel identity.
   const [{ default: App }] = await Promise.all([
     import('./App'),
-    import('./utils/publicHotelSettings').then(module =>
-      module.applyPublicHotelSettings()
-    ),
+    ...(hasCachedSettings ? [] : [settingsPromise]),
     // Only English ships in the main bundle; every other locale is its own
     // chunk. Fetching it alongside the app shell rather than before it means
     // a non-English user pays no extra round trip, and the first render is
     // already in their language instead of flashing English.
     ensureLocaleLoaded(getActiveLocale()),
   ]);
+  if (hasCachedSettings) {
+    void settingsPromise;
+  }
 
   const root = ReactDOM.createRoot(
     document.getElementById('root') as HTMLElement

@@ -30,6 +30,14 @@ fn domain_for_path(path: &str) -> Option<&'static str> {
 /// domain to every connected staff client so their TanStack Query caches
 /// invalidate without polling. Read-only methods and failures publish
 /// nothing — a failed mutation changed no data.
+fn sanitize_origin_client_id(headers: &axum::http::HeaderMap) -> Option<String> {
+    let raw = headers.get("x-client-tab-id")?.to_str().ok()?.trim();
+    if raw.is_empty() || raw.len() > 64 || !raw.bytes().all(|b| b.is_ascii_graphic()) {
+        return None;
+    }
+    Some(raw.to_string())
+}
+
 pub async fn publish_data_changes(
     State(hub): State<DataChangeHub>,
     request: Request,
@@ -37,6 +45,7 @@ pub async fn publish_data_changes(
 ) -> Response {
     let method = request.method().clone();
     let path = request.uri().path().to_string();
+    let origin_client_id = sanitize_origin_client_id(request.headers());
 
     let response = next.run(request).await;
 
@@ -46,7 +55,7 @@ pub async fn publish_data_changes(
     ) && response.status().is_success()
         && let Some(domain) = domain_for_path(&path)
     {
-        hub.publish_data_changed(domain);
+        hub.publish_data_changed_with_origin(domain, origin_client_id);
     }
 
     response

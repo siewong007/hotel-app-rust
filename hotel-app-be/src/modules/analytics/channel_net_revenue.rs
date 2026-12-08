@@ -426,8 +426,11 @@ fn map_unposted_row(
     row: &DbRow,
     schedules: &[TaxRateSchedule],
     fallback_rate_pct: Decimal,
+    fallback_ttx_rate: Decimal,
 ) -> RawRevenueRow {
     let business_date = row_date(row, "business_date");
+    let check_in_date = row_date(row, "check_in_date");
+    let check_out_date = row_date(row, "check_out_date");
     let tax_rate_pct = tax_schedule_cache::resolve_service_tax_rate_from_slice(
         schedules,
         business_date,
@@ -436,6 +439,15 @@ fn map_unposted_row(
     let tax_rate = tax_rate_pct / Decimal::new(100, 0);
     let nightly_rate = crate::models::row_mappers::get_decimal(row, "nightly_rate");
     let extra_bed_charge_raw = crate::models::row_mappers::get_decimal(row, "extra_bed_charge");
+    let total_tourism_tax = crate::models::row_mappers::get_decimal(row, "tourism_tax");
+    let tourism_tax = tax_schedule_cache::nightly_tourism_tax_for_date(
+        schedules,
+        fallback_ttx_rate,
+        check_in_date,
+        check_out_date,
+        total_tourism_tax,
+        business_date,
+    );
     let divisor = Decimal::ONE + tax_rate;
     let room_charge = (nightly_rate / divisor).round_dp(2);
     let service_tax = nightly_rate - room_charge;
@@ -451,8 +463,8 @@ fn map_unposted_row(
         room_type: row
             .try_get("room_type")
             .unwrap_or_else(|_| "Unknown".to_string()),
-        check_in_date: row_date(row, "check_in_date"),
-        check_out_date: row_date(row, "check_out_date"),
+        check_in_date,
+        check_out_date,
         business_date,
         booking_status: row
             .try_get("booking_status")
@@ -477,7 +489,7 @@ fn map_unposted_row(
         stored_net_revenue: crate::models::row_mappers::get_opt_decimal(row, "stored_net_revenue"),
         gross_room_revenue: (room_charge + extra_bed_charge).round_dp(2),
         service_tax: (service_tax + extra_bed_tax).round_dp(2),
-        tourism_tax: crate::models::row_mappers::get_decimal(row, "tourism_tax"),
+        tourism_tax,
         stay_nights: row_i64(row, "stay_nights").max(1),
         posted_status: "unposted",
     }
@@ -540,6 +552,7 @@ async fn fetch_unposted_rows(
     end_date: NaiveDate,
     schedules: &[TaxRateSchedule],
     fallback_rate_pct: Decimal,
+    fallback_ttx_rate: Decimal,
 ) -> Result<Vec<RawRevenueRow>, ApiError> {
     let rows = sqlx::query(
         r#"
@@ -596,7 +609,7 @@ async fn fetch_unposted_rows(
             ROUND(COALESCE(b.extra_bed_charge, 0) / GREATEST((b.check_out_date - b.check_in_date), 1), 2) AS extra_bed_charge,
             CASE
                 WHEN COALESCE(b.is_tourist, false) AND COALESCE(b.tourism_tax_amount, 0) > 0
-                    THEN ROUND(COALESCE(b.tourism_tax_amount, 0) / GREATEST((b.check_out_date - b.check_in_date), 1), 2)
+                    THEN COALESCE(b.tourism_tax_amount, 0)
                 ELSE 0
             END AS tourism_tax,
             GREATEST((b.check_out_date - b.check_in_date), 1) AS stay_nights
@@ -621,7 +634,7 @@ async fn fetch_unposted_rows(
 
     Ok(rows
         .iter()
-        .map(|row| map_unposted_row(row, schedules, fallback_rate_pct))
+        .map(|row| map_unposted_row(row, schedules, fallback_rate_pct, fallback_ttx_rate))
         .collect())
 }
 
@@ -758,6 +771,7 @@ async fn fetch_statement_unposted_rows(
     end_date: NaiveDate,
     schedules: &[TaxRateSchedule],
     fallback_rate_pct: Decimal,
+    fallback_ttx_rate: Decimal,
 ) -> Result<Vec<RawRevenueRow>, ApiError> {
     let rows = sqlx::query(
         r#"
@@ -806,7 +820,7 @@ async fn fetch_statement_unposted_rows(
             ROUND(COALESCE(b.extra_bed_charge, 0) / GREATEST((b.check_out_date - b.check_in_date), 1), 2) AS extra_bed_charge,
             CASE
                 WHEN COALESCE(b.is_tourist, false) AND COALESCE(b.tourism_tax_amount, 0) > 0
-                    THEN ROUND(COALESCE(b.tourism_tax_amount, 0) / GREATEST((b.check_out_date - b.check_in_date), 1), 2)
+                    THEN COALESCE(b.tourism_tax_amount, 0)
                 ELSE 0
             END AS tourism_tax,
             GREATEST((b.check_out_date - b.check_in_date), 1) AS stay_nights
@@ -831,7 +845,7 @@ async fn fetch_statement_unposted_rows(
 
     Ok(rows
         .iter()
-        .map(|row| map_unposted_row(row, schedules, fallback_rate_pct))
+        .map(|row| map_unposted_row(row, schedules, fallback_rate_pct, fallback_ttx_rate))
         .collect())
 }
 
@@ -851,7 +865,10 @@ pub async fn generate_monthly_statement(
     let include_unposted = posted_status != "posted";
 
     let fallback_rate_pct =
-        settings_cache::get_positive_decimal(pool, "service_tax_rate", Decimal::new(8, 0)).await;
+        settings_cache::get_non_negative_decimal(pool, "service_tax_rate", Decimal::new(8, 0))
+            .await;
+    let fallback_ttx_rate =
+        settings_cache::get_non_negative_decimal(pool, "tourism_tax_rate", Decimal::from(10)).await;
     let schedules = tax_schedule_cache::load_active_schedules(pool).await;
 
     let channels = booking_channels::list(pool).await?;
@@ -868,6 +885,7 @@ pub async fn generate_monthly_statement(
                 end_date,
                 &schedules,
                 fallback_rate_pct,
+                fallback_ttx_rate,
             )
             .await?,
         );
@@ -1097,7 +1115,10 @@ pub async fn generate(
     let include_unposted = posted_status != "posted";
 
     let fallback_rate_pct =
-        settings_cache::get_positive_decimal(pool, "service_tax_rate", Decimal::new(8, 0)).await;
+        settings_cache::get_non_negative_decimal(pool, "service_tax_rate", Decimal::new(8, 0))
+            .await;
+    let fallback_ttx_rate =
+        settings_cache::get_non_negative_decimal(pool, "tourism_tax_rate", Decimal::from(10)).await;
     let schedules = tax_schedule_cache::load_active_schedules(pool).await;
 
     let channels = booking_channels::list(pool).await?;
@@ -1108,7 +1129,15 @@ pub async fn generate(
     }
     if include_unposted {
         raw_rows.extend(
-            fetch_unposted_rows(pool, start_date, end_date, &schedules, fallback_rate_pct).await?,
+            fetch_unposted_rows(
+                pool,
+                start_date,
+                end_date,
+                &schedules,
+                fallback_rate_pct,
+                fallback_ttx_rate,
+            )
+            .await?,
         );
     }
 

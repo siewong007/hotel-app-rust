@@ -86,8 +86,9 @@ pub(super) fn guest_update_from_mask(
     g: &pb::Guest,
     mask: Option<&prost_types::FieldMask>,
 ) -> Result<GuestUpdateInput, Status> {
+    let paths = c::require_update_mask(mask, "update_mask")?;
     let mut input = GuestUpdateInput::default();
-    for path in &mask.map(|m| m.paths.clone()).unwrap_or_default() {
+    for path in paths {
         match path.as_str() {
             "first_name" => input.first_name = g.first_name.clone(),
             "last_name" => input.last_name = g.last_name.clone(),

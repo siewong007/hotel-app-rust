@@ -413,4 +413,79 @@ mod tests {
         assert!(leader.await.unwrap().is_err());
         assert_eq!(follower.into_inner().count, 42);
     }
+
+    mod property_tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(32))]
+
+            #[test]
+            fn prop_idempotency_isolates_users_and_detects_payload_mismatch(
+                user_a in 1i64..=10_000,
+                user_offset in 1i64..=10_000,
+                req_id in "[a-zA-Z0-9_-]{1,32}",
+                val_a in "[a-zA-Z0-9]{1,20}",
+                val_suffix in "[a-zA-Z0-9]{1,8}",
+            ) {
+                let user_b = user_a + user_offset;
+                let val_b = format!("{val_a}_{val_suffix}");
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("tokio current_thread runtime");
+
+                rt.block_on(async move {
+                    let cache = IdempotencyCache::default();
+                    let calls = AtomicUsize::new(0);
+                    let req_a = TestReq { value: val_a };
+                    let req_b = TestReq { value: val_b };
+
+                    let r1 = cache
+                        .run(user_a, "Op", &req_id, &req_a, || async {
+                            let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+                            Ok(Response::new(TestRes { count: n as i64 }))
+                        })
+                        .await
+                        .expect("initial execution")
+                        .into_inner()
+                        .count;
+                    let r2 = cache
+                        .run(user_a, "Op", &req_id, &req_a, || async {
+                            let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+                            Ok(Response::new(TestRes { count: n as i64 }))
+                        })
+                        .await
+                        .expect("replay succeeds")
+                        .into_inner()
+                        .count;
+                    prop_assert_eq!(r1, 1);
+                    prop_assert_eq!(r2, 1);
+                    prop_assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+                    let conflict = cache
+                        .run(user_a, "Op", &req_id, &req_b, || async {
+                            Ok(Response::new(TestRes { count: 99 }))
+                        })
+                        .await
+                        .expect_err("payload mismatch must fail");
+                    prop_assert_eq!(conflict.code(), tonic::Code::InvalidArgument);
+
+                    let r_other_user = cache
+                        .run(user_b, "Op", &req_id, &req_a, || async {
+                            let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+                            Ok(Response::new(TestRes { count: n as i64 }))
+                        })
+                        .await
+                        .expect("distinct user runs independently")
+                        .into_inner()
+                        .count;
+                    prop_assert_eq!(r_other_user, 2);
+                    prop_assert_eq!(calls.load(Ordering::SeqCst), 2);
+                    Ok(())
+                })?;
+            }
+        }
+    }
 }

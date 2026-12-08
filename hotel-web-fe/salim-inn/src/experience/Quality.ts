@@ -37,9 +37,10 @@ export async function detectTier(): Promise<{ tier: Tier; gpu: string; reason: s
     // Fall through to WebGL2 adapter probe cleanly
   }
 
+  let gl: WebGL2RenderingContext | null = null;
   try {
     const c = document.createElement('canvas');
-    const gl = c.getContext('webgl2');
+    gl = c.getContext('webgl2');
     if (gl) {
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
       const raw = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : 'webgl2';
@@ -59,6 +60,8 @@ export async function detectTier(): Promise<{ tier: Tier; gpu: string; reason: s
     }
   } catch {
     // Ignore context errors
+  } finally {
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
   }
 
   return { tier: TIERS.low, gpu: 'none', reason: 'no gpu api', blocked: true };
