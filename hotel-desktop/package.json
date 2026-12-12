@@ -37,9 +37,9 @@
     "desktop:prepare:force": "bun scripts/desktop-prepare.mjs --force"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.12.6"
+    "@tauri-apps/cli": "^2.13.0"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.12.5"
+    "@tauri-apps/api": "^2.13.0"
   }
 }
