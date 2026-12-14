@@ -15,7 +15,7 @@ export type ModelCode = (typeof MODEL_CODES)[number];
  *  FS uses the owner's family-suite photo from the same day. The file name
  *  changed because /salim-inn/rooms/ is cached immutable for a year. */
 const BUNDLED_PHOTOS: Record<ModelCode, string> = {
-  STDQ: '/salim-inn/rooms/standard-queen.jpg',
+  STDQ: '/salim-inn/rooms/standard-queen-v3.jpg',
   DLX: '/salim-inn/rooms/deluxe-king.jpg',
   SUP: '/salim-inn/rooms/superior-twin.jpg',
   FR: '/salim-inn/rooms/family-room.jpg',

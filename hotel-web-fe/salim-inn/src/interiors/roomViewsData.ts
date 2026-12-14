@@ -14,7 +14,7 @@ export const ROOM_VIEWS: Record<RoomCode, RoomView> = {
   SUP: { pos: [-0.467, 1.36, -4.097], target: [-8.51, -0.863, 1.415], vfov: 61.55, aspect: 0.75, roll: -0.21, photo: '/salim-inn/rooms/superior-twin.jpg' },
   FR: { pos: [-6.837, 1.95, -8.033], target: [0.319, 0.48, -1.205], vfov: 22.06, aspect: 4 / 3, roll: 5.58, photo: '/salim-inn/rooms/family-room.jpg' },
   FS: { pos: [-2.398, 1.298, -4.208], target: [3.226, -1.986, 3.381], vfov: 79.56, aspect: 0.75, roll: 0.46, photo: '/salim-inn/rooms/family-suite-v2.jpg' },
-  STDQ: { pos: [-2.05, 1.5, -4.45], target: [-0.76, 1.62, -0.35], vfov: 60, aspect: 4 / 3, roll: 0, photo: '/salim-inn/rooms/standard-queen.jpg' },
+  STDQ: { pos: [-2.05, 1.5, -4.45], target: [-0.76, 1.62, -0.35], vfov: 60, aspect: 4 / 3, roll: 0, photo: '/salim-inn/rooms/standard-queen-v3.jpg' },
 };
 
 import { transformPoint, type Vec3Like } from '../math/math';

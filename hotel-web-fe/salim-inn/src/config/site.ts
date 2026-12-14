@@ -80,7 +80,7 @@ export const WEB_RATES: Record<RoomCode, number> = { STDQ: 75, DLX: 85, SUP: 95,
 
 // Site names for the PMS room types, and the Superior Twin size the PMS lacks.
 export const ROOM_DISPLAY: Record<RoomCode, { name: string; sizeSqm: number; sizeFlag?: string; photo?: string; photoFlag?: string }> = {
-  STDQ: { name: 'Standard Queen', sizeSqm: 25, photo: 'standard-queen.jpg' },
+  STDQ: { name: 'Standard Queen', sizeSqm: 25, photo: 'standard-queen-v3.jpg' },
   DLX: { name: 'Deluxe King', sizeSqm: 35, photo: 'deluxe-king.jpg' },
   // CONFIRM WITH OWNER: Superior Twin size is missing in the PMS. Modelled at 28 m².
   SUP: { name: 'Superior Twin', sizeSqm: 28, sizeFlag: 'Size not in the PMS — modelled at 28 m²', photo: 'superior-twin.jpg' },
@@ -101,7 +101,7 @@ export const OPEN_QUESTIONS = [
   'Bed runner: the brief asks for a forest-green runner on every bed, but none of the owner’s photos shows one. Kept for now.',
   'Bedside lamps: none appear in the owner’s photos, so none are modelled.',
   'Family Suite: listed as having no window. The previous photo showed sage curtains, modelled as curtains over a closed wall. The owner supplied a new photo on 14 Dec 2026 (rooms/family-suite-v2.jpg, 1024×768). The configurator camera is still framed to the previous photo.',
-  'Standard Queen: the owner supplied a photo on 14 Dec 2026 (rooms/standard-queen.jpg); the configurator camera for it is still framed by eye.',
+  'Standard Queen: the owner supplied a photo on 14 Dec 2026 (rooms/standard-queen-v3.jpg); the configurator camera for it is still framed by eye.',
   'Neighbourhood: the owner confirmed 13 more places on 3 Oct 2026, so 15 of the 25 in neighbourhood.json now show, with five must-try dishes. The rest stay off until checked; clearing a flag adds the place to the hotspots, cards and walking labels.',
   'Neighbourhood, still open: where the new food court stands is not given, and the old one (in the supermarket’s row) matches no map point, so neither has a walking time.',
   'Supermarket walk: saliminn.my says about 5 minutes; the brief’s straight-line formula gives about 3 (165 m). The page shows the published 5.',
