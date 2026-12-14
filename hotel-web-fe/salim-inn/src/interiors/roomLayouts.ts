@@ -97,11 +97,9 @@ function arrangement(code: RoomCode, w: number): LayoutItem[] {
         item('ac', 'ac', R(-4.0, 2.3)),
         item('luggage', 'luggage', R(-5.0)),
       ];
-    // The gallery photo is family-room-v2.jpg (owner, 14 Dec 2026). This
-    // arrangement still follows the previous family-room.jpg: headboards on
-    // the right-hand wall, the single by the window (curtains open), the king
-    // beside it, the table and telephone beyond; desk, TV and AC on the
-    // opposite wall. The configurator camera is not re-matched to the new photo.
+    // family-room.jpg: headboards on the right-hand wall, the single by the
+    // window (curtains open), the king beside it, the table and telephone
+    // beyond; desk, TV and AC on the opposite wall.
     case 'FR':
       return [
         bed('bed2', 'single', { head: 'thinStripes', base: 'skirt' }, R(-1.23)),
@@ -115,9 +113,11 @@ function arrangement(code: RoomCode, w: number): LayoutItem[] {
         item('wardrobe', 'wardrobe', R(-4.75)),
         item('luggage', 'luggage', L(w, -4.6)),
       ];
-    // family-suite.jpg: olive channel headboard on the right-hand wall, the
-    // desk with mirror, kettle tray and green chair between the bed and the
-    // curtained wall — sage curtains, and no window behind them.
+    // The gallery photo is family-suite-v2.jpg (owner, 14 Dec 2026). This
+    // arrangement still follows the previous family-suite.jpg: olive channel
+    // headboard on the right-hand wall, the desk with mirror, kettle tray and
+    // green chair between the bed and the curtained wall — sage curtains, and
+    // no window behind them. The configurator camera is not re-matched.
     case 'FS':
       return [
         item('desk', 'desk', R(-1.1)),

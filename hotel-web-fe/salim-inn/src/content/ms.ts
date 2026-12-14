@@ -250,7 +250,7 @@ export const ms: Copy = {
       { alt: 'Bilik Deluxe King Salim Inn dengan katil dan perabot sisi katil', title: 'Deluxe King', caption: 'Katil lebih besar dan susun atur praktikal' },
       { alt: 'Bilik Superior Twin Salim Inn dengan dua katil berasingan', title: 'Superior Twin', caption: 'Katil berasingan untuk penginapan fleksibel' },
       { alt: 'Bilik keluarga Salim Inn dengan beberapa katil', title: 'Family Room', caption: 'Ruang untuk tinggal bersama' },
-      { alt: 'Suite keluarga Salim Inn dengan katil queen dan meja kerja', title: 'Family Suite', caption: 'Ruang untuk berehat bersama' },
+      { alt: 'Suite keluarga Salim Inn dengan dua katil, linen putih dan dinding hijau', title: 'Family Suite', caption: 'Ruang untuk berehat bersama' },
       { alt: 'Bilik tetamu Salim Inn dengan tingkap, televisyen, meja kerja dan penyaman udara', title: 'Dalam bilik anda', caption: 'TV, ruang kerja dan penyaman udara' },
       { alt: 'Bilik air Salim Inn dengan tuala bersih di rak krom di atas tandas', title: 'Bilik air peribadi', caption: 'Tuala bersih, sedia semasa ketibaan' },
       { alt: 'Bilik air Salim Inn dengan singki pedestal dan tingkap kabur', title: 'Bilik air en suite', caption: 'Cerah, bersih dan praktikal' },

@@ -189,7 +189,7 @@ export function makeBed(size: BedSize, style: BedStyle, runner = true): THREE.Gr
   // mattress, and the flat sheet laid over it: rolled over the side and foot
   // edges and hanging ~29 cm, the foot corners falling a little lower
   const mattress = mesh(roundedBox(L - 0.02, 0.24, W - 0.02, 0.1, 4).translate(x0 + L / 2, 0.46, 0), RoomMats.sheet(), 'mattress');
-  // divans show below a shorter hang (superior-twin.jpg, family-suite.jpg)
+  // divans show below a shorter hang (superior-twin.jpg, the previous family-suite.jpg)
   const R = 0.035, drop = style.base === 'divan' ? 0.23 : 0.29;
   const reach = (d: number, lift = 0) => W / 2 + (Math.PI / 2) * (R + lift) + (d + lift - R - lift);
   const seed = W * 7.1;

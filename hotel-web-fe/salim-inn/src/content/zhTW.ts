@@ -249,7 +249,7 @@ export const zhTW: Copy = {
       { alt: 'Salim Inn豪華大床房，配備大床與床頭家具', title: '豪華大床房', caption: '更寬敞的床鋪與實用的空間佈局' },
       { alt: 'Salim Inn高級雙床房，配有兩張獨立單人床', title: '高級雙床房', caption: '獨立雙床，住宿更靈活' },
       { alt: 'Salim Inn家庭房，配有多張床', title: '家庭房', caption: '同住的寬敞空間' },
-      { alt: 'Salim Inn家庭套房，配備大床與書桌', title: '家庭套房', caption: '與家人共享的寬裕空間' },
+      { alt: 'Salim Inn家庭套房，兩張床、白色床品和綠色牆壁', title: '家庭套房', caption: '與家人共享的寬裕空間' },
       { alt: 'Salim Inn客房，配有窗戶、電視、書桌與空調', title: '客房內部', caption: '電視、工作區與空調' },
       { alt: 'Salim Inn浴室，馬桶上方的鍍鉻毛巾架放著乾淨毛巾', title: '獨立浴室', caption: '乾淨毛巾，到店即備' },
       { alt: 'Salim Inn浴室，配有立柱式洗手盆與磨砂窗', title: '套房衛浴', caption: '明亮、乾淨、實用' },

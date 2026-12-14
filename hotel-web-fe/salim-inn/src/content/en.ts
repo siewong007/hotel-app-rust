@@ -473,8 +473,8 @@ export const en: Copy = {
     items: [
       { alt: 'Salim Inn Deluxe King room with bed and bedside furniture', title: 'Deluxe King', caption: 'A larger bed and practical floor plan' },
       { alt: 'Salim Inn Superior Twin room with two separate beds', title: 'Superior Twin', caption: 'Separate beds for a flexible stay' },
-      { alt: 'Salim Inn family room with two beds, white linen and a green wall', title: 'Family Room', caption: 'Space to stay together' },
-      { alt: 'Salim Inn family suite with queen bed and work desk', title: 'Family Suite', caption: 'Room to spread out together' },
+      { alt: 'Salim Inn family room with multiple beds', title: 'Family Room', caption: 'Space to stay together' },
+      { alt: 'Salim Inn family suite with two beds, white linen and a green wall', title: 'Family Suite', caption: 'Room to spread out together' },
       { alt: 'Salim Inn guest room with window, television, work desk and air-conditioning', title: 'Inside your room', caption: 'TV, workspace and air-conditioning' },
       { alt: 'Salim Inn bathroom with fresh towels on a chrome rack above the toilet', title: 'Private bathroom', caption: 'Fresh towels, ready on arrival' },
       { alt: 'Salim Inn bathroom with pedestal sink and frosted window', title: 'Ensuite bathroom', caption: 'Bright, clean and practical' },
