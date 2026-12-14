@@ -84,7 +84,7 @@ export const ROOM_DISPLAY: Record<RoomCode, { name: string; sizeSqm: number; siz
   DLX: { name: 'Deluxe King', sizeSqm: 35, photo: 'deluxe-king.jpg' },
   // CONFIRM WITH OWNER: Superior Twin size is missing in the PMS. Modelled at 28 m².
   SUP: { name: 'Superior Twin', sizeSqm: 28, sizeFlag: 'Size not in the PMS — modelled at 28 m²', photo: 'superior-twin.jpg' },
-  FR: { name: 'Family Room', sizeSqm: 45, photo: 'family-room.jpg' },
+  FR: { name: 'Family Room', sizeSqm: 45, photo: 'family-room-v2.jpg' },
   FS: { name: 'Family Suite', sizeSqm: 55, photo: 'family-suite.jpg' },
 };
 
@@ -102,6 +102,7 @@ export const OPEN_QUESTIONS = [
   'Bedside lamps: none appear in the owner’s photos, so none are modelled.',
   'Family Suite: listed as having no window, but its photo shows sage curtains; modelled as curtains over a closed wall.',
   'Standard Queen: the owner supplied a photo on 14 Dec 2026 (rooms/standard-queen.jpg); the configurator camera for it is still framed by eye.',
+  'Family Room: the owner supplied a new photo on 14 Dec 2026 (rooms/family-room-v2.jpg, 1024×768). The configurator camera is still framed to the previous photo.',
   'Neighbourhood: the owner confirmed 13 more places on 3 Oct 2026, so 15 of the 25 in neighbourhood.json now show, with five must-try dishes. The rest stay off until checked; clearing a flag adds the place to the hotspots, cards and walking labels.',
   'Neighbourhood, still open: where the new food court stands is not given, and the old one (in the supermarket’s row) matches no map point, so neither has a walking time.',
   'Supermarket walk: saliminn.my says about 5 minutes; the brief’s straight-line formula gives about 3 (165 m). The page shows the published 5.',

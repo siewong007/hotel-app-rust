@@ -11,12 +11,14 @@ export const MODEL_CODES = ['STDQ', 'DLX', 'SUP', 'FR', 'FS'] as const;
 export type ModelCode = (typeof MODEL_CODES)[number];
 
 /** The landing's bundled photos, used until staff upload real ones in Room
- *  configuration. STDQ uses the owner's Standard Queen photo (14 Dec 2026). */
+ *  configuration. STDQ uses the owner's Standard Queen photo (14 Dec 2026).
+ *  FR uses the owner's family-room photo from the same day. The file name
+ *  changed because /salim-inn/rooms/ is cached immutable for a year. */
 const BUNDLED_PHOTOS: Record<ModelCode, string> = {
   STDQ: '/salim-inn/rooms/standard-queen.jpg',
   DLX: '/salim-inn/rooms/deluxe-king.jpg',
   SUP: '/salim-inn/rooms/superior-twin.jpg',
-  FR: '/salim-inn/rooms/family-room.jpg',
+  FR: '/salim-inn/rooms/family-room-v2.jpg',
   FS: '/salim-inn/rooms/family-suite.jpg',
 };
 

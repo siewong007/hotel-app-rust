@@ -95,8 +95,9 @@ describe('photo-matched views', () => {
       expect(y).toBeGreaterThan(0.5);
       expect(y).toBeLessThan(ROOM_HEIGHT);
       if (code === 'FR') {
-        // family-room.jpg was taken from beyond the modelled room: the view
-        // relies on the cutaway, and stands in the level-1 corridor
+        // The Family Room camera stays in the level-1 corridor, framed to the
+        // previous family-room.jpg (the view relies on the cutaway). The photo
+        // file was replaced on 14 Dec 2026 and this view is not re-matched to it.
         expect(z).toBeLessThan(Z_CORRIDOR);
         expect(z).toBeGreaterThan(PLAN.corridor.z0);
         continue;

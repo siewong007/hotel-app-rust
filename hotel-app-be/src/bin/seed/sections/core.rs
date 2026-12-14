@@ -157,7 +157,7 @@ UPDATE public.room_types SET is_active = false WHERE id = 800203;
 UPDATE public.room_types SET images = '["/salim-inn/gallery/guest-room.jpg"]'::jsonb WHERE code = 'STD';
 UPDATE public.room_types SET images = '["/salim-inn/rooms/deluxe-king.jpg","/salim-inn/gallery/bathroom-blue.jpg"]'::jsonb WHERE code = 'DLX';
 UPDATE public.room_types SET images = '["/salim-inn/rooms/family-suite.jpg","/salim-inn/rooms/superior-twin.jpg","/salim-inn/gallery/bathroom-towels.jpg"]'::jsonb WHERE code = 'STE';
-UPDATE public.room_types SET images = '["/salim-inn/rooms/family-room.jpg","/salim-inn/rooms/superior-twin.jpg"]'::jsonb WHERE code = 'FAM';
+UPDATE public.room_types SET images = '["/salim-inn/rooms/family-room-v2.jpg","/salim-inn/rooms/superior-twin.jpg"]'::jsonb WHERE code = 'FAM';
 
 INSERT INTO public.room_type_amenities (room_type_id, amenity_id, is_complimentary)
 SELECT rt.id, a.id, a.is_paid IS DISTINCT FROM true
