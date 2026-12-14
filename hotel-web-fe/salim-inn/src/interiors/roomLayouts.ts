@@ -130,7 +130,7 @@ function arrangement(code: RoomCode, w: number): LayoutItem[] {
         item('ac', 'ac', L(w, -1.5, 2.3)),
         item('wardrobe', 'wardrobe', L(w, -4.6)),
       ];
-    // Standard Queen: owner's photo rooms/standard-queen.jpg (14 Dec 2026); the
+    // Standard Queen: owner's photo rooms/standard-queen-v3.jpg (14 Dec 2026); the
     // 3D layout was modelled on the generic guest-room.jpg —
     // window wall with navy curtains, TV and AC on the side wall, desk and
     // mirror in the corner by the window, the green chair. Flagged.
