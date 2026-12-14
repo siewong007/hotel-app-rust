@@ -9,7 +9,7 @@ describe('room media', () => {
   });
   it('falls back to the bundled landing photo by code', () => {
     expect(offerPhotos({ room_type_code: 'dlx', images: [] }).urls).toEqual(['/salim-inn/rooms/deluxe-king.jpg']);
-    expect(offerPhotos({ room_type_code: 'STDQ', images: [] }).urls).toEqual(['/salim-inn/gallery/guest-room.jpg']);
+    expect(offerPhotos({ room_type_code: 'STDQ', images: [] }).urls).toEqual(['/salim-inn/rooms/standard-queen.jpg']);
     expect(offerPhotos({ room_type_code: 'PENT', images: [] }).urls).toEqual([]);
   });
   it('maps only the five codes that have a bundled landing photo', () => {
