@@ -112,6 +112,12 @@ const EXPLICIT_PUBLIC_OR_CAPABILITY_ROUTES: &[(&str, &str, &str)] = &[
         "/booking/group-reservations",
         "handlers::public_create_group_booking_handler",
     ),
+    // Public guest-selectable services catalogue
+    (
+        "services",
+        "/booking/services",
+        "handlers::list_public_services_handler",
+    ),
     // Emailed single-use payment recovery capability token
     (
         "payment_retry",

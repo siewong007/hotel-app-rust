@@ -412,3 +412,242 @@ pub async fn verify_webhook_signature(
 
     Ok(json.get("verification_status").and_then(Value::as_str) == Some("SUCCESS"))
 }
+
+/// Result of refunding a captured PayPal payment (`POST /v2/payments/captures/{capture_id}/refund`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaypalRefundOutcome {
+    pub refund_id: String,
+    pub status: String,
+    pub amount: Option<String>,
+    pub currency: Option<String>,
+}
+
+fn validate_capture_id(capture_id: &str) -> Result<&str, ApiError> {
+    let trimmed = capture_id.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(ApiError::BadRequest(
+            "Invalid PayPal capture id.".to_string(),
+        ));
+    }
+    Ok(trimmed)
+}
+
+pub(crate) fn build_refund_capture_payload(
+    amount: Option<(Decimal, &str)>,
+    note_to_payer: Option<&str>,
+) -> Result<Value, ApiError> {
+    let mut map = serde_json::Map::new();
+    if let Some((amt, currency)) = amount {
+        if amt <= Decimal::ZERO {
+            return Err(ApiError::BadRequest(
+                "PayPal refund amount must be greater than zero.".to_string(),
+            ));
+        }
+        let currency = currency.trim().to_ascii_uppercase();
+        if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return Err(ApiError::BadRequest(
+                "Invalid PayPal refund currency code.".to_string(),
+            ));
+        }
+        map.insert(
+            "amount".to_string(),
+            serde_json::json!({
+                "value": format!("{:.2}", amt),
+                "currency_code": currency,
+            }),
+        );
+    }
+    if let Some(note) = note_to_payer
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let bounded: String = note.chars().take(255).collect();
+        map.insert("note_to_payer".to_string(), Value::String(bounded));
+    }
+    Ok(Value::Object(map))
+}
+
+pub(crate) fn parse_refund_capture_response(
+    status: reqwest::StatusCode,
+    body: &str,
+) -> Result<PaypalRefundOutcome, ApiError> {
+    if !status.is_success() {
+        log::error!("PayPal refund-capture failed ({status}): {body}");
+        if status.is_client_error() {
+            let parsed_msg = serde_json::from_str::<Value>(body)
+                .ok()
+                .and_then(|json| {
+                    json.get("details")
+                        .and_then(Value::as_array)
+                        .and_then(|arr| arr.first())
+                        .and_then(|item| item.get("description"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .or_else(|| {
+                            json.get("message")
+                                .and_then(Value::as_str)
+                                .map(str::to_string)
+                        })
+                })
+                .unwrap_or_else(|| "PayPal rejected the refund request.".to_string());
+            return Err(ApiError::BadRequest(parsed_msg));
+        }
+        return Err(ApiError::ServiceUnavailable(
+            "PayPal could not process the refund.".to_string(),
+        ));
+    }
+
+    let json: Value = serde_json::from_str(body).map_err(|e| {
+        log::error!("PayPal refund response decode error: {e}");
+        ApiError::ServiceUnavailable("PayPal could not process the refund.".to_string())
+    })?;
+
+    let refund_id = json
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| {
+            ApiError::ServiceUnavailable("PayPal refund response missing id.".to_string())
+        })?;
+
+    let refund_status = json
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("UNKNOWN")
+        .to_string();
+
+    let amount = json
+        .get("amount")
+        .and_then(|a| a.get("value"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let currency = json
+        .get("amount")
+        .and_then(|a| a.get("currency_code"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+
+    Ok(PaypalRefundOutcome {
+        refund_id,
+        status: refund_status,
+        amount,
+        currency,
+    })
+}
+
+/// Issue a full or partial refund against a previously captured PayPal payment
+/// (`POST /v2/payments/captures/{capture_id}/refund`).
+pub async fn refund_capture(
+    capture_id: &str,
+    amount: Option<(Decimal, &str)>,
+    note_to_payer: Option<&str>,
+) -> Result<PaypalRefundOutcome, ApiError> {
+    let capture_id = validate_capture_id(capture_id)?;
+    let payload = build_refund_capture_payload(amount, note_to_payer)?;
+    let cfg = require_configured()?;
+    let client = http_client()?;
+    let token = get_access_token(cfg, &client).await?;
+
+    let response = client
+        .post(format!(
+            "{}/v2/payments/captures/{}/refund",
+            cfg.api_base, capture_id
+        ))
+        .header("Authorization", format!("Bearer {token}"))
+        .header("Content-Type", "application/json")
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| {
+            log::error!("PayPal refund-capture request error: {e}");
+            ApiError::ServiceUnavailable(
+                "PayPal payment service temporarily unavailable.".to_string(),
+            )
+        })?;
+
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    parse_refund_capture_response(status, &body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reqwest::StatusCode;
+
+    #[test]
+    fn refund_capture_payload_serializes_full_and_partial_refunds() {
+        let full = build_refund_capture_payload(None, None).expect("full refund payload");
+        assert_eq!(full, serde_json::json!({}));
+
+        let partial = build_refund_capture_payload(
+            Some((Decimal::new(4550, 2), "myr")),
+            Some("  Guest checked out early  "),
+        )
+        .expect("partial refund payload");
+        assert_eq!(
+            partial,
+            serde_json::json!({
+                "amount": {
+                    "value": "45.50",
+                    "currency_code": "MYR"
+                },
+                "note_to_payer": "Guest checked out early"
+            })
+        );
+    }
+
+    #[test]
+    fn refund_capture_payload_rejects_invalid_amount_currency_and_capture_id() {
+        assert!(matches!(
+            build_refund_capture_payload(Some((Decimal::ZERO, "MYR")), None),
+            Err(ApiError::BadRequest(_))
+        ));
+        assert!(matches!(
+            build_refund_capture_payload(Some((Decimal::new(1000, 2), "RM")), None),
+            Err(ApiError::BadRequest(_))
+        ));
+        assert!(matches!(
+            validate_capture_id("../bad"),
+            Err(ApiError::BadRequest(_))
+        ));
+        assert!(validate_capture_id("2GG279541U471931P").is_ok());
+    }
+
+    #[test]
+    fn refund_capture_response_maps_success_and_errors() {
+        let ok = parse_refund_capture_response(
+            StatusCode::CREATED,
+            r#"{"id":"1JU08902781691411","status":"COMPLETED","amount":{"value":"45.50","currency_code":"MYR"}}"#,
+        )
+        .expect("valid response");
+        assert_eq!(
+            ok,
+            PaypalRefundOutcome {
+                refund_id: "1JU08902781691411".to_string(),
+                status: "COMPLETED".to_string(),
+                amount: Some("45.50".to_string()),
+                currency: Some("MYR".to_string()),
+            }
+        );
+
+        let client_err = parse_refund_capture_response(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            r#"{"message":"The requested action could not be performed","details":[{"description":"The capture has already been refunded."}]}"#,
+        );
+        assert!(matches!(
+            client_err,
+            Err(ApiError::BadRequest(msg)) if msg.contains("already been refunded")
+        ));
+
+        let upstream_err = parse_refund_capture_response(StatusCode::BAD_GATEWAY, "bad gateway");
+        assert!(matches!(upstream_err, Err(ApiError::ServiceUnavailable(_))));
+    }
+}

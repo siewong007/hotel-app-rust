@@ -646,6 +646,7 @@ pub fn create_router(pool: DbPool) -> Router {
         .merge(crate::modules::companies::routes::routes())
         .merge(crate::modules::audit::routes::routes())
         .merge(crate::modules::search::routes::routes())
+        .merge(crate::modules::services::routes::routes())
         .merge(crate::modules::night_audit::routes::routes())
         .merge(crate::modules::data_transfer::routes::routes())
         .merge(crate::modules::passkey::routes::routes())

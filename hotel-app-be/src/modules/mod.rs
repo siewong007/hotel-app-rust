@@ -34,6 +34,7 @@ pub mod revenue;
 pub mod rooms;
 pub mod search;
 pub mod segments;
+pub mod services;
 pub mod settings;
 pub mod support;
 pub mod system;

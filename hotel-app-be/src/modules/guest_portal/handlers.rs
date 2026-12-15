@@ -583,6 +583,66 @@ pub async fn token_paypal_capture(
     ))
 }
 
+/// POST /guest-portal/me/bookings/{booking_id}/review
+pub async fn submit_my_booking_review(
+    State(pool): State<DbPool>,
+    Extension(limiters): Extension<RateLimiters>,
+    headers: HeaderMap,
+    Path(booking_id): Path<i64>,
+    Json(input): Json<crate::models::SubmitGuestReviewRequest>,
+) -> Result<
+    (
+        axum::http::StatusCode,
+        Json<crate::models::GuestPortalReviewResponse>,
+    ),
+    ApiError,
+> {
+    let guest_id =
+        guest_portal_service::require_guest_session_for_read(&headers, &pool, &limiters).await?;
+    let review =
+        guest_portal_service::submit_my_booking_review(&pool, guest_id, booking_id, input).await?;
+    Ok((axum::http::StatusCode::CREATED, Json(review)))
+}
+
+/// GET /guest-portal/me/bookings/{booking_id}/invoice.pdf
+pub async fn get_my_booking_invoice_pdf(
+    State(pool): State<DbPool>,
+    Extension(limiters): Extension<RateLimiters>,
+    headers: HeaderMap,
+    Path(booking_id): Path<i64>,
+) -> Result<axum::response::Response, ApiError> {
+    let guest_id =
+        guest_portal_service::require_guest_session_for_read(&headers, &pool, &limiters).await?;
+    let (filename, bytes) =
+        guest_portal_service::get_my_booking_invoice_pdf(&pool, guest_id, booking_id).await?;
+    axum::response::Response::builder()
+        .header(axum::http::header::CONTENT_TYPE, "application/pdf")
+        .header(
+            axum::http::header::CONTENT_DISPOSITION,
+            format!("inline; filename=\"{filename}\""),
+        )
+        .header(axum::http::header::CACHE_CONTROL, "private, no-store")
+        .header(axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(axum::body::Body::from(bytes))
+        .map_err(|_| ApiError::Internal("Unable to return invoice PDF.".to_string()))
+}
+
+/// PATCH /guest-portal/me/bookings/{booking_id}/requests
+pub async fn update_my_booking_requests(
+    State(pool): State<DbPool>,
+    Extension(limiters): Extension<RateLimiters>,
+    headers: HeaderMap,
+    Path(booking_id): Path<i64>,
+    Json(input): Json<crate::models::UpdateGuestBookingRequestsInput>,
+) -> Result<Json<crate::models::GuestBookingRequestsResponse>, ApiError> {
+    let guest_id =
+        guest_portal_service::require_guest_session_for_read(&headers, &pool, &limiters).await?;
+    Ok(Json(
+        guest_portal_service::update_my_booking_requests(&pool, guest_id, booking_id, input)
+            .await?,
+    ))
+}
+
 fn user_agent(headers: &HeaderMap) -> Option<String> {
     headers
         .get(axum::http::header::USER_AGENT)

@@ -1271,6 +1271,8 @@ pub async fn create(
         return Ok(existing);
     }
 
+    Repository::ensure_guest_not_blacklisted(pool, guest_id).await?;
+
     let completion = completion_for_guest(pool, guest_id).await?;
     if !completion.complete {
         return Err(profile_incomplete_error(completion));
@@ -1622,6 +1624,14 @@ pub async fn create_anonymous(
     // that has dropped its consent cannot reissue an access token either.
     consent_validation::validate_locales(&request.consents)?;
     consent_validation::require_consents(&request.consents, consent_validation::BOOKING_REQUIRED)?;
+
+    Repository::ensure_anonymous_not_blacklisted(
+        pool,
+        &guest.email,
+        &guest.nick_name,
+        guest.phone.as_deref(),
+    )
+    .await?;
 
     // Idempotent retry: same client request id, same email. The stored
     // access token is hashed, so the original plaintext cannot be recovered

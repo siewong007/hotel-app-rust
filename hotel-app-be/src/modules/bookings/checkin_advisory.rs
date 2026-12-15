@@ -26,7 +26,7 @@ const EXCLUDE_NONE: i64 = -1;
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct CheckInAdvisory {
     pub needs_attention: bool,
-    /// Machine-readable reason code (currently only `confirm_company_checkin`).
+    /// Machine-readable reason code (`guest_blacklisted`, `confirm_company_checkin`, or `vip_guest`).
     pub reason: Option<String>,
     /// Human-readable prompt for the front desk.
     pub message: Option<String>,
@@ -34,6 +34,9 @@ pub struct CheckInAdvisory {
     pub prior_company_bookings: i64,
     pub suggested_company_id: Option<i64>,
     pub suggested_company_name: Option<String>,
+    pub is_blacklisted: bool,
+    pub blacklist_reason: Option<String>,
+    pub vip_status: Option<String>,
 }
 
 impl CheckInAdvisory {
@@ -46,7 +49,70 @@ impl CheckInAdvisory {
             prior_company_bookings: 0,
             suggested_company_id: None,
             suggested_company_name: None,
+            is_blacklisted: false,
+            blacklist_reason: None,
+            vip_status: None,
         }
+    }
+}
+
+struct GuestTrustProfile {
+    is_blacklisted: bool,
+    blacklist_reason: Option<String>,
+    vip_status: Option<String>,
+}
+
+async fn fetch_guest_trust_profile(
+    pool: &DbPool,
+    guest_id: i64,
+) -> Result<GuestTrustProfile, ApiError> {
+    let row = sqlx::query(
+        "SELECT COALESCE(is_blacklisted, false) AS is_blacklisted, \
+                NULLIF(BTRIM(blacklist_reason), '') AS blacklist_reason, \
+                NULLIF(BTRIM(vip_status), '') AS vip_status \
+         FROM guests WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(guest_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| ApiError::Database(e.to_string()))?;
+
+    Ok(match row {
+        Some(r) => GuestTrustProfile {
+            is_blacklisted: r.try_get("is_blacklisted").unwrap_or(false),
+            blacklist_reason: r.try_get("blacklist_reason").unwrap_or(None),
+            vip_status: r.try_get("vip_status").unwrap_or(None),
+        },
+        None => GuestTrustProfile {
+            is_blacklisted: false,
+            blacklist_reason: None,
+            vip_status: None,
+        },
+    })
+}
+
+fn apply_trust_profile(advisory: &mut CheckInAdvisory, trust: GuestTrustProfile) {
+    advisory.is_blacklisted = trust.is_blacklisted;
+    advisory.blacklist_reason = trust.blacklist_reason;
+    advisory.vip_status = trust.vip_status;
+
+    if advisory.is_blacklisted {
+        advisory.needs_attention = true;
+        advisory.reason = Some("guest_blacklisted".to_string());
+        advisory.message = Some(match advisory.blacklist_reason.as_deref() {
+            Some(reason) => format!(
+                "Do Not Rent (DNR) alert: guest is blacklisted ({reason}). Override requires bookings:manage permission and a written reason."
+            ),
+            None => "Do Not Rent (DNR) alert: guest is blacklisted. Override requires bookings:manage permission and a written reason.".to_string(),
+        });
+    } else if !advisory.needs_attention
+        && let Some(ref vip) = advisory.vip_status
+    {
+        advisory.needs_attention = true;
+        advisory.reason = Some("vip_guest".to_string());
+        advisory.message = Some(format!(
+            "VIP guest ({vip}) — prepare VIP welcome amenities and priority service."
+        ));
     }
 }
 
@@ -59,12 +125,13 @@ fn has_prior_company_billing(_total: i64, company_count: i64) -> bool {
     company_count > 0
 }
 
-/// Check-in advisory for an existing booking. Returns a clear advisory if the
-/// booking already has company billing attached.
+/// Check-in advisory for an existing booking. Returns a clear company advisory if
+/// the booking already has company billing attached, while still surfacing DNR
+/// blacklist and VIP alerts.
 pub async fn checkin_advisory(pool: &DbPool, booking_id: i64) -> Result<CheckInAdvisory, ApiError> {
     let booking = fetch_booking_by_id(pool, booking_id).await?;
 
-    // Already company-billed → nothing to confirm.
+    // Already company-billed → skip company prompt, still surface DNR/VIP trust signals.
     let has_company = booking.company_id.is_some()
         || booking
             .company_name
@@ -72,14 +139,17 @@ pub async fn checkin_advisory(pool: &DbPool, booking_id: i64) -> Result<CheckInA
             .map(|n| !n.trim().is_empty())
             .unwrap_or(false);
     if has_company {
-        return Ok(CheckInAdvisory::clear());
+        let mut advisory = CheckInAdvisory::clear();
+        let trust = fetch_guest_trust_profile(pool, booking.guest_id).await?;
+        apply_trust_profile(&mut advisory, trust);
+        return Ok(advisory);
     }
 
     build_guest_advisory(pool, booking.guest_id, booking_id).await
 }
 
 /// Check-in advisory for a guest before a booking exists (walk-in / direct
-/// booking). Keyed purely on the guest's prior company-billing history.
+/// booking). Keyed on the guest's trust status and prior company-billing history.
 pub async fn checkin_advisory_for_guest(
     pool: &DbPool,
     guest_id: i64,
@@ -89,13 +159,13 @@ pub async fn checkin_advisory_for_guest(
 
 /// Shared core: tally the guest's prior (non-voided) bookings and, if any were
 /// company-billed, build a "confirm company check-in" advisory suggesting the
-/// company they most often bill to. `exclude_booking_id` removes the current
-/// booking from the tally (pass [`EXCLUDE_NONE`] when there is no booking yet).
+/// company they most often bill to, plus DNR blacklist and VIP alerts.
 async fn build_guest_advisory(
     pool: &DbPool,
     guest_id: i64,
     exclude_booking_id: i64,
 ) -> Result<CheckInAdvisory, ApiError> {
+    let trust = fetch_guest_trust_profile(pool, guest_id).await?;
     let totals_sql = "SELECT COUNT(*) AS total, COUNT(company_id) AS company_count \
          FROM bookings WHERE guest_id = $1 AND id <> $2 AND status <> 'voided'";
 
@@ -112,6 +182,7 @@ async fn build_guest_advisory(
         let mut advisory = CheckInAdvisory::clear();
         advisory.prior_total_bookings = prior_total;
         advisory.prior_company_bookings = prior_company;
+        apply_trust_profile(&mut advisory, trust);
         return Ok(advisory);
     }
 
@@ -146,7 +217,7 @@ async fn build_guest_advisory(
         prior_company, prior_total, stay_word, company_label
     );
 
-    Ok(CheckInAdvisory {
+    let mut advisory = CheckInAdvisory {
         needs_attention: true,
         reason: Some("confirm_company_checkin".to_string()),
         message: Some(message),
@@ -154,7 +225,12 @@ async fn build_guest_advisory(
         prior_company_bookings: prior_company,
         suggested_company_id,
         suggested_company_name,
-    })
+        is_blacklisted: false,
+        blacklist_reason: None,
+        vip_status: None,
+    };
+    apply_trust_profile(&mut advisory, trust);
+    Ok(advisory)
 }
 
 #[cfg(test)]

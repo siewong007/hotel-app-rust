@@ -466,3 +466,55 @@ impl GuestPortalPageQuery {
         (per_page, (page - 1).saturating_mul(per_page))
     }
 }
+
+/// Request body for `POST /api/guest-portal/me/bookings/{booking_id}/review`.
+#[derive(Debug, Deserialize)]
+pub struct SubmitGuestReviewRequest {
+    pub overall_rating: f64,
+    pub cleanliness_rating: Option<f64>,
+    pub service_rating: Option<f64>,
+    pub comfort_rating: Option<f64>,
+    pub location_rating: Option<f64>,
+    pub value_rating: Option<f64>,
+    pub title: Option<String>,
+    pub content: Option<String>,
+    pub pros: Option<String>,
+    pub cons: Option<String>,
+}
+
+/// Created guest review returned by `POST /api/guest-portal/me/bookings/{booking_id}/review`.
+#[derive(Debug, Serialize)]
+pub struct GuestPortalReviewResponse {
+    pub id: i64,
+    pub guest_id: i64,
+    pub booking_id: i64,
+    pub overall_rating: f64,
+    pub cleanliness_rating: Option<f64>,
+    pub service_rating: Option<f64>,
+    pub comfort_rating: Option<f64>,
+    pub location_rating: Option<f64>,
+    pub value_rating: Option<f64>,
+    pub title: Option<String>,
+    pub content: Option<String>,
+    pub pros: Option<String>,
+    pub cons: Option<String>,
+    pub is_published: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Request body for `PATCH /api/guest-portal/me/bookings/{booking_id}/requests`.
+#[derive(Debug, Default, Deserialize)]
+pub struct UpdateGuestBookingRequestsInput {
+    pub special_requests: Option<String>,
+    pub expected_arrival_time: Option<String>,
+    pub smoking_preference: Option<String>,
+}
+
+/// Updated stay requests returned by `PATCH /api/guest-portal/me/bookings/{booking_id}/requests`.
+#[derive(Debug, Serialize)]
+pub struct GuestBookingRequestsResponse {
+    pub booking_id: i64,
+    pub special_requests: Option<String>,
+    pub expected_arrival_time: Option<String>,
+    pub smoking_preference: Option<String>,
+}
