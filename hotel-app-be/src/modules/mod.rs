@@ -1,3 +1,4 @@
+pub mod allotments;
 pub mod analytics;
 pub mod audit;
 pub mod auth;
@@ -16,6 +17,7 @@ pub mod guest_portal;
 pub mod guest_relations;
 pub mod guests;
 pub mod housekeeping;
+pub mod ical;
 pub mod insights;
 pub mod ledgers;
 pub mod lost_and_found;
@@ -45,4 +47,5 @@ pub mod tax_schedules;
 pub mod teams;
 pub mod two_factor;
 pub mod users;
+pub mod waitlist;
 pub mod webhooks;

@@ -81,6 +81,12 @@ const EXPLICIT_PUBLIC_OR_CAPABILITY_ROUTES: &[(&str, &str, &str)] = &[
         "/communications/unsubscribe/{token}",
         "handlers::unsubscribe_apply_handler",
     ),
+    // iCal capability-token calendar export
+    (
+        "ical",
+        "/ical/export/{token}",
+        "handlers::export_feed_ics_handler",
+    ),
     // Public website booking search/quote/reserve flow
     (
         "guest_booking",
