@@ -208,3 +208,87 @@ pub struct RateCalendar {
     pub room_types: Vec<RateCalendarRoomType>,
     pub cells: Vec<RateCalendarCell>,
 }
+
+#[derive(Debug, Deserialize)]
+pub struct ForecastDaysQuery {
+    pub days: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RevenueForecastDay {
+    pub date: NaiveDate,
+    pub total_rooms: i64,
+    pub blocked_rooms: i64,
+    pub sellable_rooms: i64,
+    pub rooms_sold: i64,
+    pub occupancy_pct: Decimal,
+    pub otb_revenue: Decimal,
+    pub adr: Decimal,
+    pub revpar: Decimal,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RevenueForecast {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    pub days: i64,
+    pub currency: String,
+    pub total_room_nights: i64,
+    pub total_sellable_room_nights: i64,
+    pub avg_occupancy_pct: Decimal,
+    pub total_otb_revenue: Decimal,
+    pub avg_adr: Decimal,
+    pub avg_revpar: Decimal,
+    pub daily: Vec<RevenueForecastDay>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct RevenuePacePickup {
+    pub bookings: i64,
+    pub room_nights: i64,
+    pub revenue: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RevenuePaceRoomType {
+    pub room_type_id: i64,
+    pub room_type_name: String,
+    pub otb_bookings: i64,
+    pub otb_room_nights: i64,
+    pub otb_revenue: Decimal,
+    pub pickup_7d_bookings: i64,
+    pub pickup_7d_room_nights: i64,
+    pub pickup_7d_revenue: Decimal,
+    pub pickup_30d_bookings: i64,
+    pub pickup_30d_room_nights: i64,
+    pub pickup_30d_revenue: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RevenuePaceChannel {
+    pub channel_id: Option<i64>,
+    pub channel_name: String,
+    pub channel_type: String,
+    pub otb_bookings: i64,
+    pub otb_room_nights: i64,
+    pub otb_revenue: Decimal,
+    pub pickup_7d_bookings: i64,
+    pub pickup_7d_room_nights: i64,
+    pub pickup_7d_revenue: Decimal,
+    pub pickup_30d_bookings: i64,
+    pub pickup_30d_room_nights: i64,
+    pub pickup_30d_revenue: Decimal,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RevenuePace {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    pub days: i64,
+    pub currency: String,
+    pub otb: RevenuePacePickup,
+    pub pickup_7d: RevenuePacePickup,
+    pub pickup_30d: RevenuePacePickup,
+    pub by_room_type: Vec<RevenuePaceRoomType>,
+    pub by_channel: Vec<RevenuePaceChannel>,
+}

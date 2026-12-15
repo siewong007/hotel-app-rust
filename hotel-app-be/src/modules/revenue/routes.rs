@@ -8,4 +8,6 @@ pub fn routes() -> Router<DbPool> {
         .route("/revenue/overview", get(handlers::overview))
         .route("/revenue/receivables", get(handlers::receivables))
         .route("/revenue/rate-calendar", get(handlers::rate_calendar))
+        .route("/revenue/forecast", get(handlers::forecast))
+        .route("/revenue/pace", get(handlers::pace))
 }

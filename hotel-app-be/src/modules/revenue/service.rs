@@ -3,12 +3,13 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 use super::models::{
-    DebtorRow, RateCalendar, RateCalendarQuery, Receivables, ReceivablesBucket, RevenueChannelMix,
-    RevenueDailyPoint, RevenueKpis, RevenueOverview, RevenueOverviewQuery, RevenuePipeline,
-    RevenueRangeInfo, RoomTypePerformance,
+    DebtorRow, ForecastDaysQuery, RateCalendar, RateCalendarQuery, Receivables, ReceivablesBucket,
+    RevenueChannelMix, RevenueDailyPoint, RevenueForecast, RevenueForecastDay, RevenueKpis,
+    RevenueOverview, RevenueOverviewQuery, RevenuePace, RevenuePipeline, RevenueRangeInfo,
+    RoomTypePerformance,
 };
 use super::repository::{RevenueRepository, StaySums};
-use super::validation::{RevenueRange, revenue_range};
+use super::validation::{RevenueRange, clamp_forecast_days, revenue_range};
 use crate::core::db::{DbPool, hotel_today};
 use crate::core::error::ApiError;
 
@@ -197,6 +198,114 @@ impl RevenueService {
             room_types,
             cells,
         })
+    }
+
+    /// Daily On-The-Books revenue, occupancy, ADR, and RevPAR forecast from
+    /// `hotel_today()` forward for `days` (clamped to `7..=180`, default `30`).
+    pub async fn forecast(
+        pool: &DbPool,
+        query: ForecastDaysQuery,
+    ) -> Result<RevenueForecast, ApiError> {
+        let days = clamp_forecast_days(query.days);
+        let from = hotel_today(pool).await.map_err(ApiError::from)?;
+        let to = from + Duration::days(days - 1);
+        let (daily, curr) = tokio::join!(
+            RevenueRepository::forecast_daily(pool, from, to),
+            currency(pool),
+        );
+        let mut daily = daily?;
+        let summary = derive_forecast_summary(&mut daily);
+        Ok(RevenueForecast {
+            from,
+            to,
+            days,
+            currency: curr,
+            total_room_nights: summary.total_room_nights,
+            total_sellable_room_nights: summary.total_sellable_room_nights,
+            avg_occupancy_pct: summary.avg_occupancy_pct,
+            total_otb_revenue: summary.total_otb_revenue,
+            avg_adr: summary.avg_adr,
+            avg_revpar: summary.avg_revpar,
+            daily,
+        })
+    }
+
+    /// Pickup & pace summary over the next `days` (clamped `7..=180`, default `30`).
+    pub async fn pace(pool: &DbPool, query: ForecastDaysQuery) -> Result<RevenuePace, ApiError> {
+        let days = clamp_forecast_days(query.days);
+        let from = hotel_today(pool).await.map_err(ApiError::from)?;
+        let to = from + Duration::days(days - 1);
+        let (pace_res, curr) = tokio::join!(
+            RevenueRepository::pace_summary(pool, from, to),
+            currency(pool),
+        );
+        let (otb, pickup_7d, pickup_30d, by_room_type, by_channel) = pace_res?;
+        Ok(RevenuePace {
+            from,
+            to,
+            days,
+            currency: curr,
+            otb,
+            pickup_7d,
+            pickup_30d,
+            by_room_type,
+            by_channel,
+        })
+    }
+}
+
+struct ForecastSummaryTotals {
+    total_room_nights: i64,
+    total_sellable_room_nights: i64,
+    avg_occupancy_pct: Decimal,
+    total_otb_revenue: Decimal,
+    avg_adr: Decimal,
+    avg_revpar: Decimal,
+}
+
+fn derive_forecast_summary(daily: &mut [RevenueForecastDay]) -> ForecastSummaryTotals {
+    let mut total_room_nights = 0i64;
+    let mut total_sellable_room_nights = 0i64;
+    let mut total_otb_revenue = Decimal::ZERO;
+
+    for day in daily.iter_mut() {
+        day.otb_revenue = day.otb_revenue.round_dp(2);
+        day.occupancy_pct = ratio_pct(Decimal::from(day.rooms_sold), day.sellable_rooms);
+        day.adr = if day.rooms_sold > 0 {
+            (day.otb_revenue / Decimal::from(day.rooms_sold)).round_dp(2)
+        } else {
+            Decimal::ZERO
+        };
+        day.revpar = if day.sellable_rooms > 0 {
+            (day.otb_revenue / Decimal::from(day.sellable_rooms)).round_dp(2)
+        } else {
+            Decimal::ZERO
+        };
+        total_room_nights += day.rooms_sold;
+        total_sellable_room_nights += day.sellable_rooms;
+        total_otb_revenue += day.otb_revenue;
+    }
+
+    total_otb_revenue = total_otb_revenue.round_dp(2);
+    let avg_occupancy_pct = ratio_pct(Decimal::from(total_room_nights), total_sellable_room_nights);
+    let avg_adr = if total_room_nights > 0 {
+        (total_otb_revenue / Decimal::from(total_room_nights)).round_dp(2)
+    } else {
+        Decimal::ZERO
+    };
+    let avg_revpar = if total_sellable_room_nights > 0 {
+        (total_otb_revenue / Decimal::from(total_sellable_room_nights)).round_dp(2)
+    } else {
+        Decimal::ZERO
+    };
+
+    ForecastSummaryTotals {
+        total_room_nights,
+        total_sellable_room_nights,
+        avg_occupancy_pct,
+        total_otb_revenue,
+        avg_adr,
+        avg_revpar,
     }
 }
 
@@ -487,5 +596,47 @@ mod tests {
             pct_delta(Decimal::from(110), Decimal::from(100)),
             json!(Decimal::new(100, 1))
         );
+    }
+
+    #[test]
+    fn forecast_summary_clamps_days_and_derives_ratios() {
+        assert_eq!(clamp_forecast_days(None), 30);
+        assert_eq!(clamp_forecast_days(Some(2)), 7);
+        assert_eq!(clamp_forecast_days(Some(365)), 180);
+
+        let mut days = vec![
+            RevenueForecastDay {
+                date: NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+                total_rooms: 10,
+                blocked_rooms: 2,
+                sellable_rooms: 8,
+                rooms_sold: 4,
+                occupancy_pct: Decimal::ZERO,
+                otb_revenue: Decimal::from(800),
+                adr: Decimal::ZERO,
+                revpar: Decimal::ZERO,
+            },
+            RevenueForecastDay {
+                date: NaiveDate::from_ymd_opt(2026, 12, 17).unwrap(),
+                total_rooms: 10,
+                blocked_rooms: 0,
+                sellable_rooms: 10,
+                rooms_sold: 5,
+                occupancy_pct: Decimal::ZERO,
+                otb_revenue: Decimal::from(1000),
+                adr: Decimal::ZERO,
+                revpar: Decimal::ZERO,
+            },
+        ];
+        let summary = derive_forecast_summary(&mut days);
+        assert_eq!(days[0].occupancy_pct, Decimal::new(500, 1));
+        assert_eq!(days[0].adr, Decimal::from(200));
+        assert_eq!(days[0].revpar, Decimal::from(100));
+        assert_eq!(summary.total_room_nights, 9);
+        assert_eq!(summary.total_sellable_room_nights, 18);
+        assert_eq!(summary.avg_occupancy_pct, Decimal::new(500, 1));
+        assert_eq!(summary.total_otb_revenue, Decimal::from(1800));
+        assert_eq!(summary.avg_adr, Decimal::from(200));
+        assert_eq!(summary.avg_revpar, Decimal::from(100));
     }
 }

@@ -13,6 +13,15 @@ pub struct RevenueRange {
 /// the dashboard needs.
 const MAX_RANGE_DAYS: i64 = 366;
 
+pub const DEFAULT_FORECAST_DAYS: i64 = 30;
+pub const MIN_FORECAST_DAYS: i64 = 7;
+pub const MAX_FORECAST_DAYS: i64 = 180;
+
+pub fn clamp_forecast_days(days: Option<i64>) -> i64 {
+    days.unwrap_or(DEFAULT_FORECAST_DAYS)
+        .clamp(MIN_FORECAST_DAYS, MAX_FORECAST_DAYS)
+}
+
 pub fn revenue_range(from: &str, to: &str) -> Result<RevenueRange, ApiError> {
     let parse = |value: &str, label: &str| {
         NaiveDate::parse_from_str(value, "%Y-%m-%d")

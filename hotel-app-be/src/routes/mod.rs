@@ -653,6 +653,9 @@ pub fn create_router(pool: DbPool) -> Router {
         .merge(crate::modules::two_factor::routes::routes())
         .merge(crate::modules::webhooks::routes::routes())
         .merge(crate::modules::realtime::routes::routes())
+        .merge(crate::modules::shifts::routes::routes())
+        .merge(crate::modules::lost_and_found::routes::routes())
+        .merge(crate::modules::concierge::routes::routes())
         .layer(axum::middleware::from_fn_with_state(
             data_change_hub.clone(),
             crate::modules::realtime::middleware::publish_data_changes,
