@@ -3,7 +3,8 @@
   "subtitle": "分銷通路、售價與佣金",
   "tabs": {
     "channels": "通路",
-    "matrix": "價格矩陣"
+    "matrix": "價格矩陣",
+    "ical": "iCal / OTA 行事曆同步"
   },
   "actions": {
     "newChannel": "新增通路"
@@ -218,5 +219,101 @@
     },
     "hint": "售價 {{selling}} · 預估佣金 {{commission}} · 預估淨額 {{net}}",
     "hintManaged": "通路管理售價 · 預估淨額 {{net}}"
+  },
+  "ical": {
+    "tableAria": "iCal 行事曆訂閱來源",
+    "scopeRoom": "客房 {{room}}",
+    "scopeAllRooms": "所有客房",
+    "lastSyncedMeta": "上次同步 {{time}}",
+    "filters": {
+      "all": "全部",
+      "import": "匯入",
+      "export": "匯出"
+    },
+    "directions": {
+      "export": "匯出 (.ics)",
+      "import": "匯入 (.ics)"
+    },
+    "actions": {
+      "refresh": "重新整理",
+      "newExport": "建立匯出訂閱",
+      "newImport": "新增匯入訂閱",
+      "sync": "立即同步",
+      "syncing": "同步中…",
+      "viewEvents": "事件",
+      "viewEventsAria": "檢視 {{name}} 的事件",
+      "disable": "停用",
+      "enable": "啟用",
+      "deleteAria": "刪除 {{name}}"
+    },
+    "columns": {
+      "name": "訂閱來源",
+      "direction": "方向",
+      "status": "狀態",
+      "lastSynced": "上次同步",
+      "actions": "操作"
+    },
+    "fields": {
+      "direction": "方向",
+      "name": "訂閱名稱",
+      "namePlaceholder": "例如：Airbnb 101房",
+      "externalUrl": "外部 .ics 連結",
+      "externalUrlPlaceholder": "https://example.com/calendar.ics",
+      "externalUrlHelp": "公開或 OTA 通路提供的 HTTPS .ics 行事曆連結。",
+      "channel": "通路（選填）",
+      "roomType": "房型（選填）",
+      "room": "客房（選填）",
+      "anyScope": "不限 / 全部"
+    },
+    "dialog": {
+      "newExportTitle": "建立 iCal 匯出訂閱",
+      "newImportTitle": "新增外部 iCal 匯入訂閱",
+      "exportHint": "建立後將產生一次性的專屬訂閱網址，請將其提供給您的 OTA 通路。"
+    },
+    "exportBanner": {
+      "title": "已建立匯出訂閱 — {{name}}",
+      "body": "請立即複製此一次性 .ics 訂閱網址，關閉後將不再顯示。",
+      "copy": "複製網址",
+      "copied": "已複製"
+    },
+    "conflicts": {
+      "alertTitle": "偵測到 {{count}} 個 iCal 預訂衝突",
+      "itemLine": "{{feed}} · {{room}}（{{dates}}）與預訂 {{booking}} 重疊"
+    },
+    "events": {
+      "title": "匯入的事件 — {{name}}",
+      "loadError": "無法載入訂閱事件。",
+      "emptyTitle": "尚無匯入事件",
+      "emptyBody": "同步此訂閱來源以取得外部行事曆預訂。",
+      "colSummary": "事件",
+      "colDates": "日期",
+      "colStatus": "狀態",
+      "colConflict": "衝突",
+      "colSyncedAt": "同步時間",
+      "conflictBooking": "預訂 #{{id}}",
+      "conflictLabel": "衝突",
+      "noConflict": "正常"
+    },
+    "empty": {
+      "title": "尚無 iCal 訂閱來源",
+      "body": "建立匯出 .ics 連結或匯入外部 OTA 行事曆以保持房況同步。"
+    },
+    "confirm": {
+      "deleteTitle": "刪除 iCal 訂閱來源？",
+      "deleteMessage": "確定移除 {{name}}？已匯入的事件與匯出連結將立即失效。"
+    },
+    "messages": {
+      "feedCreated": "已建立 iCal 訂閱來源「{{name}}」。",
+      "feedDeleted": "已刪除 iCal 訂閱來源「{{name}}」。",
+      "syncCompleted": "{{name}}：解析 {{parsed}} 筆事件，偵測到 {{conflicts}} 筆衝突。"
+    },
+    "errors": {
+      "loadFailed": "無法載入 iCal 訂閱來源。",
+      "createFailed": "建立 iCal 訂閱來源失敗。",
+      "updateFailed": "更新 iCal 訂閱來源失敗。",
+      "deleteFailed": "刪除 iCal 訂閱來源失敗。",
+      "syncFailed": "同步 iCal 訂閱來源失敗。",
+      "copyFailed": "無法複製網址至剪貼簿。"
+    }
   }
 }

@@ -30,23 +30,28 @@ import { downloadPdfBlob, renderTableReportPdf } from '../../../wasm/pdfClient';
 import type {
   CreateHousekeepingTaskRequest,
   HousekeepingBoardRoom,
+  HousekeepingChecklistItem,
   HousekeepingTask,
+  InspectHousekeepingTaskRequest,
   UpdateHousekeepingTaskRequest,
 } from '../../../types/housekeeping.types';
 import type { RoomStatusUpdateInput } from '../../../types/room.types';
 import {
   useCreateHousekeepingTask,
+  useDeleteHousekeepingTask,
   useHousekeepingBoard,
+  useInspectHousekeepingTask,
   useSyncRoomStatuses,
   useUpdateHousekeepingTask,
 } from '../hooks/useHousekeepingQueries';
 import { useUpdateRoomStatus } from '../../rooms/hooks/useRoomQueries';
-import { roomNeedsAttention } from '../housekeepingConfig';
+import { roomNeedsAttention, taskTypeLabel } from '../housekeepingConfig';
 import BoardView, { EMPTY_BOARD_FILTERS, type BoardFilters } from './BoardView';
 import TasksView, { type TaskQuickFilter } from './TasksView';
 import MaintenanceTab from './MaintenanceTab';
 import NewTaskDialog from './NewTaskDialog';
 import TaskEditDialog from './TaskEditDialog';
+import InspectTaskDialog from './InspectTaskDialog';
 import RoomDetailDrawer from './RoomDetailDrawer';
 import RoomStatusUpdateDialog from './RoomStatusUpdateDialog';
 import NewTicketDialog from './NewTicketDialog';
@@ -67,6 +72,7 @@ export default function HousekeepingPage() {
   const canWriteMaintenance =
     hasPermission('maintenance:write') || hasPermission('maintenance:manage');
   const canUpdate = hasPermission('housekeeping:update') || hasPermission('housekeeping:manage');
+  const canManage = hasPermission('housekeeping:manage');
   const canCreate = hasPermission('housekeeping:create') || hasPermission('housekeeping:manage');
   const canSyncStatuses = hasPermission('rooms:update') || hasPermission('rooms:manage');
   const currentUserId = user?.id ? Number(user.id) : undefined;
@@ -77,6 +83,7 @@ export default function HousekeepingPage() {
   const [snack, setSnack] = useState<Snack | null>(null);
   const [newTaskRoom, setNewTaskRoom] = useState<HousekeepingBoardRoom | null | undefined>(undefined);
   const [editTask, setEditTask] = useState<HousekeepingTask | null>(null);
+  const [inspectTask, setInspectTask] = useState<HousekeepingTask | null>(null);
   const [detailRoom, setDetailRoom] = useState<HousekeepingBoardRoom | null>(null);
   const [statusRoom, setStatusRoom] = useState<HousekeepingBoardRoom | null>(null);
   const [ticketRoom, setTicketRoom] = useState<HousekeepingBoardRoom | null | undefined>(undefined);
@@ -106,6 +113,8 @@ export default function HousekeepingPage() {
   const boardQuery = useHousekeepingBoard();
   const createTask = useCreateHousekeepingTask();
   const updateTask = useUpdateHousekeepingTask();
+  const deleteTask = useDeleteHousekeepingTask();
+  const inspectTaskMutation = useInspectHousekeepingTask();
   const syncStatuses = useSyncRoomStatuses();
   const updateRoomStatus = useUpdateRoomStatus();
   const createTicket = useCreateMaintenanceTicket();
@@ -187,7 +196,13 @@ export default function HousekeepingPage() {
   };
 
   const busyTaskId =
-    updateTask.isPending && updateTask.variables ? Number(updateTask.variables.taskId) : undefined;
+    updateTask.isPending && updateTask.variables
+      ? Number(updateTask.variables.taskId)
+      : deleteTask.isPending && deleteTask.variables
+        ? Number(deleteTask.variables)
+        : inspectTaskMutation.isPending && inspectTaskMutation.variables
+          ? Number(inspectTaskMutation.variables.taskId)
+          : undefined;
 
   const patchTask = async (
     task: HousekeepingTask,
@@ -205,6 +220,7 @@ export default function HousekeepingPage() {
   const actionContext: HousekeepingActionContext = {
     canCreate,
     canUpdate,
+    canManage,
     canUpdateRoomStatus: canSyncStatuses,
     canWriteMaintenance,
     currentUserId,
@@ -223,7 +239,7 @@ export default function HousekeepingPage() {
           message: releasesRoom
             ? t('confirm.completeRelease', { room: task.room_number })
             : t('confirm.completeOther', {
-                type: statusLabel(t, 'task_type', task.task_type),
+                type: taskTypeLabel(t, task.task_type),
                 room: task.room_number,
               }),
           confirmText: t('confirm.completeConfirm'),
@@ -243,12 +259,40 @@ export default function HousekeepingPage() {
       );
     },
     onEditTask: (task) => setEditTask(task),
+    onInspectTask: (task) => setInspectTask(task),
+    onUpdateChecklist: (task, checklist: HousekeepingChecklistItem[]) => {
+      void patchTask(
+        task,
+        { checklist_json: checklist },
+        t('success.taskUpdated'),
+      );
+    },
+    onDeleteTask: (task) => {
+      void (async () => {
+        const ok = await confirm({
+          title: t('confirm.deleteTitle'),
+          message: t('confirm.deleteBody', {
+            type: taskTypeLabel(t, task.task_type),
+            room: task.room_number,
+          }),
+          confirmText: t('confirm.deleteConfirm'),
+          severity: 'warning',
+        });
+        if (!ok) return;
+        try {
+          await deleteTask.mutateAsync(task.id);
+          notify('success', t('success.taskDeleted', { room: task.room_number }));
+        } catch (err) {
+          notify('error', errorMessage(err, t('errors.deleteTask')));
+        }
+      })();
+    },
     onVoidTask: (task) => {
       void (async () => {
         const ok = await confirm({
           title: t('confirm.voidTitle'),
           message: t('confirm.voidBody', {
-            type: statusLabel(t, 'task_type', task.task_type),
+            type: taskTypeLabel(t, task.task_type),
             room: task.room_number,
           }),
           confirmText: t('confirm.voidConfirm'),
@@ -274,6 +318,16 @@ export default function HousekeepingPage() {
   const handleEditTask = async (taskId: number, input: UpdateHousekeepingTaskRequest) => {
     await updateTask.mutateAsync({ taskId, input });
     notify('success', t('success.taskUpdated'));
+  };
+
+  const handleInspectTask = async (taskId: number, input: InspectHousekeepingTaskRequest) => {
+    const updated = await inspectTaskMutation.mutateAsync({ taskId, input });
+    notify(
+      'success',
+      updated.inspection_passed
+        ? t('success.taskInspectedPassed', { room: updated.room_number })
+        : t('success.taskInspectedFailed', { room: updated.room_number }),
+    );
   };
 
   const handleRoomStatus = async (roomId: string | number, input: RoomStatusUpdateInput) => {
@@ -528,6 +582,12 @@ export default function HousekeepingPage() {
         task={editTask}
         onClose={() => setEditTask(null)}
         onSubmit={handleEditTask}
+      />
+      <InspectTaskDialog
+        open={Boolean(inspectTask)}
+        task={inspectTask}
+        onClose={() => setInspectTask(null)}
+        onSubmit={handleInspectTask}
       />
       <RoomDetailDrawer
         room={detailRoom}

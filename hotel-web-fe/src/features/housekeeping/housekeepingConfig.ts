@@ -6,9 +6,13 @@
  * component-local switch statements.
  */
 import type { StatusTone } from '../../components/common/StatusChip';
+import { statusLabel } from '../../i18n/statusLabel';
+import type { UseTranslationResult } from '../../i18n/useTranslation';
 import { toHotelDateString } from '../../utils/date';
 import type {
   HousekeepingBoardRoom,
+  HousekeepingChecklistItem,
+  HousekeepingItemUsed,
   HousekeepingPriority,
   HousekeepingTask,
   HousekeepingTaskStatus,
@@ -132,17 +136,73 @@ export const roomStatusMeta = (status: string): RoomStatusMeta =>
 
 export const TASK_TYPES: HousekeepingTaskType[] = [
   'cleaning',
+  'turndown',
+  'deep_clean',
   'checkout_clean',
   'inspection',
   'maintenance_followup',
 ];
 
-/** Tones only — labels resolve through `statusLabel(t, 'task_type', …)`. */
+/** Tones only — labels resolve through `taskTypeLabel(t, …)`. */
 export const TASK_TYPE_META: Record<string, { tone: StatusTone }> = {
   cleaning: { tone: 'info' },
+  turndown: { tone: 'secondary' },
+  deep_clean: { tone: 'primary' },
   checkout_clean: { tone: 'warning' },
   inspection: { tone: 'secondary' },
   maintenance_followup: { tone: 'neutral' },
+};
+
+export const taskTypeLabel = (t: UseTranslationResult['t'], taskType: string): string => {
+  if (taskType === 'turndown') return t('housekeeping:taskTypes.turndown');
+  if (taskType === 'deep_clean') return t('housekeeping:taskTypes.deep_clean');
+  return statusLabel(t, 'task_type', taskType);
+};
+
+export const normalizeChecklist = (raw: unknown): HousekeepingChecklistItem[] => {
+  if (!Array.isArray(raw)) return [];
+  return raw.reduce<HousekeepingChecklistItem[]>((acc, entry) => {
+    if (typeof entry === 'string' && entry.trim()) {
+      acc.push({ item: entry.trim(), done: false });
+    } else if (typeof entry === 'object' && entry !== null) {
+      const rec = entry as Record<string, unknown>;
+      const label =
+        typeof rec.item === 'string'
+          ? rec.item.trim()
+          : typeof rec.label === 'string'
+            ? rec.label.trim()
+            : '';
+      if (label) {
+        acc.push({ item: label, done: Boolean(rec.done) });
+      }
+    }
+    return acc;
+  }, []);
+};
+
+export const normalizeItemsUsed = (raw: unknown): HousekeepingItemUsed[] => {
+  if (!Array.isArray(raw)) return [];
+  return raw.reduce<HousekeepingItemUsed[]>((acc, entry) => {
+    if (typeof entry === 'object' && entry !== null) {
+      const rec = entry as Record<string, unknown>;
+      const sku =
+        typeof rec.sku === 'string'
+          ? rec.sku.trim()
+          : typeof rec.name === 'string'
+            ? rec.name.trim()
+            : '';
+      const qtyRaw = Number(rec.qty ?? rec.quantity ?? 1);
+      const qty = Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1;
+      if (sku) {
+        acc.push({
+          sku,
+          qty,
+          ...(typeof rec.name === 'string' && rec.name.trim() ? { name: rec.name.trim() } : {}),
+        });
+      }
+    }
+    return acc;
+  }, []);
 };
 
 export const PRIORITIES: HousekeepingPriority[] = ['low', 'normal', 'high', 'urgent'];

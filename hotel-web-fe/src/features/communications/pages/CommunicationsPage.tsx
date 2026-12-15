@@ -32,6 +32,7 @@ import { useIsPhone } from '../../../hooks/useIsPhone';
 import { PromotionsApi } from '../../promotions/api/promotionsApi';
 import { SegmentsApi } from '../../segments/api';
 import { CommunicationsApi } from '../api';
+import { SmsTab } from '../components/SmsTab';
 import { TemplatesTab } from '../components/TemplatesTab';
 import type {
   CampaignInput,
@@ -744,6 +745,7 @@ export default function CommunicationsPage() {
       { label: t('tabs.campaigns'), node: <CampaignsTab /> },
       { label: t('tabs.templates'), node: <TemplatesTab /> },
       { label: t('tabs.suppressions'), node: <SuppressionsTab /> },
+      { label: t('tabs.sms'), node: <SmsTab /> },
     ],
     [t]
   );

@@ -10,6 +10,11 @@ import type {
   EmailTemplate,
   PreferenceUpdateInput,
   PreviewResponse,
+  SendSmsRequest,
+  SmsConfigResponse,
+  SmsDeliveryListParams,
+  SmsDeliveryListResponse,
+  SmsDeliverySummary,
   SuppressionInput,
   SuppressionListResponse,
   TemplateCategory,
@@ -17,7 +22,9 @@ import type {
   TemplateLocale,
   TemplatePreviewInput,
   TemplatePreviewResponse,
+  TestSmsRequest,
   TransactionalTemplateCatalogEntry,
+  UpdateSmsConfigRequest,
 } from '../types';
 
 function toSearchParams(values?: Record<string, unknown>): URLSearchParams | undefined {
@@ -184,5 +191,27 @@ export const CommunicationsApi = {
     return api
       .post(`admin/communications/guests/${guestId}/consent`, { json: input })
       .json<ConsentStatusResponse>();
+  },
+
+  getSmsConfig(): Promise<SmsConfigResponse> {
+    return api.get('communications/sms/config').json<SmsConfigResponse>();
+  },
+
+  updateSmsConfig(input: UpdateSmsConfigRequest): Promise<SmsConfigResponse> {
+    return api.put('communications/sms/config', { json: input }).json<SmsConfigResponse>();
+  },
+
+  listSmsDeliveries(params?: SmsDeliveryListParams): Promise<SmsDeliveryListResponse> {
+    return api
+      .get('communications/sms/deliveries', { searchParams: toSearchParams({ ...params }) })
+      .json<SmsDeliveryListResponse>();
+  },
+
+  sendSms(input: SendSmsRequest): Promise<SmsDeliverySummary> {
+    return api.post('communications/sms/send', { json: input }).json<SmsDeliverySummary>();
+  },
+
+  testSms(input: TestSmsRequest): Promise<SmsDeliverySummary> {
+    return api.post('communications/sms/test', { json: input }).json<SmsDeliverySummary>();
   },
 };

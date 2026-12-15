@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   listTemplates: vi.fn(),
   listTemplateCatalog: vi.fn(),
   listSuppressions: vi.fn(),
+  getSmsConfig: vi.fn(),
+  listSmsDeliveries: vi.fn(),
 }));
 
 vi.mock('../api', () => ({
@@ -31,6 +33,11 @@ vi.mock('../api', () => ({
     deactivateTemplate: vi.fn(),
     addSuppression: vi.fn(),
     removeSuppression: vi.fn(),
+    getSmsConfig: mocks.getSmsConfig,
+    updateSmsConfig: vi.fn(),
+    listSmsDeliveries: mocks.listSmsDeliveries,
+    sendSms: vi.fn(),
+    testSms: vi.fn(),
   },
 }));
 
@@ -64,6 +71,14 @@ describe('CommunicationsPage', () => {
     mocks.listTemplates.mockResolvedValue([]);
     mocks.listTemplateCatalog.mockResolvedValue([]);
     mocks.listSuppressions.mockResolvedValue([]);
+    mocks.getSmsConfig.mockResolvedValue({
+      provider: 'disabled',
+      webhook_url: '',
+      twilio_account_sid: null,
+      twilio_from_number: null,
+      twilio_auth_token_configured: false,
+    });
+    mocks.listSmsDeliveries.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 });
   });
 
   afterEach(cleanup);
@@ -73,6 +88,7 @@ describe('CommunicationsPage', () => {
     expect(screen.getByRole('tab', { name: 'Email Campaigns' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Templates' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Suppressions' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'SMS Channel' })).toBeTruthy();
   });
 
   it('loads campaigns for the default tab', async () => {
@@ -88,6 +104,17 @@ describe('CommunicationsPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Templates' }));
 
     await waitFor(() => expect(mocks.listTemplates).toHaveBeenCalled());
+  });
+
+  it('loads SMS config and deliveries when SMS Channel tab is selected', async () => {
+    renderPage();
+    await waitFor(() => expect(mocks.listCampaigns).toHaveBeenCalled());
+    expect(mocks.getSmsConfig).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'SMS Channel' }));
+
+    await waitFor(() => expect(mocks.getSmsConfig).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.listSmsDeliveries).toHaveBeenCalled());
   });
 
   it('reports no critical axe violations', async () => {

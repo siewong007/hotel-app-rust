@@ -28,13 +28,22 @@
     "createTask": "Failed to create task",
     "updateTask": "Failed to update task",
     "createTicket": "Failed to create ticket",
-    "updateTicket": "Failed to update ticket"
+    "updateTicket": "Failed to update ticket",
+    "deleteTask": "Failed to delete task",
+    "inspectTask": "Failed to record inspection"
+  },
+  "taskTypes": {
+    "turndown": "Turndown",
+    "deep_clean": "Deep clean"
   },
   "success": {
     "taskStarted": "Room {{room}} — task started.",
     "taskCompleted": "Room {{room}} — task completed.",
     "taskAssigned": "Room {{room}} — task assigned to you.",
     "taskVoided": "Room {{room}} — task voided.",
+    "taskDeleted": "Room {{room}} — task deleted.",
+    "taskInspectedPassed": "Room {{room}} — inspection passed.",
+    "taskInspectedFailed": "Room {{room}} — inspection recorded (needs rework).",
     "taskCreated": "Task created for room {{room}}.",
     "taskUpdated": "Task updated.",
     "roomStatus": "Room {{room}} → {{status}}.",
@@ -48,7 +57,10 @@
     "completeConfirm": "Complete",
     "voidTitle": "Void this task?",
     "voidBody": "The {{type}} task on room {{room}} will be cancelled. The room keeps its current status.",
-    "voidConfirm": "Void task"
+    "voidConfirm": "Void task",
+    "deleteTitle": "Delete this task?",
+    "deleteBody": "Permanently delete the {{type}} task on room {{room}}? This cannot be undone.",
+    "deleteConfirm": "Delete task"
   },
   "roomStatusHint": {
     "reserved_dirty": "Arrival expected — must be cleaned before check-in",
@@ -96,9 +108,11 @@
     "addTask": "Add task",
     "noOpenTask": "No open task",
     "menuRoomDetails": "Room details",
+    "menuInspectTask": "Inspect & sign off…",
     "menuEditTask": "Edit task…",
     "menuReassign": "Reassign / unassign…",
     "menuVoidTask": "Void task…",
+    "menuDeleteTask": "Delete task…",
     "menuUpdateStatus": "Update room status…",
     "menuReportMaintenance": "Report maintenance…",
     "priorityPrefix": "Priority: {{name}}"
@@ -128,6 +142,8 @@
     "editTaskAria": "Edit task for room {{room}}",
     "voidTask": "Void task",
     "voidTaskAria": "Void task for room {{room}}",
+    "deleteTask": "Delete task",
+    "deleteTaskAria": "Delete task for room {{room}}",
     "colRoom": "Room",
     "colTask": "Task",
     "colPriority": "Priority",
@@ -230,5 +246,36 @@
     "resolved": "Resolved",
     "scheduled": "Scheduled",
     "created": "Created"
+  },
+  "details": {
+    "checklistTitle": "Checklist",
+    "checklistEmpty": "No checklist items yet.",
+    "checklistPlaceholder": "Add checklist item…",
+    "removeChecklistAria": "Remove checklist item {{item}}",
+    "checklistProgress": "Checklist {{done}}/{{total}}",
+    "itemsUsedTitle": "Items & supplies used",
+    "itemsUsedEmpty": "No items recorded.",
+    "itemPlaceholder": "Item SKU or name (e.g. TOWEL)",
+    "qty": "Qty",
+    "itemChip": "{{item}} × {{qty}}",
+    "itemsUsedCount": "{{count}} item(s)",
+    "add": "Add"
+  },
+  "inspect": {
+    "title": "Inspect & sign off — Room {{room}}",
+    "actionButton": "Inspect",
+    "actionTooltip": "Inspect & sign off",
+    "actionAria": "Inspect task for room {{room}}",
+    "outcomeAria": "Inspection outcome",
+    "passOption": "Pass inspection",
+    "failOption": "Fail / needs rework",
+    "passHint": "Passing marks open tasks completed and releases dirty/cleaning rooms to available.",
+    "failHint": "Failing records your inspection notes and keeps the room from releasing.",
+    "notesPlaceholder": "Optional supervisor sign-off notes…",
+    "submit": "Save inspection",
+    "submitting": "Saving…",
+    "badgePassed": "Inspected · Passed",
+    "badgeFailed": "Inspected · Failed",
+    "signedOffMeta": "Signed off by {{inspector}} · {{date}}"
   }
 }
