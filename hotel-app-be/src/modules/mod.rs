@@ -24,6 +24,7 @@ pub mod number_sequences;
 pub mod passkey;
 pub mod payment_retry;
 pub mod payments;
+pub mod platform;
 pub mod profile;
 pub mod promotions;
 pub mod rates;

@@ -1358,6 +1358,15 @@
     "/health": {
       "GET": {}
     },
+    "/platform/health": {
+      "GET": {}
+    },
+    "/platform/manifest": {
+      "GET": {}
+    },
+    "/platform/summary": {
+      "GET": {}
+    },
     "/ws/status": {
       "GET": {}
     }

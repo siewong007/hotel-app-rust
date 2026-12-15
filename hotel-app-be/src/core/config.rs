@@ -30,6 +30,8 @@ pub struct AppConfig {
     pub settings_cache_ttl_secs: u64,
     pub skip_email_verification: bool,
     pub trust_proxy_headers: bool,
+    /// Optional shared secret authenticating loopback `vps-core` `/platform/*` probes.
+    pub platform_hub_token: Option<String>,
     /// Optional AES-256 key material for TOTP secrets at rest (L4). Absent =
     /// plaintext storage (legacy behaviour).
     pub totp_encryption_key: Option<String>,
@@ -320,6 +322,7 @@ impl AppConfig {
             settings_cache_ttl_secs: env_or_parse("SETTINGS_CACHE_TTL_SECS", 30)?,
             skip_email_verification: env_bool("SKIP_EMAIL_VERIFICATION", false)?,
             trust_proxy_headers: env_bool("TRUST_PROXY_HEADERS", false)?,
+            platform_hub_token: env_opt("PLATFORM_HUB_TOKEN"),
             totp_encryption_key: env_opt("TOTP_ENCRYPTION_KEY"),
             paypal: PaypalConfig {
                 enabled: env_bool("PAYPAL_ENABLED", false)?,
@@ -765,6 +768,7 @@ mod tests {
             settings_cache_ttl_secs: 60,
             skip_email_verification: false,
             trust_proxy_headers: false,
+            platform_hub_token: None,
             totp_encryption_key: totp_key.map(str::to_string),
             paypal: PaypalConfig {
                 enabled: false,

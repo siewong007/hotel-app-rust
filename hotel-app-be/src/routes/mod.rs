@@ -676,6 +676,19 @@ pub fn create_router(pool: DbPool) -> Router {
         // Public routes
         .route("/health", get(health_handler))
         .route("/ws/status", get(websocket_status_handler))
+        // Loopback-only vps-core spoke endpoints (fail closed unless PLATFORM_HUB_TOKEN is set)
+        .route(
+            "/platform/manifest",
+            get(crate::modules::platform::handlers::manifest_handler),
+        )
+        .route(
+            "/platform/health",
+            get(crate::modules::platform::handlers::health_handler),
+        )
+        .route(
+            "/platform/summary",
+            get(crate::modules::platform::handlers::summary_handler),
+        )
         // Serve only explicitly public uploads. Sensitive documents use authenticated routes.
         .nest_service("/uploads", ServeDir::new("uploads/public"))
         // Merge all domain routes under /api
