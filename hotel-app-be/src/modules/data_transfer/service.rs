@@ -63,6 +63,7 @@ pub const TABLE_INSERT_ORDER: &[&str] = &[
     "night_audit_details",
     "points_transactions",
     "rate_plans",
+    "rate_plan_restrictions",
     "reward_catalog",
     "room_status_transitions",
     "room_types",
@@ -79,9 +80,14 @@ pub const TABLE_INSERT_ORDER: &[&str] = &[
     "room_type_amenities",
     "rooms",
     "room_events",
+    "ical_feeds",
+    // room allotments may be referenced by bookings (`bookings.allotment_id`).
+    "room_allotments",
     // multi-room parent; member bookings reference it.
     "booking_groups",
     "bookings",
+    "booking_waitlist",
+    "ical_external_events",
     "voucher_redemptions",
     "voucher_redemption_allocations",
     "booking_guests",
@@ -99,6 +105,13 @@ pub const TABLE_INSERT_ORDER: &[&str] = &[
     "housekeeping_tasks",
     "invoices",
     "maintenance_tickets",
+    "room_blocks",
+    "lost_and_found_items",
+    "shift_handovers",
+    "cashier_shifts",
+    "guest_service_requests",
+    "wakeup_calls",
+    "sms_deliveries",
     "night_audit_posted_nights",
     "payments",
     "payment_receipt_requests",
@@ -147,7 +160,13 @@ pub const SENSITIVE_TABLES: &[&str] = &[
     "booking_history",
     "booking_modifications",
     "booking_services",
+    "booking_waitlist",
     "self_checkin_events",
+    "guest_service_requests",
+    "wakeup_calls",
+    "room_allotments",
+    "ical_feeds",
+    "ical_external_events",
     // payments, ledgers, invoicing
     "payments",
     "payment_receipt_requests",
@@ -168,6 +187,10 @@ pub const SENSITIVE_TABLES: &[&str] = &[
     // operational history and staff-linked records
     "housekeeping_tasks",
     "maintenance_tickets",
+    "room_blocks",
+    "lost_and_found_items",
+    "shift_handovers",
+    "cashier_shifts",
     "night_audit_runs",
     "night_audit_details",
     "night_audit_posted_nights",
@@ -184,6 +207,7 @@ pub const SENSITIVE_TABLES: &[&str] = &[
     "staff_notifications",
     "staff_notification_reads",
     "email_campaigns",
+    "sms_deliveries",
     "online_inventory_allocations",
     // system configuration (gated behind sensitive/settings checks)
     "system_settings",
@@ -252,6 +276,7 @@ pub const EXCLUDED_TABLES: &[(&str, &str)] = &[
         "public.support_guest_request_idempotency_keys",
         "ephemeral_queue_state",
     ),
+    ("public.grpc_idempotency_keys", "ephemeral_queue_state"),
     ("public.job_runs", "internal_system_table"),
     ("public.hotel_schema_revisions", "internal_system_table"),
     ("public.rate_limit_buckets", "internal_system_table"),
@@ -312,6 +337,7 @@ pub const PROTECTED_TABLE_ORDER: &[&str] = &[
     "email_deliveries",
     "support_action_idempotency_keys",
     "support_guest_request_idempotency_keys",
+    "grpc_idempotency_keys",
 ];
 
 /// [`PROTECTED_TABLE_ORDER`] as schema-qualified keys. Kept separate because
@@ -1025,9 +1051,9 @@ mod tests {
             TABLE_INSERT_ORDER.len(),
             "TABLE_INSERT_ORDER must not contain duplicates"
         );
-        // The business-data set the API exports/imports — 82 tables outside the
+        // The business-data set the API exports/imports — 94 tables outside the
         // RBAC/credential/identity protected set (see `PROTECTED_TABLE_ORDER`).
-        assert_eq!(TABLE_INSERT_ORDER.len(), 82);
+        assert_eq!(TABLE_INSERT_ORDER.len(), 94);
         // Introspection list and the canonical order must stay in lock-step.
         assert_eq!(ALL_IMPORT_TABLES, TABLE_INSERT_ORDER);
     }
@@ -1100,8 +1126,8 @@ mod tests {
                 "'{name}' is both transferable and excluded"
             );
         }
-        // The 36 tables outside the business-data set.
-        assert_eq!(EXCLUDED_TABLES.len(), 36);
+        // The 37 tables outside the business-data set.
+        assert_eq!(EXCLUDED_TABLES.len(), 37);
     }
 
     #[test]
