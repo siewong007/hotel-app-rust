@@ -17,14 +17,19 @@ import {
   TextField,
   InputAdornment,
   Alert,
+  AlertTitle,
   Button,
+  Chip,
   CircularProgress,
+  Stack,
 } from '@mui/material';
 import {
   Login as LoginIcon,
   Payment as PaymentIcon,
   MoneyOff as MoneyOffIcon,
   CardGiftcard as GiftIcon,
+  Star as StarIcon,
+  WarningAmber as DnrWarningIcon,
 } from '@mui/icons-material';
 import { BookingWithDetails } from '../../../../../types';
 import { isPositiveMoney, toMoneyNumber } from '../../../../../utils/money';
@@ -73,6 +78,13 @@ interface ReservedCheckInDialogProps {
   onPhoneChange: (value: string) => void;
   processing: boolean;
   onCheckIn: () => void;
+  vipStatus?: string | null;
+  isBlacklisted?: boolean;
+  blacklistReason?: string | null;
+  canOverrideDnr?: boolean;
+  dnrOverrideReason?: string;
+  onDnrOverrideReasonChange?: (value: string) => void;
+  dnrBlockedMessage?: string | null;
 }
 
 const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
@@ -103,10 +115,19 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
   onPhoneChange,
   processing,
   onCheckIn,
+  vipStatus,
+  isBlacklisted = false,
+  blacklistReason,
+  canOverrideDnr = false,
+  dnrOverrideReason = '',
+  onDnrOverrideReasonChange,
+  dnrBlockedMessage,
 }) => {
   const { t } = useTranslation('rooms');
   const isPhone = useIsPhone();
   const icMissing = !icNumber.trim();
+  const dnrActive = Boolean(isBlacklisted || dnrBlockedMessage);
+  const dnrBlockedSubmit = dnrActive && (!canOverrideDnr || !dnrOverrideReason.trim());
   // Online reservations are settled on the booking platform (Traveloka,
   // Booking.com, …). The backend auto-records a payment for the outstanding
   // balance when `source === 'online'`, so we surface that here instead of the
@@ -149,11 +170,20 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
 
               <Grid container spacing={2} sx={{ mt: 1 }}>
                 <Grid size={12}>
-                  <Typography variant="h6" sx={{
-                    fontWeight: 600
-                  }}>
-                    {booking.guest_name}
-                  </Typography>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                      {booking.guest_name}
+                    </Typography>
+                    {vipStatus && (
+                      <Chip
+                        size="small"
+                        color="warning"
+                        icon={<StarIcon />}
+                        label={t('bookings:dnr.vipBadge', { tier: vipStatus })}
+                        sx={{ fontWeight: 700 }}
+                      />
+                    )}
+                  </Stack>
                   <Typography variant="body2" sx={{
                     color: "text.secondary"
                   }}>
@@ -205,6 +235,34 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
                 </Grid>
               </Grid>
             </Paper>
+
+            {dnrActive && (
+              <Alert severity="error" icon={<DnrWarningIcon />} sx={{ mb: 2 }}>
+                <AlertTitle>{t('bookings:dnr.alertTitle')}</AlertTitle>
+                {dnrBlockedMessage || (
+                  blacklistReason
+                    ? t('bookings:dnr.alertWithReason', { reason: blacklistReason })
+                    : t('bookings:dnr.alertNoReason')
+                )}
+                {canOverrideDnr && onDnrOverrideReasonChange ? (
+                  <TextField
+                    fullWidth
+                    size="small"
+                    required
+                    sx={{ mt: 1.5, bgcolor: 'background.paper', borderRadius: 1 }}
+                    label={t('bookings:dnr.overrideLabel')}
+                    placeholder={t('bookings:dnr.overridePlaceholder')}
+                    helperText={t('bookings:dnr.overrideHelper')}
+                    value={dnrOverrideReason}
+                    onChange={(e) => onDnrOverrideReasonChange(e.target.value)}
+                  />
+                ) : (
+                  <Box sx={{ mt: 1, fontWeight: 600 }}>
+                    {t('bookings:dnr.managerRequired')}
+                  </Box>
+                )}
+              </Alert>
+            )}
 
             {/* Guest Information — IC is collected at check-in (optional at
                 booking creation); phone is optional. */}
@@ -412,7 +470,7 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
           variant="contained"
           color="success"
           onClick={onCheckIn}
-          disabled={processing || icMissing}
+          disabled={processing || icMissing || dnrBlockedSubmit}
           startIcon={processing ? <CircularProgress size={20} color="inherit" /> : <LoginIcon />}
         >
           {processing ? t('common:state.processing') : t('bookings:checkIn.checkInNow')}

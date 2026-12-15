@@ -75,6 +75,7 @@ import { paperTokens } from '../../../theme';
 import StatusChip from '../../../components/common/StatusChip';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useAuth } from '../../../auth/AuthContext';
+import BookingFolioServicesSection from '../../bookings/components/Bookings/BookingFolioServicesSection';
 import { useErpWasmReady } from '../../../hooks/useErpWasmReady';
 import { preloadPricingWasm } from '../../../wasm/pricingClient';
 
@@ -1466,6 +1467,17 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
               </Box>
             </Box>
             </PhoneCollapsibleSection>
+            {booking && (
+              <PhoneCollapsibleSection isPhone={isPhone} title={t('bookings:folioExtras.title')}>
+                <BookingFolioServicesSection
+                  bookingId={booking.id}
+                  defaultWindow={isCompanyBilling ? 'company' : 'guest'}
+                  canEdit={!readOnly && !isLedgerView && !['voided', 'comp_void', 'no_show'].includes(booking.status)}
+                  onChanged={invalidateInvoiceState}
+                  compact={false}
+                />
+              </PhoneCollapsibleSection>
+            )}
             {/* Deposit status card — guided refund/forfeit/cancel workflow. */}
             <PhoneCollapsibleSection isPhone={isPhone} title={t('checkout.sections.depositAdjustments')} collapseOnPhone={depositResolution.status !== 'pending'}>
               <DepositSection

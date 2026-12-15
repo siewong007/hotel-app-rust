@@ -1,8 +1,11 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Box, Dialog, Alert, AlertTitle, Button } from '@mui/material';
+import React, { useState, useEffect, useRef, useMemo, useContext } from 'react';
+import { Box, Dialog, Alert, AlertTitle, Button, Chip, Stack, TextField } from '@mui/material';
+import { Star as StarIcon, WarningAmber as DnrWarningIcon } from '@mui/icons-material';
 import { useTheme } from '@mui/material/styles';
 import { Room, Guest, Booking, BookingCreateRequest, RoomType, CheckInAdvisory } from '../../../../types';
 import { BookingsService, GuestsService, ReportsService } from '../../../../api';
+import { isGuestBlacklistedError } from '../../../../api/bookings.service';
+import { AuthContext } from '../../../../auth/AuthContext';
 import { useCurrency } from '../../../../hooks/useCurrency';
 import { useRoomAvailabilityCheck } from '../../../../hooks/useRoomAvailabilityCheck';
 import { getHotelSettings } from '../../../../utils/hotelSettings';
@@ -128,6 +131,8 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
 }) => {
   const theme = useTheme();
   const { t } = useTranslation('rooms');
+  const auth = useContext(AuthContext);
+  const canOverrideDnr = auth ? auth.hasPermission('bookings:manage') : false;
   const { format: formatCurrency, symbol: currencySymbol } = useCurrency();
 
   // Memoize hotel settings to prevent unnecessary re-renders
@@ -171,6 +176,8 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
   // Company billing attached inline in response to the advisory. When set, the
   // created booking(s) carry this company_id/company_name (city-ledger billing).
   const [companyBilling, setCompanyBilling] = useState<{ id?: number; name: string } | null>(null);
+  const [dnrOverrideReason, setDnrOverrideReason] = useState('');
+  const [dnrBlockedMessage, setDnrBlockedMessage] = useState<string | null>(null);
 
   // Booking details state
   const [checkInDate, setCheckInDate] = useState('');
@@ -237,6 +244,8 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
   useEffect(() => {
     // Switching guest clears any company billing attached for the previous one.
     setCompanyBilling(null);
+    setDnrOverrideReason('');
+    setDnrBlockedMessage(null);
     if (isCreatingNewGuest || !selectedGuest?.id) {
       setGuestAdvisory(null);
       return;
@@ -350,6 +359,8 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
       setSelectedRoom(null);
       setSelectedRooms([]);
       setAvailableRooms([]);
+      setDnrOverrideReason('');
+      setDnrBlockedMessage(null);
 
       // Mark initialization complete after a microtask to ensure state has settled
       Promise.resolve().then(() => {
@@ -381,6 +392,8 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
       setSelectedRoom(null);
       setSelectedRooms([]);
       setAvailableRooms([]);
+      setDnrOverrideReason('');
+      setDnrBlockedMessage(null);
     }
   }, [open, initialGuest, setAvailableRooms, setRoomTypeConfig]);
 
@@ -589,6 +602,7 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
         room_rate_override: useCustomRate && isPositiveMoney(customRate) ? customRate : undefined,
         extra_bed_count: extraBedCount > 0 ? extraBedCount : undefined,
         extra_bed_charge: isPositiveMoney(extraBedCharge) ? extraBedCharge : undefined,
+        ...(dnrOverrideReason.trim() ? { dnr_override_reason: dnrOverrideReason.trim() } : {}),
       };
 
       const [createdBookingResult] = await createBookingsForSelectedRooms(bookingData);
@@ -629,7 +643,13 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
       onClose();
       await onRefreshData();
     } catch (error) {
-      reportError(errorMessage(error, t('errors.createBooking')), 'error');
+      const dnr = isGuestBlacklistedError(error);
+      if (dnr.isBlacklisted) {
+        setDnrBlockedMessage(dnr.message);
+        reportError(dnr.message, 'error');
+      } else {
+        reportError(errorMessage(error, t('errors.createBooking')), 'error');
+      }
     } finally {
       setProcessing(false);
     }
@@ -835,6 +855,7 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
             room_rate_override: useCustomRate && isPositiveMoney(customRate) ? customRate : undefined,
             extra_bed_count: extraBedCount > 0 ? extraBedCount : undefined,
             extra_bed_charge: isPositiveMoney(extraBedCharge) ? extraBedCharge : undefined,
+            ...(dnrOverrideReason.trim() ? { dnr_override_reason: dnrOverrideReason.trim() } : {}),
           };
 
           await createBookingsForSelectedRooms(bookingData);
@@ -872,6 +893,7 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
             extra_bed_count: extraBedCount > 0 ? extraBedCount : undefined,
             extra_bed_charge: isPositiveMoney(extraBedCharge) ? extraBedCharge : undefined,
             payment_status: 'unpaid' as const,
+            ...(dnrOverrideReason.trim() ? { dnr_override_reason: dnrOverrideReason.trim() } : {}),
           };
 
           await createBookingsForSelectedRooms({
@@ -936,7 +958,13 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
         }
       }
     } catch (error) {
-      reportError(errorMessage(error, t('errors.createBooking')), 'error');
+      const dnr = isGuestBlacklistedError(error);
+      if (dnr.isBlacklisted) {
+        setDnrBlockedMessage(dnr.message);
+        reportError(dnr.message, 'error');
+      } else {
+        reportError(errorMessage(error, t('errors.createBooking')), 'error');
+      }
     } finally {
       setProcessing(false);
     }
@@ -1274,6 +1302,62 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
                 {guestCreditsNoOptionsText}
               </Alert>
             )}
+            {(() => {
+              const activeVipStatus = !isCreatingNewGuest
+                ? (guestAdvisory?.vip_status || selectedGuest?.vip_status || null)
+                : null;
+              const activeBlacklisted = !isCreatingNewGuest && Boolean(
+                guestAdvisory?.is_blacklisted || selectedGuest?.is_blacklisted || dnrBlockedMessage,
+              );
+              const activeBlacklistReason =
+                guestAdvisory?.blacklist_reason || selectedGuest?.blacklist_reason || null;
+              return (
+                <>
+                  {activeVipStatus && (
+                    <Stack direction="row" spacing={1} sx={{ mt: 1.5, alignItems: 'center' }}>
+                      <Chip
+                        size="small"
+                        color="warning"
+                        icon={<StarIcon />}
+                        label={t('bookings:dnr.vipBadge', { tier: activeVipStatus })}
+                        sx={{ fontWeight: 700 }}
+                      />
+                    </Stack>
+                  )}
+                  {activeBlacklisted && (
+                    <Alert
+                      severity="error"
+                      icon={<DnrWarningIcon />}
+                      sx={{ mt: 1.5 }}
+                    >
+                      <AlertTitle>{t('bookings:dnr.alertTitle')}</AlertTitle>
+                      {dnrBlockedMessage || (
+                        activeBlacklistReason
+                          ? t('bookings:dnr.alertWithReason', { reason: activeBlacklistReason })
+                          : t('bookings:dnr.alertNoReason')
+                      )}
+                      {canOverrideDnr ? (
+                        <TextField
+                          fullWidth
+                          size="small"
+                          required
+                          sx={{ mt: 1.5, bgcolor: 'background.paper', borderRadius: 1 }}
+                          label={t('bookings:dnr.overrideLabel')}
+                          placeholder={t('bookings:dnr.overridePlaceholder')}
+                          helperText={t('bookings:dnr.overrideHelper')}
+                          value={dnrOverrideReason}
+                          onChange={(e) => setDnrOverrideReason(e.target.value)}
+                        />
+                      ) : (
+                        <Box sx={{ mt: 1, fontWeight: 600 }}>
+                          {t('bookings:dnr.managerRequired')}
+                        </Box>
+                      )}
+                    </Alert>
+                  )}
+                </>
+              );
+            })()}
             {companyBilling ? (
               <Alert
                 severity="success"
@@ -1288,7 +1372,8 @@ const UnifiedBookingModal: React.FC<UnifiedBookingModalProps> = ({
                 {t('unified.billToPre')}<strong>{companyBilling.name}</strong>{t('unified.billToPost')}
               </Alert>
             ) : (
-              guestAdvisory?.needs_attention && (
+              guestAdvisory?.needs_attention &&
+              (guestAdvisory.reason === 'confirm_company_checkin' || Boolean(guestAdvisory.suggested_company_name)) && (
                 <Alert
                   severity="warning"
                   sx={{ mt: 1.5 }}

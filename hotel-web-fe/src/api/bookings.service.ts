@@ -14,6 +14,20 @@ import {
   CheckInRequest,
   CheckInAdvisory,
 } from '../types';
+import type {
+  ServiceCatalogItem,
+  BookingServiceItem,
+  BookingServicesResponse,
+  AddBookingServiceInput,
+} from '../types/booking.types';
+export type {
+  ServiceCatalogItem,
+  BookingServiceItem,
+  BookingServicesTotals,
+  BookingServicesResponse,
+  AddBookingServiceInput,
+  ServiceFolioWindow,
+} from '../types/booking.types';
 import { withRetry, batchWithRetry } from '../utils/retry';
 import { validateBookingRequest, enhanceBookingDetails } from '../utils/bookingUtils';
 import { addLocalDays, formatLocalDate, toHotelDateString } from '../utils/date';
@@ -109,6 +123,21 @@ export interface NewReservationsResponse {
   reservations: NewReservationRow[];
 }
 
+export function isGuestBlacklistedError(error: unknown): { isBlacklisted: boolean; message: string } {
+  if (error instanceof APIError) {
+    const details = error.details as Record<string, unknown> | undefined;
+    if (details?.code === 'guest_blacklisted') {
+      return {
+        isBlacklisted: true,
+        message: typeof details.error === 'string' && details.error.trim()
+          ? details.error
+          : error.message,
+      };
+    }
+  }
+  return { isBlacklisted: false, message: '' };
+}
+
 export class BookingsService {
   static async getAllBookings(filters?: BookingListFilters): Promise<BookingWithDetails[]> {
     try {
@@ -198,7 +227,7 @@ export class BookingsService {
     }
 
     try {
-      if (grpcEnabled('bookings')) {
+      if (grpcEnabled('bookings') && !bookingData.dnr_override_reason) {
         return await grpcBookings.createBooking(bookingData);
       }
       const backendData = {
@@ -259,7 +288,7 @@ export class BookingsService {
 
   static async checkInGuest(bookingId: string, checkinData?: CheckInRequest): Promise<Booking> {
     try {
-      if (grpcEnabled('bookings')) {
+      if (grpcEnabled('bookings') && !checkinData?.dnr_override_reason) {
         return await grpcBookings.checkInGuest(bookingId, checkinData);
       }
       return await api
@@ -733,6 +762,63 @@ export class BookingsService {
       return await api
         .post(`bookings/${bookingId}/reactivate`)
         .json<Booking>();
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async getServiceCatalog(params?: {
+    active_only?: boolean;
+    category?: string;
+    department_code?: string;
+    guest_selectable?: boolean;
+    search?: string;
+  }): Promise<ServiceCatalogItem[]> {
+    try {
+      const searchParams: Record<string, string | boolean> = {};
+      if (params?.active_only !== undefined) searchParams.active_only = params.active_only;
+      if (params?.category) searchParams.category = params.category;
+      if (params?.department_code) searchParams.department_code = params.department_code;
+      if (params?.guest_selectable !== undefined) searchParams.guest_selectable = params.guest_selectable;
+      if (params?.search) searchParams.search = params.search;
+      return await api.get('services', { searchParams }).json<ServiceCatalogItem[]>();
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async getBookingServices(bookingId: string | number): Promise<BookingServicesResponse> {
+    try {
+      return await api.get(`bookings/${bookingId}/services`).json<BookingServicesResponse>();
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async addBookingService(
+    bookingId: string | number,
+    input: AddBookingServiceInput,
+  ): Promise<BookingServiceItem> {
+    try {
+      return await api
+        .post(`bookings/${bookingId}/services`, { json: input })
+        .json<BookingServiceItem>();
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async voidBookingService(
+    bookingId: string | number,
+    itemId: string,
+    voidReason: string,
+  ): Promise<BookingServiceItem> {
+    try {
+      return await api
+        .post(`bookings/${bookingId}/services/${itemId}/void`, {
+          json: { void_reason: voidReason },
+        })
+        .json<BookingServiceItem>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
     }

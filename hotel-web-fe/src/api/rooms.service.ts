@@ -1,6 +1,18 @@
 import { HTTPError } from 'ky';
 import { t } from '../i18n';
 import { api, APIError, toApiError } from './client';
+import type {
+  RoomBlockWithDetails,
+  CreateRoomBlockInput,
+  ListRoomBlocksQuery,
+} from '../types/room.types';
+export type {
+  RoomBlockType,
+  RoomBlockStatus,
+  RoomBlockWithDetails,
+  CreateRoomBlockInput,
+  ListRoomBlocksQuery,
+} from '../types/room.types';
 import {
   Room,
   RoomType,
@@ -369,6 +381,50 @@ export class RoomsService {
         return await grpcRooms.getRoomsWithOccupancy();
       }
       return await api.get('rooms/with-occupancy').json<RoomWithOccupancy[]>();
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  // ==================== ROOM BLOCKS (OOO / OOS / HOLDS) ====================
+
+  static async listRoomBlocks(query?: ListRoomBlocksQuery): Promise<RoomBlockWithDetails[]> {
+    try {
+      const searchParams: Record<string, string | number> = {};
+      if (query?.room_id !== undefined) searchParams.room_id = query.room_id;
+      if (query?.status) searchParams.status = query.status;
+      if (query?.block_type) searchParams.block_type = query.block_type;
+      if (query?.from_date) searchParams.from_date = query.from_date;
+      if (query?.to_date) searchParams.to_date = query.to_date;
+      return await api.get('rooms/blocks', { searchParams }).json<RoomBlockWithDetails[]>();
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async createRoomBlock(input: CreateRoomBlockInput): Promise<RoomBlockWithDetails> {
+    try {
+      return await api.post('rooms/blocks', { json: input }).json<RoomBlockWithDetails>();
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async releaseRoomBlock(blockId: number): Promise<RoomBlockWithDetails> {
+    try {
+      return await api.post(`rooms/blocks/${blockId}/release`).json<RoomBlockWithDetails>();
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async deleteRoomBlock(
+    blockId: number,
+  ): Promise<{ success: boolean; id: number; message: string }> {
+    try {
+      return await api
+        .delete(`rooms/blocks/${blockId}`)
+        .json<{ success: boolean; id: number; message: string }>();
     } catch (error) {
       throw toApiError(error, t('generic', undefined, 'errors'));
     }

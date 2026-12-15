@@ -19,12 +19,16 @@ import {
   FormControlLabel,
   FormLabel,
   Grid,
+  InputLabel,
   List,
   ListItem,
   ListItemText,
+  MenuItem,
   Paper,
   Radio,
   RadioGroup,
+  Rating,
+  Select,
   Stack,
   Table,
   TableBody,
@@ -43,6 +47,8 @@ import ConfirmationNumberOutlinedIcon from "@mui/icons-material/ConfirmationNumb
 import CreditCardOutlinedIcon from "@mui/icons-material/CreditCardOutlined";
 import DiamondOutlinedIcon from "@mui/icons-material/DiamondOutlined";
 import EastOutlinedIcon from "@mui/icons-material/EastOutlined";
+import HowToRegOutlinedIcon from "@mui/icons-material/HowToRegOutlined";
+import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
 import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import { GuestPortalDashboardService } from "../../api/guestPortalDashboard.service";
 import { LoyaltyService } from "../../../../api";
@@ -56,6 +62,7 @@ import PortalNotificationPreferences from "../../../communications/components/Po
 import { AppearancePreferenceCard } from "./AppearancePreferenceCard";
 import { PortalSupportTab } from "../PortalSupportTab";
 import { GuestPaymentPanel } from "../GuestPaymentPanel";
+import { GuestConciergePanel } from "./GuestConciergePanel";
 import { prepareOptionalReceiptImage } from "../../utils/lazyReceiptPrep";
 import { sumMoneyFast } from "../../../../wasm/pricingClient";
 import type {
@@ -822,6 +829,30 @@ function BookingDetailsDialog({
   const [receiptUploadError, setReceiptUploadError] = useState<string | null>(null);
   const [receiptUploaded, setReceiptUploaded] = useState(false);
   const receiptUploadErrorRef = useAutoFocusError(receiptUploadError);
+
+  const [downloadingInvoice, setDownloadingInvoice] = useState(false);
+  const [invoiceError, setInvoiceError] = useState<string | null>(null);
+
+  const [specialRequests, setSpecialRequests] = useState("");
+  const [expectedArrivalTime, setExpectedArrivalTime] = useState("");
+  const [smokingPreference, setSmokingPreference] = useState<"" | "non_smoking" | "smoking">("");
+  const [savingRequests, setSavingRequests] = useState(false);
+  const [requestsFeedback, setRequestsFeedback] = useState<{ severity: "success" | "error"; text: string } | null>(null);
+
+  const [overallRating, setOverallRating] = useState<number>(5);
+  const [cleanlinessRating, setCleanlinessRating] = useState<number | null>(null);
+  const [serviceRating, setServiceRating] = useState<number | null>(null);
+  const [comfortRating, setComfortRating] = useState<number | null>(null);
+  const [locationRating, setLocationRating] = useState<number | null>(null);
+  const [valueRating, setValueRating] = useState<number | null>(null);
+  const [reviewTitle, setReviewTitle] = useState("");
+  const [reviewContent, setReviewContent] = useState("");
+  const [reviewPros, setReviewPros] = useState("");
+  const [reviewCons, setReviewCons] = useState("");
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewSubmitted, setReviewSubmitted] = useState(false);
+  const [reviewFeedback, setReviewFeedback] = useState<{ severity: "success" | "error"; text: string } | null>(null);
+
   // The dialog component stays mounted between opens (it early-returns on a
   // null booking), so receipt state from the previous view must not bleed
   // into the next one.
@@ -829,6 +860,23 @@ function BookingDetailsDialog({
     setReceiptFile(null);
     setReceiptUploadError(null);
     setReceiptUploaded(false);
+    setInvoiceError(null);
+    setSpecialRequests("");
+    setExpectedArrivalTime("");
+    setSmokingPreference("");
+    setRequestsFeedback(null);
+    setOverallRating(5);
+    setCleanlinessRating(null);
+    setServiceRating(null);
+    setComfortRating(null);
+    setLocationRating(null);
+    setValueRating(null);
+    setReviewTitle("");
+    setReviewContent("");
+    setReviewPros("");
+    setReviewCons("");
+    setReviewSubmitted(false);
+    setReviewFeedback(null);
   }, [booking?.id]);
   if (!booking) return null;
   const awaitingPayment = ["pending", "pending_payment"].includes(booking.status);
@@ -836,6 +884,110 @@ function BookingDetailsDialog({
   const groupLocked = group != null && (group.paidPaymentId != null || group.claimUnderReview);
   const payAsGroup = awaitingPayment && group != null && !groupLocked;
   const payThisRoom = awaitingPayment && group == null;
+  const canPreCheckIn = ["pending", "pending_payment", "pending_confirmation", "confirmed"].includes(booking.status);
+  const canEditRequests = ["pending", "pending_payment", "pending_confirmation", "confirmed", "checked_in", "auto_checked_in"].includes(booking.status);
+  const canSubmitReview = ["checked_in", "auto_checked_in", "late_checkout", "checked_out", "completed"].includes(booking.status);
+  const canDownloadInvoice = !["voided", "comp_void"].includes(booking.status);
+
+  const handleDownloadInvoicePdf = async () => {
+    if (downloadingInvoice) return;
+    setDownloadingInvoice(true);
+    setInvoiceError(null);
+    try {
+      const blob = await GuestPortalDashboardService.downloadBookingInvoicePdf(booking.id, token);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `invoice-${booking.booking_number}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setInvoiceError(
+        guestErrorMessage(error, t("dashboard.bookings.details.invoiceDownloadFailed")),
+      );
+    } finally {
+      setDownloadingInvoice(false);
+    }
+  };
+
+  const handleSaveRequests = async (e: FormEvent) => {
+    e.preventDefault();
+    if (savingRequests) return;
+    if (!specialRequests.trim() && !expectedArrivalTime.trim() && !smokingPreference) {
+      setRequestsFeedback({
+        severity: "error",
+        text: t("dashboard.bookings.details.requestsEmptyError"),
+      });
+      return;
+    }
+    setSavingRequests(true);
+    setRequestsFeedback(null);
+    try {
+      await GuestPortalDashboardService.updateBookingRequests(
+        booking.id,
+        {
+          ...(specialRequests.trim() ? { special_requests: specialRequests.trim() } : {}),
+          ...(expectedArrivalTime.trim() ? { expected_arrival_time: expectedArrivalTime.trim() } : {}),
+          ...(smokingPreference ? { smoking_preference: smokingPreference } : {}),
+        },
+        token,
+      );
+      setRequestsFeedback({
+        severity: "success",
+        text: t("dashboard.bookings.details.requestsSaved"),
+      });
+      onPaymentUpdated();
+    } catch (error) {
+      setRequestsFeedback({
+        severity: "error",
+        text: guestErrorMessage(error, t("dashboard.bookings.details.requestsSaveFailed")),
+      });
+    } finally {
+      setSavingRequests(false);
+    }
+  };
+
+  const handleSubmitReview = async (e: FormEvent) => {
+    e.preventDefault();
+    if (submittingReview || overallRating < 1) return;
+    setSubmittingReview(true);
+    setReviewFeedback(null);
+    try {
+      await GuestPortalDashboardService.submitBookingReview(
+        booking.id,
+        {
+          overall_rating: overallRating,
+          ...(cleanlinessRating ? { cleanliness_rating: cleanlinessRating } : {}),
+          ...(serviceRating ? { service_rating: serviceRating } : {}),
+          ...(comfortRating ? { comfort_rating: comfortRating } : {}),
+          ...(locationRating ? { location_rating: locationRating } : {}),
+          ...(valueRating ? { value_rating: valueRating } : {}),
+          ...(reviewTitle.trim() ? { title: reviewTitle.trim() } : {}),
+          ...(reviewContent.trim() ? { content: reviewContent.trim() } : {}),
+          ...(reviewPros.trim() ? { pros: reviewPros.trim() } : {}),
+          ...(reviewCons.trim() ? { cons: reviewCons.trim() } : {}),
+        },
+        token,
+      );
+      setReviewSubmitted(true);
+      setReviewFeedback({
+        severity: "success",
+        text: t("dashboard.bookings.details.reviewSubmitted"),
+      });
+    } catch (error) {
+      const isConflict = error instanceof HTTPError && error.response.status === 409;
+      setReviewFeedback({
+        severity: "error",
+        text: isConflict
+          ? t("dashboard.bookings.details.reviewAlreadySubmitted")
+          : guestErrorMessage(error, t("dashboard.bookings.details.reviewSubmitFailed")),
+      });
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
 
   const handleReceiptUpload = async () => {
     if (!booking.receipt_request_payment_id || !receiptFile) return;
@@ -872,6 +1024,37 @@ function BookingDetailsDialog({
           <Typography><strong>{t("dashboard.bookings.details.bookingStatus")}:</strong> {humanizePortalStatus(booking.status)}</Typography>
           <Typography><strong>{t("dashboard.bookings.details.total")}:</strong> {formatPortalCurrency(booking.total_amount)}</Typography>
         </Stack>
+        {(canDownloadInvoice || canPreCheckIn) && (
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 2 }}>
+            {canDownloadInvoice && typeof GuestPortalDashboardService?.downloadBookingInvoicePdf === "function" && (
+              <Button
+                variant="outlined"
+                startIcon={<PictureAsPdfOutlinedIcon />}
+                disabled={downloadingInvoice}
+                onClick={() => void handleDownloadInvoicePdf()}
+              >
+                {downloadingInvoice
+                  ? t("dashboard.bookings.details.downloadingInvoice")
+                  : t("dashboard.bookings.details.downloadInvoicePdf")}
+              </Button>
+            )}
+            {canPreCheckIn && (
+              <Button
+                component="a"
+                href={`/guest-checkin?booking=${encodeURIComponent(booking.booking_number)}`}
+                variant="contained"
+                startIcon={<HowToRegOutlinedIcon />}
+              >
+                {t("dashboard.bookings.details.preCheckInLink")}
+              </Button>
+            )}
+          </Stack>
+        )}
+        {invoiceError ? (
+          <Alert severity="error" role="alert" sx={{ mt: 1.5 }}>
+            {invoiceError}
+          </Alert>
+        ) : null}
         {!booking.can_cancel ? (
           <Box sx={{ mt: 1.5 }}>
             {booking.cancellation_pending ? (
@@ -1044,6 +1227,180 @@ function BookingDetailsDialog({
             />
           </Box>
         ) : null}
+        {canEditRequests && typeof GuestPortalDashboardService?.updateBookingRequests === "function" && (
+          <Paper
+            component="form"
+            onSubmit={(e) => void handleSaveRequests(e)}
+            variant="outlined"
+            sx={{ mt: 2.5, p: 2, borderColor: "var(--hotel-border)" }}
+          >
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>
+              {t("dashboard.bookings.details.requestsTitle")}
+            </Typography>
+            {requestsFeedback ? (
+              <Alert severity={requestsFeedback.severity} sx={{ mb: 1.5 }}>
+                {requestsFeedback.text}
+              </Alert>
+            ) : null}
+            <Grid container spacing={1.5}>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  type="time"
+                  label={t("dashboard.bookings.details.arrivalTimeLabel")}
+                  value={expectedArrivalTime}
+                  onChange={(e) => setExpectedArrivalTime(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="guest-smoking-pref-label">
+                    {t("dashboard.bookings.details.smokingPrefLabel")}
+                  </InputLabel>
+                  <Select
+                    labelId="guest-smoking-pref-label"
+                    value={smokingPreference}
+                    label={t("dashboard.bookings.details.smokingPrefLabel")}
+                    onChange={(e) => setSmokingPreference(e.target.value as "" | "non_smoking" | "smoking")}
+                  >
+                    <MenuItem value="">{t("dashboard.bookings.details.smokingNoPref")}</MenuItem>
+                    <MenuItem value="non_smoking">{t("dashboard.bookings.details.smokingNonSmoking")}</MenuItem>
+                    <MenuItem value="smoking">{t("dashboard.bookings.details.smokingSmoking")}</MenuItem>
+                  </Select>
+                </FormControl>
+              </Grid>
+              <Grid size={12}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  multiline
+                  rows={2}
+                  label={t("dashboard.bookings.details.specialRequestsLabel")}
+                  placeholder={t("dashboard.bookings.details.specialRequestsPlaceholder")}
+                  value={specialRequests}
+                  onChange={(e) => setSpecialRequests(e.target.value)}
+                />
+              </Grid>
+              <Grid size={12} sx={{ display: "flex", justifyContent: "flex-end" }}>
+                <Button type="submit" size="small" variant="outlined" disabled={savingRequests}>
+                  {savingRequests ? t("common:state.saving") : t("dashboard.bookings.details.saveRequests")}
+                </Button>
+              </Grid>
+            </Grid>
+          </Paper>
+        )}
+        {canSubmitReview && typeof GuestPortalDashboardService?.submitBookingReview === "function" && (
+          <Paper
+            component="form"
+            onSubmit={(e) => void handleSubmitReview(e)}
+            variant="outlined"
+            sx={{ mt: 2.5, p: 2, borderColor: "var(--hotel-border)" }}
+          >
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
+              {t("dashboard.bookings.details.reviewTitle")}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              {t("dashboard.bookings.details.reviewSubtitle")}
+            </Typography>
+            {reviewFeedback ? (
+              <Alert severity={reviewFeedback.severity} sx={{ mb: 1.5 }}>
+                {reviewFeedback.text}
+              </Alert>
+            ) : null}
+            {!reviewSubmitted && (
+              <Grid container spacing={1.5}>
+                <Grid size={12}>
+                  <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      {t("dashboard.bookings.details.reviewOverall")}
+                    </Typography>
+                    <Rating
+                      value={overallRating}
+                      onChange={(_, val) => setOverallRating(val ?? 5)}
+                    />
+                  </Stack>
+                </Grid>
+                <Grid size={{ xs: 6, sm: 4 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                    {t("dashboard.bookings.details.reviewCleanliness")}
+                  </Typography>
+                  <Rating size="small" value={cleanlinessRating} onChange={(_, val) => setCleanlinessRating(val)} />
+                </Grid>
+                <Grid size={{ xs: 6, sm: 4 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                    {t("dashboard.bookings.details.reviewService")}
+                  </Typography>
+                  <Rating size="small" value={serviceRating} onChange={(_, val) => setServiceRating(val)} />
+                </Grid>
+                <Grid size={{ xs: 6, sm: 4 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                    {t("dashboard.bookings.details.reviewComfort")}
+                  </Typography>
+                  <Rating size="small" value={comfortRating} onChange={(_, val) => setComfortRating(val)} />
+                </Grid>
+                <Grid size={{ xs: 6, sm: 4 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                    {t("dashboard.bookings.details.reviewLocation")}
+                  </Typography>
+                  <Rating size="small" value={locationRating} onChange={(_, val) => setLocationRating(val)} />
+                </Grid>
+                <Grid size={{ xs: 6, sm: 4 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                    {t("dashboard.bookings.details.reviewValue")}
+                  </Typography>
+                  <Rating size="small" value={valueRating} onChange={(_, val) => setValueRating(val)} />
+                </Grid>
+                <Grid size={12}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label={t("dashboard.bookings.details.reviewHeadlineLabel")}
+                    placeholder={t("dashboard.bookings.details.reviewHeadlinePlaceholder")}
+                    value={reviewTitle}
+                    onChange={(e) => setReviewTitle(e.target.value)}
+                  />
+                </Grid>
+                <Grid size={12}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    multiline
+                    rows={2}
+                    label={t("dashboard.bookings.details.reviewContentLabel")}
+                    placeholder={t("dashboard.bookings.details.reviewContentPlaceholder")}
+                    value={reviewContent}
+                    onChange={(e) => setReviewContent(e.target.value)}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label={t("dashboard.bookings.details.reviewProsLabel")}
+                    value={reviewPros}
+                    onChange={(e) => setReviewPros(e.target.value)}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label={t("dashboard.bookings.details.reviewConsLabel")}
+                    value={reviewCons}
+                    onChange={(e) => setReviewCons(e.target.value)}
+                  />
+                </Grid>
+                <Grid size={12} sx={{ display: "flex", justifyContent: "flex-end" }}>
+                  <Button type="submit" size="small" variant="contained" disabled={submittingReview}>
+                    {submittingReview ? t("common:state.saving") : t("dashboard.bookings.details.reviewSubmit")}
+                  </Button>
+                </Grid>
+              </Grid>
+            )}
+          </Paper>
+        )}
       </DialogContent>
       <DialogActions>
         {booking.can_cancel ? (
@@ -1485,6 +1842,7 @@ export function BookingsSection({ token }: { token: string }) {
           />
         </>
       )}
+      <GuestConciergePanel token={token} bookings={items} />
     </>
   );
 }

@@ -72,6 +72,8 @@ import GuestDetailsDialog from './components/GuestDetailsDialog';
 import RoomManagementHeader from './components/RoomManagementHeader';
 import RoomCard from './components/RoomCard';
 import RoomContextMenu from './components/RoomContextMenu';
+import RoomBlocksPanel from './components/RoomBlocksPanel';
+import RoomBlockModal from './components/RoomBlockModal';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -253,6 +255,8 @@ const RoomManagementPage: React.FC = () => {
   const [updateCheckoutBooking, setUpdateCheckoutBooking] = useState<BookingWithDetails | null>(null);
   const [overdueCheckoutDialogOpen, setOverdueCheckoutDialogOpen] = useState(false);
   const [complimentaryDialogOpen, setComplimentaryDialogOpen] = useState(false);
+  const [roomBlockModalOpen, setRoomBlockModalOpen] = useState(false);
+  const [roomBlockInitialRoomId, setRoomBlockInitialRoomId] = useState<number | null>(null);
 
   // Notes and status editing state
   const [roomStatusDialogOpen, setRoomStatusDialogOpen] = useState(false);
@@ -849,6 +853,14 @@ const RoomManagementPage: React.FC = () => {
         })}
       </Box>
       </Paper>
+      <RoomBlocksPanel
+        canManage={hasPermission('rooms:update')}
+        onOpenCreateBlock={(roomId) => {
+          setRoomBlockInitialRoomId(roomId ?? null);
+          setRoomBlockModalOpen(true);
+        }}
+        onBlocksChanged={loadData}
+      />
       {/* Context Menu */}
       <RoomContextMenu
         menuPosition={menuPosition}
@@ -1085,6 +1097,13 @@ const RoomManagementPage: React.FC = () => {
         onPhoneChange={reservedCheckIn.setPhone}
         processing={reservedCheckIn.processing}
         onCheckIn={reservedCheckIn.checkIn}
+        vipStatus={reservedCheckIn.advisory?.vip_status}
+        isBlacklisted={Boolean(reservedCheckIn.advisory?.is_blacklisted)}
+        blacklistReason={reservedCheckIn.advisory?.blacklist_reason}
+        canOverrideDnr={reservedCheckIn.canOverrideDnr}
+        dnrOverrideReason={reservedCheckIn.dnrOverrideReason}
+        onDnrOverrideReasonChange={reservedCheckIn.setDnrOverrideReason}
+        dnrBlockedMessage={reservedCheckIn.dnrBlockedMessage}
       />
       {/* Guest Details Dialog with Tabs */}
       <GuestDetailsDialog
@@ -1127,6 +1146,13 @@ const RoomManagementPage: React.FC = () => {
         onReasonChange={setComplimentaryReason}
         processing={markingComplimentary}
         onConfirm={handleConfirmMarkComplimentary}
+      />
+      <RoomBlockModal
+        open={roomBlockModalOpen}
+        onClose={() => setRoomBlockModalOpen(false)}
+        rooms={rooms}
+        initialRoomId={roomBlockInitialRoomId}
+        onSuccess={loadData}
       />
     </Box>
   );
