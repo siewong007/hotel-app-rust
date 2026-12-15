@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookingWithDetails } from '../../../../types';
@@ -6,6 +7,13 @@ const mocks = vi.hoisted(() => ({
   bookingQuery: { data: undefined as BookingWithDetails | undefined, isPending: false, error: null as unknown },
   lastBookingArg: undefined as unknown,
   updateBookingMutation: { isPending: false, mutateAsync: vi.fn() },
+  getBookingServices: vi.fn(),
+}));
+
+vi.mock('../../../../api', () => ({
+  BookingsService: {
+    getBookingServices: (...args: unknown[]) => mocks.getBookingServices(...args),
+  },
 }));
 
 vi.mock('../../hooks/useBookingQueries', () => ({
@@ -72,7 +80,12 @@ function renderDrawer(overrides: Partial<React.ComponentProps<typeof BookingDeta
     onReactivate: vi.fn(),
     ...overrides,
   };
-  render(<BookingDetailDrawer {...props} />);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <BookingDetailDrawer {...props} />
+    </QueryClientProvider>,
+  );
   return props;
 }
 
@@ -84,6 +97,17 @@ describe('BookingDetailDrawer', () => {
     mocks.lastBookingArg = undefined;
     mocks.updateBookingMutation.isPending = false;
     mocks.updateBookingMutation.mutateAsync.mockReset().mockResolvedValue({});
+    mocks.getBookingServices.mockReset().mockResolvedValue({
+      booking_id: '2',
+      items: [],
+      totals: {
+        guest_subtotal: '0.00',
+        guest_tax: '0.00',
+        company_subtotal: '0.00',
+        company_tax: '0.00',
+        grand_total: '0.00',
+      },
+    });
   });
 
   afterEach(cleanup);

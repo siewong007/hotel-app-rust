@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import ReservedCheckInDialog from '../../../../rooms/components/RoomManagement/components/ReservedCheckInDialog';
 import type {
   BookingUpdateRequest,
@@ -8,7 +8,7 @@ import type {
 } from '../../../../../types';
 import { BookingsService, GuestsService } from '../../../../../api';
 import { isGuestBlacklistedError } from '../../../../../api/bookings.service';
-import { AuthContext } from '../../../../../auth/AuthContext';
+import { useAuth } from '../../../../../auth/AuthContext';
 import { useCheckInGuestMutation } from '../../../hooks/useBookingQueries';
 import { useCurrency } from '../../../../../hooks/useCurrency';
 import { getHotelSettings } from '../../../../../utils/hotelSettings';
@@ -27,8 +27,8 @@ interface CheckInDialogProps {
 
 const CheckInDialog: React.FC<CheckInDialogProps> = ({ open, booking, onClose, onError, onCompleted }) => {
   const { t } = useTranslation('bookings');
-  const auth = useContext(AuthContext);
-  const canOverrideDnr = auth ? auth.hasPermission('bookings:manage') : false;
+  const { hasPermission } = useAuth();
+  const canOverrideDnr = hasPermission('bookings:manage');
   const { format: formatCurrency, symbol: currencySymbol } = useCurrency();
   const checkInGuestMutation = useCheckInGuestMutation();
   const paymentMethods = getHotelSettings().payment_methods;
