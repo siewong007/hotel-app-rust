@@ -245,18 +245,20 @@ pub struct HousekeepingGrpc {
 
 impl HousekeepingGrpc {
     pub fn new(pool: DbPool) -> Self {
+        let idem = std::sync::Arc::new(IdempotencyCache::with_pool(pool.clone()));
         Self {
             pool,
-            idem: std::sync::Arc::new(IdempotencyCache::default()),
+            idem,
             data_change_hub: None,
             availability_hub: None,
         }
     }
 
     pub fn with_hub(pool: DbPool, data_change_hub: DataChangeHub) -> Self {
+        let idem = std::sync::Arc::new(IdempotencyCache::with_pool(pool.clone()));
         Self {
             pool,
-            idem: std::sync::Arc::new(IdempotencyCache::default()),
+            idem,
             data_change_hub: Some(data_change_hub),
             availability_hub: None,
         }
@@ -267,9 +269,10 @@ impl HousekeepingGrpc {
         data_change_hub: DataChangeHub,
         availability_hub: AvailabilityHub,
     ) -> Self {
+        let idem = std::sync::Arc::new(IdempotencyCache::with_pool(pool.clone()));
         Self {
             pool,
-            idem: std::sync::Arc::new(IdempotencyCache::default()),
+            idem,
             data_change_hub: Some(data_change_hub),
             availability_hub: Some(availability_hub),
         }
@@ -345,6 +348,7 @@ impl HousekeepingService for HousekeepingGrpc {
                         inspection_notes: (!t.inspection_notes.is_empty())
                             .then(|| t.inspection_notes.clone()),
                         items_used: t.items_used.as_ref().map(c::value_to_json),
+                        checklist_json: None,
                     };
                     let task = hk_service::create_task(&self.pool, auth.user_id, input)
                         .await
@@ -384,6 +388,7 @@ impl HousekeepingService for HousekeepingGrpc {
                         notes: None,
                         inspection_notes: None,
                         items_used: None,
+                        checklist_json: None,
                         clear_assignee: (req.clear_assignee).then_some(true),
                     };
                     let paths = c::require_update_mask(req.update_mask.as_ref(), "update_mask")?;
@@ -512,13 +517,31 @@ impl HousekeepingService for HousekeepingGrpc {
 pub struct MaintenanceGrpc {
     pool: DbPool,
     idem: std::sync::Arc<IdempotencyCache>,
+    data_change_hub: Option<DataChangeHub>,
 }
 
 impl MaintenanceGrpc {
     pub fn new(pool: DbPool) -> Self {
+        let idem = std::sync::Arc::new(IdempotencyCache::with_pool(pool.clone()));
         Self {
             pool,
-            idem: std::sync::Arc::new(IdempotencyCache::default()),
+            idem,
+            data_change_hub: None,
+        }
+    }
+
+    pub fn with_hub(pool: DbPool, data_change_hub: DataChangeHub) -> Self {
+        let idem = std::sync::Arc::new(IdempotencyCache::with_pool(pool.clone()));
+        Self {
+            pool,
+            idem,
+            data_change_hub: Some(data_change_hub),
+        }
+    }
+
+    fn publish_change(&self) {
+        if let Some(ref hub) = self.data_change_hub {
+            hub.publish_data_changed("maintenance");
         }
     }
 
@@ -632,6 +655,7 @@ impl MaintenanceService for MaintenanceGrpc {
                     )
                     .await
                     .map_err(to_status)?;
+                    self.publish_change();
                     Ok(Response::new(pb::CreateMaintenanceTicketResponse {
                         ticket: Some(ticket_pb(&ticket, &currency)),
                     }))
@@ -746,6 +770,7 @@ impl MaintenanceService for MaintenanceGrpc {
                         mt_service::update_ticket(&self.pool, auth.user_id, ticket_id, input)
                             .await
                             .map_err(to_status)?;
+                    self.publish_change();
                     Ok(Response::new(pb::UpdateMaintenanceTicketResponse {
                         ticket: Some(ticket_pb(&ticket, &currency)),
                     }))

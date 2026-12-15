@@ -15,11 +15,15 @@ use axum::{
 fn domain_for_path(path: &str) -> Option<&'static str> {
     let first = path.split('/').find(|segment| !segment.is_empty())?;
     match first {
-        "bookings" | "payments" | "invoices" | "services" | "complimentary" => Some("bookings"),
+        "bookings" | "payments" | "invoices" | "services" | "complimentary" | "shifts"
+        | "concierge" | "waitlist" => Some("bookings"),
         "guests" => Some("guests"),
-        "rooms" | "room-types" | "room-type-prices" | "rates" => Some("rooms"),
+        "rooms" | "room-types" | "room-type-prices" | "rates" | "allotments" | "ical" => {
+            Some("rooms")
+        }
         "ledgers" | "companies" => Some("ledgers"),
-        "housekeeping" => Some("housekeeping"),
+        "housekeeping" | "lost-and-found" => Some("housekeeping"),
+        "maintenance" => Some("maintenance"),
         "night-audit" => Some("night-audit"),
         "settings" | "codes" | "number-sequences" | "tax-schedules" => Some("settings"),
         _ => None,
@@ -100,6 +104,16 @@ mod tests {
             Some("settings")
         );
         assert_eq!(domain_for_path("/tax-schedules/1"), Some("settings"));
+        assert_eq!(
+            domain_for_path("/maintenance/tickets/1"),
+            Some("maintenance")
+        );
+        assert_eq!(domain_for_path("/shifts/handovers"), Some("bookings"));
+        assert_eq!(domain_for_path("/lost-and-found/1"), Some("housekeeping"));
+        assert_eq!(domain_for_path("/concierge/requests"), Some("bookings"));
+        assert_eq!(domain_for_path("/waitlist/4"), Some("bookings"));
+        assert_eq!(domain_for_path("/allotments/2"), Some("rooms"));
+        assert_eq!(domain_for_path("/ical/feeds"), Some("rooms"));
     }
 
     #[test]

@@ -1358,6 +1358,7 @@ mod postgres_tests {
                 max_nights: None,
                 min_advance_booking: None,
                 max_advance_booking: None,
+                blackout_dates: None,
                 is_active: None,
             },
         )
@@ -1513,6 +1514,9 @@ mod postgres_tests {
             ApplicableRateQuery {
                 room_type_id,
                 date: "2031-05-15".to_string(),
+                check_in_date: None,
+                check_out_date: None,
+                nights: None,
             },
         )
         .await
@@ -1534,6 +1538,9 @@ mod postgres_tests {
             ApplicableRateQuery {
                 room_type_id,
                 date: "2031-06-15".to_string(),
+                check_in_date: None,
+                check_out_date: None,
+                nights: None,
             },
         )
         .await

@@ -28,6 +28,11 @@ SELECT
     t.notes,
     t.inspection_notes,
     t.items_used,
+    t.checklist_json,
+    t.inspected_by,
+    iu.full_name AS inspected_by_name,
+    t.inspected_at,
+    t.inspection_passed,
     t.created_at,
     t.created_by,
     t.updated_at
@@ -35,6 +40,7 @@ FROM housekeeping_tasks t
 INNER JOIN rooms r ON r.id = t.room_id
 INNER JOIN room_types rt ON rt.id = r.room_type_id
 LEFT JOIN users u ON u.id = t.assigned_to
+LEFT JOIN users iu ON iu.id = t.inspected_by
 "#;
 
 pub struct NewHousekeepingTask<'a> {
@@ -46,6 +52,7 @@ pub struct NewHousekeepingTask<'a> {
     pub notes: Option<&'a str>,
     pub inspection_notes: Option<&'a str>,
     pub items_used: Option<Value>,
+    pub checklist_json: Option<Value>,
     pub created_by: i64,
 }
 
@@ -71,6 +78,13 @@ fn row_to_task(row: DbRow) -> HousekeepingTask {
         notes: row.try_get("notes").ok(),
         inspection_notes: row.try_get("inspection_notes").ok(),
         items_used: items_from_row(&row),
+        checklist_json: row
+            .try_get::<Value, _>("checklist_json")
+            .unwrap_or_else(|_| Value::Array(Vec::new())),
+        inspected_by: row.try_get("inspected_by").ok(),
+        inspected_by_name: row.try_get("inspected_by_name").ok(),
+        inspected_at: row.try_get("inspected_at").ok(),
+        inspection_passed: row.try_get("inspection_passed").ok(),
         created_at: row.get("created_at"),
         created_by: row.try_get("created_by").ok(),
         updated_at: row.get("updated_at"),
@@ -169,9 +183,9 @@ pub async fn insert_task(
     let query = r#"
 INSERT INTO housekeeping_tasks (
     room_id, task_type, priority, assigned_to, scheduled_date,
-    notes, inspection_notes, items_used, created_by
+    notes, inspection_notes, items_used, checklist_json, created_by
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($10, '[]'::jsonb), $9)
 RETURNING id
 "#;
 
@@ -187,6 +201,7 @@ RETURNING id
         .bind(task.inspection_notes)
         .bind(items_bind)
         .bind(task.created_by)
+        .bind(task.checklist_json)
         .fetch_one(pool)
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
@@ -205,6 +220,7 @@ SET priority = COALESCE($2, priority),
     notes = COALESCE($6, notes),
     inspection_notes = COALESCE($7, inspection_notes),
     items_used = COALESCE($8, items_used),
+    checklist_json = COALESCE($10, checklist_json),
     started_at = CASE WHEN $3 = 'in_progress' AND started_at IS NULL THEN CURRENT_TIMESTAMP ELSE started_at END,
     completed_at = CASE WHEN $3 = 'completed' AND completed_at IS NULL THEN CURRENT_TIMESTAMP ELSE completed_at END,
     updated_at = CURRENT_TIMESTAMP
@@ -250,10 +266,86 @@ pub async fn patch_task_tx(
         .bind(patch.inspection_notes.as_deref())
         .bind(items_bind)
         .bind(patch.clear_assignee)
+        .bind(patch.checklist_json.clone())
         .execute(&mut **tx)
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
 
+    Ok(())
+}
+
+pub async fn delete_task(pool: &DbPool, task_id: i64) -> Result<HousekeepingTask, ApiError> {
+    let existing = find_task(pool, task_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("Housekeeping task not found".to_string()))?;
+
+    let result = sqlx::query("DELETE FROM housekeeping_tasks WHERE id = $1")
+        .bind(task_id)
+        .execute(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound(
+            "Housekeeping task not found".to_string(),
+        ));
+    }
+
+    Ok(existing)
+}
+
+pub async fn inspect_task_tx(
+    tx: &mut DbTransaction<'_>,
+    task_id: i64,
+    inspector_id: i64,
+    passed: bool,
+    inspection_notes: Option<&str>,
+    checklist_json: Option<Value>,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        r#"
+        UPDATE housekeeping_tasks
+        SET inspected_by = $2,
+            inspected_at = CURRENT_TIMESTAMP,
+            inspection_passed = $3,
+            inspection_notes = COALESCE($4, inspection_notes),
+            checklist_json = COALESCE($5, checklist_json),
+            status = CASE
+                WHEN $3 AND status IN ('pending', 'in_progress') THEN 'completed'
+                ELSE status
+            END,
+            completed_at = CASE
+                WHEN $3 AND status IN ('pending', 'in_progress') AND completed_at IS NULL
+                    THEN CURRENT_TIMESTAMP
+                ELSE completed_at
+            END,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = $1
+        "#,
+    )
+    .bind(task_id)
+    .bind(inspector_id)
+    .bind(passed)
+    .bind(inspection_notes)
+    .bind(checklist_json)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ApiError::Database(e.to_string()))?;
+
+    Ok(())
+}
+
+pub async fn touch_room_inspected_at_tx(
+    tx: &mut DbTransaction<'_>,
+    room_id: i64,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE rooms SET last_inspected_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+    )
+    .bind(room_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| ApiError::Database(e.to_string()))?;
     Ok(())
 }
 

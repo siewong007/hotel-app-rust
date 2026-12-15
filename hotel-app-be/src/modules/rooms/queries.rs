@@ -150,6 +150,7 @@ SELECT
         WHEN cb.booking_status IN ('checked_in', 'auto_checked_in', 'late_checkout') THEN false
         WHEN cb.booking_status IN ('confirmed', 'pending', 'pending_payment', 'pending_confirmation') THEN false
         WHEN r.status IN ('maintenance', 'out_of_order', 'dirty', 'cleaning', 'reserved_dirty') THEN false
+        WHEN active_block.block_type IS NOT NULL THEN false
         ELSE true
     END as available,
     rt.description,
@@ -170,6 +171,8 @@ SELECT
               AND hold.check_out_date >= CURRENT_DATE
         ) THEN 'dirty'
         WHEN r.status IN ('maintenance', 'out_of_order', 'dirty', 'cleaning', 'reserved_dirty') THEN r.status
+        WHEN active_block.block_type = 'out_of_order' THEN 'out_of_order'
+        WHEN active_block.block_type IS NOT NULL THEN 'maintenance'
         WHEN cb.booking_status IN ('confirmed', 'pending', 'pending_payment', 'pending_confirmation') AND cb.check_in_date <= CURRENT_DATE THEN 'reserved'
         ELSE 'available'
     END as status,
@@ -184,6 +187,16 @@ SELECT
 FROM rooms r
 INNER JOIN room_types rt ON r.room_type_id = rt.id
 LEFT JOIN current_bookings cb ON cb.room_id = r.id
+LEFT JOIN LATERAL (
+    SELECT rb.block_type
+    FROM room_blocks rb
+    WHERE rb.room_id = r.id
+      AND rb.status = 'active'
+      AND rb.start_date <= CURRENT_DATE
+      AND rb.end_date >= CURRENT_DATE
+    ORDER BY rb.id DESC
+    LIMIT 1
+) active_block ON true
 WHERE r.is_active = true
 ORDER BY r.room_number
 "#;
@@ -239,6 +252,16 @@ LEFT JOIN conflicting_bookings cb ON cb.room_id = r.id
 WHERE r.is_active = true
   AND r.status NOT IN ('maintenance', 'out_of_order')
   AND cb.room_id IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM room_blocks rb
+      WHERE rb.room_id = r.id
+        AND rb.status = 'active'
+        AND daterange(rb.start_date, rb.end_date + 1, '[)') && daterange(
+            $1::date,
+            GREATEST($2::date, $1::date + 1),
+            '[)'
+        )
+  )
   AND ($4::text IS NULL OR LOWER(rt.name) = LOWER($4) OR LOWER(rt.code) = LOWER($4))
   AND ($5::DOUBLE PRECISION IS NULL OR COALESCE(r.custom_price, rt.base_price) <= $5)
 ORDER BY COALESCE(r.custom_price, rt.base_price)
@@ -308,6 +331,13 @@ INNER JOIN room_types rt ON r.room_type_id = rt.id
 LEFT JOIN current_bookings cb ON cb.room_id = r.id
 WHERE r.is_active = true
   AND r.status NOT IN ('maintenance', 'out_of_order', 'dirty', 'cleaning', 'reserved_dirty', 'occupied', 'reserved')
+  AND NOT EXISTS (
+      SELECT 1 FROM room_blocks rb
+      WHERE rb.room_id = r.id
+        AND rb.status = 'active'
+        AND rb.start_date <= CURRENT_DATE
+        AND rb.end_date >= CURRENT_DATE
+  )
   AND (cb.room_id IS NULL OR NOT (
       cb.booking_status IN ('checked_in', 'auto_checked_in', 'late_checkout') OR
       (cb.booking_status IN ('confirmed', 'pending', 'pending_payment', 'pending_confirmation') AND cb.check_in_date <= CURRENT_DATE)
@@ -1434,6 +1464,13 @@ SELECT
         ) THEN 'occupied'
         WHEN r.status IN ('maintenance', 'out_of_order', 'dirty', 'cleaning', 'reserved_dirty') THEN r.status
         WHEN EXISTS (
+            SELECT 1 FROM room_blocks rb
+            WHERE rb.room_id = r.id
+              AND rb.status = 'active'
+              AND rb.start_date <= CURRENT_DATE
+              AND rb.end_date >= CURRENT_DATE
+        ) THEN 'out_of_order'
+        WHEN EXISTS (
             SELECT 1 FROM bookings
             WHERE room_id = r.id
             AND status IN ('pending', 'pending_payment', 'pending_confirmation', 'confirmed', 'partial_complimentary', 'fully_complimentary')
@@ -1477,6 +1514,85 @@ pub struct RoomChangeValues<'a> {
     pub room_rate_override: Option<Decimal>,
 }
 
+/// Prorate a room-change rate override from `max(today, check_in)` forward so
+/// past nights in an in-stay move retain their prior nightly rates.
+pub fn prorate_room_change_rates(
+    check_in: NaiveDate,
+    check_out: NaiveDate,
+    today: NaiveDate,
+    existing_room_rate: Decimal,
+    existing_daily_rates: Option<serde_json::Value>,
+    new_rate: Decimal,
+) -> (Decimal, Option<serde_json::Value>) {
+    let effective_from = today.max(check_in);
+    let existing_map = existing_daily_rates
+        .as_ref()
+        .and_then(|v| v.as_object())
+        .filter(|m| !m.is_empty());
+
+    let parse_entry = |val: &serde_json::Value| -> Option<Decimal> {
+        val.as_f64()
+            .and_then(Decimal::from_f64_retain)
+            .or_else(|| val.as_str().and_then(|s| s.trim().parse::<Decimal>().ok()))
+    };
+
+    let mut subtotal = Decimal::ZERO;
+    let mut updated_map = serde_json::Map::new();
+    let new_rate_json = serde_json::Value::from(new_rate.to_string().parse::<f64>().unwrap_or(0.0));
+
+    if check_out <= check_in {
+        // Same-day / hourly stay: 1 billable night on `check_in`.
+        let date_key = check_in.format("%Y-%m-%d").to_string();
+        let night_rate = if check_in >= effective_from {
+            new_rate
+        } else {
+            existing_map
+                .and_then(|m| m.get(&date_key))
+                .and_then(parse_entry)
+                .unwrap_or(existing_room_rate)
+        };
+        subtotal = night_rate;
+        updated_map.insert(
+            date_key,
+            if check_in >= effective_from {
+                new_rate_json
+            } else {
+                serde_json::Value::from(night_rate.to_string().parse::<f64>().unwrap_or(0.0))
+            },
+        );
+    } else {
+        let mut day = check_in;
+        while day < check_out {
+            let date_key = day.format("%Y-%m-%d").to_string();
+            let night_rate = if day >= effective_from {
+                new_rate
+            } else {
+                existing_map
+                    .and_then(|m| m.get(&date_key))
+                    .and_then(parse_entry)
+                    .unwrap_or(existing_room_rate)
+            };
+            subtotal += night_rate;
+            updated_map.insert(
+                date_key,
+                serde_json::Value::from(night_rate.to_string().parse::<f64>().unwrap_or(0.0)),
+            );
+            day = match day.succ_opt() {
+                Some(next) => next,
+                None => break,
+            };
+        }
+    }
+
+    let updated_daily_rates = if existing_map.is_some() || effective_from > check_in {
+        Some(serde_json::Value::Object(updated_map))
+    } else {
+        existing_daily_rates
+    };
+
+    (subtotal.round_dp(2), updated_daily_rates)
+}
+
 pub async fn execute_room_change_tx(
     tx: &mut DbTransaction<'_>,
     values: RoomChangeValues<'_>,
@@ -1493,13 +1609,12 @@ pub async fn execute_room_change_tx(
         room_rate_override,
     } = values;
     // `bookings` has no `room_rate_override` column — the name is input-only.
-    // A re-price lands on the real rate columns exactly as the booking edit
-    // path does: flat room_rate + weekday/weekend overrides, and
-    // subtotal/total recomputed across the stay's nights. COALESCE keeps
-    // every existing value when the caller moves the guest without
-    // re-pricing (e.g. the room-event flow).
+    // A re-price prorates from `max(hotel_today, check_in_date)` forward so
+    // already-elapsed nights keep their prior rate in `daily_rates` /
+    // `total_amount`. COALESCE keeps every existing value when the caller
+    // moves the guest without re-pricing.
     let booking_row = sqlx::query(
-        "SELECT status, check_in_date, check_out_date, daily_rates, discount_amount, late_checkout_penalty \
+        "SELECT status, check_in_date, check_out_date, room_rate, daily_rates, discount_amount, late_checkout_penalty \
          FROM bookings WHERE id = $1 FOR UPDATE",
     )
     .bind(booking_id)
@@ -1510,6 +1625,7 @@ pub async fn execute_room_change_tx(
     let booking_status: String = booking_row.try_get("status").unwrap_or_default();
     let check_in: NaiveDate = booking_row.get("check_in_date");
     let check_out: NaiveDate = booking_row.get("check_out_date");
+    let existing_room_rate = get_decimal(&booking_row, "room_rate");
     let existing_daily_rates: Option<serde_json::Value> =
         booking_row.try_get("daily_rates").ok().flatten();
     let discount_amount = get_opt_decimal(&booking_row, "discount_amount").unwrap_or(Decimal::ZERO);
@@ -1517,24 +1633,18 @@ pub async fn execute_room_change_tx(
         get_opt_decimal(&booking_row, "late_checkout_penalty").unwrap_or(Decimal::ZERO);
 
     if let Some(rate) = room_rate_override {
-        let nights = (check_out - check_in).num_days().max(1);
-        let new_subtotal = rate * Decimal::from(nights);
+        let today = crate::core::db::hotel_today(&mut **tx)
+            .await
+            .map_err(db_err)?;
+        let (new_subtotal, updated_daily_rates) = prorate_room_change_rates(
+            check_in,
+            check_out,
+            today,
+            existing_room_rate,
+            existing_daily_rates,
+            rate,
+        );
         let new_total = (new_subtotal - discount_amount).max(Decimal::ZERO) + late_checkout_penalty;
-        let updated_daily_rates = existing_daily_rates.map(|val| match val {
-            serde_json::Value::Object(map) if !map.is_empty() => {
-                let updated = map
-                    .into_iter()
-                    .map(|(k, _)| {
-                        (
-                            k,
-                            serde_json::Value::from(rate.to_string().parse::<f64>().unwrap_or(0.0)),
-                        )
-                    })
-                    .collect();
-                serde_json::Value::Object(updated)
-            }
-            other => other,
-        });
 
         sqlx::query(
             "UPDATE bookings SET \
@@ -2252,6 +2362,215 @@ pub async fn fetch_rooms_with_occupancy(pool: &DbPool) -> Result<Vec<RoomWithOcc
         .collect())
 }
 
+// ==================== Room blocks (OOO / OOS / holds) ====================
+
+fn row_to_room_block_details(row: &DbRow) -> RoomBlockWithDetails {
+    RoomBlockWithDetails {
+        id: row.get("id"),
+        room_id: row.get("room_id"),
+        room_number: row.get("room_number"),
+        room_type: row.get("room_type"),
+        block_type: row.get("block_type"),
+        start_date: row.get("start_date"),
+        end_date: row.get("end_date"),
+        reason: row.get("reason"),
+        maintenance_ticket_id: row.try_get("maintenance_ticket_id").ok().flatten(),
+        status: row.get("status"),
+        created_by: row.try_get("created_by").ok().flatten(),
+        created_by_name: row.try_get("created_by_name").ok().flatten(),
+        released_by: row.try_get("released_by").ok().flatten(),
+        released_by_name: row.try_get("released_by_name").ok().flatten(),
+        released_at: row.try_get("released_at").ok().flatten(),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
+    }
+}
+
+const ROOM_BLOCK_SELECT: &str = r#"
+SELECT
+    rb.id,
+    rb.room_id,
+    r.room_number,
+    rt.name AS room_type,
+    rb.block_type,
+    rb.start_date,
+    rb.end_date,
+    rb.reason,
+    rb.maintenance_ticket_id,
+    rb.status,
+    rb.created_by,
+    cu.full_name AS created_by_name,
+    rb.released_by,
+    ru.full_name AS released_by_name,
+    rb.released_at,
+    rb.created_at,
+    rb.updated_at
+FROM room_blocks rb
+INNER JOIN rooms r ON r.id = rb.room_id
+INNER JOIN room_types rt ON rt.id = r.room_type_id
+LEFT JOIN users cu ON cu.id = rb.created_by
+LEFT JOIN users ru ON ru.id = rb.released_by
+"#;
+
+pub async fn list_room_blocks(
+    pool: &DbPool,
+    filters: &ListRoomBlocksQuery,
+) -> Result<Vec<RoomBlockWithDetails>, ApiError> {
+    let query = format!(
+        "{ROOM_BLOCK_SELECT}
+         WHERE ($1::bigint IS NULL OR rb.room_id = $1)
+           AND ($2::text IS NULL OR rb.status = $2)
+           AND ($3::text IS NULL OR rb.block_type = $3)
+           AND ($4::date IS NULL OR rb.end_date >= $4)
+           AND ($5::date IS NULL OR rb.start_date <= $5)
+         ORDER BY rb.start_date DESC, rb.id DESC"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(&*query))
+        .bind(filters.room_id)
+        .bind(filters.status.as_deref())
+        .bind(filters.block_type.as_deref())
+        .bind(filters.from_date)
+        .bind(filters.to_date)
+        .fetch_all(pool)
+        .await
+        .map_err(db_err)?;
+
+    Ok(rows.iter().map(row_to_room_block_details).collect())
+}
+
+pub async fn find_room_block_details(
+    pool: &DbPool,
+    block_id: i64,
+) -> Result<Option<RoomBlockWithDetails>, ApiError> {
+    let query = format!("{ROOM_BLOCK_SELECT} WHERE rb.id = $1");
+    let row = sqlx::query(sqlx::AssertSqlSafe(&*query))
+        .bind(block_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(db_err)?;
+    Ok(row.as_ref().map(row_to_room_block_details))
+}
+
+pub async fn has_overlapping_booking_for_block(
+    pool: &DbPool,
+    room_id: i64,
+    start_date: NaiveDate,
+    end_date: NaiveDate,
+) -> Result<bool, ApiError> {
+    sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM bookings
+            WHERE room_id = $1
+              AND status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
+              AND daterange(check_in_date, GREATEST(check_out_date, check_in_date + 1), '[)')
+                  && daterange($2::date, ($3::date + 1), '[)')
+        )
+        "#,
+    )
+    .bind(room_id)
+    .bind(start_date)
+    .bind(end_date)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)
+}
+
+pub struct NewRoomBlock<'a> {
+    pub room_id: i64,
+    pub block_type: &'a str,
+    pub start_date: NaiveDate,
+    pub end_date: NaiveDate,
+    pub reason: &'a str,
+    pub maintenance_ticket_id: Option<i64>,
+    pub user_id: i64,
+}
+
+pub async fn insert_room_block(
+    pool: &DbPool,
+    block: NewRoomBlock<'_>,
+) -> Result<RoomBlockWithDetails, ApiError> {
+    let block_id: i64 = sqlx::query_scalar(
+        r#"
+        INSERT INTO room_blocks (room_id, block_type, start_date, end_date, reason, maintenance_ticket_id, status, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6, 'active', $7)
+        RETURNING id
+        "#,
+    )
+    .bind(block.room_id)
+    .bind(block.block_type)
+    .bind(block.start_date)
+    .bind(block.end_date)
+    .bind(block.reason)
+    .bind(block.maintenance_ticket_id)
+    .bind(block.user_id)
+    .fetch_one(pool)
+    .await
+    .map_err(db_err)?;
+
+    find_room_block_details(pool, block_id)
+        .await?
+        .ok_or_else(|| ApiError::Database("Created room block was not found".to_string()))
+}
+
+pub async fn release_room_block(
+    pool: &DbPool,
+    block_id: i64,
+    user_id: i64,
+) -> Result<RoomBlockWithDetails, ApiError> {
+    let updated: Option<i64> = sqlx::query_scalar(
+        r#"
+        UPDATE room_blocks
+        SET status = 'released',
+            released_by = $2,
+            released_at = CURRENT_TIMESTAMP,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = $1 AND status = 'active'
+        RETURNING id
+        "#,
+    )
+    .bind(block_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)?;
+
+    if updated.is_none() {
+        let existing = find_room_block_details(pool, block_id).await?;
+        return match existing {
+            Some(_) => Err(ApiError::BadRequest(
+                "Room block is already released".to_string(),
+            )),
+            None => Err(ApiError::NotFound("Room block not found".to_string())),
+        };
+    }
+
+    find_room_block_details(pool, block_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("Room block not found".to_string()))
+}
+
+pub async fn delete_room_block(
+    pool: &DbPool,
+    block_id: i64,
+) -> Result<RoomBlockWithDetails, ApiError> {
+    let existing = find_room_block_details(pool, block_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("Room block not found".to_string()))?;
+
+    let result = sqlx::query("DELETE FROM room_blocks WHERE id = $1")
+        .bind(block_id)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("Room block not found".to_string()));
+    }
+
+    Ok(existing)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2303,5 +2622,57 @@ mod tests {
     #[test]
     fn active_booking_check_stays_in_house_only() {
         assert!(CHECK_ACTIVE_BOOKING.contains("status IN ('checked_in', 'auto_checked_in')"));
+    }
+
+    #[test]
+    fn prorate_room_change_preserves_past_nights_and_reprices_future_nights() {
+        let check_in = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+        let check_out = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let existing_daily = serde_json::json!({
+            "2026-12-14": 120.0,
+            "2026-12-15": 140.0,
+            "2026-12-16": 140.0,
+            "2026-12-17": 140.0,
+        });
+
+        let (subtotal, updated_daily) = prorate_room_change_rates(
+            check_in,
+            check_out,
+            today,
+            Decimal::new(14000, 2),
+            Some(existing_daily),
+            Decimal::new(20000, 2),
+        );
+
+        // 120 + 140 (past) + 200 + 200 (from today forward) = 660.00
+        assert_eq!(subtotal, Decimal::new(66000, 2));
+        let obj = updated_daily.unwrap();
+        assert_eq!(obj["2026-12-14"], 120.0);
+        assert_eq!(obj["2026-12-15"], 140.0);
+        assert_eq!(obj["2026-12-16"], 200.0);
+        assert_eq!(obj["2026-12-17"], 200.0);
+    }
+
+    #[test]
+    fn prorate_room_change_with_no_daily_rates_uses_prior_rate_for_past_nights() {
+        let check_in = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+        let check_out = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+
+        let (subtotal, updated_daily) = prorate_room_change_rates(
+            check_in,
+            check_out,
+            today,
+            Decimal::new(15000, 2),
+            None,
+            Decimal::new(20000, 2),
+        );
+
+        assert_eq!(subtotal, Decimal::new(55000, 2));
+        let obj = updated_daily.unwrap();
+        assert_eq!(obj["2026-12-15"], 150.0);
+        assert_eq!(obj["2026-12-16"], 200.0);
+        assert_eq!(obj["2026-12-17"], 200.0);
     }
 }

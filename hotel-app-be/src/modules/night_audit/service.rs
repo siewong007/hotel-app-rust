@@ -7,14 +7,61 @@ use crate::core::db::DbPool;
 use crate::core::error::ApiError;
 use crate::models::AuditEvent;
 use crate::models::{
-    AuditDetailsResponse, ListAuditsQuery, NightAuditListResponse, NightAuditPreview,
-    NightAuditResponse, NightAuditRunWithUser, RunNightAuditRequest,
+    AuditDetailsResponse, ListAuditsQuery, NightAuditListResponse, NightAuditPreflight,
+    NightAuditPreview, NightAuditResponse, NightAuditRunWithUser, RunNightAuditRequest,
 };
 use crate::services::audit::AuditLog;
 use crate::utils::pagination::normalize_pagination;
+use crate::utils::sanitization::Sanitizer;
 
 pub async fn preview(pool: &DbPool, audit_date: NaiveDate) -> Result<NightAuditPreview, ApiError> {
     repo::preview(pool, audit_date).await
+}
+
+pub async fn preflight(
+    pool: &DbPool,
+    audit_date: Option<NaiveDate>,
+) -> Result<NightAuditPreflight, ApiError> {
+    let target_date = match audit_date {
+        Some(d) => d,
+        None => crate::core::db::hotel_today(pool)
+            .await
+            .map_err(ApiError::from)?,
+    };
+    repo::preflight(pool, target_date).await
+}
+
+/// Transition overdue confirmed arrivals (`check_in_date <= audit_date`) to
+/// `no_show` with `AuditLog` entries for each transitioned booking.
+pub async fn sweep_overdue_no_shows(
+    pool: &DbPool,
+    audit_date: NaiveDate,
+    actor_id: Option<i64>,
+) -> Result<Vec<i64>, ApiError> {
+    let rows = repo::sweep_overdue_no_shows(pool, audit_date).await?;
+    let mut ids = Vec::with_capacity(rows.len());
+    for (booking_id, booking_number, room_id, guest_id, check_in_date) in rows {
+        ids.push(booking_id);
+        let _ = AuditLog::log_event(
+            pool,
+            AuditEvent {
+                user_id: actor_id,
+                action: "booking_auto_no_show",
+                resource_type: "booking",
+                resource_id: Some(booking_id),
+                details: Some(serde_json::json!({
+                    "booking_number": booking_number,
+                    "room_id": room_id,
+                    "guest_id": guest_id,
+                    "check_in_date": check_in_date,
+                    "audit_date": audit_date,
+                })),
+                ..Default::default()
+            },
+        )
+        .await;
+    }
+    Ok(ids)
 }
 
 /// Run the night audit on behalf of an interactive user (front-desk staff).
@@ -39,6 +86,8 @@ pub async fn run_automated(
             audit_date: audit_date.to_string(),
             notes: Some("Automated night audit".to_string()),
             force: false,
+            force_reason: None,
+            sweep_no_shows: false,
         },
     )
     .await
@@ -58,6 +107,30 @@ pub async fn run_with_user(
             input.audit_date
         ))
     })?;
+
+    let sanitized_notes = input
+        .notes
+        .as_deref()
+        .map(|n| Sanitizer::sanitize_notes(n).trim().to_string())
+        .filter(|n| !n.is_empty());
+    let sanitized_force_reason = input
+        .force_reason
+        .as_deref()
+        .map(|r| Sanitizer::sanitize_notes(r).trim().to_string())
+        .filter(|r| !r.is_empty());
+
+    if input.force && sanitized_notes.is_none() && sanitized_force_reason.is_none() {
+        return Err(ApiError::BadRequest(
+            "A non-empty notes or force_reason is required when force=true".to_string(),
+        ));
+    }
+
+    let should_sweep = input.sweep_no_shows || repo::is_auto_no_show_enabled(pool).await?;
+    let swept_no_show_ids = if should_sweep {
+        sweep_overdue_no_shows(pool, audit_date, run_by).await?
+    } else {
+        Vec::new()
+    };
 
     let audit_run_id = if is_audit_completed(pool, audit_date).await {
         if input.force {
@@ -85,8 +158,14 @@ pub async fn run_with_user(
         Err(e) => log::warn!("Night audit invoice backfill failed: {}", e),
     }
 
-    if let Some(notes) = &input.notes {
-        let _ = repo::update_audit_notes(pool, audit_run_id, notes).await;
+    let effective_notes = match (&sanitized_notes, &sanitized_force_reason) {
+        (Some(n), Some(r)) => Some(format!("{n} [Force reason: {r}]")),
+        (Some(n), None) => Some(n.clone()),
+        (None, Some(r)) => Some(r.clone()),
+        (None, None) => None,
+    };
+    if let Some(notes) = effective_notes.as_deref() {
+        repo::update_audit_notes(pool, audit_run_id, notes).await?;
     }
 
     let audit_run = fetch_audit_run_by_id(pool, audit_run_id).await?;
@@ -102,6 +181,9 @@ pub async fn run_with_user(
                 "audit_date": audit_date.to_string(),
                 "bookings_posted": audit_run.total_bookings_posted,
                 "revenue": audit_run.total_revenue.to_string(),
+                "force": input.force,
+                "force_reason": sanitized_force_reason,
+                "swept_no_shows": swept_no_show_ids.len(),
             })),
             ..Default::default()
         },

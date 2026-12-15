@@ -1,12 +1,11 @@
 //! Read-only KPI, pending-action, health, and manifest builders for `vps-core`.
 
-use sqlx::Row;
-
 use super::models::{
     PROTOCOL_VERSION, PlatformActionItem, PlatformActionSeverity, PlatformHealthReport,
     PlatformHealthStatus, PlatformKpiMetric, PlatformManifest, PlatformSpokeLink,
     PlatformSummaryReport,
 };
+use super::repository as repo;
 use crate::core::db::{DbPool, hotel_today};
 use crate::core::error::ApiError;
 use crate::modules::revenue::repository::RevenueRepository;
@@ -58,14 +57,17 @@ pub fn build_manifest() -> PlatformManifest {
 
 pub async fn build_health(pool: &DbPool) -> PlatformHealthReport {
     let uptime = Some(process_uptime_secs());
-    match sqlx::query("SELECT 1").execute(pool).await {
-        Ok(_) => PlatformHealthReport {
-            status: PlatformHealthStatus::Ok,
-            db_ok: true,
-            uptime_secs: uptime,
-            last_backup_at: None,
-            message: None,
-        },
+    match repo::probe_db(pool).await {
+        Ok(()) => {
+            let last_backup_at = repo::last_backup_at(pool).await.map(|ts| ts.to_rfc3339());
+            PlatformHealthReport {
+                status: PlatformHealthStatus::Ok,
+                db_ok: true,
+                uptime_secs: uptime,
+                last_backup_at,
+                message: None,
+            }
+        }
         Err(err) => {
             log::warn!("platform health DB probe failed: {err}");
             PlatformHealthReport {
@@ -93,37 +95,12 @@ pub async fn build_summary(pool: &DbPool) -> Result<PlatformSummaryReport, ApiEr
     )
     .await?;
 
-    let counts = sqlx::query(
-        r#"
-        SELECT
-            (SELECT COUNT(*) FROM bookings
-             WHERE check_in_date = $1
-               AND status NOT IN ('voided', 'comp_void', 'no_show')) AS checkins_today,
-            (SELECT COUNT(*) FROM payments
-             WHERE status = 'pending'
-               AND payment_method = 'bank_transfer') AS pending_bank_transfers,
-            (SELECT COUNT(*) FROM ekyc_verifications
-             WHERE status IN (
-                 'submitted', 'automated_review', 'pending_manual_review',
-                 'in_review', 'escalated', 'on_hold'
-             )) AS pending_ekyc,
-            (SELECT COUNT(*) FROM support_conversations
-             WHERE status = 'waiting_for_staff') AS waiting_support,
-            (SELECT COUNT(*) FROM maintenance_tickets
-             WHERE status NOT IN ('resolved', 'closed')
-               AND priority IN ('high', 'urgent', 'critical')) AS urgent_maintenance
-        "#,
-    )
-    .bind(today)
-    .fetch_one(pool)
-    .await
-    .map_err(ApiError::from)?;
-
-    let checkins_today = counts.get::<i64, _>("checkins_today");
-    let pending_bank_transfers = counts.get::<i64, _>("pending_bank_transfers");
-    let pending_ekyc = counts.get::<i64, _>("pending_ekyc");
-    let waiting_support = counts.get::<i64, _>("waiting_support");
-    let urgent_maintenance = counts.get::<i64, _>("urgent_maintenance");
+    let counts = repo::summary_counts(pool, today).await?;
+    let checkins_today = counts.checkins_today;
+    let pending_bank_transfers = counts.pending_bank_transfers;
+    let pending_ekyc = counts.pending_ekyc;
+    let waiting_support = counts.waiting_support;
+    let urgent_maintenance = counts.urgent_maintenance;
 
     let occ_pct = if sums.sellable_rooms > 0 {
         ((sums.room_nights_sold as f64) / (sums.sellable_rooms as f64)) * 100.0

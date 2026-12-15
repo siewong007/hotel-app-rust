@@ -17,7 +17,7 @@ mod convert;
 mod error;
 mod guests;
 mod housekeeping;
-mod idempotency;
+pub mod idempotency;
 mod ledgers;
 mod payments;
 mod rooms;

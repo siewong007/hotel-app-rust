@@ -471,3 +471,64 @@ impl<'r> sqlx::FromRow<'r, crate::core::db::DbRow> for OccupancyByRoomType {
         })
     }
 }
+
+/// Date-bounded room block (OOO / OOS / renovation / management hold).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoomBlock {
+    pub id: i64,
+    pub room_id: i64,
+    pub block_type: String,
+    pub start_date: NaiveDate,
+    pub end_date: NaiveDate,
+    pub reason: String,
+    pub maintenance_ticket_id: Option<i64>,
+    pub status: String,
+    pub created_by: Option<i64>,
+    pub released_by: Option<i64>,
+    pub released_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Room block enriched with room metadata and actor display names.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoomBlockWithDetails {
+    pub id: i64,
+    pub room_id: i64,
+    pub room_number: String,
+    pub room_type: String,
+    pub block_type: String,
+    pub start_date: NaiveDate,
+    pub end_date: NaiveDate,
+    pub reason: String,
+    pub maintenance_ticket_id: Option<i64>,
+    pub status: String,
+    pub created_by: Option<i64>,
+    pub created_by_name: Option<String>,
+    pub released_by: Option<i64>,
+    pub released_by_name: Option<String>,
+    pub released_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Request payload for creating a date-bounded room block.
+#[derive(Debug, Deserialize)]
+pub struct CreateRoomBlockInput {
+    pub room_id: i64,
+    pub block_type: String,
+    pub start_date: NaiveDate,
+    pub end_date: NaiveDate,
+    pub reason: String,
+    pub maintenance_ticket_id: Option<i64>,
+}
+
+/// Query filters for `GET /api/rooms/blocks`.
+#[derive(Debug, Deserialize, Default)]
+pub struct ListRoomBlocksQuery {
+    pub room_id: Option<i64>,
+    pub status: Option<String>,
+    pub block_type: Option<String>,
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+}

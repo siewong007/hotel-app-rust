@@ -234,9 +234,10 @@ pub struct RoomGrpc {
 
 impl RoomGrpc {
     pub fn new(pool: DbPool) -> Self {
+        let idem = std::sync::Arc::new(IdempotencyCache::with_pool(pool.clone()));
         Self {
             pool,
-            idem: std::sync::Arc::new(IdempotencyCache::default()),
+            idem,
             data_change_hub: None,
             availability_hub: None,
         }
@@ -247,9 +248,10 @@ impl RoomGrpc {
         data_change_hub: DataChangeHub,
         availability_hub: AvailabilityHub,
     ) -> Self {
+        let idem = std::sync::Arc::new(IdempotencyCache::with_pool(pool.clone()));
         Self {
             pool,
-            idem: std::sync::Arc::new(IdempotencyCache::default()),
+            idem,
             data_change_hub: Some(data_change_hub),
             availability_hub: Some(availability_hub),
         }
@@ -1237,9 +1239,10 @@ pub struct RoomTypeGrpc {
 
 impl RoomTypeGrpc {
     pub fn new(pool: DbPool) -> Self {
+        let idem = std::sync::Arc::new(IdempotencyCache::with_pool(pool.clone()));
         Self {
             pool,
-            idem: std::sync::Arc::new(IdempotencyCache::default()),
+            idem,
             data_change_hub: None,
             availability_hub: None,
         }
@@ -1250,9 +1253,10 @@ impl RoomTypeGrpc {
         data_change_hub: DataChangeHub,
         availability_hub: AvailabilityHub,
     ) -> Self {
+        let idem = std::sync::Arc::new(IdempotencyCache::with_pool(pool.clone()));
         Self {
             pool,
-            idem: std::sync::Arc::new(IdempotencyCache::default()),
+            idem,
             data_change_hub: Some(data_change_hub),
             availability_hub: Some(availability_hub),
         }

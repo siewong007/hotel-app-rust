@@ -300,6 +300,11 @@ pub fn row_to_invoice(row: &DbRow) -> Invoice {
 use crate::models::{RatePlan, RoomRate, RoomRateWithDetails};
 
 pub fn row_to_rate_plan(row: &DbRow) -> RatePlan {
+    let blackout_dates = row
+        .try_get::<Option<sqlx::types::Json<Vec<String>>>, _>("blackout_dates")
+        .ok()
+        .flatten()
+        .map(|j| j.0);
     RatePlan {
         id: row.try_get("id").unwrap_or_default(),
         name: row.try_get("name").unwrap_or_default(),
@@ -321,6 +326,7 @@ pub fn row_to_rate_plan(row: &DbRow) -> RatePlan {
         max_nights: row.try_get("max_nights").ok(),
         min_advance_booking: row.try_get("min_advance_booking").unwrap_or(0),
         max_advance_booking: row.try_get("max_advance_booking").ok(),
+        blackout_dates,
         is_active: get_bool(row, "is_active"),
         priority: row.try_get("priority").unwrap_or(0),
         created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),

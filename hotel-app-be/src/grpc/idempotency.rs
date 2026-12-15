@@ -14,10 +14,14 @@ use std::time::{Duration, Instant};
 
 use prost::Message;
 use sha2::{Digest, Sha256};
+use sqlx::Row;
 use tokio::sync::watch;
 use tonic::{Response, Status};
 
+use crate::core::db::DbPool;
+
 const TTL: Duration = Duration::from_secs(60 * 60);
+const TTL_SECS: i64 = 3600;
 const MAX_ENTRIES: usize = 10_000;
 const MAX_ENTRIES_PER_USER: usize = 512;
 const MAX_REQUEST_ID_BYTES: usize = 128;
@@ -70,9 +74,114 @@ impl Drop for InFlightGuard<'_> {
 #[derive(Default)]
 pub struct IdempotencyCache {
     state: Mutex<CacheState>,
+    pool: Option<DbPool>,
+}
+
+enum PgIdempotencyLookup {
+    Hit(Vec<u8>),
+    Conflict,
+    Miss,
 }
 
 impl IdempotencyCache {
+    /// Creates an idempotency cache backed by PostgreSQL `grpc_idempotency_keys`
+    /// for multi-replica deduplication, while keeping a bounded local fast-path.
+    pub fn with_pool(pool: DbPool) -> Self {
+        Self {
+            state: Mutex::new(CacheState::default()),
+            pool: Some(pool),
+        }
+    }
+
+    /// Canonical composite key scoped by `(user_id, method, request_id)` that
+    /// fits within `grpc_idempotency_keys.idempotency_key` (`varchar(255)`).
+    pub fn db_key(user_id: i64, method: &str, request_id: &str) -> String {
+        let method_hash = hex::encode(&Sha256::digest(method.as_bytes())[..16]);
+        let req_hash = hex::encode(Sha256::digest(request_id.as_bytes()));
+        format!("{user_id}:{method_hash}:{req_hash}")
+    }
+
+    async fn lookup_pg(
+        pool: &DbPool,
+        db_key: &str,
+        fingerprint_hex: &str,
+    ) -> Result<PgIdempotencyLookup, Status> {
+        let row = sqlx::query(
+            "SELECT request_fingerprint, response_bytes, (expires_at > CURRENT_TIMESTAMP) AS is_valid \
+             FROM grpc_idempotency_keys \
+             WHERE idempotency_key = $1",
+        )
+        .bind(db_key)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| {
+            log::error!("gRPC idempotency lookup failed: {e}");
+            Status::internal("An internal error occurred")
+        })?;
+
+        let Some(row) = row else {
+            return Ok(PgIdempotencyLookup::Miss);
+        };
+        let is_valid: bool = row.try_get("is_valid").unwrap_or(false);
+        if !is_valid {
+            return Ok(PgIdempotencyLookup::Miss);
+        }
+        let stored_fp: String = row.try_get("request_fingerprint").unwrap_or_default();
+        if stored_fp != fingerprint_hex {
+            return Ok(PgIdempotencyLookup::Conflict);
+        }
+        let bytes: Vec<u8> = row.try_get("response_bytes").unwrap_or_default();
+        Ok(PgIdempotencyLookup::Hit(bytes))
+    }
+
+    async fn store_pg(
+        pool: &DbPool,
+        db_key: &str,
+        method: &str,
+        user_id: i64,
+        fingerprint_hex: &str,
+        bytes: &[u8],
+    ) -> Result<(), Status> {
+        let method_path: String = method.chars().take(255).collect();
+        let res = sqlx::query(
+            "INSERT INTO grpc_idempotency_keys ( \
+                idempotency_key, method_path, user_id, request_fingerprint, response_bytes, expires_at \
+             ) \
+             VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP + ($6 * interval '1 second')) \
+             ON CONFLICT (idempotency_key) DO UPDATE SET \
+                method_path = EXCLUDED.method_path, \
+                user_id = EXCLUDED.user_id, \
+                request_fingerprint = EXCLUDED.request_fingerprint, \
+                response_bytes = EXCLUDED.response_bytes, \
+                created_at = CURRENT_TIMESTAMP, \
+                expires_at = EXCLUDED.expires_at \
+             WHERE grpc_idempotency_keys.expires_at <= CURRENT_TIMESTAMP",
+        )
+        .bind(db_key)
+        .bind(method_path)
+        .bind(user_id)
+        .bind(fingerprint_hex)
+        .bind(bytes)
+        .bind(TTL_SECS)
+        .execute(pool)
+        .await
+        .map_err(|e| {
+            log::error!("gRPC idempotency store failed: {e}");
+            Status::internal("An internal error occurred")
+        })?;
+
+        if res.rows_affected() == 0
+            && let Ok(PgIdempotencyLookup::Conflict) =
+                Self::lookup_pg(pool, db_key, fingerprint_hex).await
+        {
+            return Err(Status::invalid_argument(
+                "request_id already used with different parameters",
+            ));
+        }
+
+        Ok(())
+    }
+
     /// Runs `f` once per `(user_id, method, request_id)`; a repeat within the
     /// TTL replays the cached response if the serialized request matches, or
     /// returns `INVALID_ARGUMENT` if parameters differ. Concurrent duplicate
@@ -104,6 +213,8 @@ impl IdempotencyCache {
         let request_id_hash: [u8; 32] = Sha256::digest(request_id.as_bytes()).into();
         let key = (user_id, method.to_string(), request_id_hash);
         let fingerprint: Fingerprint = Sha256::digest(req.encode_to_vec()).into();
+        let db_key = Self::db_key(user_id, method, request_id);
+        let fingerprint_hex = hex::encode(fingerprint);
 
         let guard = loop {
             let waiter = {
@@ -158,8 +269,29 @@ impl IdempotencyCache {
             }
         };
 
+        if let Some(ref pool) = self.pool {
+            match Self::lookup_pg(pool, &db_key, &fingerprint_hex).await? {
+                PgIdempotencyLookup::Hit(bytes) => {
+                    let res = Res::decode(bytes.as_slice()).map_err(|_| {
+                        Status::internal("cached idempotent response failed to decode")
+                    })?;
+                    guard.complete(bytes, fingerprint);
+                    return Ok(Response::new(res));
+                }
+                PgIdempotencyLookup::Conflict => {
+                    return Err(Status::invalid_argument(
+                        "request_id already used with different parameters",
+                    ));
+                }
+                PgIdempotencyLookup::Miss => {}
+            }
+        }
+
         let resp = f().await?;
         let bytes = resp.get_ref().encode_to_vec();
+        if let Some(ref pool) = self.pool {
+            Self::store_pg(pool, &db_key, method, user_id, &fingerprint_hex, &bytes).await?;
+        }
         guard.complete(bytes, fingerprint);
         Ok(resp)
     }
