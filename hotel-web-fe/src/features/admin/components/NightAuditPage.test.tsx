@@ -1,7 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ConfirmProvider } from '../../../components/common/ConfirmProvider';
-import type { NightAuditPreview, NightAuditRun } from '../../../api';
+import { NightAuditService, type NightAuditPreview, type NightAuditRun } from '../../../api';
+import type { NightAuditPreflight } from '../../../types/nightAudit.types';
 import { formatLocalDate } from '../../../utils/date';
 import { csvCell } from './NightAuditPage';
 
@@ -88,14 +90,44 @@ vi.mock('../hooks/useNightAuditQueries', () => ({
   useRunNightAudit: () => ({ mutateAsync: runMutate, isPending: false }),
 }));
 
+const samplePreflight: NightAuditPreflight = {
+  audit_date: '2026-09-14',
+  already_run: false,
+  overdue_arrivals: [
+    {
+      booking_id: 9,
+      booking_number: 'BK-OVERDUE',
+      guest_name: 'Late Guest',
+      room_number: '202',
+      check_in_date: '2026-09-13',
+      check_out_date: '2026-09-15',
+      status: 'confirmed',
+      total_amount: '300.00',
+    },
+  ],
+  overdue_arrivals_count: 1,
+  overdue_departures: [],
+  overdue_departures_count: 0,
+  open_cashier_shifts: [],
+  open_cashier_shifts_count: 0,
+  unposted_balance_count: 2,
+  unposted_nights_count: 4,
+};
+
 import NightAuditPage from './NightAuditPage';
 
-const renderPage = () =>
-  render(
-    <ConfirmProvider>
-      <NightAuditPage />
-    </ConfirmProvider>,
+const renderPage = () => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ConfirmProvider>
+        <NightAuditPage />
+      </ConfirmProvider>
+    </QueryClientProvider>,
   );
+};
 
 describe('NightAuditPage', () => {
   beforeEach(() => {
@@ -104,6 +136,20 @@ describe('NightAuditPage', () => {
     runMutate.mockClear();
     previewRefetch.mockClear();
     historyRefetch.mockClear();
+    vi.spyOn(NightAuditService, 'getPreflight').mockResolvedValue(samplePreflight);
+  });
+
+  it('renders the Pre-Flight Readiness summary card with counts and expandable details', async () => {
+    renderPage();
+    expect(await screen.findByText('Pre-Flight Readiness')).toBeTruthy();
+    expect((await screen.findAllByText('Overdue arrivals')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Overdue departures').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Open cashier shifts').length).toBeGreaterThan(0);
+    expect(screen.getByText('Unposted balances')).toBeTruthy();
+    expect(screen.getByText('4 unposted nights')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    expect(await screen.findByText(/BK-OVERDUE/)).toBeTruthy();
   });
 
   it('shows the pending preview with a run action', async () => {
@@ -113,16 +159,18 @@ describe('NightAuditPage', () => {
     expect(runButtons.length).toBeGreaterThan(0);
   });
 
-  it('confirms then runs the audit for the selected date', async () => {
+  it('confirms then runs the audit for the selected date with sweep_no_shows option', async () => {
     renderPage();
     const runButtons = await screen.findAllByRole('button', { name: 'Run Night Audit' });
     fireEvent.click(runButtons[runButtons.length - 1]);
     expect(await screen.findByText('Confirm Night Audit')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Mark overdue arrivals as no-show'));
     fireEvent.click(screen.getByRole('button', { name: 'Run Audit' }));
     await waitFor(() => expect(runMutate).toHaveBeenCalledTimes(1));
     expect(runMutate.mock.calls[0][0]).toMatchObject({
       audit_date: formatLocalDate(),
       force: false,
+      sweep_no_shows: true,
     });
     expect(await screen.findByText('Night audit completed')).toBeTruthy();
     expect(previewRefetch).toHaveBeenCalled();
@@ -155,18 +203,30 @@ describe('NightAuditPage', () => {
     expect(screen.queryAllByRole('button', { name: 'Run Night Audit' })).toHaveLength(0);
   });
 
-  it('reruns a past audit from history for that audit’s own date', async () => {
+  it('requires force_reason before rerunning a past audit from history', async () => {
     history = [pastAudit];
     renderPage();
     expect(screen.queryByText('You have read-only access to the night audit.')).toBeNull();
     fireEvent.click(await screen.findByRole('tab', { name: 'Audit History' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Expand audit details' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Rerun Audit' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Rerun audit' }));
+
+    const confirmBtn = await screen.findByRole('button', { name: 'Rerun audit' });
+    expect((confirmBtn as HTMLButtonElement).disabled).toBe(true);
+
+    const reasonInput = screen.getByLabelText(/Reason for rerun/i);
+    fireEvent.change(reasonInput, { target: { value: 'Late checkout charge posted' } });
+    expect((confirmBtn as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(confirmBtn);
     await waitFor(() => expect(runMutate).toHaveBeenCalledTimes(1));
     // Not the date picker's day (today): that would run a different audit
     // from the one on screen.
-    expect(runMutate.mock.calls[0][0]).toMatchObject({ audit_date: '2026-10-03', force: true });
+    expect(runMutate.mock.calls[0][0]).toMatchObject({
+      audit_date: '2026-10-03',
+      force: true,
+      force_reason: 'Late checkout charge posted',
+    });
   });
 
   it('offers no rerun in history to staff who may not run the audit', async () => {

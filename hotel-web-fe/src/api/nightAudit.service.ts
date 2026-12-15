@@ -10,8 +10,25 @@ import type {
   NightAuditRun,
   RunNightAuditRequest,
 } from '../types';
+import type { NightAuditPreflight } from '../types/nightAudit.types';
 
 export class NightAuditService {
+  /**
+   * Get pre-flight readiness summary for night audit
+   */
+  static async getPreflight(date?: string): Promise<NightAuditPreflight> {
+    return await withRetry(
+      () =>
+        api
+          .get(
+            'night-audit/preflight',
+            date ? { searchParams: { date } } : undefined,
+          )
+          .json<NightAuditPreflight>(),
+      { maxAttempts: 3, initialDelay: 1000 }
+    );
+  }
+
   /**
    * Get preview of what will be posted for a given date
    */

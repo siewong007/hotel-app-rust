@@ -7,7 +7,8 @@
   },
   "tabs": {
     "calendar": "Rate Calendar",
-    "plans": "Rate Plans"
+    "plans": "Rate Plans",
+    "restrictions": "Restrictions"
   },
   "calendar": {
     "prev": "Previous",
@@ -49,6 +50,10 @@
     "toggleAria": "Toggle {{name}}",
     "editAria": "Edit {{name}}",
     "deleteAria": "Delete {{name}}",
+    "restrictionsAria": "Manage restrictions for {{name}}",
+    "restrictionsAction": "Restrictions",
+    "blackoutCount_one": "{{count}} blackout date",
+    "blackoutCount_other": "{{count}} blackout dates",
     "editPlan": "Edit plan",
     "deletePlan": "Delete plan",
     "colPlan": "Plan",
@@ -82,7 +87,10 @@
     "minAdvance": "Min advance booking (days)",
     "maxAdvance": "Max advance booking (days)",
     "blackout": "Blackout dates",
-    "blackoutHint": "Comma-separated YYYY-MM-DD; create-only (API does not return stored blackouts)",
+    "blackoutDateLabel": "Add blackout date",
+    "addBlackout": "Add date",
+    "noBlackouts": "No blackout dates configured.",
+    "blackoutHint": "Dates when this rate plan cannot be applied to stays.",
     "appliesOn": "Applies on",
     "submitEdit": "Save changes",
     "submitCreate": "Create plan"
@@ -133,5 +141,37 @@
     "percentage": "Percentage",
     "fixed": "Fixed",
     "override": "Override"
+  },
+  "restrictions": {
+    "planLabel": "Rate plan",
+    "filterFrom": "Filter from",
+    "filterTo": "Filter to",
+    "editorTitle": "Set per-date restrictions",
+    "dateFrom": "From date",
+    "dateTo": "To date (optional)",
+    "dateToHint": "Leave blank to update a single date",
+    "dateOrderError": "To date must be on or after From date",
+    "maxRangeError": "Select at most 366 dates per update",
+    "minStay": "Min stay override",
+    "maxStay": "Max stay override",
+    "positiveIntError": "Must be at least 1",
+    "minMaxError": "Min stay cannot exceed max stay",
+    "stopSell": "Stop sell",
+    "closedToArrival": "Closed to arrival (CTA)",
+    "closedToDeparture": "Closed to departure (CTD)",
+    "ctaShort": "CTA",
+    "ctdShort": "CTD",
+    "saveAction": "Apply restrictions",
+    "saveError": "Failed to save rate plan restrictions.",
+    "deleteError": "Failed to delete rate plan restriction.",
+    "loadError": "Rate plan restrictions could not be loaded.",
+    "empty": "No per-date restrictions configured for this plan.",
+    "colDate": "Date",
+    "colFlags": "Restrictions",
+    "colStay": "Min / Max stay",
+    "noFlags": "Stay overrides only",
+    "editAria": "Edit restriction for {{date}}",
+    "deleteAria": "Delete restriction for {{date}}",
+    "mobileStayMeta": "Min/Max stay: {{min}} / {{max}}"
   }
 }

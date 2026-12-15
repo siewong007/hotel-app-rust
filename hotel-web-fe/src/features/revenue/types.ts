@@ -102,3 +102,78 @@ export interface RevenueOverviewParams {
   room_type_id?: number;
   channel_id?: number;
 }
+
+export type ForecastHorizonDays = 30 | 60 | 90;
+
+export interface RevenueForecastDay {
+  date: string;
+  total_rooms: number;
+  blocked_rooms: number;
+  sellable_rooms: number;
+  rooms_sold: number;
+  occupancy_pct: string;
+  otb_revenue: string;
+  adr: string;
+  revpar: string;
+}
+
+export interface RevenueForecast {
+  from: string;
+  to: string;
+  days: number;
+  currency: string;
+  total_room_nights: number;
+  total_sellable_room_nights: number;
+  avg_occupancy_pct: string;
+  total_otb_revenue: string;
+  avg_adr: string;
+  avg_revpar: string;
+  daily: RevenueForecastDay[];
+}
+
+export interface RevenuePacePickup {
+  bookings: number;
+  room_nights: number;
+  revenue: string;
+}
+
+export interface RevenuePaceRoomType {
+  room_type_id: number;
+  room_type_name: string;
+  otb_bookings: number;
+  otb_room_nights: number;
+  otb_revenue: string;
+  pickup_7d_bookings: number;
+  pickup_7d_room_nights: number;
+  pickup_7d_revenue: string;
+  pickup_30d_bookings: number;
+  pickup_30d_room_nights: number;
+  pickup_30d_revenue: string;
+}
+
+export interface RevenuePaceChannel {
+  channel_id: number | null;
+  channel_name: string;
+  channel_type: string;
+  otb_bookings: number;
+  otb_room_nights: number;
+  otb_revenue: string;
+  pickup_7d_bookings: number;
+  pickup_7d_room_nights: number;
+  pickup_7d_revenue: string;
+  pickup_30d_bookings: number;
+  pickup_30d_room_nights: number;
+  pickup_30d_revenue: string;
+}
+
+export interface RevenuePace {
+  from: string;
+  to: string;
+  days: number;
+  currency: string;
+  otb: RevenuePacePickup;
+  pickup_7d: RevenuePacePickup;
+  pickup_30d: RevenuePacePickup;
+  by_room_type: RevenuePaceRoomType[];
+  by_channel: RevenuePaceChannel[];
+}
