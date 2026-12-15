@@ -117,7 +117,7 @@ export interface Copy {
     address: string;
   };
   faq: { eyebrow: string; title: string; blurb: string; items: { q: string; a: string }[] };
-  cta: { title: string; book: string; call: string };
+  cta: { title: string; book: string; offers: string; call: string };
   footer: {
     osm: string;
     rights: string;
@@ -552,6 +552,7 @@ export const en: Copy = {
   cta: {
     title: 'Make Sibu feel<br>a little more like home.',
     book: 'Book your stay',
+    offers: 'View offers',
     call: 'Call Salim Inn',
   },
   footer: {

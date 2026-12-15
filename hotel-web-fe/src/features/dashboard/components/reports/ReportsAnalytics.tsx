@@ -109,6 +109,32 @@ const Panel: React.FC<{
   collapseOnPhone?: boolean;
 }> = ({ title, icon, sub, right, children, clickable, onClick, phoneCollapsible, collapseOnPhone }) => {
   const isPhone = useIsPhone();
+  const handlePanelKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!clickable || !onClick) return;
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onClick();
+    }
+  };
+  const renderRightAction = () => {
+    if (clickable && onClick) {
+      return (
+        <button
+          type="button"
+          className="cpanel-drill-btn"
+          aria-label={title}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClick();
+          }}
+        >
+          {right}
+        </button>
+      );
+    }
+    return right;
+  };
   if (isPhone && phoneCollapsible) {
     return (
       <CollapsibleSection
@@ -121,11 +147,18 @@ const Panel: React.FC<{
         subtitle={sub}
         collapseOnPhone={collapseOnPhone}
       >
-        <section className="cpanel" data-clickable={!!clickable} onClick={clickable ? onClick : undefined}>
+        <section
+          className="cpanel"
+          data-clickable={!!clickable}
+          tabIndex={clickable ? 0 : undefined}
+          aria-label={clickable ? title : undefined}
+          onClick={clickable ? onClick : undefined}
+          onKeyDown={handlePanelKeyDown}
+        >
           <div className="cpanel-b">
             {/* header extras (legends, drill-in arrows) move into the body so
                 the collapse header stays a single tap target */}
-            {right && <div className="cpanel-tools">{right}</div>}
+            {(right || clickable) && <div className="cpanel-tools">{renderRightAction()}</div>}
             {children}
           </div>
         </section>
@@ -133,7 +166,14 @@ const Panel: React.FC<{
     );
   }
   return (
-    <section className="cpanel" data-clickable={!!clickable} onClick={clickable ? onClick : undefined}>
+    <section
+      className="cpanel"
+      data-clickable={!!clickable}
+      tabIndex={clickable ? 0 : undefined}
+      aria-label={clickable ? title : undefined}
+      onClick={clickable ? onClick : undefined}
+      onKeyDown={handlePanelKeyDown}
+    >
       <div className="cpanel-h">
         <div className="cpanel-t">
           {icon && <span className="cpanel-ico"><Icon name={icon} size={15} /></span>}
@@ -142,7 +182,7 @@ const Panel: React.FC<{
             {sub && <div className="cpanel-sub">{sub}</div>}
           </div>
         </div>
-        {right}
+        {renderRightAction()}
       </div>
       <div className="cpanel-b">{children}</div>
     </section>

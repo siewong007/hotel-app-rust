@@ -3,8 +3,17 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
   Link as MuiLink,
+  MenuItem,
   Paper,
+  Stack,
+  TextField,
 } from '@mui/material';
 import { ArrowBackOutlined as BackIcon } from '@mui/icons-material';
 import type { Guest } from '../../../types';
@@ -16,7 +25,14 @@ import { useAuth } from '../../../auth/AuthContext';
 import { Link } from '../../../router';
 import { validateEmail } from '../../../utils/validation';
 import { emitApiNotification } from '../../../utils/apiNotifications';
-import { useGuests, useGuestProfile, useUpdateGuest } from '../../guests/hooks/useGuestQueries';
+import {
+  useGuests,
+  useGuestProfile,
+  useLinkGuest,
+  useMyGuests,
+  useUnlinkGuest,
+  useUpdateGuest,
+} from '../../guests/hooks/useGuestQueries';
 import { useRooms } from '../../rooms/hooks/useRoomQueries';
 import UnifiedBookingModal from '../../rooms/components/UnifiedBooking';
 import type { GuestFormData } from '../../guests/types';
@@ -144,6 +160,57 @@ const GuestProfilePage: React.FC<GuestProfilePageProps> = ({ guestId }) => {
   const roomsQuery = useRooms(hasAccess && bookingDialogOpen);
 
   const [supportDialogOpen, setSupportDialogOpen] = useState(false);
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false);
+  const [linkRelationship, setLinkRelationship] = useState('owner');
+  const [linkCanBookFor, setLinkCanBookFor] = useState(true);
+  const [linkCanViewBookings, setLinkCanViewBookings] = useState(true);
+  const [linkCanModify, setLinkCanModify] = useState(true);
+  const [linkNotes, setLinkNotes] = useState('');
+
+  const myGuestsQuery = useMyGuests(hasAccess && canUpdateGuest);
+  const linkGuestMutation = useLinkGuest();
+  const unlinkGuestMutation = useUnlinkGuest();
+  const isLinkedToMe = Boolean(
+    guest && (myGuestsQuery?.data ?? []).some((g) => g.id === guest.id),
+  );
+  const linkBusy = Boolean(linkGuestMutation?.isPending || unlinkGuestMutation?.isPending);
+
+  const handleToggleLink = async () => {
+    if (!guest) return;
+    if (isLinkedToMe) {
+      try {
+        await unlinkGuestMutation.mutateAsync(guest.id);
+        emitApiNotification({ message: t('profile.unlinkedToast'), severity: 'success' });
+      } catch (err) {
+        setPageError(errorMessage(err, t('profile.unlinkFailed')));
+      }
+      return;
+    }
+    setLinkRelationship('owner');
+    setLinkCanBookFor(true);
+    setLinkCanViewBookings(true);
+    setLinkCanModify(true);
+    setLinkNotes('');
+    setLinkDialogOpen(true);
+  };
+
+  const handleConfirmLink = async () => {
+    if (!guest) return;
+    try {
+      await linkGuestMutation.mutateAsync({
+        guest_id: guest.id,
+        relationship_type: linkRelationship,
+        can_book_for: linkCanBookFor,
+        can_view_bookings: linkCanViewBookings,
+        can_modify: linkCanModify,
+        notes: linkNotes.trim() || undefined,
+      });
+      setLinkDialogOpen(false);
+      emitApiNotification({ message: t('profile.linkedToast'), severity: 'success' });
+    } catch (err) {
+      setPageError(errorMessage(err, t('profile.linkFailed')));
+    }
+  };
 
   const handleEditClick = (target: Guest) => {
     setDialogError(null);
@@ -266,6 +333,9 @@ const GuestProfilePage: React.FC<GuestProfilePageProps> = ({ guestId }) => {
             canEdit={canUpdateGuest}
             canAddNote={canUpdateGuest}
             canOpenSupport={canWriteSupport}
+            isLinkedToMe={isLinkedToMe}
+            linkBusy={linkBusy}
+            onToggleLink={canUpdateGuest ? () => void handleToggleLink() : undefined}
             onEdit={() => handleEditClick(guest)}
             onNewBooking={() => setBookingDialogOpen(true)}
             onAddNote={() => {
@@ -380,6 +450,60 @@ const GuestProfilePage: React.FC<GuestProfilePageProps> = ({ guestId }) => {
           onClose={() => setSupportDialogOpen(false)}
           onCreated={(message) => emitApiNotification({ message, severity: 'success' })}
         />
+      )}
+      {guest && (
+        <Dialog open={linkDialogOpen} onClose={() => setLinkDialogOpen(false)} maxWidth="xs" fullWidth>
+          <DialogTitle>{t('profile.linkDialogTitle')}</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <TextField
+                select
+                size="small"
+                label={t('profile.linkRelationship')}
+                value={linkRelationship}
+                onChange={(e) => setLinkRelationship(e.target.value)}
+                fullWidth
+              >
+                <MenuItem value="owner">{t('profile.relationshipOwner')}</MenuItem>
+                <MenuItem value="family">{t('profile.relationshipFamily')}</MenuItem>
+                <MenuItem value="assistant">{t('profile.relationshipAssistant')}</MenuItem>
+              </TextField>
+              <FormControlLabel
+                control={<Checkbox checked={linkCanBookFor} onChange={(e) => setLinkCanBookFor(e.target.checked)} />}
+                label={t('profile.linkCanBook')}
+              />
+              <FormControlLabel
+                control={<Checkbox checked={linkCanViewBookings} onChange={(e) => setLinkCanViewBookings(e.target.checked)} />}
+                label={t('profile.linkCanView')}
+              />
+              <FormControlLabel
+                control={<Checkbox checked={linkCanModify} onChange={(e) => setLinkCanModify(e.target.checked)} />}
+                label={t('profile.linkCanModify')}
+              />
+              <TextField
+                size="small"
+                label={t('profile.linkNotes')}
+                value={linkNotes}
+                onChange={(e) => setLinkNotes(e.target.value)}
+                multiline
+                rows={2}
+                fullWidth
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setLinkDialogOpen(false)} disabled={linkBusy}>
+              {t('common:actions.cancel')}
+            </Button>
+            <Button
+              variant="contained"
+              onClick={() => void handleConfirmLink()}
+              disabled={linkBusy}
+            >
+              {t('profile.linkGuest')}
+            </Button>
+          </DialogActions>
+        </Dialog>
       )}
     </Box>
   );

@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as R403RouteImport } from './routes/403'
 import { Route as R423RouteImport } from './routes/423'
+import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
 import { Route as AdminPortalRouteImport } from './routes/admin-portal'
 import { Route as AuditLogRouteImport } from './routes/audit-log'
 import { Route as BookingsRouteImport } from './routes/bookings'
@@ -94,6 +95,11 @@ const R403Route = R403RouteImport.update({
 const R423Route = R423RouteImport.update({
   id: '/423',
   path: '/423',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AcceptInviteRoute = AcceptInviteRouteImport.update({
+  id: '/accept-invite',
+  path: '/accept-invite',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminPortalRoute = AdminPortalRouteImport.update({
@@ -416,6 +422,7 @@ export interface FileRoutesByFullPath {
   '/$': typeof SplatRoute
   '/403': typeof R403Route
   '/423': typeof R423Route
+  '/accept-invite': typeof AcceptInviteRoute
   '/admin-portal': typeof AdminPortalRoute
   '/audit-log': typeof AuditLogRoute
   '/bookings': typeof BookingsRouteWithChildren
@@ -484,6 +491,7 @@ export interface FileRoutesByTo {
   '/$': typeof SplatRoute
   '/403': typeof R403Route
   '/423': typeof R423Route
+  '/accept-invite': typeof AcceptInviteRoute
   '/admin-portal': typeof AdminPortalRoute
   '/audit-log': typeof AuditLogRoute
   '/bookings': typeof BookingsRouteWithChildren
@@ -553,6 +561,7 @@ export interface FileRoutesById {
   '/$': typeof SplatRoute
   '/403': typeof R403Route
   '/423': typeof R423Route
+  '/accept-invite': typeof AcceptInviteRoute
   '/admin-portal': typeof AdminPortalRoute
   '/audit-log': typeof AuditLogRoute
   '/bookings': typeof BookingsRouteWithChildren
@@ -623,6 +632,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/403'
     | '/423'
+    | '/accept-invite'
     | '/admin-portal'
     | '/audit-log'
     | '/bookings'
@@ -691,6 +701,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/403'
     | '/423'
+    | '/accept-invite'
     | '/admin-portal'
     | '/audit-log'
     | '/bookings'
@@ -759,6 +770,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/403'
     | '/423'
+    | '/accept-invite'
     | '/admin-portal'
     | '/audit-log'
     | '/bookings'
@@ -828,6 +840,7 @@ export interface RootRouteChildren {
   SplatRoute: typeof SplatRoute
   R403Route: typeof R403Route
   R423Route: typeof R423Route
+  AcceptInviteRoute: typeof AcceptInviteRoute
   AdminPortalRoute: typeof AdminPortalRoute
   AuditLogRoute: typeof AuditLogRoute
   BookingsRoute: typeof BookingsRouteWithChildren
@@ -917,6 +930,13 @@ declare module '@tanstack/react-router' {
       path: '/423'
       fullPath: '/423'
       preLoaderRoute: typeof R423RouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/accept-invite': {
+      id: '/accept-invite'
+      path: '/accept-invite'
+      fullPath: '/accept-invite'
+      preLoaderRoute: typeof AcceptInviteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin-portal': {
@@ -1395,6 +1415,7 @@ const rootRouteChildren: RootRouteChildren = {
   SplatRoute: SplatRoute,
   R403Route: R403Route,
   R423Route: R423Route,
+  AcceptInviteRoute: AcceptInviteRoute,
   AdminPortalRoute: AdminPortalRoute,
   AuditLogRoute: AuditLogRoute,
   BookingsRoute: BookingsRouteWithChildren,

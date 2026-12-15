@@ -44,6 +44,7 @@ export const REDIRECT_ROUTES: Array<{ routeFile: string; path: string; target: s
   { routeFile: 'reports.tsx', path: '/reports', target: '/insights' },
   { routeFile: 'portal/index.tsx', path: '/portal', target: '/guest-portal' },
   { routeFile: 'portal/book.tsx', path: '/portal/book', target: '/guest-portal?view=booking' },
+  { routeFile: 'my-rewards.tsx', path: '/my-rewards', target: '/guest-portal' },
 ];
 
 /** Route files that never render a page of their own. */
@@ -106,6 +107,17 @@ export const PAGE_MANIFEST: PageManifestEntry[] = [
     component: 'features/auth/components/EmailVerificationPage.tsx',
     smokeTests: ['features/auth/components/EmailVerificationPage.test.tsx'],
     axeTests: ['features/auth/components/EmailVerificationPage.test.tsx'],
+  },
+  {
+    id: 'accept-invite',
+    routePaths: ['/accept-invite'],
+    routeFiles: ['accept-invite.tsx'],
+    kind: 'page',
+    visibility: 'unauth',
+    component: 'features/auth/components/AcceptInvitePage.tsx',
+    smokeTests: ['features/auth/components/AcceptInvitePage.test.tsx'],
+    axeTests: ['features/auth/components/AcceptInvitePage.test.tsx'],
+    workflowTests: ['features/auth/components/AcceptInvitePage.test.tsx'],
   },
   {
     id: 'complete-profile',
@@ -387,26 +399,6 @@ export const PAGE_MANIFEST: PageManifestEntry[] = [
     smokeTests: ['features/loyalty/components/LoyaltyPortal.test.tsx'],
     axeTests: ['features/loyalty/components/LoyaltyPortal.test.tsx'],
     workflowTests: ['features/loyalty/components/LoyaltyPortal.test.tsx'],
-  },
-  {
-    id: 'my-rewards',
-    routePaths: ['/my-rewards'],
-    routeFiles: ['my-rewards.tsx'],
-    kind: 'page',
-    visibility: 'auth',
-    component: 'features/loyalty/components/LoyaltyDashboard.tsx',
-    smokeTests: [
-      'features/loyalty/components/LoyaltyDashboard.admin.test.tsx',
-      'features/loyalty/components/LoyaltyDashboard.member.test.tsx',
-    ],
-    axeTests: [
-      'features/loyalty/components/LoyaltyDashboard.admin.test.tsx',
-      'features/loyalty/components/LoyaltyDashboard.member.test.tsx',
-    ],
-    workflowTests: [
-      'features/loyalty/components/LoyaltyDashboard.admin.test.tsx',
-      'features/loyalty/components/LoyaltyDashboard.member.test.tsx',
-    ],
   },
   // ── revenue & marketing ───────────────────────────────────────────────────
   {

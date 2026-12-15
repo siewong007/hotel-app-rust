@@ -742,7 +742,10 @@
       "pointsAvailable": "可用點數",
       "recentActivity": "最近活動",
       "tierMember": "{{tier}}級會員",
-      "title": "點數紀錄"
+      "title": "點數紀錄",
+      "joinLoyalty": "加入忠誠計畫",
+      "enrolling": "正在加入…",
+      "enrollError": "目前無法加入忠誠計畫，請稍後再試。"
     },
     "preferences": {
       "description": "選擇您希望收到我們訊息的方式。",

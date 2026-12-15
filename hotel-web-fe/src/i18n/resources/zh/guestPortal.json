@@ -749,7 +749,10 @@
       "pointsAvailable": "可用积分",
       "recentActivity": "最近记录",
       "tierMember": "{{tier}} 会员",
-      "title": "积分记录"
+      "title": "积分记录",
+      "joinLoyalty": "加入会员计划",
+      "enrolling": "正在加入…",
+      "enrollError": "暂时无法加入会员计划，请稍后重试。"
     },
     "preferences": {
       "description": "选择您希望收到我们消息的方式。",

@@ -200,6 +200,14 @@
 .salim-reports .cpanel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; display: flex; flex-direction: column; }
 .salim-reports .cpanel[data-clickable="true"] { cursor: pointer; transition: border-color 120ms, box-shadow 120ms; }
 .salim-reports .cpanel[data-clickable="true"]:hover { border-color: var(--border-hi); box-shadow: 0 6px 18px rgba(15,23,42,0.07); }
+.salim-reports .cpanel[data-clickable="true"]:focus-visible { outline: 2px solid var(--hotel-focus-ring); outline-offset: 2px; }
+.salim-reports .cpanel-drill-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 28px; min-height: 28px; border-radius: 8px;
+  border: 1px solid transparent; background: transparent; color: var(--ink-3); cursor: pointer;
+}
+.salim-reports .cpanel-drill-btn:hover { color: var(--ink); background: var(--surface-3); }
+.salim-reports .cpanel-drill-btn:focus-visible { outline: 2px solid var(--hotel-focus-ring); outline-offset: 2px; }
 .salim-reports .cpanel-h {
   display: flex; align-items: center; gap: 12px;
   padding: 14px 16px; border-bottom: 1px solid var(--border);

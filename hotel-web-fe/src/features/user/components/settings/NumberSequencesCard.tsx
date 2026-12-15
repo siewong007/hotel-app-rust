@@ -6,7 +6,6 @@ import {
   Card,
   CardContent,
   Chip,
-  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -31,6 +30,7 @@ import {
 } from '@mui/material';
 import { Edit as EditIcon, Numbers as NumbersIcon } from '@mui/icons-material';
 import type { NumberSequenceView } from '../../../../api/numberSequences.service';
+import { LogoLoader } from '../../../../components';
 import { useTranslation } from '../../../../i18n';
 import { formatLocalDate, parseLocalDate } from '../../../../utils/date';
 import { errorMessage } from '../../../../utils/errorMessage';
@@ -182,7 +182,7 @@ export const NumberSequencesCard: React.FC<NumberSequencesCardProps> = ({ canMan
 
         {sequencesQuery.isLoading ? (
           <Box sx={{ py: 4, textAlign: 'center' }}>
-            <CircularProgress size={28} />
+            <LogoLoader variant="inline" />
           </Box>
         ) : sequences.length === 0 ? (
           <Typography variant="body2" color="text.secondary" sx={{ py: 3 }}>

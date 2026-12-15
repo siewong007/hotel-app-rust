@@ -7,6 +7,8 @@ import {
   Typography,
   Alert,
   Button,
+  Stack,
+  TextField,
 } from '@mui/material';
 import { CheckCircle as CheckCircleIcon, Error as ErrorIcon, Email as EmailIcon } from '@mui/icons-material';
 import { AuthService } from '../../../api';
@@ -21,6 +23,9 @@ const EmailVerificationPage: React.FC = () => {
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [message, setMessage] = useState('');
   const [countdown, setCountdown] = useState(5);
+  const [resendEmail, setResendEmail] = useState('');
+  const [resending, setResending] = useState(false);
+  const [resendFeedback, setResendFeedback] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMountedRef = useRef(true);
   const [token] = useState<string | null>(() => searchParams.get('token'));
@@ -81,6 +86,28 @@ const EmailVerificationPage: React.FC = () => {
 
   const handleLoginRedirect = () => {
     navigate('/login', { replace: true });
+  };
+
+  const handleResendVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = resendEmail.trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setResendFeedback({ severity: 'error', text: t('validation.emailInvalid') });
+      return;
+    }
+    setResending(true);
+    setResendFeedback(null);
+    try {
+      await AuthService.resendVerification(email);
+      setResendFeedback({ severity: 'success', text: t('login.resendVerificationSuccess') });
+    } catch (err) {
+      setResendFeedback({
+        severity: 'error',
+        text: guestErrorMessage(err, t('login.resendVerificationFailed')),
+      });
+    } finally {
+      setResending(false);
+    }
   };
 
   return (
@@ -166,12 +193,34 @@ const EmailVerificationPage: React.FC = () => {
                 }}>
                 {message}
               </Typography>
-              {/* No resend flow exists on the public routes — the actionable
-                  step that does exist is signing in: a verified account goes
-                  straight through, and one still pending is told so. */}
               <Alert severity="warning" role="alert" sx={{ mb: 3 }}>
                 {t('verifyEmail.failedHint')}
               </Alert>
+              <Box component="form" onSubmit={handleResendVerification} sx={{ mb: 3, textAlign: 'left' }}>
+                <Stack spacing={1.5}>
+                  <TextField
+                    size="small"
+                    type="email"
+                    label={t('login.resendEmailLabel')}
+                    value={resendEmail}
+                    onChange={(e) => setResendEmail(e.target.value)}
+                    fullWidth
+                  />
+                  <Button
+                    type="submit"
+                    variant="outlined"
+                    disabled={resending}
+                    fullWidth
+                  >
+                    {resending ? t('login.resendingVerification') : t('login.resendVerification')}
+                  </Button>
+                  {resendFeedback && (
+                    <Alert severity={resendFeedback.severity} role="alert">
+                      {resendFeedback.text}
+                    </Alert>
+                  )}
+                </Stack>
+              </Box>
               <Button
                 variant="contained"
                 onClick={handleLoginRedirect}

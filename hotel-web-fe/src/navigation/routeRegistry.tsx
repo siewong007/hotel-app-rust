@@ -74,7 +74,6 @@ const DashboardRouter = lazyRoute(() => import('../features/dashboard/components
 const BookingsPage = lazyRoute(() => import('../features/bookings/components/Bookings'));
 const ReportLibraryPage = lazyRoute(() => import('../features/insights/pages/ReportLibraryPage'));
 const LoyaltyPortal = lazyRoute(() => import('../features/loyalty/components/LoyaltyPortal'));
-const LoyaltyDashboard = lazyRoute(() => import('../features/loyalty/components/LoyaltyDashboard'));
 const UserProfilePage = lazyRoute(() => import('../features/user/components/UserProfilePage'));
 const SettingsPage = lazyRoute(() => import('../features/user/components/SettingsPage'));
 const HelpCenterPage = lazyRoute(() => import('../features/help/pages/HelpCenterPage'));
@@ -84,6 +83,7 @@ const EkycManagementPage = lazyRoute(() => import('../features/ekyc/components/E
 const LoginPage = lazyRoute(() => import('../features/auth/components/LoginPage'));
 const RegisterPage = lazyRoute(() => import('../features/auth/components/RegisterPage'));
 const EmailVerificationPage = lazyRoute(() => import('../features/auth/components/EmailVerificationPage'));
+const AcceptInvitePage = lazyRoute(() => import('../features/auth/components/AcceptInvitePage'));
 const CompleteProfilePage = lazyRoute(() => import('../features/auth/components/CompleteProfilePage'));
 const EnrollTwoFactorPage = lazyRoute(() => import('../features/auth/components/EnrollTwoFactorPage'));
 const FirstLoginPasskeyPrompt = lazyRoute(() => import('../features/auth/components/FirstLoginPasskeyPrompt'));
@@ -128,6 +128,7 @@ const routeDefinitions: AppRouteDefinition[] = [
   { id: 'login', path: '/login', component: LoginPage, animationType: 'fade', visibility: 'unauth' },
   { id: 'register', path: '/register', component: RegisterPage, animationType: 'fade', visibility: 'unauth' },
   { id: 'verify-email', path: '/verify-email', component: EmailVerificationPage, animationType: 'fade', visibility: 'unauth' },
+  { id: 'accept-invite', path: '/accept-invite', component: AcceptInvitePage, animationType: 'fade', visibility: 'unauth' },
   { id: 'complete-profile', path: '/complete-profile', component: CompleteProfilePage, animationType: 'fade', visibility: 'public' },
   { id: 'enroll-two-factor', path: '/enroll-two-factor', component: EnrollTwoFactorPage, animationType: 'fade', visibility: 'auth' },
   { id: 'guest-checkin', path: '/guest-checkin', component: GuestCheckInLanding, animationType: 'fade', visibility: 'public' },
@@ -529,13 +530,6 @@ const routeDefinitions: AppRouteDefinition[] = [
     accessControlled: true,
   },
   // ── non-nav auth routes (reachable by URL, not listed in navigation) ────
-  {
-    id: 'my-rewards',
-    path: '/my-rewards',
-    component: LoyaltyDashboard,
-    animationType: 'grow',
-    visibility: 'auth',
-  },
   {
     id: 'profile',
     path: '/profile',

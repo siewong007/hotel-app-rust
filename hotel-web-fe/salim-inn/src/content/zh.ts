@@ -326,6 +326,7 @@ export const zh: Copy = {
   cta: {
     title: '让诗巫<br>更像家一点。',
     book: '预订住宿',
+    offers: '查看优惠',
     call: '致电Salim Inn',
   },
   footer: {

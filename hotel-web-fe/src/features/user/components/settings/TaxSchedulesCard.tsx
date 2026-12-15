@@ -6,7 +6,6 @@ import {
   Card,
   CardContent,
   Chip,
-  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -36,6 +35,7 @@ import {
   Edit as EditIcon,
 } from '@mui/icons-material';
 import type { TaxCode, TaxRateSchedule } from '../../../../api/taxSchedules.service';
+import { LogoLoader } from '../../../../components';
 import { useTranslation } from '../../../../i18n';
 import { addLocalDays, formatLocalDate } from '../../../../utils/date';
 import { errorMessage } from '../../../../utils/errorMessage';
@@ -243,7 +243,7 @@ export const TaxSchedulesCard: React.FC<TaxSchedulesCardProps> = ({
 
           {schedulesQuery.isLoading ? (
             <Box sx={{ py: 4, textAlign: 'center' }}>
-              <CircularProgress size={28} />
+              <LogoLoader variant="inline" />
             </Box>
           ) : schedules.length === 0 ? (
             <Typography variant="body2" color="text.secondary" sx={{ py: 3 }}>

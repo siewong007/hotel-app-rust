@@ -1,4 +1,4 @@
-import { alpha, Chip, Tooltip } from '@mui/material';
+import { Chip, Tooltip } from '@mui/material';
 import PublicIcon from '@mui/icons-material/Public';
 
 import type { BookingChannelInfo } from '../../utils/bookingChannel';
@@ -22,7 +22,7 @@ export const BookingChannelChip = ({ channel }: { channel: BookingChannelInfo })
           fontWeight: 900,
           bgcolor: channel.background,
           color: channel.color,
-          border: `1px solid ${alpha(channel.color, 0.2)}`,
+          border: `1px solid color-mix(in srgb, ${channel.color} 20%, transparent)`,
           '& .MuiChip-icon': {
             color: channel.color,
             fontSize: 14,

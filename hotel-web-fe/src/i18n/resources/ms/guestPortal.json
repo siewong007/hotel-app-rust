@@ -742,7 +742,10 @@
       "pointsAvailable": "Mata tersedia",
       "recentActivity": "Aktiviti terkini",
       "tierMember": "Ahli {{tier}}",
-      "title": "Sejarah mata"
+      "title": "Sejarah mata",
+      "joinLoyalty": "Sertai program kesetiaan",
+      "enrolling": "Mendaftar…",
+      "enrollError": "Tidak dapat mendaftar dalam program kesetiaan sekarang."
     },
     "preferences": {
       "description": "Pilih cara anda mahu kami menghubungi anda.",

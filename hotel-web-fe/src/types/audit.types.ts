@@ -63,6 +63,20 @@ export interface AuditUser {
   username: string;
 }
 
+export interface DbStatementEntry {
+  query: string;
+  calls: number;
+  total_exec_time_ms: number;
+  mean_exec_time_ms: number;
+  rows: number;
+}
+
+export interface DbStatementsResponse {
+  available: boolean;
+  reason?: string;
+  statements: DbStatementEntry[];
+}
+
 // Helper function to get action label
 export function getActionLabel(action: string): { labelKey: string | null; label: string; color: string } {
   return AUDIT_ACTION_LABELS[action]

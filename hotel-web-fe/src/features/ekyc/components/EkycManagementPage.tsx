@@ -30,7 +30,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TablePagination,
   TableRow,
@@ -70,12 +69,13 @@ import {
 import { storage } from '../../../utils/storage';
 import { useAuth } from '../../../auth/AuthContext';
 import { useIsPhone } from '../../../hooks/useIsPhone';
-import { ActionsMenu, LogoLoader, PageHeader, ResponsiveTabs, SearchAndFilters, StatStrip } from '../../../components';
-import type { ActionMenuItem, ResponsiveTabItem, StatStripItem } from '../../../components';
+import { ActionsMenu, DataTable, LogoLoader, PageHeader, ResponsiveTabs, SearchAndFilters, StatStrip } from '../../../components';
+import type { ActionMenuItem, ColumnDef, ResponsiveTabItem, StatStripItem } from '../../../components';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
 import {
   useAllEkycVerifications,
   useEkycApplication,
+  useEkycDashboard,
   useEkycReasonCodes,
   useEraseEkycApplication,
   useRevealEkycField,
@@ -357,6 +357,7 @@ const EkycManagementPage: React.FC = () => {
   const canErase = hasPermission('ekyc:manage');
 
   const listQuery = useAllEkycVerifications(filters);
+  const dashboardQuery = useEkycDashboard();
   const detailQuery = useEkycApplication(selectedId);
   const reasonCodesQuery = useEkycReasonCodes(canReview);
   const reviewActionMutation = useReviewEkycAction();
@@ -507,7 +508,7 @@ const EkycManagementPage: React.FC = () => {
     }
   };
 
-  const metrics = listData?.metrics;
+  const metrics = dashboardQuery.data ?? listData?.metrics;
   const metricItems: StatStripItem[] = [
     { key: 'submitted', label: t('metrics.submitted'), value: metrics?.total_submitted ?? <Skeleton width={42} /> },
     { key: 'pending', label: t('metrics.pending'), value: metrics?.pending_review ?? <Skeleton width={42} />, color: 'warning.main' },
@@ -520,6 +521,141 @@ const EkycManagementPage: React.FC = () => {
       value: metrics?.average_processing_minutes != null ? Math.round(metrics.average_processing_minutes) : <Skeleton width={42} />,
     },
   ];
+  const ekycColumns = useMemo<ColumnDef<EkycApplicationSummary, unknown>[]>(
+    () => [
+      {
+        id: 'application_id',
+        header: t('list.colApplication'),
+        accessorFn: (row) => row.application_id,
+        cell: (info) => {
+          const application = info.row.original;
+          return (
+            <Stack spacing={0.5}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {application.application_id}
+              </Typography>
+              {application.overdue_sla && <Chip size="small" color="error" label={t('chips.overdue')} />}
+              {!application.overdue_sla && application.nearing_sla && (
+                <Chip size="small" color="warning" label={t('chips.nearSla')} />
+              )}
+            </Stack>
+          );
+        },
+      },
+      {
+        id: 'customer',
+        header: t('list.colCustomer'),
+        accessorFn: (row) => row.full_name ?? '',
+        cell: (info) => {
+          const application = info.row.original;
+          return (
+            <>
+              <Typography variant="body2">{application.full_name ?? '-'}</Typography>
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                {application.email_masked ?? '-'}
+              </Typography>
+            </>
+          );
+        },
+      },
+      {
+        id: 'document',
+        header: t('list.colDocument'),
+        accessorFn: (row) => idTypeLabel(t, tOr, row.id_type),
+        cell: (info) => {
+          const application = info.row.original;
+          return (
+            <>
+              <Typography variant="body2">{idTypeLabel(t, tOr, application.id_type)}</Typography>
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                {application.id_number_masked ?? '-'}
+              </Typography>
+            </>
+          );
+        },
+      },
+      {
+        id: 'status',
+        header: t('list.colStatus'),
+        accessorFn: (row) => row.status,
+        cell: (info) => (
+          <Chip
+            size="small"
+            sx={statusChipSx(info.row.original.status)}
+            label={ekycStatus(t, info.row.original.status)}
+          />
+        ),
+      },
+      {
+        id: 'risk',
+        header: t('list.colRisk'),
+        accessorFn: (row) => row.risk_score,
+        cell: (info) => {
+          const application = info.row.original;
+          return (
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+              <Chip
+                size="small"
+                color={riskColor(application.risk_level)}
+                label={riskLabel(t, tOr, application.risk_level)}
+              />
+              <Typography variant="caption">{application.risk_score}</Typography>
+            </Stack>
+          );
+        },
+      },
+      {
+        id: 'reviewer',
+        header: t('list.colReviewer'),
+        accessorFn: (row) => row.assigned_reviewer_name ?? row.assigned_reviewer_id ?? '',
+        cell: (info) =>
+          info.row.original.assigned_reviewer_name ?? info.row.original.assigned_reviewer_id ?? '-',
+      },
+      {
+        id: 'submitted_at',
+        header: t('list.colSubmitted'),
+        accessorFn: (row) => row.submitted_at ?? '',
+        cell: (info) => formatDate(info.row.original.submitted_at),
+      },
+      {
+        id: 'next_arrival_date',
+        header: t('list.colArrives'),
+        accessorFn: (row) => row.next_arrival_date ?? '',
+        cell: (info) => {
+          const application = info.row.original;
+          return (
+            <Stack spacing={0.5}>
+              <Typography variant="body2">
+                {formatCalendarDate(application.next_arrival_date)}
+              </Typography>
+              {application.arrival_imminent && (
+                <Chip size="small" color="warning" label={t('chips.arrivingSoon')} />
+              )}
+            </Stack>
+          );
+        },
+      },
+      {
+        id: 'actions',
+        header: t('list.colActions'),
+        enableSorting: false,
+        enableColumnFilter: false,
+        meta: { align: 'right', stopRowClick: true },
+        cell: (info) => (
+          <Tooltip title={t('common:actions.view')}>
+            <IconButton
+              size="small"
+              aria-label={t('list.viewAria')}
+              onClick={() => setSelectedId(info.row.original.id)}
+            >
+              <ViewIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        ),
+      },
+    ],
+    [t, tOr],
+  );
   const activeFilterCount =
     (filters.status && filters.status !== 'all' ? 1 : 0) +
     (filters.sort_by && filters.sort_by !== 'submitted_at' ? 1 : 0) +
@@ -537,7 +673,7 @@ const EkycManagementPage: React.FC = () => {
             <Stack direction="row" spacing={1}>
               <Tooltip title={t('common:actions.refresh')}>
                 <span>
-                  <IconButton onClick={() => listQuery.refetch()} disabled={listQuery.isFetching} aria-label={t('page.refreshAria')}>
+                  <IconButton onClick={() => { void listQuery.refetch(); void dashboardQuery.refetch(); }} disabled={listQuery.isFetching} aria-label={t('page.refreshAria')}>
                     <RefreshIcon />
                   </IconButton>
                 </span>
@@ -671,146 +807,41 @@ const EkycManagementPage: React.FC = () => {
 
         <Paper variant="outlined" sx={{ borderRadius: 1, overflow: 'hidden' }}>
           {listQuery.isFetching && <LinearProgress />}
-          {isPhone ? (
-            <Box>
-              {listQuery.isLoading && Array.from({ length: 5 }).map((_, index) => (
-                <Box key={index} sx={{ px: 2, py: 1.5 }}>
-                  <Skeleton />
-                  <Skeleton width="60%" />
-                </Box>
-              ))}
-              {!listQuery.isLoading && (listData?.data.length ?? 0) === 0 && (
-                <Typography
-                  variant="body2"
-                  align="center"
-                  sx={{ color: "text.secondary", py: 4 }}
-                >
-                  {t('list.empty')}
-                </Typography>
-              )}
-              {listData?.data.map(application => (
-                <Box
-                  key={application.id}
-                  sx={{ borderBottom: '1px solid', borderColor: 'divider' }}
-                >
-                  <MobileCardRow
-                    selected={application.id === selectedId}
-                    title={application.application_id}
-                    subtitle={`${application.full_name ?? '-'} · ${idTypeLabel(t, tOr, application.id_type)}`}
-                    wrapSubtitle
-                    meta={`${idTypeLabel(t, tOr, application.id_type)} ${application.id_number_masked ?? '-'} · ${t('list.submittedAt', { date: formatDate(application.submitted_at) })} · ${t('list.arrivesAt', { date: formatCalendarDate(application.next_arrival_date) })}${application.assigned_reviewer_name ? ` · ${application.assigned_reviewer_name}` : ''}`}
-                    wrapMeta
-                    status={
-                      <Chip size="small" sx={statusChipSx(application.status)} label={ekycStatus(t, application.status)} />
-                    }
-                    footer={
-                      <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-                        <Chip size="small" variant="outlined" color={riskColor(application.risk_level)} label={`${riskLabel(t, tOr, application.risk_level)} ${application.risk_score}`} />
-                        {application.overdue_sla ? <Chip size="small" color="error" label={t('chips.overdue')} /> : null}
-                        {!application.overdue_sla && application.nearing_sla ? <Chip size="small" color="warning" label={t('chips.nearSla')} /> : null}
-                        {application.arrival_imminent ? <Chip size="small" color="warning" label={t('chips.arrivingSoon')} /> : null}
-                      </Stack>
-                    }
-                    onClick={() => setSelectedId(application.id)}
-                  />
-                </Box>
-              ))}
-            </Box>
-          ) : (
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t('list.colApplication')}</TableCell>
-                  <TableCell>{t('list.colCustomer')}</TableCell>
-                  <TableCell>{t('list.colDocument')}</TableCell>
-                  <TableCell>{t('list.colStatus')}</TableCell>
-                  <TableCell>{t('list.colRisk')}</TableCell>
-                  <TableCell>{t('list.colReviewer')}</TableCell>
-                  <TableCell>{t('list.colSubmitted')}</TableCell>
-                  <TableCell>{t('list.colArrives')}</TableCell>
-                  <TableCell align="right">{t('list.colActions')}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {listQuery.isLoading && Array.from({ length: 5 }).map((_, index) => (
-                  <TableRow key={index}>
-                    <TableCell colSpan={9}><Skeleton /></TableCell>
-                  </TableRow>
-                ))}
-                {!listQuery.isLoading && (listData?.data.length ?? 0) === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={9} align="center">
-                      <Typography
-                        variant="body2"
-                        sx={{
-                          color: "text.secondary",
-                          py: 4
-                        }}>
-                        {t('list.empty')}
-                      </Typography>
-                    </TableCell>
-                  </TableRow>
-                )}
-                {listData?.data.map(application => (
-                  <TableRow key={application.id} hover selected={application.id === selectedId}>
-                    <TableCell>
-                      <Stack spacing={0.5}>
-                        <Typography variant="body2" sx={{
-                          fontWeight: 600
-                        }}>{application.application_id}</Typography>
-                        {application.overdue_sla && <Chip size="small" color="error" label={t('chips.overdue')} />}
-                        {!application.overdue_sla && application.nearing_sla && <Chip size="small" color="warning" label={t('chips.nearSla')} />}
-                      </Stack>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">{application.full_name ?? '-'}</Typography>
-                      <Typography variant="caption" sx={{
-                        color: "text.secondary"
-                      }}>{application.email_masked ?? '-'}</Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="body2">{idTypeLabel(t, tOr, application.id_type)}</Typography>
-                      <Typography variant="caption" sx={{
-                        color: "text.secondary"
-                      }}>{application.id_number_masked ?? '-'}</Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Chip size="small" sx={statusChipSx(application.status)} label={ekycStatus(t, application.status)} />
-                    </TableCell>
-                    <TableCell>
-                      <Stack direction="row" spacing={1} sx={{
-                        alignItems: "center"
-                      }}>
-                        <Chip size="small" color={riskColor(application.risk_level)} label={riskLabel(t, tOr, application.risk_level)} />
-                        <Typography variant="caption">{application.risk_score}</Typography>
-                      </Stack>
-                    </TableCell>
-                    <TableCell>{application.assigned_reviewer_name ?? application.assigned_reviewer_id ?? '-'}</TableCell>
-                    <TableCell>{formatDate(application.submitted_at)}</TableCell>
-                    <TableCell>
-                      <Stack spacing={0.5}>
-                        <Typography variant="body2">
-                          {formatCalendarDate(application.next_arrival_date)}
-                        </Typography>
-                        {application.arrival_imminent && (
-                          <Chip size="small" color="warning" label={t('chips.arrivingSoon')} />
-                        )}
-                      </Stack>
-                    </TableCell>
-                    <TableCell align="right">
-                      <Tooltip title={t('common:actions.view')}>
-                        <IconButton size="small" aria-label={t('list.viewAria')} onClick={() => setSelectedId(application.id)}>
-                          <ViewIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-          )}
+          <DataTable<EkycApplicationSummary>
+            data={listData?.data ?? []}
+            columns={ekycColumns}
+            loading={listQuery.isLoading}
+            loadingRowCount={5}
+            emptyMessage={t('list.empty')}
+            getRowId={(row) => String(row.id)}
+            getRowProps={(application) => ({ selected: application.id === selectedId })}
+            onRowClick={(application) => setSelectedId(application.id)}
+            tableProps={{ size: 'small' }}
+            containerProps={{ component: Box, sx: { borderRadius: 0 } }}
+            mobileCardFlush
+            renderMobileCard={(application) => (
+              <MobileCardRow
+                selected={application.id === selectedId}
+                title={application.application_id}
+                subtitle={`${application.full_name ?? '-'} · ${idTypeLabel(t, tOr, application.id_type)}`}
+                wrapSubtitle
+                meta={`${idTypeLabel(t, tOr, application.id_type)} ${application.id_number_masked ?? '-'} · ${t('list.submittedAt', { date: formatDate(application.submitted_at) })} · ${t('list.arrivesAt', { date: formatCalendarDate(application.next_arrival_date) })}${application.assigned_reviewer_name ? ` · ${application.assigned_reviewer_name}` : ''}`}
+                wrapMeta
+                status={
+                  <Chip size="small" sx={statusChipSx(application.status)} label={ekycStatus(t, application.status)} />
+                }
+                footer={
+                  <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+                    <Chip size="small" variant="outlined" color={riskColor(application.risk_level)} label={`${riskLabel(t, tOr, application.risk_level)} ${application.risk_score}`} />
+                    {application.overdue_sla ? <Chip size="small" color="error" label={t('chips.overdue')} /> : null}
+                    {!application.overdue_sla && application.nearing_sla ? <Chip size="small" color="warning" label={t('chips.nearSla')} /> : null}
+                    {application.arrival_imminent ? <Chip size="small" color="warning" label={t('chips.arrivingSoon')} /> : null}
+                  </Stack>
+                }
+                onClick={() => setSelectedId(application.id)}
+              />
+            )}
+          />
           <TablePagination
             component="div"
             count={listData?.total ?? 0}

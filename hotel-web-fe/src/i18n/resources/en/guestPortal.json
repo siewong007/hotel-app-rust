@@ -749,7 +749,10 @@
       "pointsAvailable": "Points available",
       "recentActivity": "Recent activity",
       "tierMember": "{{tier}} member",
-      "title": "Points history"
+      "title": "Points history",
+      "joinLoyalty": "Join loyalty program",
+      "enrolling": "Enrolling…",
+      "enrollError": "Could not enroll in loyalty program right now."
     },
     "preferences": {
       "description": "Choose how you would like to hear from us.",

@@ -1,6 +1,6 @@
 import { HTTPError } from 'ky';
 import { api, APIError, readErrorData, toApiError } from './client';
-import { Guest, GuestCreateRequest, GuestListSegment, GuestProfile, GuestTourismConversionResponse, GuestType, TourismType } from '../types';
+import { Guest, GuestCreateRequest, GuestListSegment, GuestProfile, GuestTourismConversionResponse, GuestType, LinkGuestInput, TourismType } from '../types';
 import { withRetry } from '../utils/retry';
 import { getPaginationState, toPaginationSearchParams } from '../utils/pagination';
 import { grpcEnabled } from './grpc/flags';
@@ -256,6 +256,26 @@ export class GuestsService {
         () => api.get('guests/my-guests').json<Guest[]>(),
         { maxAttempts: 3, initialDelay: 1000 }
       );
+    } catch (error) {
+      throw await toGuestApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async linkGuest(input: LinkGuestInput): Promise<{ message: string; guest_id: number }> {
+    try {
+      return await api
+        .post('guests/link', { json: input })
+        .json<{ message: string; guest_id: number }>();
+    } catch (error) {
+      throw await toGuestApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async unlinkGuest(guestId: number): Promise<{ message: string; guest_id: number }> {
+    try {
+      return await api
+        .delete(`guests/unlink/${guestId}`)
+        .json<{ message: string; guest_id: number }>();
     } catch (error) {
       throw await toGuestApiError(error, t('generic', undefined, 'errors'));
     }

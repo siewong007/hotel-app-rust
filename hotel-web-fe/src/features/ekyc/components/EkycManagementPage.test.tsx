@@ -42,6 +42,7 @@ vi.mock('../../../hooks/useIsPhone', () => ({
 
 vi.mock('../hooks/useEkycQueries', () => ({
   useAllEkycVerifications: () => mocks.list,
+  useEkycDashboard: () => ({ data: undefined, isLoading: false, refetch: vi.fn() }),
   useEkycApplication: () => mocks.detail,
   useEkycReasonCodes: (enabled?: boolean) => {
     mocks.lastReasonCodesEnabled = enabled;

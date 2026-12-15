@@ -45,6 +45,7 @@ import DiamondOutlinedIcon from "@mui/icons-material/DiamondOutlined";
 import EastOutlinedIcon from "@mui/icons-material/EastOutlined";
 import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
 import { GuestPortalDashboardService } from "../../api/guestPortalDashboard.service";
+import { LoyaltyService } from "../../../../api";
 import { useGuestLoyaltySocket } from "../../hooks/useGuestLoyaltySocket";
 import { guestErrorMessage } from "../../utils/feedback";
 import { useTranslation } from "../../../../i18n";
@@ -505,6 +506,8 @@ export function OverviewSection({
     useState<GuestPortalMembershipResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [partialError, setPartialError] = useState(false);
+  const [enrolling, setEnrolling] = useState(false);
+  const [enrollError, setEnrollError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -531,6 +534,19 @@ export function OverviewSection({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const handleEnroll = async () => {
+    setEnrolling(true);
+    setEnrollError(null);
+    try {
+      await LoyaltyService.enroll();
+      await load();
+    } catch (err) {
+      setEnrollError(guestErrorMessage(err, t("dashboard.points.enrollError")));
+    } finally {
+      setEnrolling(false);
+    }
+  };
   if (loading) return <LoadingState label={t("dashboard.overview.loading")} />;
 
   const today = new Date();
@@ -716,18 +732,35 @@ export function OverviewSection({
                 </Box>
                 <DiamondOutlinedIcon sx={{ color: "var(--hotel-primary)", fontSize: 34 }} />
               </Stack>
-              <Button
-                endIcon={<EastOutlinedIcon />}
-                onClick={() => onSectionChange("points-history")}
-                sx={{
-                  color: "var(--hotel-text)",
-                  mt: 3,
-                  px: 0,
-                  "&:hover": { bgcolor: "transparent", color: "var(--hotel-primary-text)" },
-                }}
-              >
-                {t("dashboard.overview.viewPoints")}
-              </Button>
+              <Stack direction="row" spacing={1.5} sx={{ mt: 3, alignItems: "center", flexWrap: "wrap" }}>
+                {!member && (
+                  <Button
+                    variant="contained"
+                    size="small"
+                    disabled={enrolling}
+                    onClick={() => void handleEnroll()}
+                    startIcon={enrolling ? <CircularProgress size={16} color="inherit" /> : null}
+                  >
+                    {enrolling ? t("dashboard.points.enrolling") : t("dashboard.points.joinLoyalty")}
+                  </Button>
+                )}
+                <Button
+                  endIcon={<EastOutlinedIcon />}
+                  onClick={() => onSectionChange("points-history")}
+                  sx={{
+                    color: "var(--hotel-text)",
+                    px: 0,
+                    "&:hover": { bgcolor: "transparent", color: "var(--hotel-primary-text)" },
+                  }}
+                >
+                  {t("dashboard.overview.viewPoints")}
+                </Button>
+              </Stack>
+              {enrollError && (
+                <Alert severity="error" role="alert" sx={{ mt: 1.5 }} onClose={() => setEnrollError(null)}>
+                  {enrollError}
+                </Alert>
+              )}
             </CardContent>
           </Card>
         </Grid>
@@ -1903,6 +1936,8 @@ export function PointsHistorySection({ token }: { token: string }) {
     useState<GuestPortalMembershipResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [enrolling, setEnrolling] = useState(false);
+  const [enrollError, setEnrollError] = useState<string | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -1918,6 +1953,19 @@ export function PointsHistorySection({ token }: { token: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const handleEnroll = async () => {
+    setEnrolling(true);
+    setEnrollError(null);
+    try {
+      await LoyaltyService.enroll();
+      await load();
+    } catch (err) {
+      setEnrollError(guestErrorMessage(err, t("dashboard.points.enrollError")));
+    } finally {
+      setEnrolling(false);
+    }
+  };
   if (loading) return <LoadingState />;
   if (error) return <ErrorState message={error} retry={() => void load()} />;
   const member = membership?.membership;
@@ -1964,9 +2012,31 @@ export function PointsHistorySection({ token }: { token: string }) {
           </CardContent>
         </Card>
       ) : (
-        <Alert severity="info" role="alert" sx={{ mb: 3 }}>
-          {t("dashboard.points.notEnrolled")}
-        </Alert>
+        <Stack spacing={1.5} sx={{ mb: 3 }}>
+          <Alert
+            severity="info"
+            role="alert"
+            action={
+              <Button
+                color="inherit"
+                variant="outlined"
+                size="small"
+                disabled={enrolling}
+                onClick={() => void handleEnroll()}
+                startIcon={enrolling ? <CircularProgress size={14} color="inherit" /> : null}
+              >
+                {enrolling ? t("dashboard.points.enrolling") : t("dashboard.points.joinLoyalty")}
+              </Button>
+            }
+          >
+            {t("dashboard.points.notEnrolled")}
+          </Alert>
+          {enrollError && (
+            <Alert severity="error" role="alert" onClose={() => setEnrollError(null)}>
+              {enrollError}
+            </Alert>
+          )}
+        </Stack>
       )}
       {membership?.recent_activity.length ? (
         <Box sx={{ mt: 4 }}>

@@ -30,6 +30,7 @@ import {
   Lock as LockIcon,
   Bolt as BoltIcon,
   People as PeopleIcon,
+  Groups as GroupsIcon,
   ViewModule as ModulesIcon,
   WebAsset as PagesIcon,
 } from '@mui/icons-material';
@@ -43,10 +44,12 @@ import {
   useDeletePermission,
   useDeleteRole,
   useReplaceRolePermissions,
+  useTeams,
   useUpdateRole,
 } from './hooks/useRBACQueries';
 import CustomPermissionDialog from './CustomPermissionDialog';
 import { UsersTab } from './UsersTab';
+import { TeamsTab } from './TeamsTab';
 import { PageAccessTab } from './PageAccessTab';
 import { buildPageAccessRows } from './PageAccessTab/pageAccessModel';
 import { emitApiNotification } from '../../../../utils/apiNotifications';
@@ -114,11 +117,12 @@ function roleAccent(role: Role): Accent {
   return ACCENTS[role.id % ACCENTS.length];
 }
 
-type PageTab = 'roles' | 'users' | 'pages';
+type PageTab = 'roles' | 'users' | 'teams' | 'pages';
 
 const PAGE_TAB_ICONS: Record<PageTab, typeof SecurityIcon> = {
   roles: SecurityIcon,
   users: PeopleIcon,
+  teams: GroupsIcon,
   pages: PagesIcon,
 };
 
@@ -225,6 +229,7 @@ const RBACManagementPage: React.FC = () => {
   const updateRoleMutation = useUpdateRole();
   const deleteRoleMutation = useDeleteRole();
   const replaceRolePermissionsMutation = useReplaceRolePermissions();
+  const teamsQuery = useTeams(false);
   const roleDialogSaving = createRoleMutation.isPending || updateRoleMutation.isPending;
 
   // Default selection — prefer an admin-ish role
@@ -560,6 +565,7 @@ const RBACManagementPage: React.FC = () => {
       }}>
         <PtabBtn id="roles" on={tab === 'roles'} onSelect={setTab} label={t('rbac.title')} count={`${roles.length} / ${totalPerms}`} />
         <PtabBtn id="users" on={tab === 'users'} onSelect={setTab} label={t('rbac.usersTab')} count={`${users.length}`} />
+        <PtabBtn id="teams" on={tab === 'teams'} onSelect={setTab} label={t('rbac.teams.tab')} count={`${teamsQuery.data?.length ?? 0}`} />
         <PtabBtn id="pages" on={tab === 'pages'} onSelect={setTab} label={t('rbac.pageAccess.tab')} count={`${pageAccessCount}`} />
       </Box>
       {loading && (
@@ -802,7 +808,23 @@ const RBACManagementPage: React.FC = () => {
                           <Box sx={{ width: 36, height: 36, borderRadius: '10px', display: 'grid', placeItems: 'center', bgcolor: `color-mix(in srgb, ${cat.color} 10%, transparent)`, color: cat.color, border: `1px solid color-mix(in srgb, ${cat.color} 16%, transparent)` }}>
                             <SecurityIcon sx={{ fontSize: 18 }} />
                           </Box>
-                          <Box sx={{ minWidth: 0 }}>
+                          <Box
+                            role="button"
+                            tabIndex={0}
+                            aria-expanded={open}
+                            aria-label={cat.displayName}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setOpenCats((prev) => { const n = new Set(prev); n.has(cat.name) ? n.delete(cat.name) : n.add(cat.name); return n; });
+                              }
+                            }}
+                            sx={{
+                              minWidth: 0,
+                              borderRadius: '6px',
+                              '&:focus-visible': { outline: '2px solid var(--hotel-focus-ring)', outlineOffset: '3px' },
+                            }}
+                          >
                             <Box sx={{ fontSize: 14, fontWeight: 700, letterSpacing: '-0.2px' }}>{cat.displayName}</Box>
                             <Box sx={{ fontSize: 11.5, color: T.ink3, fontWeight: 500, mt: '1px' }}>{t('rbac.catPermCount', { count: cat.permissions.length })}</Box>
                           </Box>
@@ -842,13 +864,26 @@ const RBACManagementPage: React.FC = () => {
                               return (
                                 <Box key={p.id}
                                   sx={{ display: 'grid', gridTemplateColumns: { xs: '48px 1fr', md: '48px minmax(150px, 220px) minmax(0,1fr)' }, alignItems: 'center', gap: 1.75, p: '10px 14px 10px 18px', borderTop: i === 0 ? 'none' : `1px solid ${T.border}`, '&:hover': { bgcolor: T.surface2 } }}>
-                                  <Box onClick={() => togglePerm(p)} role="switch" aria-checked={on}
+                                  <Box
+                                    onClick={() => togglePerm(p)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        togglePerm(p);
+                                      }
+                                    }}
+                                    role="switch"
+                                    tabIndex={0}
+                                    aria-checked={on}
+                                    aria-label={permCode(p)}
+                                    aria-disabled={rowLocked || undefined}
                                     sx={{
                                       position: 'relative', width: 38, height: 22, borderRadius: 999, flexShrink: 0,
                                       cursor: rowLocked ? 'not-allowed' : 'pointer',
                                       bgcolor: rowLocked ? T.rose : on ? T.emerald : T.surface4,
                                       border: `1px solid ${rowLocked ? T.roseDeep : on ? T.emeraldDeep : T.borderHi}`,
                                       transition: 'background 160ms',
+                                      '&:focus-visible': { outline: '2px solid var(--hotel-focus-ring)', outlineOffset: '2px' },
                                       '&::after': { content: '""', position: 'absolute', top: 2, left: 2, width: 16, height: 16, borderRadius: '50%', bgcolor: T.surface, boxShadow: 'var(--hotel-shadow-sm)', transform: (on || rowLocked) ? 'translateX(16px)' : 'none', transition: 'transform 160ms' },
                                     }} />
                                   <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
@@ -981,6 +1016,11 @@ const RBACManagementPage: React.FC = () => {
             onUserDeleted={handleUserDeleted}
             onRolesAssigned={handleRolesAssigned}
           />
+        </Box>
+      )}
+      {!loading && tab === 'teams' && (
+        <Box sx={{ bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '14px', p: { xs: 1.5, sm: 2 } }}>
+          <TeamsTab users={users} roles={roles} />
         </Box>
       )}
       {!loading && tab === 'pages' && (
