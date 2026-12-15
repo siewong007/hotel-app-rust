@@ -14,6 +14,7 @@ import com.hotelapp.staff.data.dto.RecordPaymentRequestDto
 import com.hotelapp.staff.data.dto.RefundDepositRequestDto
 import com.hotelapp.staff.data.dto.RejectPaymentRequestDto
 import com.hotelapp.staff.data.dto.RequestPaymentReceiptRequestDto
+import com.hotelapp.staff.data.dto.VoidPaymentRequestDto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -61,6 +62,8 @@ interface PaymentsRepository {
         Result.failure(UnsupportedOperationException("Refund deposit not supported."))
     suspend fun forfeitDeposit(bookingId: Long, request: ForfeitDepositRequestDto): Result<Unit> =
         Result.failure(UnsupportedOperationException("Forfeit deposit not supported."))
+    suspend fun voidPayment(paymentId: Long, reason: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Void payment not supported."))
 }
 
 class DefaultPaymentsRepository(
@@ -120,6 +123,15 @@ class DefaultPaymentsRepository(
             api.requestReceipt(
                 paymentId = paymentId,
                 body = RequestPaymentReceiptRequestDto(message = message?.trim()?.takeIf { it.isNotEmpty() }),
+            )
+            Unit
+        }
+
+    override suspend fun voidPayment(paymentId: Long, reason: String): Result<Unit> =
+        safeApiCall {
+            api.deletePayment(
+                paymentId = paymentId,
+                body = VoidPaymentRequestDto(reason = reason.trim()),
             )
             Unit
         }

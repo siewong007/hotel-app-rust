@@ -54,6 +54,15 @@ data class SupportRoute(val conversationId: Long? = null)
 @Serializable
 data object NightAuditRoute
 
+@Serializable
+data object ShiftsRoute
+
+@Serializable
+data object LostAndFoundRoute
+
+@Serializable
+data object ConciergeRoute
+
 object DeepLinkRouter {
     private val ALLOWED_BOOKING_VIEWS = setOf(
         "all",
@@ -69,7 +78,7 @@ object DeepLinkRouter {
         val uri = runCatching { URI.create(raw) }.getOrNull() ?: return null
         if (!uri.scheme.equals("hotelstaff", ignoreCase = true)) return null
 
-        val host = uri.host?.lowercase().orEmpty()
+        val host = (uri.host ?: uri.authority?.substringBefore(':'))?.lowercase().orEmpty()
         val segments = uri.path
             ?.split('/')
             ?.filter { it.isNotBlank() }
@@ -113,6 +122,9 @@ object DeepLinkRouter {
                 conversationId = segments.firstOrNull()?.toLongOrNull()?.takeIf { it > 0L },
             )
             "night-audit", "night_audit" -> NightAuditRoute
+            "shifts" -> ShiftsRoute
+            "lost-and-found", "lost_and_found" -> LostAndFoundRoute
+            "concierge" -> ConciergeRoute
             "more" -> MoreRoute
             else -> null
         }
@@ -137,6 +149,9 @@ fun StaffSession.canAccessDestination(destination: Any): Boolean =
         EkycQueueRoute -> hasPermission("ekyc:read")
         is SupportRoute -> hasPermission("support:read")
         NightAuditRoute -> hasPermission("night_audit:read")
+        ShiftsRoute -> hasPermission("bookings:read")
+        LostAndFoundRoute -> hasAnyPermission("bookings:read", "housekeeping:read")
+        ConciergeRoute -> hasAnyPermission("bookings:read", "housekeeping:read")
         SearchRoute -> hasAnyPermission("bookings:read", "guests:read", "rooms:read", "ledgers:read")
         else -> false
     }

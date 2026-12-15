@@ -301,3 +301,117 @@ export interface GuestPortalEkycUploadResult {
   filename: string;
   document_type: string;
 }
+
+export interface SubmitGuestReviewRequest {
+  overall_rating: number;
+  cleanliness_rating?: number;
+  service_rating?: number;
+  comfort_rating?: number;
+  location_rating?: number;
+  value_rating?: number;
+  title?: string;
+  content?: string;
+  pros?: string;
+  cons?: string;
+}
+
+export interface GuestPortalReviewResponse {
+  id: number;
+  guest_id: number;
+  booking_id: number;
+  overall_rating: number;
+  cleanliness_rating?: number | null;
+  service_rating?: number | null;
+  comfort_rating?: number | null;
+  location_rating?: number | null;
+  value_rating?: number | null;
+  title?: string | null;
+  content?: string | null;
+  pros?: string | null;
+  cons?: string | null;
+  is_published: boolean;
+  created_at: string;
+}
+
+export interface UpdateGuestBookingRequestsInput {
+  special_requests?: string;
+  expected_arrival_time?: string;
+  smoking_preference?: string;
+}
+
+export interface GuestBookingRequestsResponse {
+  booking_id: number;
+  special_requests?: string | null;
+  expected_arrival_time?: string | null;
+  smoking_preference?: string | null;
+}
+
+export type GuestConciergeRequestType =
+  | 'amenities'
+  | 'housekeeping'
+  | 'maintenance'
+  | 'transport'
+  | 'luggage'
+  | 'extra_towels'
+  | 'late_checkout'
+  | 'room_service'
+  | 'other';
+
+export type GuestConciergePriority = 'low' | 'normal' | 'high' | 'urgent';
+
+export interface GuestServiceRequest {
+  id: number;
+  booking_id: number;
+  booking_number?: string | null;
+  room_id?: number | null;
+  room_number?: string | null;
+  guest_id?: number | null;
+  guest_name?: string | null;
+  request_type: GuestConciergeRequestType | string;
+  priority: GuestConciergePriority | string;
+  subject: string;
+  details?: string | null;
+  requested_for?: string | null;
+  status: string;
+  assigned_to?: number | null;
+  assigned_to_name?: string | null;
+  sla_due_at?: string | null;
+  completed_at?: string | null;
+  staff_notes?: string | null;
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GuestCreateServiceRequestInput {
+  booking_id: number;
+  request_type: GuestConciergeRequestType | string;
+  priority?: GuestConciergePriority | string;
+  subject: string;
+  details?: string;
+  requested_for?: string;
+}
+
+export interface GuestWakeupCall {
+  id: number;
+  booking_id: number;
+  booking_number?: string | null;
+  room_id?: number | null;
+  room_number?: string | null;
+  guest_id?: number | null;
+  guest_name?: string | null;
+  scheduled_for: string;
+  status: string;
+  notes?: string | null;
+  created_by?: number | null;
+  completed_by?: number | null;
+  completed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GuestCreateWakeupCallInput {
+  booking_id: number;
+  scheduled_for: string;
+  notes?: string;
+}

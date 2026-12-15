@@ -958,6 +958,16 @@ pub async fn manual_checkin(
     booking_id: i64,
     checkin_data: Option<CheckInRequest>,
 ) -> Result<Booking, ApiError> {
+    manual_checkin_with_dnr_override(pool, user_id, booking_id, checkin_data, None).await
+}
+
+pub async fn manual_checkin_with_dnr_override(
+    pool: &DbPool,
+    user_id: i64,
+    booking_id: i64,
+    checkin_data: Option<CheckInRequest>,
+    dnr_override_reason: Option<String>,
+) -> Result<Booking, ApiError> {
     let booking = booking_service::fetch_booking_by_id(pool, booking_id).await?;
 
     // Authorization: callers with booking update/manage rights, or the user who
@@ -968,6 +978,9 @@ pub async fn manual_checkin(
         || AuthService::check_permission(pool, user_id, "bookings:manage")
             .await
             .unwrap_or(false);
+    let can_override_dnr = AuthService::check_permission(pool, user_id, "bookings:manage")
+        .await
+        .unwrap_or(false);
     let created_booking = booking.created_by == Some(user_id);
 
     if !has_checkin_permission && !created_booking {
@@ -979,12 +992,14 @@ pub async fn manual_checkin(
         ));
     }
 
-    let (booking, _) = checkin_booking_flow_for_booking(
+    let (booking, _) = checkin_booking_flow_for_booking_with_dnr(
         pool,
         user_id,
         booking,
         checkin_data,
         CheckinSourceContext::manual(),
+        can_override_dnr,
+        dnr_override_reason,
     )
     .await?;
 
@@ -1014,6 +1029,18 @@ pub(crate) async fn checkin_booking_in_tx(
     checkin_data: Option<CheckInRequest>,
     context: CheckinSourceContext,
 ) -> Result<(Booking, Option<DateTime<Utc>>), ApiError> {
+    checkin_booking_in_tx_with_dnr(tx, user_id, booking, checkin_data, context, false, None).await
+}
+
+async fn checkin_booking_in_tx_with_dnr(
+    tx: &mut crate::core::db::DbTransaction<'_>,
+    user_id: i64,
+    booking: Booking,
+    checkin_data: Option<CheckInRequest>,
+    context: CheckinSourceContext,
+    can_override_dnr: bool,
+    dnr_override_reason: Option<&str>,
+) -> Result<(Booking, Option<DateTime<Utc>>), ApiError> {
     let booking_id = booking.id;
 
     // State validation: only `confirmed` bookings can be checked in. A guest
@@ -1035,6 +1062,14 @@ pub(crate) async fn checkin_booking_in_tx(
             booking.status
         )));
     }
+
+    let dnr_override = super::helpers::enforce_guest_dnr_tx(
+        tx,
+        booking.guest_id,
+        can_override_dnr,
+        dnr_override_reason,
+    )
+    .await?;
 
     // Room readiness: a reservation can be made on a dirty room, but the room
     // must be cleaned before anyone can check in.
@@ -1104,6 +1139,35 @@ pub(crate) async fn checkin_booking_in_tx(
 
     // Core transition (atomic guard requiring exactly one affected row).
     let updated_booking = booking_repo::checkin_booking_tx(&mut *tx, booking_id).await?;
+
+    if let Some(ref ovr) = dnr_override {
+        sqlx::query(
+            "UPDATE bookings SET dnr_override_by = $2, dnr_override_reason = $3 WHERE id = $1",
+        )
+        .bind(booking_id)
+        .bind(user_id)
+        .bind(&ovr.reason)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+
+        AuditLog::log_event_tx(
+            tx,
+            AuditEvent {
+                user_id: Some(user_id),
+                action: "booking_dnr_override",
+                resource_type: "booking",
+                resource_id: Some(booking_id),
+                details: Some(serde_json::json!({
+                    "guest_id": booking.guest_id,
+                    "dnr_override_reason": ovr.reason,
+                    "context": "checkin",
+                })),
+                ..Default::default()
+            },
+        )
+        .await?;
+    }
 
     // Optional payment captured at check-in; recompute the stored status after.
     let explicit_payment_captured = checkin_data
@@ -1222,10 +1286,39 @@ async fn checkin_booking_flow_for_booking(
     checkin_data: Option<CheckInRequest>,
     context: CheckinSourceContext,
 ) -> Result<(Booking, Option<DateTime<Utc>>), ApiError> {
+    checkin_booking_flow_for_booking_with_dnr(
+        pool,
+        user_id,
+        booking,
+        checkin_data,
+        context,
+        false,
+        None,
+    )
+    .await
+}
+
+async fn checkin_booking_flow_for_booking_with_dnr(
+    pool: &DbPool,
+    user_id: i64,
+    booking: Booking,
+    checkin_data: Option<CheckInRequest>,
+    context: CheckinSourceContext,
+    can_override_dnr: bool,
+    dnr_override_reason: Option<String>,
+) -> Result<(Booking, Option<DateTime<Utc>>), ApiError> {
     let booking_id = booking.id;
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
-    let (updated_booking, self_checkin_at) =
-        checkin_booking_in_tx(&mut tx, user_id, booking, checkin_data, context).await?;
+    let (updated_booking, self_checkin_at) = checkin_booking_in_tx_with_dnr(
+        &mut tx,
+        user_id,
+        booking,
+        checkin_data,
+        context,
+        can_override_dnr,
+        dnr_override_reason.as_deref(),
+    )
+    .await?;
     tx.commit().await.map_err(ApiError::from)?;
 
     // Night-audit back-fill is AUXILIARY, not transaction-critical: it tops up

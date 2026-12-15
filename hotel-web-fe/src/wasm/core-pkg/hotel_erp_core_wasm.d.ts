@@ -56,7 +56,7 @@ export function sum_money_json(input_json: string): string;
 
 export function validate_mrz_json(lines_json: string): string;
 
-export function validate_mykad_json(nric: string): string;
+export function validate_mykad_json(nric: string, reference_year?: number | null): string;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -89,7 +89,7 @@ export interface InitOutput {
     readonly strip_jpeg_exif: (a: number, b: number) => [number, number];
     readonly sum_money_json: (a: number, b: number) => [number, number, number, number];
     readonly validate_mrz_json: (a: number, b: number) => [number, number, number, number];
-    readonly validate_mykad_json: (a: number, b: number) => [number, number, number, number];
+    readonly validate_mykad_json: (a: number, b: number, c: number) => [number, number, number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

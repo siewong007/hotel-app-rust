@@ -44,6 +44,7 @@ export const REDIRECT_ROUTES: Array<{ routeFile: string; path: string; target: s
   { routeFile: 'reports.tsx', path: '/reports', target: '/insights' },
   { routeFile: 'portal/index.tsx', path: '/portal', target: '/guest-portal' },
   { routeFile: 'portal/book.tsx', path: '/portal/book', target: '/guest-portal?view=booking' },
+  { routeFile: 'my-rewards.tsx', path: '/my-rewards', target: '/guest-portal' },
 ];
 
 /** Route files that never render a page of their own. */
@@ -106,6 +107,17 @@ export const PAGE_MANIFEST: PageManifestEntry[] = [
     component: 'features/auth/components/EmailVerificationPage.tsx',
     smokeTests: ['features/auth/components/EmailVerificationPage.test.tsx'],
     axeTests: ['features/auth/components/EmailVerificationPage.test.tsx'],
+  },
+  {
+    id: 'accept-invite',
+    routePaths: ['/accept-invite'],
+    routeFiles: ['accept-invite.tsx'],
+    kind: 'page',
+    visibility: 'unauth',
+    component: 'features/auth/components/AcceptInvitePage.tsx',
+    smokeTests: ['features/auth/components/AcceptInvitePage.test.tsx'],
+    axeTests: ['features/auth/components/AcceptInvitePage.test.tsx'],
+    workflowTests: ['features/auth/components/AcceptInvitePage.test.tsx'],
   },
   {
     id: 'complete-profile',
@@ -323,6 +335,50 @@ export const PAGE_MANIFEST: PageManifestEntry[] = [
     axeTests: ['features/housekeeping/components/HousekeepingPage.test.tsx'],
     workflowTests: ['features/housekeeping/components/HousekeepingPage.test.tsx'],
   },
+  {
+    id: 'shifts',
+    routePaths: ['/shifts'],
+    routeFiles: ['shifts.tsx'],
+    kind: 'page',
+    visibility: 'auth',
+    component: 'features/shifts/pages/ShiftsPage.tsx',
+    smokeTests: ['features/shifts/pages/ShiftsPage.test.tsx'],
+    axeTests: ['features/shifts/pages/ShiftsPage.test.tsx'],
+    workflowTests: ['features/shifts/pages/ShiftsPage.test.tsx'],
+  },
+  {
+    id: 'concierge',
+    routePaths: ['/concierge'],
+    routeFiles: ['concierge.tsx'],
+    kind: 'page',
+    visibility: 'auth',
+    component: 'features/concierge/pages/ConciergePage.tsx',
+    smokeTests: ['features/concierge/pages/ConciergePage.test.tsx'],
+    axeTests: ['features/concierge/pages/ConciergePage.test.tsx'],
+    workflowTests: ['features/concierge/pages/ConciergePage.test.tsx'],
+  },
+  {
+    id: 'lost-and-found',
+    routePaths: ['/lost-and-found'],
+    routeFiles: ['lost-and-found.tsx'],
+    kind: 'page',
+    visibility: 'auth',
+    component: 'features/lost-and-found/pages/LostAndFoundPage.tsx',
+    smokeTests: ['features/lost-and-found/pages/LostAndFoundPage.test.tsx'],
+    axeTests: ['features/lost-and-found/pages/LostAndFoundPage.test.tsx'],
+    workflowTests: ['features/lost-and-found/pages/LostAndFoundPage.test.tsx'],
+  },
+  {
+    id: 'waitlist',
+    routePaths: ['/waitlist'],
+    routeFiles: ['waitlist.tsx'],
+    kind: 'page',
+    visibility: 'auth',
+    component: 'features/waitlist/pages/WaitlistPage.tsx',
+    smokeTests: ['features/waitlist/pages/WaitlistPage.test.tsx'],
+    axeTests: ['features/waitlist/pages/WaitlistPage.test.tsx'],
+    workflowTests: ['features/waitlist/pages/WaitlistPage.test.tsx'],
+  },
   // ── guests ────────────────────────────────────────────────────────────────
   {
     id: 'guest-relations',
@@ -387,26 +443,6 @@ export const PAGE_MANIFEST: PageManifestEntry[] = [
     smokeTests: ['features/loyalty/components/LoyaltyPortal.test.tsx'],
     axeTests: ['features/loyalty/components/LoyaltyPortal.test.tsx'],
     workflowTests: ['features/loyalty/components/LoyaltyPortal.test.tsx'],
-  },
-  {
-    id: 'my-rewards',
-    routePaths: ['/my-rewards'],
-    routeFiles: ['my-rewards.tsx'],
-    kind: 'page',
-    visibility: 'auth',
-    component: 'features/loyalty/components/LoyaltyDashboard.tsx',
-    smokeTests: [
-      'features/loyalty/components/LoyaltyDashboard.admin.test.tsx',
-      'features/loyalty/components/LoyaltyDashboard.member.test.tsx',
-    ],
-    axeTests: [
-      'features/loyalty/components/LoyaltyDashboard.admin.test.tsx',
-      'features/loyalty/components/LoyaltyDashboard.member.test.tsx',
-    ],
-    workflowTests: [
-      'features/loyalty/components/LoyaltyDashboard.admin.test.tsx',
-      'features/loyalty/components/LoyaltyDashboard.member.test.tsx',
-    ],
   },
   // ── revenue & marketing ───────────────────────────────────────────────────
   {
@@ -483,6 +519,28 @@ export const PAGE_MANIFEST: PageManifestEntry[] = [
     smokeTests: ['features/online-inventory/pages/OnlineInventoryPage.test.tsx'],
     axeTests: ['features/online-inventory/pages/OnlineInventoryPage.test.tsx'],
     workflowTests: ['features/online-inventory/pages/OnlineInventoryPage.test.tsx'],
+  },
+  {
+    id: 'services',
+    routePaths: ['/services'],
+    routeFiles: ['services.tsx'],
+    kind: 'page',
+    visibility: 'auth',
+    component: 'features/services/pages/ServicesPage.tsx',
+    smokeTests: ['features/services/pages/ServicesPage.test.tsx'],
+    axeTests: ['features/services/pages/ServicesPage.test.tsx'],
+    workflowTests: ['features/services/pages/ServicesPage.test.tsx'],
+  },
+  {
+    id: 'allotments',
+    routePaths: ['/allotments'],
+    routeFiles: ['allotments.tsx'],
+    kind: 'page',
+    visibility: 'auth',
+    component: 'features/allotments/pages/AllotmentsPage.tsx',
+    smokeTests: ['features/allotments/pages/AllotmentsPage.test.tsx'],
+    axeTests: ['features/allotments/pages/AllotmentsPage.test.tsx'],
+    workflowTests: ['features/allotments/pages/AllotmentsPage.test.tsx'],
   },
   // ── finance ───────────────────────────────────────────────────────────────
   {

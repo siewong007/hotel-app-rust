@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.hotelapp.staff.core.auth.StaffSession
 import com.hotelapp.staff.core.network.ApiException
 import com.hotelapp.staff.core.network.RealtimeSocketClient
+import com.hotelapp.staff.core.sync.OfflineOpsCoordinator
+import com.hotelapp.staff.data.dto.EkycAdminListResponseDto
 import com.hotelapp.staff.data.dto.EkycApplicationDetailDto
 import com.hotelapp.staff.data.dto.EkycApplicationSummaryDto
 import com.hotelapp.staff.data.dto.EkycDashboardMetricsDto
@@ -32,6 +34,7 @@ data class EkycUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
+    val isShowingCachedData: Boolean = false,
     val hasMore: Boolean = true,
     val hasLoadedOnce: Boolean = false,
     val isLoadingDetail: Boolean = false,
@@ -60,6 +63,7 @@ class EkycViewModel(
     private val repository: EkycRepository,
     realtimeSocketClient: RealtimeSocketClient? = null,
     private val sessionProvider: () -> StaffSession = { session },
+    private val offlineOps: OfflineOpsCoordinator? = null,
 ) : ViewModel() {
 
     private fun canReviewNow(): Boolean =
@@ -108,7 +112,17 @@ class EkycViewModel(
         if (_uiState.value.statusFilter == status) return
         debounceJob?.cancel()
         loadMoreJob?.cancel()
-        _uiState.update { it.copy(statusFilter = status) }
+        _uiState.update {
+            it.copy(
+                statusFilter = status,
+                items = emptyList(),
+                page = 1,
+                total = 0,
+                hasMore = true,
+                hasLoadedOnce = false,
+                isShowingCachedData = false,
+            )
+        }
         refresh()
     }
 
@@ -167,6 +181,9 @@ class EkycViewModel(
                 search = searchAtDispatch,
                 page = page,
             ).onSuccess { res ->
+                if (page == 1L && searchAtDispatch.isBlank()) {
+                    offlineOps?.saveCache(cacheKeyFor(statusAtDispatch), EkycAdminListResponseDto.serializer(), res)
+                }
                 _uiState.update { cur ->
                     if (cur.statusFilter != statusAtDispatch || cur.searchQuery != searchAtDispatch) {
                         return@update cur.copy(
@@ -183,6 +200,7 @@ class EkycViewModel(
                         isLoading = false,
                         isRefreshing = false,
                         isLoadingMore = false,
+                        isShowingCachedData = false,
                         hasMore = moreAvailable,
                         hasLoadedOnce = true,
                         metrics = res.metrics,
@@ -193,6 +211,9 @@ class EkycViewModel(
                     )
                 }
             }.onFailure { err ->
+                val cached = if (replace && searchAtDispatch.isBlank() && _uiState.value.items.isEmpty()) {
+                    offlineOps?.loadCache(cacheKeyFor(statusAtDispatch), EkycAdminListResponseDto.serializer())
+                } else null
                 _uiState.update { cur ->
                     if (cur.statusFilter != statusAtDispatch || cur.searchQuery != searchAtDispatch) {
                         return@update cur.copy(
@@ -201,12 +222,29 @@ class EkycViewModel(
                             isLoadingMore = false,
                         )
                     }
-                    cur.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        isLoadingMore = false,
-                        error = if (silent && cur.hasLoadedOnce) cur.error else err.message,
-                    )
+                    if (cached != null) {
+                        cur.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            isLoadingMore = false,
+                            isShowingCachedData = true,
+                            hasMore = false,
+                            hasLoadedOnce = true,
+                            metrics = cached.metrics,
+                            items = cached.data,
+                            page = cached.page,
+                            total = cached.total,
+                            error = null,
+                        )
+                    } else {
+                        cur.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            isLoadingMore = false,
+                            isShowingCachedData = cur.items.isNotEmpty() && cur.isShowingCachedData,
+                            error = if (silent && cur.hasLoadedOnce) cur.error else err.message,
+                        )
+                    }
                 }
             }
         }
@@ -216,6 +254,8 @@ class EkycViewModel(
             loadMoreJob = launched
         }
     }
+
+    private fun cacheKeyFor(status: String): String = "ekyc_list_${status.lowercase()}"
 
     fun openDetail(id: Long) {
         detailJob?.cancel()

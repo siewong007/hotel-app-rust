@@ -15,7 +15,15 @@ import type {
   ChannelRatePlanMappingInput,
   ChannelRoomTypeMapping,
   ChannelRoomTypeMappingInput,
+  CreateIcalFeedRequest,
+  IcalConflictItem,
+  IcalExternalEvent,
+  IcalFeed,
+  IcalFeedCreateResponse,
+  IcalFeedListQuery,
+  IcalSyncResult,
   PricingRuleResponse,
+  UpdateIcalFeedRequest,
 } from './types';
 
 /** All payloads arrive unwrapped — handlers return the object directly. */
@@ -139,5 +147,40 @@ export const ChannelsApi = {
     return api
       .get('channel-pricing/matrix', { searchParams })
       .json<ChannelMatrix>();
+  },
+};
+
+export const IcalApi = {
+  listFeeds(query?: IcalFeedListQuery): Promise<IcalFeed[]> {
+    const searchParams = new URLSearchParams();
+    if (query?.direction) searchParams.set('direction', query.direction);
+    if (query?.room_id !== undefined) searchParams.set('room_id', String(query.room_id));
+    if (query?.room_type_id !== undefined) searchParams.set('room_type_id', String(query.room_type_id));
+    if (query?.is_active !== undefined) searchParams.set('is_active', String(query.is_active));
+    return api.get('ical/feeds', { searchParams }).json<IcalFeed[]>();
+  },
+
+  createFeed(input: CreateIcalFeedRequest): Promise<IcalFeedCreateResponse> {
+    return api.post('ical/feeds', { json: input }).json<IcalFeedCreateResponse>();
+  },
+
+  updateFeed(id: number, input: UpdateIcalFeedRequest): Promise<IcalFeed> {
+    return api.patch(`ical/feeds/${id}`, { json: input }).json<IcalFeed>();
+  },
+
+  deleteFeed(id: number): Promise<{ deleted: boolean }> {
+    return api.delete(`ical/feeds/${id}`).json<{ deleted: boolean }>();
+  },
+
+  syncFeed(id: number): Promise<IcalSyncResult> {
+    return api.post(`ical/feeds/${id}/sync`).json<IcalSyncResult>();
+  },
+
+  listFeedEvents(id: number): Promise<IcalExternalEvent[]> {
+    return api.get(`ical/feeds/${id}/events`).json<IcalExternalEvent[]>();
+  },
+
+  listConflicts(): Promise<IcalConflictItem[]> {
+    return api.get('ical/conflicts').json<IcalConflictItem[]>();
   },
 };

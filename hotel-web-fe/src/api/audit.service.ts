@@ -9,6 +9,7 @@ import {
   AuditLogQuery,
   AuditUser,
   AuditCategoryCounts,
+  DbStatementsResponse,
 } from '../types/audit.types';
 
 export class AuditService {
@@ -91,6 +92,15 @@ export class AuditService {
       () => api.get('audit-logs/users').json<AuditUser[]>(),
       { maxAttempts: 3, initialDelay: 1000 }
     );
+  }
+
+  /**
+   * Admin-only pg_stat_statements snapshot (requires audit:read + settings:manage).
+   */
+  static async getDbStatements(limit = 20): Promise<DbStatementsResponse> {
+    return await api
+      .get('audit-logs/db-statements', { searchParams: { limit } })
+      .json<DbStatementsResponse>();
   }
 
   /**

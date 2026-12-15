@@ -223,3 +223,35 @@ pub async fn get_rooms_with_occupancy_handler(
 ) -> Result<Json<Vec<RoomWithOccupancy>>, ApiError> {
     room_service::get_rooms_with_occupancy_handler(State(pool), headers).await
 }
+
+pub async fn list_room_blocks_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Query(query): Query<ListRoomBlocksQuery>,
+) -> Result<Json<Vec<RoomBlockWithDetails>>, ApiError> {
+    room_service::list_room_blocks_handler(State(pool), headers, Query(query)).await
+}
+
+pub async fn create_room_block_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<CreateRoomBlockInput>,
+) -> Result<Json<RoomBlockWithDetails>, ApiError> {
+    room_service::create_room_block_handler(State(pool), headers, Json(input)).await
+}
+
+pub async fn release_room_block_handler(
+    State(pool): State<DbPool>,
+    Path(block_id): Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<RoomBlockWithDetails>, ApiError> {
+    room_service::release_room_block_handler(State(pool), Path(block_id), headers).await
+}
+
+pub async fn delete_room_block_handler(
+    State(pool): State<DbPool>,
+    Path(block_id): Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    room_service::delete_room_block_handler(State(pool), Path(block_id), headers).await
+}

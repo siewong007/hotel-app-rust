@@ -22,6 +22,7 @@ export interface RatePlan {
   max_nights: number | null;
   min_advance_booking: number;
   max_advance_booking: number | null;
+  blackout_dates?: string[] | null;
   is_active: boolean;
   priority: number;
   created_at: string;
@@ -48,7 +49,6 @@ export interface RatePlanInput {
   max_nights?: number;
   min_advance_booking?: number;
   max_advance_booking?: number;
-  /** Create-only: the API stores blackout dates but does not return them. */
   blackout_dates?: string[];
   is_active?: boolean;
   priority?: number;
@@ -124,4 +124,34 @@ export interface RateCalendar {
   to: string;
   room_types: RateCalendarRoomType[];
   cells: RateCalendarCell[];
+}
+
+export interface RatePlanRestriction {
+  id: number;
+  rate_plan_id: number;
+  restriction_date: string;
+  stop_sell: boolean;
+  closed_to_arrival: boolean;
+  closed_to_departure: boolean;
+  min_stay_override: number | null;
+  max_stay_override: number | null;
+  notes: string | null;
+  updated_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RateRestrictionUpsertItem {
+  restriction_date: string;
+  stop_sell?: boolean;
+  closed_to_arrival?: boolean;
+  closed_to_departure?: boolean;
+  min_stay_override?: number | null;
+  max_stay_override?: number | null;
+  notes?: string | null;
+}
+
+export interface ListRateRestrictionsParams {
+  from_date?: string;
+  to_date?: string;
 }

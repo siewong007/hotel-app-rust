@@ -1953,8 +1953,8 @@ mod postgres_tests {
     /// (`column "room_rate_override" does not exist`). The override is an
     /// input-only value: a re-price lands on `room_rate` + the
     /// weekday/weekend override columns with `subtotal`/`total_amount`
-    /// recomputed across the stay, mirroring the booking edit path; an
-    /// omitted override preserves all four.
+    /// prorated from `max(hotel_today, check_in_date)` forward so past nights
+    /// stay at their prior rate; an omitted override preserves all four.
     #[tokio::test]
     async fn postgres_execute_room_change_reassigns_and_reprices() {
         let Some((pool, _guard)) = setup_pg_pool().await else {
@@ -1982,9 +1982,11 @@ mod postgres_tests {
         seed_room(&pool, second_target_id, room_type_id, "available").await;
         seed_guest(&pool, guest_id).await;
 
-        // A checked-in booking spanning today: check_in yesterday, check_out
-        // in two days — three nights at the seeded 150.00 rate.
-        let check_in = Utc::now().date_naive() - Duration::days(1);
+        // A checked-in booking spanning hotel_today: check_in yesterday,
+        // check_out in two days — three nights total (1 past at 150.00,
+        // 2 from hotel_today forward).
+        let today = hotel_app_be::core::db::hotel_today(&pool).await.unwrap();
+        let check_in = today - Duration::days(1);
         let check_out = check_in + Duration::days(3);
         seed_booking(
             &pool,
@@ -2035,8 +2037,11 @@ mod postgres_tests {
         assert_eq!(rate, "200.00", "the override lands on room_rate");
         assert_eq!(weekday, "200.00");
         assert_eq!(weekend, "200.00");
-        assert_eq!(subtotal, "600.00", "subtotal = override x 3 nights");
-        assert_eq!(total, "600.00");
+        assert_eq!(
+            subtotal, "550.00",
+            "subtotal = 1 past night * 150 + 2 forward nights * 200"
+        );
+        assert_eq!(total, "550.00");
         assert_eq!(room_status_of(&pool, source_id).await, "dirty");
         assert_eq!(room_status_of(&pool, target_id).await, "occupied");
 
@@ -2060,7 +2065,7 @@ mod postgres_tests {
         .unwrap();
         assert_eq!(moved_to, second_target_id);
         assert_eq!(rate, "200.00", "an omitted override preserves the rate");
-        assert_eq!(subtotal, "600.00");
+        assert_eq!(subtotal, "550.00");
         assert_eq!(room_status_of(&pool, second_target_id).await, "occupied");
 
         // `room_changes.from_room_id`/`to_room_id` carry no cascade — delete

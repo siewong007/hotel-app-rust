@@ -30,6 +30,7 @@ import enLegal from './en/legal.json';
 import enNav from './en/nav.json';
 import enNotifications from './en/notifications.json';
 import enOnlineInventory from './en/onlineInventory.json';
+import enOperations from './en/operations.json';
 import enPromotions from './en/promotions.json';
 import enNightAudit from './en/nightAudit.json';
 import enRates from './en/rates.json';
@@ -62,6 +63,7 @@ export const enResources = {
   nav: enNav as TranslationBundle,
   notifications: enNotifications as TranslationBundle,
   onlineInventory: enOnlineInventory as TranslationBundle,
+  operations: enOperations as TranslationBundle,
   promotions: enPromotions as TranslationBundle,
   nightAudit: enNightAudit as TranslationBundle,
   rates: enRates as TranslationBundle,

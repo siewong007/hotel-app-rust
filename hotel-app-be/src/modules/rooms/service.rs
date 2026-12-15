@@ -12,6 +12,7 @@ use crate::core::middleware::{
 };
 use crate::models::*;
 use crate::services::audit::AuditLog;
+use crate::utils::sanitization::Sanitizer;
 use axum::{
     extract::{Multipart, Path, Query, State},
     http::HeaderMap,
@@ -1707,6 +1708,191 @@ pub async fn get_rooms_with_occupancy_handler(
 
     let rooms_with_occupancy = rq::fetch_rooms_with_occupancy(&pool).await?;
     Ok(Json(rooms_with_occupancy))
+}
+
+// ==================== Room blocks (OOO / OOS / holds) ====================
+
+const VALID_BLOCK_TYPES: &[&str] = &[
+    "out_of_order",
+    "out_of_service",
+    "renovation",
+    "management_hold",
+];
+
+const VALID_BLOCK_STATUSES: &[&str] = &["active", "released"];
+
+pub async fn list_room_blocks_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Query(query): Query<ListRoomBlocksQuery>,
+) -> Result<Json<Vec<RoomBlockWithDetails>>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:read").await?;
+    crate::core::middleware::reject_guest_only(&pool, user_id).await?;
+
+    if let Some(status) = query.status.as_deref()
+        && !VALID_BLOCK_STATUSES.contains(&status)
+    {
+        return Err(ApiError::BadRequest(format!(
+            "Invalid status filter. Must be one of: {:?}",
+            VALID_BLOCK_STATUSES
+        )));
+    }
+    if let Some(block_type) = query.block_type.as_deref()
+        && !VALID_BLOCK_TYPES.contains(&block_type)
+    {
+        return Err(ApiError::BadRequest(format!(
+            "Invalid block_type filter. Must be one of: {:?}",
+            VALID_BLOCK_TYPES
+        )));
+    }
+    if let (Some(from), Some(to)) = (query.from_date, query.to_date)
+        && to < from
+    {
+        return Err(ApiError::BadRequest(
+            "to_date must not be before from_date".to_string(),
+        ));
+    }
+
+    let blocks = rq::list_room_blocks(&pool, &query).await?;
+    Ok(Json(blocks))
+}
+
+pub async fn create_room_block_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<CreateRoomBlockInput>,
+) -> Result<Json<RoomBlockWithDetails>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+
+    if !VALID_BLOCK_TYPES.contains(&input.block_type.as_str()) {
+        return Err(ApiError::BadRequest(format!(
+            "Invalid block_type. Must be one of: {:?}",
+            VALID_BLOCK_TYPES
+        )));
+    }
+    if input.end_date < input.start_date {
+        return Err(ApiError::BadRequest(
+            "end_date must be on or after start_date".to_string(),
+        ));
+    }
+    let reason = Sanitizer::sanitize_notes(&input.reason).trim().to_string();
+    if reason.is_empty() {
+        return Err(ApiError::BadRequest(
+            "reason is required for a room block".to_string(),
+        ));
+    }
+
+    rq::find_active_room_by_id(&pool, input.room_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("Room not found".to_string()))?;
+
+    if rq::has_overlapping_booking_for_block(&pool, input.room_id, input.start_date, input.end_date)
+        .await?
+    {
+        return Err(ApiError::Conflict(
+            "Room has an active or confirmed booking overlapping the block dates".to_string(),
+        ));
+    }
+
+    let block = rq::insert_room_block(
+        &pool,
+        rq::NewRoomBlock {
+            room_id: input.room_id,
+            block_type: &input.block_type,
+            start_date: input.start_date,
+            end_date: input.end_date,
+            reason: &reason,
+            maintenance_ticket_id: input.maintenance_ticket_id,
+            user_id,
+        },
+    )
+    .await?;
+
+    let _ = AuditLog::log_event(
+        &pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "room_block_created",
+            resource_type: "room_block",
+            resource_id: Some(block.id),
+            details: Some(serde_json::json!({
+                "room_id": block.room_id,
+                "room_number": block.room_number,
+                "block_type": block.block_type,
+                "start_date": block.start_date,
+                "end_date": block.end_date,
+                "reason": block.reason,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(Json(block))
+}
+
+pub async fn release_room_block_handler(
+    State(pool): State<DbPool>,
+    Path(block_id): Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<RoomBlockWithDetails>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+    let block = rq::release_room_block(&pool, block_id, user_id).await?;
+
+    let _ = AuditLog::log_event(
+        &pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "room_block_released",
+            resource_type: "room_block",
+            resource_id: Some(block.id),
+            details: Some(serde_json::json!({
+                "room_id": block.room_id,
+                "room_number": block.room_number,
+                "block_type": block.block_type,
+                "start_date": block.start_date,
+                "end_date": block.end_date,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(Json(block))
+}
+
+pub async fn delete_room_block_handler(
+    State(pool): State<DbPool>,
+    Path(block_id): Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+    let deleted = rq::delete_room_block(&pool, block_id).await?;
+
+    let _ = AuditLog::log_event(
+        &pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "room_block_deleted",
+            resource_type: "room_block",
+            resource_id: Some(deleted.id),
+            details: Some(serde_json::json!({
+                "room_id": deleted.room_id,
+                "room_number": deleted.room_number,
+                "block_type": deleted.block_type,
+                "start_date": deleted.start_date,
+                "end_date": deleted.end_date,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "id": deleted.id,
+        "message": "Room block deleted"
+    })))
 }
 
 #[cfg(test)]

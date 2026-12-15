@@ -109,10 +109,10 @@ jobs:
 
   pause-check:
     # Staging can be frozen with the "Staging power" workflow (envctl on the VPS,
-    # /etc/envctl/frozen/saliminn-staging) or paused from payroll-system's Host ops workflow
-    # (mode=staging-stop), which writes /opt/saliminn-staging/PAUSED. While it
-    # exists, skip the deploy so a master push does not bring staging back.
-    # Resume with Host ops mode=staging-start, then re-run this workflow.
+    # /etc/envctl/frozen/saliminn-staging) or paused via the host pause marker
+    # (/opt/saliminn-staging/PAUSED). While it exists, skip the deploy so a
+    # master push does not bring staging back. Clear the pause marker (or run
+    # Staging power -> action on if frozen), then re-run this workflow.
     name: Skip while staging is paused
     needs: gate
     if: needs.gate.outputs.deploy == 'true'
@@ -144,7 +144,7 @@ jobs:
             echo "::notice title=Staging is frozen::saliminn-staging is frozen (envctl), deploy skipped. Turn it on with Actions -> Staging power -> env saliminn-staging, action on, then re-run this workflow."
             echo "paused=true" >> "$GITHUB_OUTPUT"
           elif [[ "$state" == paused ]]; then
-            echo "::notice title=Staging is paused::Deploy skipped. Resume with payroll-system Actions -> Host ops (vps-av1w) -> mode staging-start, then re-run this workflow."
+            echo "::notice title=Staging is paused::Deploy skipped. Resume Hotel PMS (hotel-app-rust) staging by clearing /opt/saliminn-staging/PAUSED on the VPS host, then re-run this workflow."
             echo "paused=true" >> "$GITHUB_OUTPUT"
           else
             echo "paused=false" >> "$GITHUB_OUTPUT"
@@ -284,6 +284,8 @@ jobs:
             "$bundle_dir/database/patches/0004_maintenance_idempotency.sql"
           cp hotel-app-be/database/postgres/patches/0005_integrity_and_session_hardening.sql \
             "$bundle_dir/database/patches/0005_integrity_and_session_hardening.sql"
+          cp hotel-app-be/database/postgres/patches/0006_pms_operations_expansion.sql \
+            "$bundle_dir/database/patches/0006_pms_operations_expansion.sql"
           cp deploy/db-least-privilege.sql "$bundle_dir/database/db-least-privilege.sql"
           (
             cd "$bundle_dir"
@@ -304,6 +306,7 @@ jobs:
               database/patches/0003_number_sequences_and_effective_schedules.sql \
               database/patches/0004_maintenance_idempotency.sql \
               database/patches/0005_integrity_and_session_hardening.sql \
+              database/patches/0006_pms_operations_expansion.sql \
               database/db-least-privilege.sql \
               > SHA256SUMS
           )

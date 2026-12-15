@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import {
+  Alert,
   Box,
   Typography,
   Button,
@@ -15,6 +16,8 @@ import {
   LinearProgress,
   FormControl,
   InputLabel,
+  Tab,
+  Tabs,
 } from '@mui/material';
 import {
   Refresh as RefreshIcon,
@@ -37,11 +40,12 @@ import {
   AuditLogEntry,
   AuditLogQuery,
   AuditCategoryId,
+  DbStatementEntry,
 } from '../../../types/audit.types';
 import { getActionLabel, getResourceLabel } from '../../../types/audit.types';
 import { formatStatusLabel } from '../../../utils/formatters';
 import { emitApiNotification } from '../../../utils/apiNotifications';
-import { LogoLoader } from '../../../components';
+import { DataTable, LogoLoader, type ColumnDef } from '../../../components';
 import EmptyState from '../../../components/common/EmptyState';
 import { diffLinesFast } from '../../../wasm/erpToolsClient';
 import { FilterSheet } from '../../../components/common/FilterSheet';
@@ -51,6 +55,7 @@ import {
   useAuditLogs,
   useAuditResourceTypes,
   useAuditUsers,
+  useDbStatements,
   useExportAuditCsv,
   useExportAuditPdf,
 } from '../hooks/useAuditQueries';
@@ -369,6 +374,9 @@ const AuditLogPage: React.FC = () => {
   const { hasPermission } = useAuth();
   const isPhone = useIsPhone();
   const canExport = hasPermission('audit:export');
+  const canViewDbStatements = hasPermission('audit:read') && hasPermission('settings:manage');
+  const [auditTab, setAuditTab] = useState<'events' | 'db-statements'>('events');
+  const [dbStatementsLimit, setDbStatementsLimit] = useState(20);
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchInput, setSearchInput] = useState(searchParams.get('q') || '');
   const [openIds, setOpenIds] = useState<Record<number, boolean>>({});
@@ -429,6 +437,10 @@ const AuditLogPage: React.FC = () => {
   const usersQuery = useAuditUsers();
   const actionsQuery = useAuditActions();
   const resourceTypesQuery = useAuditResourceTypes();
+  const dbStatementsQuery = useDbStatements(
+    dbStatementsLimit,
+    canViewDbStatements && auditTab === 'db-statements',
+  );
   const exportCsvMutation = useExportAuditCsv();
   const exportPdfMutation = useExportAuditPdf();
   const logs = useMemo(() => auditLogsQuery.data?.data ?? [], [auditLogsQuery.data]);
@@ -561,6 +573,57 @@ const AuditLogPage: React.FC = () => {
 
   const activeSheetFilters = [query.user_id, query.action, query.resource_type, hasDateRange ? 'date' : undefined].filter(Boolean).length;
 
+  const dbStatementColumns = useMemo<ColumnDef<DbStatementEntry, unknown>[]>(
+    () => [
+      {
+        id: 'query',
+        header: t('audit.dbStatements.colQuery'),
+        accessorFn: (row) => row.query,
+        cell: (info) => (
+          <Typography
+            variant="body2"
+            sx={{
+              fontFamily: 'JetBrains Mono, monospace',
+              fontSize: 12,
+              maxWidth: 540,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+            }}
+          >
+            {String(info.getValue() ?? '')}
+          </Typography>
+        ),
+      },
+      {
+        id: 'calls',
+        header: t('audit.dbStatements.colCalls'),
+        accessorFn: (row) => row.calls,
+        meta: { align: 'right' },
+      },
+      {
+        id: 'total_exec_time_ms',
+        header: t('audit.dbStatements.colTotalMs'),
+        accessorFn: (row) => row.total_exec_time_ms,
+        meta: { align: 'right' },
+        cell: (info) => Number(info.getValue() ?? 0).toFixed(2),
+      },
+      {
+        id: 'mean_exec_time_ms',
+        header: t('audit.dbStatements.colMeanMs'),
+        accessorFn: (row) => row.mean_exec_time_ms,
+        meta: { align: 'right' },
+        cell: (info) => Number(info.getValue() ?? 0).toFixed(2),
+      },
+      {
+        id: 'rows',
+        header: t('audit.dbStatements.colRows'),
+        accessorFn: (row) => row.rows,
+        meta: { align: 'right' },
+      },
+    ],
+    [t],
+  );
+
   return (
     <Box sx={{ p: { xs: 0, sm: 3 }, maxWidth: 1480, mx: 'auto', bgcolor: 'var(--hotel-bg)', minHeight: '100%' }}>
       {/* Header */}
@@ -598,6 +661,72 @@ const AuditLogPage: React.FC = () => {
           )}
         </Box>
       </Box>
+      {/* Optional DB Statements tab for admins with settings:manage */}
+      {canViewDbStatements && (
+        <Tabs
+          value={auditTab}
+          onChange={(_e, next) => setAuditTab(next as 'events' | 'db-statements')}
+          sx={{ mb: 2, borderBottom: `1px solid ${T.border}` }}
+        >
+          <Tab value="events" label={t('audit.tabs.events')} />
+          <Tab value="db-statements" label={t('audit.tabs.dbStatements')} />
+        </Tabs>
+      )}
+      {auditTab === 'db-statements' && canViewDbStatements ? (
+        <Box sx={{ bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '14px', p: 2 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
+            <Box>
+              <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                {t('audit.dbStatements.title')}
+              </Typography>
+              <Typography variant="body2" sx={{ color: T.ink3 }}>
+                {t('audit.dbStatements.subtitle')}
+              </Typography>
+            </Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <FormControl size="small" sx={{ minWidth: 110 }}>
+                <InputLabel id="db-statements-limit-label">{t('audit.dbStatements.limitLabel')}</InputLabel>
+                <Select
+                  labelId="db-statements-limit-label"
+                  label={t('audit.dbStatements.limitLabel')}
+                  value={dbStatementsLimit}
+                  onChange={(e) => setDbStatementsLimit(Number(e.target.value))}
+                >
+                  {[10, 20, 50, 100].map((n) => (
+                    <MenuItem key={n} value={n}>{n}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <Button
+                variant="outlined"
+                startIcon={<RefreshIcon />}
+                onClick={() => void dbStatementsQuery.refetch()}
+                disabled={dbStatementsQuery.isFetching}
+              >
+                {t('common:actions.refresh')}
+              </Button>
+            </Box>
+          </Box>
+          {dbStatementsQuery.isError ? (
+            <Alert severity="error">
+              {errorMessage(dbStatementsQuery.error, t('audit.dbStatements.loadError'))}
+            </Alert>
+          ) : dbStatementsQuery.data && !dbStatementsQuery.data.available ? (
+            <Alert severity="info">
+              {dbStatementsQuery.data.reason || t('audit.dbStatements.unavailable')}
+            </Alert>
+          ) : (
+            <DataTable<DbStatementEntry>
+              data={dbStatementsQuery.data?.statements ?? []}
+              columns={dbStatementColumns}
+              loading={dbStatementsQuery.isLoading}
+              emptyMessage={t('audit.dbStatements.empty')}
+              getRowId={(row, index) => `${index}-${row.query.slice(0, 24)}`}
+            />
+          )}
+        </Box>
+      ) : (
+      <>
       {/* Category rail — on a phone one swipeable row (StatStrip's recipe):
           seven cards in two columns would fill the first screen before any
           event shows. */}
@@ -1148,6 +1277,8 @@ const AuditLogPage: React.FC = () => {
           </Box>
         </Box>
       </Box>
+      </>
+      )}
     </Box>
   );
 };

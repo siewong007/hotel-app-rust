@@ -194,6 +194,7 @@
     "noBackup": "No automatic backup is available, so the app cannot upgrade safely. To recover, install a desktop build matching PostgreSQL {{fromVersion}} to read the existing data, or migrate the data directory manually with pg_upgrade. Your existing data has been left untouched.",
     "upgrading": "Upgrading database. This may take a few minutes; do not close the app.",
     "openDataFolder": "Open data folder",
+    "openLogsFolder": "Open logs folder",
     "retryNoUpgrade": "Retry without upgrading",
     "restoreBackup": "Restore from backup",
     "starting": "Starting desktop services",
@@ -226,7 +227,8 @@
       "subscribeFailed": "Unable to subscribe to desktop service events",
       "restartFailed": "Unable to restart backend service",
       "upgradeFailed": "Database upgrade failed",
-      "openFolderFailed": "Unable to open data folder"
+      "openFolderFailed": "Unable to open data folder",
+      "openLogsFolderFailed": "Unable to open logs folder"
     },
     "updates": {
       "title": "App updates",

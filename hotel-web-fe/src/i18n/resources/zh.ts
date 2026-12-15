@@ -28,6 +28,7 @@ import zhLegal from './zh/legal.json';
 import zhNav from './zh/nav.json';
 import zhNotifications from './zh/notifications.json';
 import zhOnlineInventory from './zh/onlineInventory.json';
+import zhOperations from './zh/operations.json';
 import zhPromotions from './zh/promotions.json';
 import zhNightAudit from './zh/nightAudit.json';
 import zhRates from './zh/rates.json';
@@ -60,6 +61,7 @@ export const zhResources = {
   nav: zhNav as TranslationBundle,
   notifications: zhNotifications as TranslationBundle,
   onlineInventory: zhOnlineInventory as TranslationBundle,
+  operations: zhOperations as TranslationBundle,
   promotions: zhPromotions as TranslationBundle,
   nightAudit: zhNightAudit as TranslationBundle,
   rates: zhRates as TranslationBundle,

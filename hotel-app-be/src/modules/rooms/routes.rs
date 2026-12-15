@@ -25,6 +25,12 @@ pub fn routes() -> Router<DbPool> {
         .route("/rooms", get(get_rooms))
         .route("/rooms", post(create_room))
         .route("/rooms/available", get(search_rooms))
+        .route(
+            "/rooms/blocks",
+            get(list_room_blocks).post(create_room_block),
+        )
+        .route("/rooms/blocks/{id}/release", post(release_room_block))
+        .route("/rooms/blocks/{id}", delete(delete_room_block))
         .route("/rooms/{id}", patch(update_room))
         .route("/rooms/{id}", delete(delete_room_handler))
         // Room types CRUD
@@ -320,6 +326,40 @@ async fn get_rooms_with_occupancy(
     headers: HeaderMap,
 ) -> Result<Json<Vec<models::RoomWithOccupancy>>, ApiError> {
     handlers::get_rooms_with_occupancy_handler(State(pool), headers).await
+}
+
+// ==================== Room blocks (OOO / OOS / holds) ====================
+
+async fn list_room_blocks(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    query: Query<models::ListRoomBlocksQuery>,
+) -> Result<Json<Vec<models::RoomBlockWithDetails>>, ApiError> {
+    handlers::list_room_blocks_handler(State(pool), headers, query).await
+}
+
+async fn create_room_block(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<models::CreateRoomBlockInput>,
+) -> Result<Json<models::RoomBlockWithDetails>, ApiError> {
+    handlers::create_room_block_handler(State(pool), headers, Json(input)).await
+}
+
+async fn release_room_block(
+    State(pool): State<DbPool>,
+    path: Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<models::RoomBlockWithDetails>, ApiError> {
+    handlers::release_room_block_handler(State(pool), path, headers).await
+}
+
+async fn delete_room_block(
+    State(pool): State<DbPool>,
+    path: Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    handlers::delete_room_block_handler(State(pool), path, headers).await
 }
 
 // ==================== Bulk room-type prices ====================

@@ -63,7 +63,9 @@ import com.hotelapp.staff.core.format.DateFormatter
 import com.hotelapp.staff.core.format.MoneyFormatter
 import com.hotelapp.staff.core.format.StatusFormatter
 import com.hotelapp.staff.core.network.RealtimeSocketClient
+import com.hotelapp.staff.core.sync.OfflineOpsCoordinator
 import com.hotelapp.staff.data.dto.BookingWithDetailsDto
+import com.hotelapp.staff.data.dto.PaginatedResponseDto
 import com.hotelapp.staff.data.repository.BookingsRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -80,6 +82,7 @@ data class BookingsUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
+    val isShowingCachedData: Boolean = false,
     val hasMore: Boolean = true,
     val hasLoadedOnce: Boolean = false,
     val items: List<BookingWithDetailsDto> = emptyList(),
@@ -92,6 +95,7 @@ class BookingsViewModel(
     initialView: String,
     private val repository: BookingsRepository,
     realtimeSocketClient: RealtimeSocketClient,
+    private val offlineOps: OfflineOpsCoordinator? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BookingsUiState(view = initialView))
@@ -116,7 +120,17 @@ class BookingsViewModel(
         if (_uiState.value.view == view) return
         searchDebounceJob?.cancel()
         loadMoreJob?.cancel()
-        _uiState.update { it.copy(view = view) }
+        _uiState.update {
+            it.copy(
+                view = view,
+                items = emptyList(),
+                page = 1,
+                total = 0,
+                hasMore = true,
+                hasLoadedOnce = false,
+                isShowingCachedData = false,
+            )
+        }
         load(page = 1, replace = true)
     }
 
@@ -175,6 +189,13 @@ class BookingsViewModel(
                 search = requestedSearch,
                 view = requestedView,
             ).onSuccess { res ->
+                if (page == 1L && requestedSearch.isBlank()) {
+                    offlineOps?.saveCache(
+                        cacheKeyFor(requestedView),
+                        PaginatedResponseDto.serializer(BookingWithDetailsDto.serializer()),
+                        res,
+                    )
+                }
                 _uiState.update { cur ->
                     if (cur.search != requestedSearch || cur.view != requestedView) {
                         return@update cur.copy(
@@ -191,6 +212,7 @@ class BookingsViewModel(
                         isLoading = false,
                         isRefreshing = false,
                         isLoadingMore = false,
+                        isShowingCachedData = false,
                         hasMore = moreAvailable,
                         hasLoadedOnce = true,
                         items = merged,
@@ -200,6 +222,12 @@ class BookingsViewModel(
                     )
                 }
             }.onFailure { err ->
+                val cached = if (replace && requestedSearch.isBlank() && _uiState.value.items.isEmpty()) {
+                    offlineOps?.loadCache(
+                        cacheKeyFor(requestedView),
+                        PaginatedResponseDto.serializer(BookingWithDetailsDto.serializer()),
+                    )
+                } else null
                 _uiState.update { cur ->
                     if (cur.search != requestedSearch || cur.view != requestedView) {
                         return@update cur.copy(
@@ -208,12 +236,28 @@ class BookingsViewModel(
                             isLoadingMore = false,
                         )
                     }
-                    cur.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        isLoadingMore = false,
-                        error = if (silent && cur.hasLoadedOnce) cur.error else (err.message ?: "Unable to load bookings."),
-                    )
+                    if (cached != null) {
+                        cur.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            isLoadingMore = false,
+                            isShowingCachedData = true,
+                            hasMore = false,
+                            hasLoadedOnce = true,
+                            items = cached.data,
+                            page = cached.page,
+                            total = cached.total,
+                            error = null,
+                        )
+                    } else {
+                        cur.copy(
+                            isLoading = false,
+                            isRefreshing = false,
+                            isLoadingMore = false,
+                            isShowingCachedData = cur.items.isNotEmpty() && cur.isShowingCachedData,
+                            error = if (silent && cur.hasLoadedOnce) cur.error else (err.message ?: "Unable to load bookings."),
+                        )
+                    }
                 }
             }
         }
@@ -223,6 +267,8 @@ class BookingsViewModel(
             loadMoreJob = launchedJob
         }
     }
+
+    private fun cacheKeyFor(view: String): String = "bookings_list_${view.lowercase()}"
 }
 
 private val BOOKING_VIEWS = listOf(
@@ -302,6 +348,13 @@ fun BookingsScreen(
             selected = state.view,
             onSelect = viewModel::setView,
         )
+        if (state.isShowingCachedData) {
+            Spacer(modifier = Modifier.height(8.dp))
+            InlineAlertBanner(
+                message = "Showing cached bookings — pull to refresh when online.",
+                tone = colors.warning,
+            )
+        }
 
         if (!state.isLoading) {
             val hasFilter = state.search.isNotBlank() || state.view != "all"

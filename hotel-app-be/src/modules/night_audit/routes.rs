@@ -3,10 +3,10 @@
 use super::handlers;
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
-use crate::core::middleware::require_permission_helper;
+use crate::core::middleware::{check_permission, require_permission_helper};
 use crate::models::{
-    AuditDetailsResponse, ListAuditsQuery, NightAuditListResponse, NightAuditPreview,
-    NightAuditResponse, NightAuditRunWithUser, RunNightAuditRequest,
+    AuditDetailsResponse, ListAuditsQuery, NightAuditListResponse, NightAuditPreflight,
+    NightAuditPreview, NightAuditResponse, NightAuditRunWithUser, RunNightAuditRequest,
 };
 use axum::{
     Json, Router,
@@ -18,12 +18,22 @@ use std::collections::HashMap;
 
 pub fn routes() -> Router<DbPool> {
     Router::new()
+        .route("/night-audit/preflight", get(get_preflight))
         .route("/night-audit/preview", get(get_preview))
         .route("/night-audit/run", post(run_audit))
         .route("/night-audit", get(list_audits))
         .route("/night-audit/{id}", get(get_audit))
         .route("/night-audit/{id}/details", get(get_audit_details))
         .route("/bookings/{id}/posted", get(is_booking_posted))
+}
+
+async fn get_preflight(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    query: Query<HashMap<String, String>>,
+) -> Result<Json<NightAuditPreflight>, ApiError> {
+    require_permission_helper(&pool, &headers, "night_audit:read").await?;
+    handlers::get_night_audit_preflight(State(pool), query).await
 }
 
 async fn get_preview(
@@ -41,6 +51,9 @@ async fn run_audit(
     Json(input): Json<RunNightAuditRequest>,
 ) -> Result<Json<NightAuditResponse>, ApiError> {
     let user_id = require_permission_helper(&pool, &headers, "night_audit:execute").await?;
+    if input.force {
+        check_permission(&pool, user_id, "settings:manage").await?;
+    }
     handlers::run_night_audit(State(pool), Extension(user_id), Json(input)).await
 }
 

@@ -24,7 +24,12 @@
     "year": "年份",
     "month": "月份",
     "notesOptional": "备注（可选）",
-    "notesPlaceholder": "添加关于本次审计运行的备注…"
+    "notesPlaceholder": "添加关于本次审计运行的备注…",
+    "sweepNoShows": "将逾期未到店标记为未入住",
+    "sweepNoShowsHint": "运行期间自动将逾期未入住的已确认预订转为未入住状态。",
+    "forceReason": "重跑原因",
+    "forceReasonPlaceholder": "请说明强制重跑已完成夜审的原因…",
+    "forceReasonRequired": "强制重跑时必须填写原因。"
   },
   "status": {
     "alreadyCompleted": "审计已完成",
@@ -168,5 +173,21 @@
     "totals": "合计 : {{amount}}",
     "total": "合计",
     "footer": "生成时间：{{time}} | 第 {{page}} 页，共 {{total}} 页"
+  },
+  "preflight": {
+    "title": "夜审前准备检查",
+    "subtitle": "营业日结前的运营就绪检查",
+    "ready": "就绪",
+    "attentionNeeded": "需要注意",
+    "loadError": "无法加载夜审前准备检查。",
+    "overdueArrivals": "逾期未入住",
+    "overdueDepartures": "逾期未退房",
+    "openShifts": "未关闭收银班次",
+    "unpostedBalances": "未过账余额",
+    "unpostedNights_other": "{{count}} 个未过账房晚",
+    "showDetails": "显示详情",
+    "hideDetails": "隐藏详情",
+    "bookingLine": "{{booking}} · {{guest}}（房间 {{room}}）· {{date}}",
+    "shiftLine": "{{shift}} · 钱箱 {{drawer}} · {{cashier}}（开班于 {{openedAt}}）"
   }
 }

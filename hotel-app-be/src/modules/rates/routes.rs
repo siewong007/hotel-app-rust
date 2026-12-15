@@ -6,7 +6,7 @@ use super::handlers;
 use crate::core::db::DbPool;
 use axum::{
     Router,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 
 /// Create rate routes
@@ -27,6 +27,16 @@ pub fn routes() -> Router<DbPool> {
             "/rate-plans/{id}/with-rates",
             get(handlers::get_rate_plan_with_rates),
         )
+        // Per-date rate restrictions & stay quote
+        .route(
+            "/rates/plans/{id}/restrictions",
+            get(handlers::list_rate_plan_restrictions).put(handlers::upsert_rate_plan_restrictions),
+        )
+        .route(
+            "/rates/plans/{id}/restrictions/{date}",
+            delete(handlers::delete_rate_plan_restriction),
+        )
+        .route("/rates/quote", get(handlers::quote_stay_rate))
         // Room rate routes
         .route(
             "/room-rates",

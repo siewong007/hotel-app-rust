@@ -190,6 +190,7 @@
     "noBackup": "Tiada sandaran automatik tersedia, jadi aplikasi tidak dapat menaik taraf dengan selamat. Untuk memulihkan, pasang binaan desktop yang sepadan dengan PostgreSQL {{fromVersion}} untuk membaca data sedia ada, atau migrasikan direktori data secara manual dengan pg_upgrade. Data sedia ada anda tidak diubah.",
     "upgrading": "Sedang menaik taraf pangkalan data. Ini mungkin mengambil beberapa minit; jangan tutup aplikasi.",
     "openDataFolder": "Buka folder data",
+    "openLogsFolder": "Buka folder log",
     "retryNoUpgrade": "Cuba semula tanpa menaik taraf",
     "restoreBackup": "Pulihkan daripada sandaran",
     "starting": "Memulakan perkhidmatan desktop",
@@ -222,7 +223,8 @@
       "subscribeFailed": "Tidak dapat melanggan peristiwa perkhidmatan desktop",
       "restartFailed": "Tidak dapat memulakan semula perkhidmatan backend",
       "upgradeFailed": "Kemas kini pangkalan data gagal",
-      "openFolderFailed": "Tidak dapat membuka folder data"
+      "openFolderFailed": "Tidak dapat membuka folder data",
+      "openLogsFolderFailed": "Tidak dapat membuka folder log"
     },
     "updates": {
       "title": "Kemas kini aplikasi",

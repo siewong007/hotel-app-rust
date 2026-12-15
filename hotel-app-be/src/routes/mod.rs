@@ -646,12 +646,19 @@ pub fn create_router(pool: DbPool) -> Router {
         .merge(crate::modules::companies::routes::routes())
         .merge(crate::modules::audit::routes::routes())
         .merge(crate::modules::search::routes::routes())
+        .merge(crate::modules::services::routes::routes())
         .merge(crate::modules::night_audit::routes::routes())
         .merge(crate::modules::data_transfer::routes::routes())
         .merge(crate::modules::passkey::routes::routes())
         .merge(crate::modules::two_factor::routes::routes())
         .merge(crate::modules::webhooks::routes::routes())
         .merge(crate::modules::realtime::routes::routes())
+        .merge(crate::modules::shifts::routes::routes())
+        .merge(crate::modules::lost_and_found::routes::routes())
+        .merge(crate::modules::concierge::routes::routes())
+        .merge(crate::modules::ical::routes::routes())
+        .merge(crate::modules::waitlist::routes::routes())
+        .merge(crate::modules::allotments::routes::routes())
         .layer(axum::middleware::from_fn_with_state(
             data_change_hub.clone(),
             crate::modules::realtime::middleware::publish_data_changes,
@@ -676,6 +683,19 @@ pub fn create_router(pool: DbPool) -> Router {
         // Public routes
         .route("/health", get(health_handler))
         .route("/ws/status", get(websocket_status_handler))
+        // Loopback-only vps-core spoke endpoints (fail closed unless PLATFORM_HUB_TOKEN is set)
+        .route(
+            "/platform/manifest",
+            get(crate::modules::platform::handlers::manifest_handler),
+        )
+        .route(
+            "/platform/health",
+            get(crate::modules::platform::handlers::health_handler),
+        )
+        .route(
+            "/platform/summary",
+            get(crate::modules::platform::handlers::summary_handler),
+        )
         // Serve only explicitly public uploads. Sensitive documents use authenticated routes.
         .nest_service("/uploads", ServeDir::new("uploads/public"))
         // Merge all domain routes under /api

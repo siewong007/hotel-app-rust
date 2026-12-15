@@ -3,11 +3,17 @@ import { buildKyHttpError } from './testSupport/httpError';
 
 // Mock the configured ky instance so no real HTTP happens.
 const get = vi.fn();
+const put = vi.fn();
+const del = vi.fn();
 vi.mock('./client', async () => {
   const actual = await vi.importActual<typeof import('./client')>('./client');
   return {
     ...actual,
-    api: { get: (...args: any[]) => get(...args) },
+    api: {
+      get: (...args: any[]) => get(...args),
+      put: (...args: any[]) => put(...args),
+      delete: (...args: any[]) => del(...args),
+    },
   };
 });
 
@@ -108,5 +114,50 @@ describe('RatesService.getMarketCodes', () => {
     await expect(RatesService.getMarketCodes()).rejects.toMatchObject({
       message: 'Something went wrong. Please try again.',
     });
+  });
+});
+
+describe('RatesService restrictions', () => {
+  beforeEach(() => {
+    get.mockReset();
+    put.mockReset();
+    del.mockReset();
+  });
+
+  it('GETs rates/plans/<id>/restrictions with optional date filters', async () => {
+    const payload = [{ id: 1, rate_plan_id: 5, restriction_date: '2026-12-25', stop_sell: true }];
+    get.mockReturnValue(mockJsonResponse(payload));
+
+    const result = await RatesService.getPlanRestrictions(5, {
+      from_date: '2026-12-01',
+      to_date: '2026-12-31',
+    });
+
+    expect(get).toHaveBeenCalledWith('rates/plans/5/restrictions', expect.anything());
+    const searchParams: URLSearchParams = get.mock.calls[0][1].searchParams;
+    expect(searchParams.get('from_date')).toBe('2026-12-01');
+    expect(searchParams.get('to_date')).toBe('2026-12-31');
+    expect(result).toEqual(payload);
+  });
+
+  it('PUTs restrictions payload to rates/plans/<id>/restrictions', async () => {
+    const restrictions = [{ restriction_date: '2026-12-25', stop_sell: true, min_stay_override: 2 }];
+    const saved = [{ id: 1, rate_plan_id: 5, ...restrictions[0] }];
+    put.mockReturnValue(mockJsonResponse({ message: 'updated', restrictions: saved }));
+
+    const result = await RatesService.upsertPlanRestrictions(5, restrictions);
+
+    expect(put).toHaveBeenCalledWith('rates/plans/5/restrictions', {
+      json: { restrictions },
+    });
+    expect(result).toEqual(saved);
+  });
+
+  it('DELETEs rates/plans/<id>/restrictions/<date>', async () => {
+    del.mockResolvedValue(undefined);
+
+    await RatesService.deletePlanRestriction(5, '2026-12-25');
+
+    expect(del).toHaveBeenCalledWith('rates/plans/5/restrictions/2026-12-25');
   });
 });

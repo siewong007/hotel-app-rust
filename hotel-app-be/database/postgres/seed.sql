@@ -216,9 +216,11 @@ VALUES
     ('market_codes'),
     ('max_login_attempts'),
     ('new_reservation_visible_time'),
+    ('night_audit_auto_no_show'),
     ('night_shift_time'),
     ('passkey_relying_party_name'),
     ('payment_methods'),
+    ('post_stay_review_email_enabled'),
     ('rate_codes'),
     ('report_caption_font_size'),
     ('report_chip_font_size'),
@@ -243,6 +245,8 @@ VALUES
     ('session_max_active_per_user'),
     ('session_purge_expired_days'),
     ('session_purge_revoked_days'),
+    ('sms_provider'),
+    ('sms_webhook_url'),
     ('support_categories'),
     ('support_enabled'),
     ('support_first_response_high_minutes'),
@@ -1163,6 +1167,18 @@ INSERT INTO system_settings (key, value, value_type, category, description, is_p
         'Comma-separated role names whose members must have two-factor authentication enrolled, either an authenticator app or a passkey. Empty disables the requirement.', false),
 ('require_two_factor_grace_days', '14', 'number', 'security',
         'Days a member of a role listed in require_two_factor_roles may sign in before two-factor enrolment is enforced. 0 enforces immediately.', false)
+ON CONFLICT (key) DO NOTHING;
+
+-- PMS operations expansion defaults (Patch 0006).
+INSERT INTO system_settings (key, value, value_type, category, description, is_public) VALUES
+('night_audit_auto_no_show', 'false', 'boolean', 'operations',
+        'Automatically mark pending/confirmed arrivals from prior business days as no_show during night audit', false),
+('post_stay_review_email_enabled', 'true', 'boolean', 'communications',
+        'Automatically send guests a post-stay review request email after check-out', false),
+('sms_provider', 'disabled', 'string', 'communications',
+        'Outbound SMS delivery provider (disabled, webhook)', false),
+('sms_webhook_url', '', 'string', 'communications',
+        'Webhook endpoint URL for outbound SMS delivery when sms_provider is webhook', false)
 ON CONFLICT (key) DO NOTHING;
 
 -- Record the seeded value as the default for every setting that does not

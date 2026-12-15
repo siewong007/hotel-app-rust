@@ -3,7 +3,8 @@
   "tabs": {
     "campaigns": "邮件活动",
     "templates": "模板",
-    "suppressions": "屏蔽名单"
+    "suppressions": "屏蔽名单",
+    "sms": "短信通道"
   },
   "campaigns": {
     "title": "活动",
@@ -113,6 +114,70 @@
       "guest_portal": "客人门户",
       "staff": "员工",
       "unsubscribe_link": "退订链接"
+    }
+  },
+  "sms": {
+    "providers": {
+      "disabled": "已停用",
+      "webhook": "Webhook",
+      "twilio": "Twilio"
+    },
+    "config": {
+      "title": "短信服务商配置",
+      "description": "配置通过 Webhook 或 Twilio 发送外发短信。",
+      "loadError": "无法加载短信配置。",
+      "provider": "服务商",
+      "webhookUrl": "Webhook URL",
+      "webhookPlaceholder": "https://hooks.example.com/sms",
+      "webhookHelp": "接收 JSON 短信请求的 HTTPS 接口地址。",
+      "twilioSid": "Twilio Account SID",
+      "twilioFrom": "Twilio 发信号码",
+      "twilioToken": "Twilio Auth Token",
+      "twilioTokenSaved": "已配置 Auth Token（留空以保留现有密钥）。",
+      "twilioTokenUnset": "尚未保存 Auth Token。",
+      "save": "保存配置",
+      "saving": "保存中…",
+      "saved": "短信配置已保存。",
+      "saveError": "保存短信配置失败。"
+    },
+    "send": {
+      "title": "发送与测试短信",
+      "description": "发送外发短信或快速发送一条测试短信。",
+      "recipientPhone": "收件人手机号",
+      "phonePlaceholder": "+60123456789",
+      "templateCode": "模板代码（可选）",
+      "templatePlaceholder": "例如：booking_confirmed",
+      "messageBody": "短信内容",
+      "messagePlaceholder": "输入短信正文（测试短信可留空）…",
+      "sendTest": "发送测试短信",
+      "sendNow": "发送短信",
+      "sending": "发送中…",
+      "sentSuccess": "短信已发送至 {{recipient}}。",
+      "skippedNotice": "短信已跳过：{{reason}}",
+      "failedError": "发送短信失败。"
+    },
+    "deliveries": {
+      "title": "短信发送日志",
+      "totalCount": "共 {{count}} 条发送记录",
+      "filterStatus": "状态",
+      "allStatuses": "全部状态",
+      "filterProvider": "服务商",
+      "allProviders": "全部服务商",
+      "refresh": "刷新",
+      "loadError": "无法加载短信发送记录。",
+      "emptyTitle": "暂无短信发送记录",
+      "emptyBody": "已发送和测试的短信记录将显示在此处。",
+      "tableAria": "短信发送记录",
+      "colRecipient": "收件人",
+      "colProvider": "服务商",
+      "colStatus": "状态",
+      "colTemplate": "模板",
+      "colAttempts": "尝试次数",
+      "colError": "错误",
+      "colTimestamp": "时间",
+      "prevPage": "上一页",
+      "nextPage": "下一页",
+      "pageInfo": "第 {{page}} / {{total}} 页"
     }
   }
 }

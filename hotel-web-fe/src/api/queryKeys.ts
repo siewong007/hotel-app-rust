@@ -14,6 +14,7 @@ const companies = ['companies'] as const;
 const rates = ['rates'] as const;
 const ekyc = ['ekyc'] as const;
 const rbac = ['rbac'] as const;
+const teams = ['teams'] as const;
 const complimentary = ['complimentary'] as const;
 const personalizedReports = ['personalized-reports'] as const;
 const twoFactor = ['two-factor'] as const;
@@ -34,6 +35,12 @@ const support = ['support'] as const;
 const codes = ['codes'] as const;
 const numberSequences = ['number-sequences'] as const;
 const taxSchedules = ['tax-schedules'] as const;
+const services = ['services'] as const;
+const shifts = ['shifts'] as const;
+const lostAndFound = ['lost-and-found'] as const;
+const concierge = ['concierge'] as const;
+const waitlist = ['waitlist'] as const;
+const allotments = ['allotments'] as const;
 
 const paramsOrEmpty = <T extends KeyParams | AuditLogQuery | undefined>(params: T) => params ?? {};
 
@@ -137,6 +144,7 @@ export const queryKeys = {
     actions: () => [...audit, 'actions'] as const,
     resourceTypes: () => [...audit, 'resource-types'] as const,
     users: () => [...audit, 'users'] as const,
+    dbStatements: (limit = 20) => [...audit, 'db-statements', limit] as const,
   },
   nightAudit: {
     all: nightAudit,
@@ -170,6 +178,7 @@ export const queryKeys = {
   ekyc: {
     all: ekyc,
     myStatus: () => [...ekyc, 'my-status'] as const,
+    dashboard: () => [...ekyc, 'dashboard'] as const,
     allVerifications: (params?: KeyParams) => [...ekyc, 'all-verifications', paramsOrEmpty(params)] as const,
     application: (id: string | number) => [...ekyc, 'application', String(id)] as const,
     reasonCodes: () => [...ekyc, 'reason-codes'] as const,
@@ -182,7 +191,13 @@ export const queryKeys = {
     permissions: () => [...rbac, 'permissions'] as const,
     users: () => [...rbac, 'users'] as const,
     user: (userId: string | number) => [...rbac, 'users', String(userId)] as const,
+    userSessions: (userId: string | number) => [...rbac, 'users', String(userId), 'sessions'] as const,
     rolePermissions: (roleId: string | number) => [...rbac, 'role-permissions', String(roleId)] as const,
+  },
+  teams: {
+    all: teams,
+    list: (includeInactive = false) => [...teams, 'list', includeInactive] as const,
+    detail: (teamId: number) => [...teams, 'detail', teamId] as const,
   },
   complimentary: {
     all: complimentary,
@@ -275,5 +290,42 @@ export const queryKeys = {
       [...taxSchedules, 'list', taxCode ?? 'all', activeOnly] as const,
     preview: (checkIn: string, checkOut: string) =>
       [...taxSchedules, 'preview', checkIn, checkOut] as const,
+  },
+  services: {
+    all: services,
+    list: (params?: KeyParams) => [...services, 'list', paramsOrEmpty(params)] as const,
+    detail: (id: string | number) => [...services, 'detail', String(id)] as const,
+    booking: (bookingId: string | number) => [...services, 'booking', String(bookingId)] as const,
+  },
+  shifts: {
+    all: shifts,
+    handovers: (params?: KeyParams) => [...shifts, 'handovers', paramsOrEmpty(params)] as const,
+    pinnedHandovers: () => [...shifts, 'handovers', 'pinned'] as const,
+    cashierList: (params?: KeyParams) => [...shifts, 'cashier', paramsOrEmpty(params)] as const,
+    cashierCurrent: (drawerCode?: string) => [...shifts, 'cashier', 'current', drawerCode ?? 'default'] as const,
+  },
+  lostAndFound: {
+    all: lostAndFound,
+    list: (params?: KeyParams) => [...lostAndFound, 'list', paramsOrEmpty(params)] as const,
+    summary: () => [...lostAndFound, 'summary'] as const,
+    detail: (id: string | number) => [...lostAndFound, 'detail', String(id)] as const,
+  },
+  concierge: {
+    all: concierge,
+    summary: () => [...concierge, 'summary'] as const,
+    requests: (params?: KeyParams) => [...concierge, 'requests', paramsOrEmpty(params)] as const,
+    wakeupCalls: (params?: KeyParams) => [...concierge, 'wakeup-calls', paramsOrEmpty(params)] as const,
+  },
+  waitlist: {
+    all: waitlist,
+    list: (params?: KeyParams) => [...waitlist, 'list', paramsOrEmpty(params)] as const,
+    matches: () => [...waitlist, 'matches'] as const,
+    detail: (id: string | number) => [...waitlist, 'detail', String(id)] as const,
+  },
+  allotments: {
+    all: allotments,
+    list: (params?: KeyParams) => [...allotments, 'list', paramsOrEmpty(params)] as const,
+    summary: () => [...allotments, 'summary'] as const,
+    detail: (id: string | number) => [...allotments, 'detail', String(id)] as const,
   },
 } as const;

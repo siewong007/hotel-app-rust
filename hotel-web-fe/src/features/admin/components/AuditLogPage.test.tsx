@@ -50,6 +50,7 @@ vi.mock('../hooks/useAuditQueries', () => ({
   useAuditResourceTypes: () => ({ data: ['booking', 'report'] }),
   useExportAuditCsv: () => ({ mutateAsync: exportCsv, isPending: false }),
   useExportAuditPdf: () => ({ mutateAsync: exportPdf, isPending: false }),
+  useDbStatements: () => ({ data: undefined, isLoading: false, isFetching: false, isError: false, refetch: vi.fn() }),
 }));
 
 import AuditLogPage from './AuditLogPage';

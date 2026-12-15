@@ -37,6 +37,7 @@ data class ServerConfig(
     val seasonalTheme: SeasonalTheme = SeasonalTheme.NORMAL,
     val seasonalAndroidEnabled: Boolean = true,
     val localSeasonalThemeEnabled: Boolean = true,
+    val dynamicColorEnabled: Boolean = false,
 ) {
     val effectiveSeasonalTheme: SeasonalTheme
         get() = if (seasonalAndroidEnabled && localSeasonalThemeEnabled) seasonalTheme else SeasonalTheme.NORMAL
@@ -181,6 +182,13 @@ class ServerConfigStore(context: Context) : ServerConfigGateway {
         _config.update { it.copy(localSeasonalThemeEnabled = enabled) }
     }
 
+    suspend fun setDynamicColorEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DYNAMIC_COLOR_ENABLED] = enabled
+        }
+        _config.update { it.copy(dynamicColorEnabled = enabled) }
+    }
+
     suspend fun addRecentSearch(query: String) {
         val cleaned = query.trim().replace("\n", " ")
         if (cleaned.length < 2) return
@@ -302,6 +310,7 @@ class ServerConfigStore(context: Context) : ServerConfigGateway {
             seasonalTheme = SeasonalTheme.fromWireKey(prefs[KEY_SEASONAL_THEME]),
             seasonalAndroidEnabled = prefs[KEY_SEASONAL_ANDROID_ENABLED] ?: true,
             localSeasonalThemeEnabled = prefs[KEY_LOCAL_SEASONAL_ENABLED] ?: true,
+            dynamicColorEnabled = prefs[KEY_DYNAMIC_COLOR_ENABLED] ?: false,
         )
         _config.value = loaded
         _isLoaded.value = true
@@ -329,5 +338,6 @@ class ServerConfigStore(context: Context) : ServerConfigGateway {
         private val KEY_SEASONAL_THEME = stringPreferencesKey("seasonal_theme")
         private val KEY_SEASONAL_ANDROID_ENABLED = booleanPreferencesKey("seasonal_android_enabled")
         private val KEY_LOCAL_SEASONAL_ENABLED = booleanPreferencesKey("local_seasonal_enabled")
+        private val KEY_DYNAMIC_COLOR_ENABLED = booleanPreferencesKey("dynamic_color_enabled")
     }
 }

@@ -12,7 +12,7 @@ use axum::{
     Router,
     extract::{ConnectInfo, Extension, Path, Query, State},
     http::HeaderMap,
-    response::Json,
+    response::{IntoResponse, Json, Response},
     routing::{delete, get, patch, post, put},
 };
 use std::net::SocketAddr;
@@ -209,13 +209,34 @@ async fn get_bookings(
     handlers::get_bookings_handler(State(pool), query).await
 }
 
+#[derive(serde::Deserialize)]
+struct CreateBookingPayload {
+    #[serde(flatten)]
+    input: models::BookingInput,
+    #[serde(default)]
+    dnr_override_reason: Option<String>,
+}
+
 async fn create_booking(
     State(pool): State<DbPool>,
     headers: HeaderMap,
-    Json(input): Json<models::BookingInput>,
-) -> Result<Json<models::Booking>, ApiError> {
-    let user_id = require_permission_helper(&pool, &headers, "bookings:create").await?;
-    handlers::create_booking_handler(State(pool), Extension(user_id), Json(input)).await
+    Json(payload): Json<CreateBookingPayload>,
+) -> Response {
+    let user_id = match require_permission_helper(&pool, &headers, "bookings:create").await {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
+    match handlers::create_booking_with_dnr_override_handler(
+        pool,
+        user_id,
+        payload.input,
+        payload.dnr_override_reason,
+    )
+    .await
+    {
+        Ok(booking) => Json(booking).into_response(),
+        Err(e) => super::helpers::into_dnr_aware_response(e),
+    }
 }
 
 /// Staff multi-room booking: every room plus the group, in one transaction.
@@ -316,14 +337,54 @@ async fn release_booking(
     handlers::release_booking_handler(State(pool), Extension(user_id), path, Json(input)).await
 }
 
+#[derive(serde::Deserialize)]
+struct CheckInPayload {
+    #[serde(default)]
+    guest_update: Option<models::GuestUpdateInput>,
+    #[serde(default)]
+    booking_update: Option<models::BookingUpdateInput>,
+    #[serde(default)]
+    payment_record: Option<models::CheckInPaymentRecord>,
+    #[serde(default)]
+    dnr_override_reason: Option<String>,
+}
+
 async fn manual_checkin(
     State(pool): State<DbPool>,
     headers: HeaderMap,
     path: Path<i64>,
-    Json(data): Json<Option<models::CheckInRequest>>,
-) -> Result<Json<models::Booking>, ApiError> {
-    let user_id = require_permission_helper(&pool, &headers, "bookings:update").await?;
-    handlers::manual_checkin_handler(State(pool), Extension(user_id), path, Json(data)).await
+    body: Option<Json<Option<CheckInPayload>>>,
+) -> Response {
+    let user_id = match require_permission_helper(&pool, &headers, "bookings:update").await {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
+    let (checkin_data, dnr_override_reason) = match body.and_then(|Json(opt)| opt) {
+        Some(payload) => {
+            let has_checkin_fields = payload.guest_update.is_some()
+                || payload.booking_update.is_some()
+                || payload.payment_record.is_some();
+            let req = has_checkin_fields.then_some(models::CheckInRequest {
+                guest_update: payload.guest_update,
+                booking_update: payload.booking_update,
+                payment_record: payload.payment_record,
+            });
+            (req, payload.dnr_override_reason)
+        }
+        None => (None, None),
+    };
+    match handlers::manual_checkin_with_dnr_override_handler(
+        &pool,
+        user_id,
+        path.0,
+        checkin_data,
+        dnr_override_reason,
+    )
+    .await
+    {
+        Ok(booking) => Json(booking).into_response(),
+        Err(e) => super::helpers::into_dnr_aware_response(e),
+    }
 }
 
 async fn auto_checkin_eligibility(
@@ -496,8 +557,14 @@ async fn update_guest_credits(
     path: Path<(i64, i64)>,
     Json(input): Json<models::UpdateGuestCreditsRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_permission_helper(&pool, &headers, "guests:manage").await?;
-    handlers::update_guest_credits_handler(State(pool), path, Json(input)).await
+    let user_id = require_permission_helper(&pool, &headers, "guests:manage").await?;
+    handlers::update_guest_credits_with_actor_handler(
+        State(pool),
+        Extension(user_id),
+        path,
+        Json(input),
+    )
+    .await
 }
 
 async fn delete_guest_credits(
@@ -505,8 +572,8 @@ async fn delete_guest_credits(
     headers: HeaderMap,
     path: Path<(i64, i64)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    require_permission_helper(&pool, &headers, "guests:manage").await?;
-    handlers::delete_guest_credits_handler(State(pool), path).await
+    let user_id = require_permission_helper(&pool, &headers, "guests:manage").await?;
+    handlers::delete_guest_credits_with_actor_handler(State(pool), Extension(user_id), path).await
 }
 
 async fn reactivate_booking(

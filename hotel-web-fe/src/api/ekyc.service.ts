@@ -242,6 +242,10 @@ export class EkycService {
     return await api.get(`ekyc/admin/applications${paramsToSearch(params)}`).json();
   }
 
+  static async getAdminDashboard(): Promise<EkycDashboardMetrics> {
+    return await api.get('ekyc/admin/dashboard').json<EkycDashboardMetrics>();
+  }
+
   static async getEkycApplication(applicationId: number): Promise<EkycApplicationDetail> {
     return await api.get(`ekyc/admin/applications/${applicationId}`).json();
   }

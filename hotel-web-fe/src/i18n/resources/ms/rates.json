@@ -7,7 +7,8 @@
   },
   "tabs": {
     "calendar": "Kalendar Kadar",
-    "plans": "Pelan Kadar"
+    "plans": "Pelan Kadar",
+    "restrictions": "Sekatan"
   },
   "calendar": {
     "prev": "Sebelumnya",
@@ -49,6 +50,9 @@
     "toggleAria": "Togol {{name}}",
     "editAria": "Edit {{name}}",
     "deleteAria": "Padam {{name}}",
+    "restrictionsAria": "Urus sekatan untuk {{name}}",
+    "restrictionsAction": "Sekatan",
+    "blackoutCount_other": "{{count}} tarikh blackout",
     "editPlan": "Edit pelan",
     "deletePlan": "Padam pelan",
     "colPlan": "Pelan",
@@ -82,7 +86,10 @@
     "minAdvance": "Tempahan awal minimum (hari)",
     "maxAdvance": "Tempahan awal maksimum (hari)",
     "blackout": "Tarikh blackout",
-    "blackoutHint": "YYYY-MM-DD dipisahkan koma; ciptaan sahaja (API tidak mengembalikan blackout tersimpan)",
+    "blackoutDateLabel": "Tambah tarikh blackout",
+    "addBlackout": "Tambah tarikh",
+    "noBlackouts": "Tiada tarikh blackout ditetapkan.",
+    "blackoutHint": "Tarikh apabila pelan kadar ini tidak boleh digunakan.",
     "appliesOn": "Digunakan pada",
     "submitEdit": "Simpan perubahan",
     "submitCreate": "Cipta pelan"
@@ -133,5 +140,37 @@
     "percentage": "Peratusan",
     "fixed": "Tetap",
     "override": "Override"
+  },
+  "restrictions": {
+    "planLabel": "Pelan kadar",
+    "filterFrom": "Tapis dari",
+    "filterTo": "Tapis hingga",
+    "editorTitle": "Tetapkan sekatan mengikut tarikh",
+    "dateFrom": "Dari tarikh",
+    "dateTo": "Hingga tarikh (pilihan)",
+    "dateToHint": "Biarkan kosong untuk kemas kini satu tarikh",
+    "dateOrderError": "Tarikh hingga mestilah pada atau selepas tarikh dari",
+    "maxRangeError": "Pilih maksimum 366 tarikh setiap kemas kini",
+    "minStay": "Override malam minimum",
+    "maxStay": "Override malam maksimum",
+    "positiveIntError": "Mestilah sekurang-kurangnya 1",
+    "minMaxError": "Malam minimum tidak boleh melebihi maksimum",
+    "stopSell": "Henti jual",
+    "closedToArrival": "Tutup untuk ketibaan (CTA)",
+    "closedToDeparture": "Tutup untuk pelepasan (CTD)",
+    "ctaShort": "CTA",
+    "ctdShort": "CTD",
+    "saveAction": "Simpan sekatan",
+    "saveError": "Gagal menyimpan sekatan pelan kadar.",
+    "deleteError": "Gagal memadam sekatan pelan kadar.",
+    "loadError": "Sekatan pelan kadar tidak dapat dimuatkan.",
+    "empty": "Tiada sekatan mengikut tarikh ditetapkan untuk pelan ini.",
+    "colDate": "Tarikh",
+    "colFlags": "Sekatan",
+    "colStay": "Malam min / maks",
+    "noFlags": "Override malam sahaja",
+    "editAria": "Edit sekatan untuk {{date}}",
+    "deleteAria": "Padam sekatan untuk {{date}}",
+    "mobileStayMeta": "Malam min/maks: {{min}} / {{max}}"
   }
 }

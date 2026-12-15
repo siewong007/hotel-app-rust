@@ -29,6 +29,7 @@ import {
 import { BookingChannelChip, BillingChip, NightAuditChip } from './BookingMetaChips';
 import { SmokingPreferenceChip } from '../SmokingPreferenceChip';
 import { BookingGroupSection } from './BookingGroupSection';
+import BookingFolioServicesSection from './BookingFolioServicesSection';
 import type { BookingWithDetails } from '../../../../types';
 import { useCurrency } from '../../../../hooks/useCurrency';
 import { useIsPhone } from '../../../../hooks/useIsPhone';
@@ -524,6 +525,13 @@ const BookingDetailsPanel: React.FC<BookingDetailsPanelProps> = ({
               </Box>
             </Stack>
           </Box>
+
+          <BookingFolioServicesSection
+            bookingId={booking.id}
+            defaultWindow={booking.company_id ? 'company' : 'guest'}
+            canEdit={isAdmin && !['voided', 'comp_void', 'no_show'].includes(booking.status)}
+            onChanged={onGroupChanged}
+          />
 
           {(booking.special_requests?.trim() || booking.remarks?.trim() || booking.payment_note?.trim()) && (
             <Box sx={{ p: 2.5, borderBottom: '1px solid', borderColor: 'divider' }}>

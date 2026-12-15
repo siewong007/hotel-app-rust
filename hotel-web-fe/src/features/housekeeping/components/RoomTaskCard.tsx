@@ -10,8 +10,10 @@ import AddIcon from '@mui/icons-material/Add';
 import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
 import BuildIcon from '@mui/icons-material/Build';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import EditIcon from '@mui/icons-material/Edit';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
+import FactCheckIcon from '@mui/icons-material/FactCheck';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import PersonOffIcon from '@mui/icons-material/PersonOff';
@@ -24,16 +26,20 @@ import { statusLabel } from '../../../i18n/statusLabel';
 import { useTranslation } from '../../../i18n/useTranslation';
 import type {
   HousekeepingBoardRoom,
+  HousekeepingChecklistItem,
+  HousekeepingPriority,
   HousekeepingTask,
 } from '../../../types/housekeeping.types';
 import {
   canCreateTaskForStatus,
   isTaskOverdue,
+  normalizeChecklist,
+  normalizeItemsUsed,
   PRIORITY_META,
   roomStatusMeta,
   TASK_TYPE_META,
+  taskTypeLabel,
 } from '../housekeepingConfig';
-import type { HousekeepingPriority } from '../../../types/housekeeping.types';
 
 /** Callbacks every housekeeping surface (board card, task row, drawer) needs.
  * The page owns the mutations and hands one object down. */
@@ -43,6 +49,9 @@ export interface HousekeepingActionHandlers {
   onAssignMe: (task: HousekeepingTask) => void;
   onEditTask: (task: HousekeepingTask) => void;
   onVoidTask: (task: HousekeepingTask) => void;
+  onInspectTask?: (task: HousekeepingTask) => void;
+  onDeleteTask?: (task: HousekeepingTask) => void;
+  onUpdateChecklist?: (task: HousekeepingTask, checklist: HousekeepingChecklistItem[]) => void;
   onNewTask: (room: HousekeepingBoardRoom) => void;
   onViewRoom: (room: HousekeepingBoardRoom) => void;
   onUpdateRoomStatus: (room: HousekeepingBoardRoom) => void;
@@ -52,6 +61,7 @@ export interface HousekeepingActionHandlers {
 export interface HousekeepingActionContext {
   canCreate: boolean;
   canUpdate: boolean;
+  canManage?: boolean;
   canUpdateRoomStatus: boolean;
   canWriteMaintenance: boolean;
   currentUserId?: number;
@@ -72,6 +82,9 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
   const overdue = task ? isTaskOverdue(task) : false;
   const showAddTask = !task && canCreateTaskForStatus(room.status) && ctx.canCreate;
   const typeTone = task ? TASK_TYPE_META[task.task_type]?.tone : undefined;
+  const checklist = task ? normalizeChecklist(task.checklist_json) : [];
+  const checklistDone = checklist.filter((item) => item.done).length;
+  const itemsUsed = task ? normalizeItemsUsed(task.items_used) : [];
 
   const menuActions: ActionMenuItem[] = [
     {
@@ -79,6 +92,13 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
       label: t('card.menuRoomDetails'),
       icon: <InfoOutlinedIcon fontSize="small" />,
       onClick: () => actions.onViewRoom(room),
+    },
+    {
+      id: 'inspect-task',
+      label: t('card.menuInspectTask'),
+      icon: <FactCheckIcon fontSize="small" />,
+      onClick: () => task && actions.onInspectTask?.(task),
+      hidden: !(task && task.status !== 'void' && (ctx.canUpdate || ctx.canManage) && actions.onInspectTask),
     },
     {
       id: 'edit-task',
@@ -101,6 +121,14 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
       onClick: () => task && actions.onVoidTask(task),
       destructive: true,
       hidden: !(task && task.status !== 'completed' && task.status !== 'void' && ctx.canUpdate),
+    },
+    {
+      id: 'delete-task',
+      label: t('card.menuDeleteTask'),
+      icon: <DeleteOutlineIcon fontSize="small" />,
+      onClick: () => task && actions.onDeleteTask?.(task),
+      destructive: true,
+      hidden: !(task && ctx.canManage && actions.onDeleteTask),
     },
     {
       id: 'update-status',
@@ -186,7 +214,7 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
                 size="small"
                 variant="outlined"
                 color={typeTone === 'neutral' || !typeTone ? 'default' : typeTone}
-                label={statusLabel(t, 'task_type', task.task_type)}
+                label={taskTypeLabel(t, task.task_type)}
               />
               <StatusChip
                 status={task.priority}
@@ -206,6 +234,33 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
                   variant={overdue ? 'filled' : 'outlined'}
                   icon={overdue ? <EventBusyIcon /> : undefined}
                   label={overdue ? t('card.overdue', { date: task.scheduled_date }) : t('card.due', { date: task.scheduled_date })}
+                />
+              ) : null}
+              {checklist.length > 0 ? (
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  color={checklistDone === checklist.length ? 'success' : 'default'}
+                  label={t('details.checklistProgress', {
+                    done: checklistDone,
+                    total: checklist.length,
+                  })}
+                />
+              ) : null}
+              {itemsUsed.length > 0 ? (
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={t('details.itemsUsedCount', { count: itemsUsed.length })}
+                />
+              ) : null}
+              {task.inspection_passed != null ? (
+                <StatusChip
+                  status={task.inspection_passed ? 'passed' : 'failed'}
+                  label={
+                    task.inspection_passed ? t('inspect.badgePassed') : t('inspect.badgeFailed')
+                  }
+                  tone={task.inspection_passed ? 'success' : 'error'}
                 />
               ) : null}
             </Stack>
@@ -230,7 +285,7 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
                   variant="contained"
                   startIcon={<PlayArrowIcon />}
                   disabled={busy}
-                  aria-label={t('card.startAria', { type: statusLabel(t, 'task_type', task.task_type), room: room.room_number })}
+                  aria-label={t('card.startAria', { type: taskTypeLabel(t, task.task_type), room: room.room_number })}
                   onClick={() => actions.onStartTask(task)}
                   sx={COARSE_HIT_AREA_SX}
                 >
@@ -244,7 +299,7 @@ function RoomTaskCard({ room, actions, ...ctx }: RoomTaskCardProps) {
                   color="success"
                   startIcon={<CheckCircleIcon />}
                   disabled={busy}
-                  aria-label={t('card.completeAria', { type: statusLabel(t, 'task_type', task.task_type), room: room.room_number })}
+                  aria-label={t('card.completeAria', { type: taskTypeLabel(t, task.task_type), room: room.room_number })}
                   onClick={() => actions.onCompleteTask(task)}
                   sx={COARSE_HIT_AREA_SX}
                 >

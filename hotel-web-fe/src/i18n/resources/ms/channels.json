@@ -3,7 +3,8 @@
   "subtitle": "Saluran pengedaran, harga jualan, dan komisen",
   "tabs": {
     "channels": "Saluran",
-    "matrix": "Matriks harga"
+    "matrix": "Matriks harga",
+    "ical": "Segerak iCal / OTA"
   },
   "actions": {
     "newChannel": "Saluran baharu"
@@ -218,5 +219,101 @@
     },
     "hint": "Jual {{selling}} · anggaran komisen {{commission}} · anggaran net {{net}}",
     "hintManaged": "Jualan diuruskan saluran · anggaran net {{net}}"
+  },
+  "ical": {
+    "tableAria": "Suapan kalendar iCal",
+    "scopeRoom": "Bilik {{room}}",
+    "scopeAllRooms": "Semua bilik",
+    "lastSyncedMeta": "Terakhir disegerak {{time}}",
+    "filters": {
+      "all": "Semua",
+      "import": "Import",
+      "export": "Eksport"
+    },
+    "directions": {
+      "export": "Eksport (.ics)",
+      "import": "Import (.ics)"
+    },
+    "actions": {
+      "refresh": "Muat semula",
+      "newExport": "Cipta suapan eksport",
+      "newImport": "Tambah suapan import",
+      "sync": "Segerak sekarang",
+      "syncing": "Menyegerak…",
+      "viewEvents": "Acara",
+      "viewEventsAria": "Lihat acara untuk {{name}}",
+      "disable": "Lumpuhkan",
+      "enable": "Dayakan",
+      "deleteAria": "Padam {{name}}"
+    },
+    "columns": {
+      "name": "Suapan",
+      "direction": "Arah",
+      "status": "Status",
+      "lastSynced": "Terakhir disegerak",
+      "actions": "Tindakan"
+    },
+    "fields": {
+      "direction": "Arah",
+      "name": "Nama suapan",
+      "namePlaceholder": "cth. Airbnb Bilik 101",
+      "externalUrl": "URL .ics luaran",
+      "externalUrlPlaceholder": "https://example.com/calendar.ics",
+      "externalUrlHelp": "Pautan kalendar HTTPS .ics awam atau daripada saluran.",
+      "channel": "Saluran (pilihan)",
+      "roomType": "Jenis bilik (pilihan)",
+      "room": "Bilik (pilihan)",
+      "anyScope": "Mana-mana / semua"
+    },
+    "dialog": {
+      "newExportTitle": "Cipta suapan eksport iCal",
+      "newImportTitle": "Tambah suapan import iCal luaran",
+      "exportHint": "URL keupayaan unik akan dijana sekali selepas penciptaan. Kongsikannya dengan saluran OTA anda."
+    },
+    "exportBanner": {
+      "title": "Suapan eksport dicipta — {{name}}",
+      "body": "Salin URL suapan .ics sekali ini sekarang. Ia tidak akan dipaparkan lagi.",
+      "copy": "Salin URL",
+      "copied": "Disalin"
+    },
+    "conflicts": {
+      "alertTitle": "{{count}} konflik tempahan iCal dikesan",
+      "itemLine": "{{feed}} · {{room}} ({{dates}}) bertindih dengan tempahan {{booking}}"
+    },
+    "events": {
+      "title": "Acara diimport — {{name}}",
+      "loadError": "Tidak dapat memuatkan acara suapan.",
+      "emptyTitle": "Tiada acara diimport",
+      "emptyBody": "Segerakkan suapan ini untuk mendapatkan tempahan kalendar luaran.",
+      "colSummary": "Acara",
+      "colDates": "Tarikh",
+      "colStatus": "Status",
+      "colConflict": "Konflik",
+      "colSyncedAt": "Disegerak",
+      "conflictBooking": "Tempahan #{{id}}",
+      "conflictLabel": "Konflik",
+      "noConflict": "Tiada konflik"
+    },
+    "empty": {
+      "title": "Belum ada suapan iCal",
+      "body": "Cipta pautan eksport .ics atau import kalendar OTA luaran untuk memastikan ketersediaan segerak."
+    },
+    "confirm": {
+      "deleteTitle": "Padam suapan iCal?",
+      "deleteMessage": "Alih keluar {{name}}? Acara yang diimport dan pautan eksport akan berhenti berfungsi serta-merta."
+    },
+    "messages": {
+      "feedCreated": "Suapan iCal \"{{name}}\" dicipta.",
+      "feedDeleted": "Suapan iCal \"{{name}}\" dipadamkan.",
+      "syncCompleted": "{{name}}: {{parsed}} acara dihuraikan, {{conflicts}} konflik."
+    },
+    "errors": {
+      "loadFailed": "Tidak dapat memuatkan suapan iCal.",
+      "createFailed": "Gagal mencipta suapan iCal.",
+      "updateFailed": "Gagal mengemas kini suapan iCal.",
+      "deleteFailed": "Gagal memadamkan suapan iCal.",
+      "syncFailed": "Gagal menyegerakkan suapan iCal.",
+      "copyFailed": "Tidak dapat menyalin URL ke papan klip."
+    }
   }
 }

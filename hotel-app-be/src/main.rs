@@ -362,11 +362,31 @@ async fn main() {
         core::leader::LeaderTask::new(
             "seasonal_theme",
             core::leader::LOCK_SEASONAL_THEME,
-            |p| async move { modules::settings::seasonal_scheduler::run(p).await },
+            |p| async move {
+                const EVAL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+                loop {
+                    let started = std::time::Instant::now();
+                    let outcome =
+                        modules::settings::seasonal_scheduler::evaluate_seasonal_schedules(&p)
+                            .await
+                            .map(|changed| serde_json::json!({ "changed": changed }));
+                    core::job_runs::record_outcome(
+                        &p,
+                        "seasonal_theme",
+                        &outcome,
+                        started.elapsed(),
+                    )
+                    .await;
+                    if let Err(err) = outcome {
+                        log::warn!("seasonal theme scheduler tick failed: {err}");
+                    }
+                    tokio::time::sleep(EVAL_INTERVAL).await;
+                }
+            },
         ),
         // Housekeeping loop:
         // * prune stale rate-limit buckets every 10 minutes
-        // * hourly session retention + expired auth challenges + 30d idempotency key + staged upload cleanup
+        // * hourly session retention + expired auth challenges + idempotency keys + staged upload cleanup
         core::leader::LeaderTask::new(
             "maintenance",
             core::leader::LOCK_MAINTENANCE,
@@ -374,17 +394,26 @@ async fn main() {
                 const PRUNE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(600);
                 let mut last_hourly_sweep: Option<std::time::Instant> = None;
                 loop {
-                    if let Err(e) = sqlx::query(
-                    "DELETE FROM rate_limit_buckets WHERE window_start < CURRENT_TIMESTAMP - interval '2 hours'",
-                )
-                .execute(&p)
-                .await
-                {
-                    log::warn!("rate-limit bucket prune failed: {e}");
-                }
+                    let started = std::time::Instant::now();
+                    let mut errors: Vec<String> = Vec::new();
+                    let mut rate_buckets_pruned: u64 = 0;
+                    match sqlx::query(
+                        "DELETE FROM rate_limit_buckets WHERE window_start < CURRENT_TIMESTAMP - interval '2 hours'",
+                    )
+                    .execute(&p)
+                    .await
+                    {
+                        Ok(res) => rate_buckets_pruned = res.rows_affected(),
+                        Err(e) => {
+                            log::warn!("rate-limit bucket prune failed: {e}");
+                            errors.push(format!("rate_limit_buckets: {e}"));
+                        }
+                    }
+                    let mut ran_hourly_sweep = false;
                     if last_hourly_sweep.is_none_or(|at| {
                         at.elapsed() >= modules::auth::session_retention::PURGE_INTERVAL
                     }) {
+                        ran_hourly_sweep = true;
                         modules::auth::session_retention::run_once(&p).await;
                         for (label, stmt) in [
                             ("passkey challenges", "SELECT cleanup_expired_challenges()"),
@@ -404,9 +433,14 @@ async fn main() {
                                 "support guest request idempotency keys",
                                 "DELETE FROM support_guest_request_idempotency_keys WHERE created_at < CURRENT_TIMESTAMP - interval '30 days'",
                             ),
+                            (
+                                "grpc idempotency keys",
+                                "DELETE FROM grpc_idempotency_keys WHERE expires_at < CURRENT_TIMESTAMP",
+                            ),
                         ] {
                             if let Err(e) = sqlx::query(stmt).execute(&p).await {
                                 log::warn!("hourly cleanup ({label}) failed: {e}");
+                                errors.push(format!("{label}: {e}"));
                             }
                         }
                         modules::data_transfer::jobs::sweep_staged_uploads(
@@ -414,6 +448,18 @@ async fn main() {
                         );
                         last_hourly_sweep = Some(std::time::Instant::now());
                     }
+                    let err_summary = (!errors.is_empty()).then(|| errors.join("; "));
+                    core::job_runs::record(
+                        &p,
+                        "maintenance",
+                        Some(serde_json::json!({
+                            "rate_buckets_pruned": rate_buckets_pruned,
+                            "ran_hourly_sweep": ran_hourly_sweep,
+                        })),
+                        err_summary,
+                        started.elapsed(),
+                    )
+                    .await;
                     tokio::time::sleep(PRUNE_INTERVAL).await;
                 }
             },

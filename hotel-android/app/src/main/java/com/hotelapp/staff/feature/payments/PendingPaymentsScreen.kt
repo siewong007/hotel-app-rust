@@ -197,6 +197,14 @@ fun PendingPaymentsScreen(
                             contentPadding = PaddingValues(vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
+                            if (state.isShowingCachedData) {
+                                item(key = "pending_cached_banner") {
+                                    InlineAlertBanner(
+                                        message = "Showing cached payment approvals — pull to refresh when online.",
+                                        tone = colors.warning,
+                                    )
+                                }
+                            }
                             if (state.error != null) {
                                 item(key = "pending_error_banner") {
                                     InlineAlertBanner(message = state.error!!, tone = colors.danger)

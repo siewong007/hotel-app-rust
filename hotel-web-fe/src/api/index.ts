@@ -25,6 +25,7 @@ export { HousekeepingService } from './housekeeping.service';
 export { MaintenanceService } from './maintenance.service';
 export { PaymentApprovalsService } from './paymentApprovals.service';
 export { UsersService } from './users.service';
+export { TeamsService } from './teams.service';
 export { GuestRelationsService } from './guestRelations.service';
 export type { Company, CompanyCreateRequest, CompanyUpdateRequest } from '../types';
 export type {

@@ -97,6 +97,7 @@ required_payload=(
   database/patches/0003_number_sequences_and_effective_schedules.sql
   database/patches/0004_maintenance_idempotency.sql
   database/patches/0005_integrity_and_session_hardening.sql
+  database/patches/0006_pms_operations_expansion.sql
   database/db-least-privilege.sql
 )
 for payload in "${required_payload[@]}"; do
@@ -146,7 +147,7 @@ ensure_host_runtime() {
     COMPOSE_COMMAND=(docker compose)
   fi
 
-  command -v caddy >/dev/null 2>&1 || die "host Caddy is missing; payroll currently depends on it, so install/repair it manually"
+  command -v caddy >/dev/null 2>&1 || die "host Caddy is missing; Hotel PMS currently depends on it, so install/repair it manually"
   [[ -f "$CADDY_FILE" ]] || die "host Caddyfile is missing: $CADDY_FILE"
 }
 
@@ -338,6 +339,7 @@ install_release_files() {
   install -m 0644 "$RELEASE_DIR/database/patches/0003_number_sequences_and_effective_schedules.sql" "$APP_DIR/database/patches/0003_number_sequences_and_effective_schedules.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0004_maintenance_idempotency.sql" "$APP_DIR/database/patches/0004_maintenance_idempotency.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0005_integrity_and_session_hardening.sql" "$APP_DIR/database/patches/0005_integrity_and_session_hardening.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0006_pms_operations_expansion.sql" "$APP_DIR/database/patches/0006_pms_operations_expansion.sql"
   install -m 0644 "$RELEASE_DIR/database/db-least-privilege.sql" "$APP_DIR/database/db-least-privilege.sql"
   # The backend image runs as uid/gid 1000. Bind-mounted application state must
   # stay writable by that non-root user across container replacements.

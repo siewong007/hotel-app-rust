@@ -47,7 +47,9 @@ catalog in order. Prior V1 convergence catalogs (versions 2–23, versions
 `migrations/0001_v1_baseline.sql` and `seed.sql` so fresh installs carry every
 folded object and bootstrap grant directly in those two files. Post-fold
 iterative changes resume in `patches/manifest.tsv` starting at version 2
-(currently empty at `1.1`; `patches/manifest.tsv` is the authoritative list).
+(currently generation `1`, versions `2`–`6`, head
+`0006_pms_operations_expansion.sql`; `patches/manifest.tsv` is the
+authoritative list).
 `deploy/deploy.sh` and `deploy/deploy-staging.sh` automatically converge and
 retire verified pre-fold `1.2..1.37/38` and `1.2..1.6` lineages before applying
 post-fold patches; a manual or local database that still records a pre-fold
@@ -246,11 +248,13 @@ is recorded inside `details`.
 
 ## Compatible V1 patching
 
-The catalog is live and supports post-fold iterations: V1 convergence
+The catalog is live and supports post-fold iterations: earlier V1 convergence
 patches (versions 2–23 originally, versions 2–38 on `2026-11-29`, and versions
 2–6 on `2026-12-05`) were folded into `migrations/0001_v1_baseline.sql` and
-`seed.sql`, resetting `patches/manifest.tsv` to empty at `1.1` so future
-iterative patches resume at version 2 (`patches/manifest.tsv` is the catalog of
+`seed.sql`, resetting `patches/manifest.tsv` at each fold so iterative patches
+resume at version 2. Currently `patches/manifest.tsv` holds generation `1`,
+versions `2`–`6` (`0002_code_setup.sql` through
+`0006_pms_operations_expansion.sql`; `patches/manifest.tsv` is the catalog of
 record — do not hardcode its contents elsewhere). Whenever the catalog is
 non-empty, fresh installs already carry every patched object from the baseline,
 so each patch body is a no-op there — but the patch still runs and records its

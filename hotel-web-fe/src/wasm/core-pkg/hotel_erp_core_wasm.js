@@ -626,26 +626,28 @@ export function validate_mrz_json(lines_json) {
 
 /**
  * @param {string} nric
+ * @param {number | null} [reference_year]
  * @returns {string}
  */
-export function validate_mykad_json(nric) {
-    let deferred3_0;
-    let deferred3_1;
+export function validate_mykad_json(nric, reference_year) {
+    let deferred4_0;
+    let deferred4_1;
     try {
+        const val2 = +(isLikeNone(reference_year) ? Number.MAX_SAFE_INTEGER : (reference_year) >> 0);
         const ptr0 = passStringToWasm0(nric, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.validate_mykad_json(ptr0, len0);
-        var ptr2 = ret[0];
-        var len2 = ret[1];
+        const ret = wasm.validate_mykad_json(ptr0, len0, val2);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
         if (ret[3]) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeFromExternrefTable0(ret[2]);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
 }
 function __wbg_get_imports() {
@@ -694,6 +696,10 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArray8ToWasm0(arg, malloc) {

@@ -30,6 +30,7 @@ import { RateCalendarGrid } from '../components/RateCalendarGrid';
 import { RateCellPopover } from '../components/RateCellPopover';
 import { RatePlanDialog } from '../components/RatePlanDialog';
 import { RatePlanTable } from '../components/RatePlanTable';
+import { RateRestrictionsPanel } from '../components/RateRestrictionsPanel';
 import { RoomRatesEditor } from '../components/RoomRatesEditor';
 import { useRateCalendar } from '../hooks/useRateCalendar';
 import {
@@ -41,7 +42,7 @@ import {
 } from '../hooks/useRatePlans';
 import type { RateCalendarCell, RatePlan } from '../types';
 
-type RatesTab = 'calendar' | 'plans';
+type RatesTab = 'calendar' | 'plans' | 'restrictions';
 
 const RatesPage = () => {
   const { t } = useTranslation('rates');
@@ -63,6 +64,7 @@ const RatesPage = () => {
   }>({ open: false, plan: null });
   const [bulkOpen, setBulkOpen] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState<number | null>(null);
+  const [restrictionsPlanId, setRestrictionsPlanId] = useState<number | null>(null);
 
   const calendar = useRateCalendar();
   const plans = useRatePlans();
@@ -87,7 +89,12 @@ const RatesPage = () => {
   const pageTabs: ResponsiveTabItem[] = useMemo(
     () => [
       { value: 'calendar', label: t('tabs.calendar') },
-      ...(canReadPlans ? [{ value: 'plans', label: t('tabs.plans') }] : []),
+      ...(canReadPlans
+        ? [
+            { value: 'plans', label: t('tabs.plans') },
+            { value: 'restrictions', label: t('tabs.restrictions') },
+          ]
+        : []),
     ],
     [canReadPlans, t],
   );
@@ -288,6 +295,10 @@ const RatesPage = () => {
                 setEditingPlanId(plan.id);
                 setPlanDialog({ open: true, plan });
               }}
+              onManageRestrictions={(plan) => {
+                setRestrictionsPlanId(plan.id);
+                setTab('restrictions');
+              }}
               onToggleActive={(plan, active) =>
                 planMutations.updatePlan.mutate({
                   id: plan.id,
@@ -310,6 +321,15 @@ const RatesPage = () => {
             />
           )}
         </Paper>
+      )}
+
+      {tab === 'restrictions' && canReadPlans && (
+        <RateRestrictionsPanel
+          plans={ratePlanList}
+          selectedPlanId={restrictionsPlanId}
+          onSelectPlan={setRestrictionsPlanId}
+          canManage={canManagePlans}
+        />
       )}
 
       <RateCellPopover

@@ -28,6 +28,7 @@ import zhTwLegal from './zh-TW/legal.json';
 import zhTwNav from './zh-TW/nav.json';
 import zhTwNotifications from './zh-TW/notifications.json';
 import zhTwOnlineInventory from './zh-TW/onlineInventory.json';
+import zhTwOperations from './zh-TW/operations.json';
 import zhTwPromotions from './zh-TW/promotions.json';
 import zhTwNightAudit from './zh-TW/nightAudit.json';
 import zhTwRates from './zh-TW/rates.json';
@@ -60,6 +61,7 @@ export const zhTwResources = {
   nav: zhTwNav as TranslationBundle,
   notifications: zhTwNotifications as TranslationBundle,
   onlineInventory: zhTwOnlineInventory as TranslationBundle,
+  operations: zhTwOperations as TranslationBundle,
   promotions: zhTwPromotions as TranslationBundle,
   nightAudit: zhTwNightAudit as TranslationBundle,
   rates: zhTwRates as TranslationBundle,

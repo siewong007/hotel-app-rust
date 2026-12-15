@@ -190,6 +190,7 @@
     "noBackup": "沒有可用的自動備份，應用程式無法安全升級。若要復原，請安裝對應 PostgreSQL {{fromVersion}} 的桌面版本以讀取現有資料，或使用 pg_upgrade 手動移轉資料目錄。您的現有資料保持原狀未動。",
     "upgrading": "正在升級資料庫。可能需要幾分鐘，請勿關閉應用程式。",
     "openDataFolder": "開啟資料夾",
+    "openLogsFolder": "開啟日誌資料夾",
     "retryNoUpgrade": "不升級直接重試",
     "restoreBackup": "從備份還原",
     "starting": "正在啟動桌面版服務",
@@ -222,7 +223,8 @@
       "subscribeFailed": "無法訂閱桌面版服務事件",
       "restartFailed": "無法重新啟動後端服務",
       "upgradeFailed": "資料庫升級失敗",
-      "openFolderFailed": "無法開啟資料夾"
+      "openFolderFailed": "無法開啟資料夾",
+      "openLogsFolderFailed": "無法開啟日誌資料夾"
     },
     "updates": {
       "title": "應用程式更新",

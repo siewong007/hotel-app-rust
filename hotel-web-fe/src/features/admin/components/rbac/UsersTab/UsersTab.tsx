@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useCallback, useState, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -10,12 +10,15 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  Drawer,
   FormControl,
   InputLabel,
   Select,
   MenuItem,
   OutlinedInput,
   Checkbox,
+  List,
+  ListItem,
   ListItemText,
   Switch,
   FormControlLabel,
@@ -23,30 +26,52 @@ import {
   CircularProgress,
   Alert,
   Tooltip,
+  Stack,
 } from '@mui/material';
-import { Search as SearchIcon } from '@mui/icons-material';
-import { DataTable, type ColumnDef } from '../../../../../components';
 import {
-  Edit as EditIcon,
+  Block as SuspendIcon,
+  CheckCircle as ReactivateIcon,
+  Close as CloseIcon,
+  ContentCopy as CopyIcon,
   Delete as DeleteIcon,
+  Devices as SessionsIcon,
+  Edit as EditIcon,
+  Email as InviteIcon,
+  LockOpen as UnlockIcon,
+  MarkEmailRead as ResendInviteIcon,
   PersonAdd as PersonAddIcon,
+  Search as SearchIcon,
+  Security as SecurityIcon,
   Visibility as VisibilityIcon,
   VisibilityOff as VisibilityOffIcon,
-  Security as SecurityIcon,
 } from '@mui/icons-material';
+import { BottomSheet, DataTable, LogoLoader, type ColumnDef } from '../../../../../components';
 import type { User, Role } from '../../../../../types';
-import type { CreateRbacUserInput, UpdateRbacUserInput } from '../../../../../api/users.service';
+import type {
+  CreateRbacUserInput,
+  InviteUserResponse,
+  UpdateRbacUserInput,
+} from '../../../../../api/users.service';
 import { ROLE_COLORS } from '../constants';
 import {
   useCreateUser,
   useDeleteUser,
+  useInviteUser,
+  useReactivateUser,
   useReplaceUserRoles,
+  useResendInvite,
+  useRevokeAllUserSessions,
+  useRevokeUserSession,
+  useSuspendUser,
+  useUnlockUser,
   useUpdateUser,
+  useUserSessions,
 } from '../hooks/useRBACQueries';
+import { emitApiNotification } from '../../../../../utils/apiNotifications';
 import { errorMessage } from '../../../../../utils/errorMessage';
 import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../../i18n';
-import { formatHotelDate } from '../../../../../utils/date';
+import { formatHotelDate, formatHotelDateTime } from '../../../../../utils/date';
 
 interface UserWithRoles extends User {
   roles?: Role[];
@@ -93,10 +118,21 @@ export const UsersTab: React.FC<UsersTabProps> = ({
   onUserDeleted,
   onRolesAssigned,
 }) => {
-  const { t } = useTranslation('admin');
+  const { t, locale } = useTranslation('admin');
   const isPhone = useIsPhone();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
+  const [inviteResult, setInviteResult] = useState<InviteUserResponse | null>(null);
+  const [inviteForm, setInviteForm] = useState<{
+    username: string;
+    email: string;
+    full_name: string;
+    phone: string;
+    role_ids: number[];
+  }>({ username: '', email: '', full_name: '', phone: '', role_ids: [] });
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [sessionsUser, setSessionsUser] = useState<UserWithRoles | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingUser, setEditingUser] = useState<UserWithRoles | null>(null);
   const [userToDelete, setUserToDelete] = useState<UserWithRoles | null>(null);
@@ -107,6 +143,14 @@ export const UsersTab: React.FC<UsersTabProps> = ({
   const updateUserMutation = useUpdateUser();
   const deleteUserMutation = useDeleteUser();
   const replaceUserRolesMutation = useReplaceUserRoles();
+  const inviteUserMutation = useInviteUser();
+  const resendInviteMutation = useResendInvite();
+  const suspendUserMutation = useSuspendUser();
+  const reactivateUserMutation = useReactivateUser();
+  const unlockUserMutation = useUnlockUser();
+  const userSessionsQuery = useUserSessions(sessionsUser?.id);
+  const revokeSessionMutation = useRevokeUserSession();
+  const revokeAllSessionsMutation = useRevokeAllUserSessions();
   const submitting =
     createUserMutation.isPending ||
     updateUserMutation.isPending ||
@@ -242,6 +286,113 @@ export const UsersTab: React.FC<UsersTabProps> = ({
     }
   };
 
+  const handleOpenInvite = () => {
+    setInviteForm({ username: '', email: '', full_name: '', phone: '', role_ids: [] });
+    setInviteError(null);
+    setInviteResult(null);
+    setInviteDialogOpen(true);
+  };
+
+  const handleSubmitInvite = async () => {
+    if (!inviteForm.username.trim()) {
+      setInviteError(t('validation:required', { field: t('rbac.users.username') }));
+      return;
+    }
+    if (!inviteForm.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteForm.email)) {
+      setInviteError(t('validation:email'));
+      return;
+    }
+    setInviteError(null);
+    try {
+      const res = await inviteUserMutation.mutateAsync({
+        username: inviteForm.username.trim(),
+        email: inviteForm.email.trim(),
+        full_name: inviteForm.full_name.trim() || undefined,
+        phone: inviteForm.phone.trim() || undefined,
+        role_ids: inviteForm.role_ids.length > 0 ? inviteForm.role_ids : undefined,
+      });
+      setInviteResult(res);
+      onUserCreated(res.user);
+      if (inviteForm.role_ids.length > 0) {
+        onRolesAssigned(res.user.id, inviteForm.role_ids);
+      }
+    } catch (err) {
+      setInviteError(errorMessage(err, t('rbac.users.inviteFailed')));
+    }
+  };
+
+  const handleResendInvite = useCallback(async (user: UserWithRoles) => {
+    try {
+      const res = await resendInviteMutation.mutateAsync(user.id);
+      setInviteResult(res);
+      setInviteError(null);
+      setInviteDialogOpen(true);
+    } catch (err) {
+      emitApiNotification({
+        message: errorMessage(err, t('rbac.users.resendInviteFailed')),
+        severity: 'error',
+      });
+    }
+  }, [resendInviteMutation, t]);
+
+  const handleSuspendUser = useCallback(async (user: UserWithRoles) => {
+    try {
+      const updated = await suspendUserMutation.mutateAsync(user.id);
+      onUserUpdated(updated);
+      emitApiNotification({
+        message: t('rbac.users.suspendedToast', { name: user.username }),
+        severity: 'success',
+      });
+    } catch (err) {
+      emitApiNotification({
+        message: errorMessage(err, t('rbac.users.suspendFailed')),
+        severity: 'error',
+      });
+    }
+  }, [suspendUserMutation, onUserUpdated, t]);
+
+  const handleReactivateUser = useCallback(async (user: UserWithRoles) => {
+    try {
+      const updated = await reactivateUserMutation.mutateAsync(user.id);
+      onUserUpdated(updated);
+      emitApiNotification({
+        message: t('rbac.users.reactivatedToast', { name: user.username }),
+        severity: 'success',
+      });
+    } catch (err) {
+      emitApiNotification({
+        message: errorMessage(err, t('rbac.users.reactivateFailed')),
+        severity: 'error',
+      });
+    }
+  }, [reactivateUserMutation, onUserUpdated, t]);
+
+  const handleUnlockUser = useCallback(async (user: UserWithRoles) => {
+    try {
+      const updated = await unlockUserMutation.mutateAsync(user.id);
+      onUserUpdated(updated);
+      emitApiNotification({
+        message: t('rbac.users.unlockedToast', { name: user.username }),
+        severity: 'success',
+      });
+    } catch (err) {
+      emitApiNotification({
+        message: errorMessage(err, t('rbac.users.unlockFailed')),
+        severity: 'error',
+      });
+    }
+  }, [unlockUserMutation, onUserUpdated, t]);
+
+  const handleCopyInviteUrl = async () => {
+    if (!inviteResult?.invite_url) return;
+    try {
+      await navigator.clipboard.writeText(inviteResult.invite_url);
+      emitApiNotification({ message: t('rbac.users.inviteCopied'), severity: 'success' });
+    } catch {
+      emitApiNotification({ message: t('rbac.users.inviteCopyFailed'), severity: 'error' });
+    }
+  };
+
   const getRoleColor = (roleName: string): string => {
     const name = roleName.toLowerCase();
     return ROLE_COLORS[name as keyof typeof ROLE_COLORS] || ROLE_COLORS.default;
@@ -308,12 +459,22 @@ export const UsersTab: React.FC<UsersTabProps> = ({
       cell: (info) => {
         const user = info.row.original;
         return (
-          <Chip
-            label={user.is_active ? t('status:generic.active') : t('status:generic.inactive')}
-            size="small"
-            color={user.is_active ? 'success' : 'default'}
-            variant={user.is_active ? 'filled' : 'outlined'}
-          />
+          <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+            <Chip
+              label={user.is_active ? t('status:generic.active') : t('rbac.users.suspended')}
+              size="small"
+              color={user.is_active ? 'success' : 'default'}
+              variant={user.is_active ? 'filled' : 'outlined'}
+            />
+            {user.is_locked && (
+              <Chip
+                label={t('rbac.users.locked')}
+                size="small"
+                color="warning"
+                variant="outlined"
+              />
+            )}
+          </Box>
         );
       },
     },
@@ -332,19 +493,77 @@ export const UsersTab: React.FC<UsersTabProps> = ({
       enableSorting: false,
       enableColumnFilter: false,
       meta: { align: 'right', stopRowClick: true },
-      cell: (info) => (
-        <Tooltip title={t('rbac.users.deleteUser')}>
-          <IconButton
-            size="small"
-            onClick={() => handleOpenDelete(info.row.original)}
-            color="error"
-          >
-            <DeleteIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      ),
+      cell: (info) => {
+        const user = info.row.original;
+        return (
+          <Box sx={{ display: 'inline-flex', gap: 0.25 }}>
+            {user.is_locked && (
+              <Tooltip title={t('rbac.users.unlock')}>
+                <IconButton
+                  size="small"
+                  color="warning"
+                  aria-label={t('rbac.users.unlockNamed', { name: user.username })}
+                  onClick={() => handleUnlockUser(user)}
+                >
+                  <UnlockIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
+            {user.is_active ? (
+              <Tooltip title={t('rbac.users.suspend')}>
+                <IconButton
+                  size="small"
+                  aria-label={t('rbac.users.suspendNamed', { name: user.username })}
+                  onClick={() => handleSuspendUser(user)}
+                >
+                  <SuspendIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            ) : (
+              <Tooltip title={t('rbac.users.reactivate')}>
+                <IconButton
+                  size="small"
+                  color="success"
+                  aria-label={t('rbac.users.reactivateNamed', { name: user.username })}
+                  onClick={() => handleReactivateUser(user)}
+                >
+                  <ReactivateIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
+            <Tooltip title={t('rbac.users.resendInvite')}>
+              <IconButton
+                size="small"
+                aria-label={t('rbac.users.resendInviteNamed', { name: user.username })}
+                onClick={() => handleResendInvite(user)}
+              >
+                <ResendInviteIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <Tooltip title={t('rbac.users.sessions')}>
+              <IconButton
+                size="small"
+                aria-label={t('rbac.users.sessionsNamed', { name: user.username })}
+                onClick={() => setSessionsUser(user)}
+              >
+                <SessionsIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <Tooltip title={t('rbac.users.deleteUser')}>
+              <IconButton
+                size="small"
+                aria-label={t('rbac.users.deleteUserNamed', { name: user.username })}
+                onClick={() => handleOpenDelete(user)}
+                color="error"
+              >
+                <DeleteIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Box>
+        );
+      },
     },
-  ], [t]);
+  ], [t, handleReactivateUser, handleResendInvite, handleSuspendUser, handleUnlockUser]);
 
   return (
     <Box>
@@ -379,6 +598,13 @@ export const UsersTab: React.FC<UsersTabProps> = ({
               }
             }}
           />
+          <Button
+            variant="outlined"
+            startIcon={<InviteIcon />}
+            onClick={handleOpenInvite}
+          >
+            {t('rbac.users.inviteUser')}
+          </Button>
           <Button
             variant="contained"
             startIcon={<PersonAddIcon />}
@@ -434,17 +660,51 @@ export const UsersTab: React.FC<UsersTabProps> = ({
                   <Typography variant="body2" sx={{ color: "text.secondary" }}>{t('rbac.users.noRoles')}</Typography>
                 )}
               </Box>
-              <IconButton
-                size="small"
-                color="error"
-                aria-label={t('rbac.users.deleteUser')}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleOpenDelete(u);
-                }}
-              >
-                <DeleteIcon fontSize="small" />
-              </IconButton>
+              <Box sx={{ display: 'inline-flex', gap: 0.25 }} onClick={(e) => e.stopPropagation()}>
+                {u.is_locked && (
+                  <IconButton
+                    size="small"
+                    color="warning"
+                    aria-label={t('rbac.users.unlockNamed', { name: u.username })}
+                    onClick={() => handleUnlockUser(u)}
+                  >
+                    <UnlockIcon fontSize="small" />
+                  </IconButton>
+                )}
+                {u.is_active ? (
+                  <IconButton
+                    size="small"
+                    aria-label={t('rbac.users.suspendNamed', { name: u.username })}
+                    onClick={() => handleSuspendUser(u)}
+                  >
+                    <SuspendIcon fontSize="small" />
+                  </IconButton>
+                ) : (
+                  <IconButton
+                    size="small"
+                    color="success"
+                    aria-label={t('rbac.users.reactivateNamed', { name: u.username })}
+                    onClick={() => handleReactivateUser(u)}
+                  >
+                    <ReactivateIcon fontSize="small" />
+                  </IconButton>
+                )}
+                <IconButton
+                  size="small"
+                  aria-label={t('rbac.users.sessionsNamed', { name: u.username })}
+                  onClick={() => setSessionsUser(u)}
+                >
+                  <SessionsIcon fontSize="small" />
+                </IconButton>
+                <IconButton
+                  size="small"
+                  color="error"
+                  aria-label={t('rbac.users.deleteUserNamed', { name: u.username })}
+                  onClick={() => handleOpenDelete(u)}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </Box>
             </Box>
           </Box>
         )}
@@ -605,6 +865,233 @@ export const UsersTab: React.FC<UsersTabProps> = ({
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* Invite Staff Dialog */}
+      <Dialog
+        open={inviteDialogOpen}
+        onClose={() => setInviteDialogOpen(false)}
+        maxWidth="sm"
+        fullWidth
+        fullScreen={isPhone}
+      >
+        <DialogTitle>
+          {inviteResult ? t('rbac.users.inviteReadyTitle') : t('rbac.users.inviteTitle')}
+        </DialogTitle>
+        <DialogContent>
+          {inviteError && (
+            <Alert severity="error" sx={{ mb: 2, mt: 1 }}>
+              {inviteError}
+            </Alert>
+          )}
+          {inviteResult ? (
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <Alert severity="success">
+                {t('rbac.users.inviteReadyBody', {
+                  username: inviteResult.user.username,
+                  expires: formatHotelDateTime(inviteResult.expires_at, '-', locale),
+                })}
+              </Alert>
+              <TextField
+                label={t('rbac.users.inviteLinkLabel')}
+                value={inviteResult.invite_url}
+                fullWidth
+                slotProps={{
+                  input: {
+                    readOnly: true,
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton
+                          aria-label={t('rbac.users.copyInviteLink')}
+                          onClick={handleCopyInviteUrl}
+                          edge="end"
+                        >
+                          <CopyIcon fontSize="small" />
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  },
+                }}
+              />
+            </Stack>
+          ) : (
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <TextField
+                label={t('rbac.users.username')}
+                value={inviteForm.username}
+                onChange={(e) => setInviteForm((prev) => ({ ...prev, username: e.target.value }))}
+                required
+                fullWidth
+              />
+              <TextField
+                label={t('common:field.email')}
+                type="email"
+                value={inviteForm.email}
+                onChange={(e) => setInviteForm((prev) => ({ ...prev, email: e.target.value }))}
+                required
+                fullWidth
+              />
+              <TextField
+                label={t('common:field.fullName')}
+                value={inviteForm.full_name}
+                onChange={(e) => setInviteForm((prev) => ({ ...prev, full_name: e.target.value }))}
+                fullWidth
+              />
+              <TextField
+                label={t('common:field.phone')}
+                value={inviteForm.phone}
+                onChange={(e) => setInviteForm((prev) => ({ ...prev, phone: e.target.value }))}
+                fullWidth
+              />
+              <FormControl fullWidth>
+                <InputLabel id="invite-roles-label">{t('rbac.roles')}</InputLabel>
+                <Select
+                  labelId="invite-roles-label"
+                  multiple
+                  value={inviteForm.role_ids}
+                  onChange={(e) => {
+                    const ids = Array.isArray(e.target.value) ? e.target.value.map(Number) : [];
+                    setInviteForm((prev) => ({ ...prev, role_ids: ids }));
+                  }}
+                  input={<OutlinedInput label={t('rbac.roles')} />}
+                  renderValue={(selected) =>
+                    roles
+                      .filter((r) => selected.includes(r.id))
+                      .map((r) => r.name)
+                      .join(', ')
+                  }
+                >
+                  {roles.map((role) => (
+                    <MenuItem key={role.id} value={role.id}>
+                      <Checkbox checked={inviteForm.role_ids.includes(role.id)} />
+                      <ListItemText primary={role.name} secondary={role.description} />
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setInviteDialogOpen(false)}>
+            {inviteResult ? t('common:actions.close') : t('common:actions.cancel')}
+          </Button>
+          {inviteResult ? (
+            <Button variant="contained" startIcon={<CopyIcon />} onClick={handleCopyInviteUrl}>
+              {t('rbac.users.copyInviteLink')}
+            </Button>
+          ) : (
+            <Button
+              variant="contained"
+              onClick={handleSubmitInvite}
+              disabled={inviteUserMutation.isPending}
+              startIcon={inviteUserMutation.isPending ? <CircularProgress size={16} /> : <InviteIcon />}
+            >
+              {t('rbac.users.sendInvite')}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+
+      {/* Active Sessions Drawer / BottomSheet */}
+      {(() => {
+        const sessionsBody = (
+          <Stack spacing={2}>
+            {userSessionsQuery.isLoading ? (
+              <LogoLoader variant="inline" />
+            ) : userSessionsQuery.isError ? (
+              <Alert severity="error">
+                {errorMessage(userSessionsQuery.error, t('rbac.users.sessionsLoadFailed'))}
+              </Alert>
+            ) : (userSessionsQuery.data ?? []).length === 0 ? (
+              <Typography variant="body2" sx={{ color: 'text.secondary', py: 2, textAlign: 'center' }}>
+                {t('rbac.users.noActiveSessions')}
+              </Typography>
+            ) : (
+              <>
+                <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <Button
+                    size="small"
+                    color="error"
+                    variant="outlined"
+                    disabled={revokeAllSessionsMutation.isPending}
+                    onClick={() => {
+                      if (sessionsUser) {
+                        void revokeAllSessionsMutation.mutateAsync(sessionsUser.id);
+                      }
+                    }}
+                  >
+                    {t('rbac.users.revokeAllSessions')}
+                  </Button>
+                </Box>
+                <List disablePadding>
+                  {(userSessionsQuery.data ?? []).map((session) => (
+                    <ListItem
+                      key={session.id}
+                      divider
+                      secondaryAction={
+                        <Button
+                          size="small"
+                          color="error"
+                          disabled={revokeSessionMutation.isPending}
+                          onClick={() => {
+                            if (sessionsUser) {
+                              void revokeSessionMutation.mutateAsync({
+                                userId: sessionsUser.id,
+                                sessionId: session.id,
+                              });
+                            }
+                          }}
+                        >
+                          {t('rbac.users.revokeSession')}
+                        </Button>
+                      }
+                    >
+                      <ListItemText
+                        primary={session.user_agent || t('rbac.users.unknownDevice')}
+                        secondary={[
+                          session.location || session.ip_address || null,
+                          formatHotelDateTime(session.last_used_at ?? session.created_at, '-', locale),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      />
+                    </ListItem>
+                  ))}
+                </List>
+              </>
+            )}
+          </Stack>
+        );
+        const title = sessionsUser
+          ? t('rbac.users.sessionsTitle', { name: sessionsUser.username })
+          : t('rbac.users.sessions');
+        return isPhone ? (
+          <BottomSheet open={!!sessionsUser} onClose={() => setSessionsUser(null)} title={title}>
+            {sessionsBody}
+          </BottomSheet>
+        ) : (
+          <Drawer
+            anchor="right"
+            open={!!sessionsUser}
+            onClose={() => setSessionsUser(null)}
+            slotProps={{ paper: { sx: { width: { sm: 440 }, p: 3 } } }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+              <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                {title}
+              </Typography>
+              <IconButton
+                aria-label={t('common:actions.close')}
+                onClick={() => setSessionsUser(null)}
+                size="small"
+              >
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </Box>
+            {sessionsBody}
+          </Drawer>
+        );
+      })()}
     </Box>
   );
 };

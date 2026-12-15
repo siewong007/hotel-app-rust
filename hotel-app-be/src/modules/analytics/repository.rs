@@ -849,9 +849,11 @@ async fn generate_shift_report(
     pool: &DbPool,
     start_date: NaiveDate,
     end_date: NaiveDate,
-    _shift: Option<&str>,
-    _drawer: Option<&str>,
+    shift: Option<&str>,
+    drawer: Option<&str>,
 ) -> Result<serde_json::Value, ApiError> {
+    let shift_filter = shift.map(str::trim).filter(|s| !s.is_empty());
+    let drawer_filter = drawer.map(str::trim).filter(|s| !s.is_empty());
     let timezone = hotel_timezone(pool).await;
     let status_sql = LIVE_PAYMENT_STATUS_EXPR.trim();
     let joins = LIVE_PAYMENT_LATERAL_JOINS.trim();
@@ -882,6 +884,34 @@ async fn generate_shift_report(
         {joins}
         WHERE b.check_in_date >= $1 AND b.check_in_date <= $2
         AND b.status IN ('confirmed', 'partial_complimentary', 'fully_complimentary', 'checked_in', 'auto_checked_in', 'late_checkout', 'checked_out', 'completed')
+        AND (
+            ($3::text IS NULL AND $4::text IS NULL)
+            OR EXISTS (
+                SELECT 1
+                FROM cashier_shifts cs
+                WHERE cs.shift_date >= $1
+                  AND cs.shift_date <= $2
+                  AND ($3::text IS NULL OR LOWER(cs.shift_name) = LOWER($3) OR cs.id::text = $3)
+                  AND ($4::text IS NULL OR UPPER(cs.drawer_code) = UPPER($4))
+                  AND (
+                      EXISTS (
+                          SELECT 1 FROM payments p2
+                          WHERE p2.booking_id = b.id
+                            AND p2.status = 'completed'
+                            AND p2.created_at >= cs.opened_at
+                            AND p2.created_at <= COALESCE(cs.closed_at, CURRENT_TIMESTAMP)
+                      )
+                      OR EXISTS (
+                          SELECT 1 FROM customer_ledgers cl2
+                          JOIN customer_ledger_payments clp2 ON clp2.ledger_id = cl2.id
+                          WHERE cl2.booking_id = b.id
+                            AND cl2.void_at IS NULL
+                            AND clp2.payment_date >= cs.opened_at
+                            AND clp2.payment_date <= COALESCE(cs.closed_at, CURRENT_TIMESTAMP)
+                      )
+                  )
+            )
+        )
         ORDER BY b.check_in_date ASC, b.created_at ASC"#
     );
 
@@ -889,6 +919,8 @@ async fn generate_shift_report(
     let rows = sqlx::query(sqlx::AssertSqlSafe(&*stay_sql))
         .bind(start_date)
         .bind(end_date)
+        .bind(shift_filter)
+        .bind(drawer_filter)
         .fetch_all(pool)
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
@@ -959,16 +991,52 @@ async fn generate_shift_report(
             WHERE p.status = 'completed'
               AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
               AND b.status <> 'voided'
-              AND p.created_at >= ($1::date::timestamp AT TIME ZONE $3)
-              AND p.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+              AND (
+                  (
+                      $4::text IS NULL AND $5::text IS NULL
+                      AND p.created_at >= ($1::date::timestamp AT TIME ZONE $3)
+                      AND p.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+                  )
+                  OR (
+                      ($4::text IS NOT NULL OR $5::text IS NOT NULL)
+                      AND EXISTS (
+                          SELECT 1
+                          FROM cashier_shifts cs
+                          WHERE cs.shift_date >= $1
+                            AND cs.shift_date <= $2
+                            AND ($4::text IS NULL OR LOWER(cs.shift_name) = LOWER($4) OR cs.id::text = $4)
+                            AND ($5::text IS NULL OR UPPER(cs.drawer_code) = UPPER($5))
+                            AND p.created_at >= cs.opened_at
+                            AND p.created_at <= COALESCE(cs.closed_at, CURRENT_TIMESTAMP)
+                      )
+                  )
+              )
             UNION ALL
             SELECT COALESCE(NULLIF(BTRIM(clp.payment_method), ''), 'unspecified') AS method,
                    clp.payment_amount
             FROM customer_ledger_payments clp
             JOIN customer_ledgers cl ON clp.ledger_id = cl.id
             WHERE cl.void_at IS NULL
-              AND clp.payment_date >= ($1::date::timestamp AT TIME ZONE $3)
-              AND clp.payment_date < (($2::date + 1)::timestamp AT TIME ZONE $3)
+              AND (
+                  (
+                      $4::text IS NULL AND $5::text IS NULL
+                      AND clp.payment_date >= ($1::date::timestamp AT TIME ZONE $3)
+                      AND clp.payment_date < (($2::date + 1)::timestamp AT TIME ZONE $3)
+                  )
+                  OR (
+                      ($4::text IS NOT NULL OR $5::text IS NOT NULL)
+                      AND EXISTS (
+                          SELECT 1
+                          FROM cashier_shifts cs
+                          WHERE cs.shift_date >= $1
+                            AND cs.shift_date <= $2
+                            AND ($4::text IS NULL OR LOWER(cs.shift_name) = LOWER($4) OR cs.id::text = $4)
+                            AND ($5::text IS NULL OR UPPER(cs.drawer_code) = UPPER($5))
+                            AND clp.payment_date >= cs.opened_at
+                            AND clp.payment_date <= COALESCE(cs.closed_at, CURRENT_TIMESTAMP)
+                      )
+                  )
+              )
         ) receipts
         GROUP BY method
         ORDER BY method
@@ -977,6 +1045,8 @@ async fn generate_shift_report(
     .bind(start_date)
     .bind(end_date)
     .bind(&timezone)
+    .bind(shift_filter)
+    .bind(drawer_filter)
     .fetch_all(pool)
     .await
     .map_err(|e| ApiError::Database(e.to_string()))?;

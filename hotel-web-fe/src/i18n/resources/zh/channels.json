@@ -3,7 +3,8 @@
   "subtitle": "分销渠道、销售价格与佣金",
   "tabs": {
     "channels": "渠道",
-    "matrix": "价格矩阵"
+    "matrix": "价格矩阵",
+    "ical": "iCal / OTA 日历同步"
   },
   "actions": {
     "newChannel": "新建渠道"
@@ -218,5 +219,101 @@
     },
     "hint": "售价 {{selling}} · 预计佣金 {{commission}} · 预计净收入 {{net}}",
     "hintManaged": "售价由渠道管理 · 预计净收入 {{net}}"
+  },
+  "ical": {
+    "tableAria": "iCal 日历订阅源",
+    "scopeRoom": "客房 {{room}}",
+    "scopeAllRooms": "所有客房",
+    "lastSyncedMeta": "上次同步 {{time}}",
+    "filters": {
+      "all": "全部",
+      "import": "导入",
+      "export": "导出"
+    },
+    "directions": {
+      "export": "导出 (.ics)",
+      "import": "导入 (.ics)"
+    },
+    "actions": {
+      "refresh": "刷新",
+      "newExport": "创建导出订阅",
+      "newImport": "添加导入订阅",
+      "sync": "立即同步",
+      "syncing": "同步中…",
+      "viewEvents": "事件",
+      "viewEventsAria": "查看 {{name}} 的事件",
+      "disable": "停用",
+      "enable": "启用",
+      "deleteAria": "删除 {{name}}"
+    },
+    "columns": {
+      "name": "订阅源",
+      "direction": "方向",
+      "status": "状态",
+      "lastSynced": "上次同步",
+      "actions": "操作"
+    },
+    "fields": {
+      "direction": "方向",
+      "name": "订阅名称",
+      "namePlaceholder": "例如：Airbnb 101房",
+      "externalUrl": "外部 .ics 链接",
+      "externalUrlPlaceholder": "https://example.com/calendar.ics",
+      "externalUrlHelp": "公开或 OTA 渠道提供的 HTTPS .ics 日历链接。",
+      "channel": "渠道（可选）",
+      "roomType": "房型（可选）",
+      "room": "客房（可选）",
+      "anyScope": "不限 / 全部"
+    },
+    "dialog": {
+      "newExportTitle": "创建 iCal 导出订阅",
+      "newImportTitle": "添加外部 iCal 导入订阅",
+      "exportHint": "创建后将生成一次性的唯一订阅链接，请将其提供给您的 OTA 渠道。"
+    },
+    "exportBanner": {
+      "title": "已创建导出订阅 — {{name}}",
+      "body": "请立即复制此一次性 .ics 订阅链接，关闭后将不再显示。",
+      "copy": "复制链接",
+      "copied": "已复制"
+    },
+    "conflicts": {
+      "alertTitle": "检测到 {{count}} 个 iCal 预订冲突",
+      "itemLine": "{{feed}} · {{room}}（{{dates}}）与预订 {{booking}} 重叠"
+    },
+    "events": {
+      "title": "导入的事件 — {{name}}",
+      "loadError": "无法加载订阅事件。",
+      "emptyTitle": "暂无导入事件",
+      "emptyBody": "同步此订阅源以拉取外部日历预订。",
+      "colSummary": "事件",
+      "colDates": "日期",
+      "colStatus": "状态",
+      "colConflict": "冲突",
+      "colSyncedAt": "同步时间",
+      "conflictBooking": "预订 #{{id}}",
+      "conflictLabel": "冲突",
+      "noConflict": "正常"
+    },
+    "empty": {
+      "title": "暂无 iCal 订阅源",
+      "body": "创建导出 .ics 链接或导入外部 OTA 日历以保持房态同步。"
+    },
+    "confirm": {
+      "deleteTitle": "删除 iCal 订阅源？",
+      "deleteMessage": "确定移除 {{name}}？已导入的事件和导出链接将立即失效。"
+    },
+    "messages": {
+      "feedCreated": "已创建 iCal 订阅源“{{name}}”。",
+      "feedDeleted": "已删除 iCal 订阅源“{{name}}”。",
+      "syncCompleted": "{{name}}：解析 {{parsed}} 个事件，发现 {{conflicts}} 个冲突。"
+    },
+    "errors": {
+      "loadFailed": "无法加载 iCal 订阅源。",
+      "createFailed": "创建 iCal 订阅源失败。",
+      "updateFailed": "更新 iCal 订阅源失败。",
+      "deleteFailed": "删除 iCal 订阅源失败。",
+      "syncFailed": "同步 iCal 订阅源失败。",
+      "copyFailed": "无法复制链接到剪贴板。"
+    }
   }
 }

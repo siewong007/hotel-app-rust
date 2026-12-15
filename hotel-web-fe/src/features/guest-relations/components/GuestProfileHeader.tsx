@@ -13,6 +13,8 @@ import {
   BlockOutlined as BlacklistedIcon,
   EditOutlined as EditIcon,
   EventAvailableOutlined as NewBookingIcon,
+  Link as LinkIcon,
+  LinkOff as UnlinkIcon,
   MailOutlineOutlined as EmailIcon,
   NoteAddOutlined as AddNoteIcon,
   PersonSearchOutlined as DuplicateIcon,
@@ -36,6 +38,9 @@ interface GuestProfileHeaderProps {
   canEdit: boolean;
   canAddNote: boolean;
   canOpenSupport: boolean;
+  isLinkedToMe?: boolean;
+  linkBusy?: boolean;
+  onToggleLink?: () => void;
   onEdit: () => void;
   onNewBooking: () => void;
   onAddNote: () => void;
@@ -71,6 +76,9 @@ const GuestProfileHeader: React.FC<GuestProfileHeaderProps> = ({
   canEdit,
   canAddNote,
   canOpenSupport,
+  isLinkedToMe,
+  linkBusy,
+  onToggleLink,
   onEdit,
   onNewBooking,
   onAddNote,
@@ -246,6 +254,19 @@ const GuestProfileHeader: React.FC<GuestProfileHeaderProps> = ({
               sx={{ textTransform: 'none' }}
             >
               {t('profile.openSupport')}
+            </Button>
+          )}
+          {canEdit && onToggleLink && (
+            <Button
+              size="small"
+              variant="outlined"
+              color={isLinkedToMe ? 'warning' : 'primary'}
+              disabled={linkBusy}
+              startIcon={isLinkedToMe ? <UnlinkIcon /> : <LinkIcon />}
+              onClick={onToggleLink}
+              sx={{ textTransform: 'none' }}
+            >
+              {isLinkedToMe ? t('profile.unlinkGuest') : t('profile.linkGuest')}
             </Button>
           )}
         </Stack>

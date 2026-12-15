@@ -4,10 +4,12 @@ use crate::core::db::{DbPool, decimal_to_db};
 use crate::core::error::ApiError;
 use crate::models::row_mappers;
 use crate::models::{
-    RatePlan, RatePlanCreateValues, RatePlanUpdateValues, RoomRate, RoomRateCreateValues,
-    RoomRateUpdateValues, RoomRateWithDetails, RoomType,
+    RatePlan, RatePlanCreateValues, RatePlanRestriction, RatePlanUpdateValues,
+    RateRestrictionUpsertItem, RoomRate, RoomRateCreateValues, RoomRateUpdateValues,
+    RoomRateWithDetails, RoomType,
 };
 use chrono::NaiveDate;
+use sqlx::Row;
 
 pub struct RateRepository;
 
@@ -70,7 +72,7 @@ impl RateRepository {
                    valid_from, valid_to, applies_monday, applies_tuesday, applies_wednesday,
                    applies_thursday, applies_friday, applies_saturday, applies_sunday,
                    min_nights, max_nights, min_advance_booking, max_advance_booking,
-                   is_active, priority, created_at, updated_at
+                   blackout_dates, is_active, priority, created_at, updated_at
             FROM rate_plans
             ORDER BY priority DESC, name ASC
             "#,
@@ -88,7 +90,7 @@ impl RateRepository {
              valid_from, valid_to, applies_monday, applies_tuesday, applies_wednesday, \
              applies_thursday, applies_friday, applies_saturday, applies_sunday, \
              min_nights, max_nights, min_advance_booking, max_advance_booking, \
-             is_active, priority, created_at, updated_at \
+             blackout_dates, is_active, priority, created_at, updated_at \
              FROM rate_plans WHERE id = $1",
         )
         .bind(rate_plan_id)
@@ -201,6 +203,11 @@ impl RateRepository {
             query_builder.push_bind(max_advance_booking);
         }
 
+        if let Some(blackout_dates) = &values.blackout_dates {
+            query_builder.push(", blackout_dates = ");
+            query_builder.push_bind(sqlx::types::Json(blackout_dates));
+        }
+
         if let Some(is_active) = values.is_active {
             query_builder.push(", is_active = ");
             query_builder.push_bind(is_active);
@@ -229,7 +236,7 @@ impl RateRepository {
              valid_from, valid_to, applies_monday, applies_tuesday, applies_wednesday, \
              applies_thursday, applies_friday, applies_saturday, applies_sunday, \
              min_nights, max_nights, min_advance_booking, max_advance_booking, \
-             is_active, priority, created_at, updated_at \
+             blackout_dates, is_active, priority, created_at, updated_at \
              FROM rate_plans WHERE id = $1",
         )
         .bind(rate_plan_id)
@@ -514,6 +521,12 @@ impl RateRepository {
               AND (rp.valid_from IS NULL OR rp.valid_from <= $2)
               AND (rp.valid_to IS NULL OR rp.valid_to >= $2)
               AND NOT (COALESCE(rp.blackout_dates, '[]'::jsonb) ? $2::text)
+              AND NOT EXISTS (
+                  SELECT 1 FROM rate_plan_restrictions rpr
+                  WHERE rpr.rate_plan_id = rp.id
+                    AND rpr.restriction_date = $2
+                    AND rpr.stop_sell = true
+              )
               AND (
                   ($3 = 0 AND rp.applies_monday = true) OR
                   ($3 = 1 AND rp.applies_tuesday = true) OR
@@ -539,6 +552,193 @@ impl RateRepository {
         .map_err(ApiError::from)
     }
 
+    pub async fn applicable_rate_candidates(
+        pool: &DbPool,
+        room_type_id: i64,
+        date: NaiveDate,
+        day_of_week: i32,
+    ) -> Result<Vec<RoomRateWithDetails>, ApiError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT
+                rr.id,
+                rr.rate_plan_id,
+                rp.name as rate_plan_name,
+                rp.code as rate_plan_code,
+                rp.description as rate_plan_description,
+                rr.room_type_id,
+                rt.name as room_type_name,
+                rt.code as room_type_code,
+                rr.price,
+                rr.effective_from,
+                rr.effective_to,
+                rr.created_at
+            FROM room_rates rr
+            JOIN rate_plans rp ON rr.rate_plan_id = rp.id
+            JOIN room_types rt ON rr.room_type_id = rt.id
+            WHERE rr.room_type_id = $1
+              AND rp.is_active = true
+              AND rr.effective_from <= $2
+              AND (rr.effective_to IS NULL OR rr.effective_to >= $2)
+              AND (rp.valid_from IS NULL OR rp.valid_from <= $2)
+              AND (rp.valid_to IS NULL OR rp.valid_to >= $2)
+              AND NOT (COALESCE(rp.blackout_dates, '[]'::jsonb) ? $2::text)
+              AND NOT EXISTS (
+                  SELECT 1 FROM rate_plan_restrictions rpr
+                  WHERE rpr.rate_plan_id = rp.id
+                    AND rpr.restriction_date = $2
+                    AND rpr.stop_sell = true
+              )
+              AND (
+                  ($3 = 0 AND rp.applies_monday = true) OR
+                  ($3 = 1 AND rp.applies_tuesday = true) OR
+                  ($3 = 2 AND rp.applies_wednesday = true) OR
+                  ($3 = 3 AND rp.applies_thursday = true) OR
+                  ($3 = 4 AND rp.applies_friday = true) OR
+                  ($3 = 5 AND rp.applies_saturday = true) OR
+                  ($3 = 6 AND rp.applies_sunday = true)
+              )
+            ORDER BY rp.priority DESC, rr.id DESC
+            "#,
+        )
+        .bind(room_type_id)
+        .bind(date)
+        .bind(day_of_week)
+        .fetch_all(pool)
+        .await
+        .map_err(ApiError::from)?;
+        Ok(rows
+            .iter()
+            .map(row_mappers::row_to_room_rate_with_details)
+            .collect())
+    }
+
+    pub async fn find_room_rate_for_plan_on_date(
+        pool: &DbPool,
+        rate_plan_id: i64,
+        room_type_id: i64,
+        date: NaiveDate,
+    ) -> Result<Option<rust_decimal::Decimal>, ApiError> {
+        sqlx::query_scalar(
+            r#"
+            SELECT rr.price
+            FROM room_rates rr
+            WHERE rr.rate_plan_id = $1
+              AND rr.room_type_id = $2
+              AND rr.effective_from <= $3
+              AND (rr.effective_to IS NULL OR rr.effective_to >= $3)
+            ORDER BY rr.id DESC
+            LIMIT 1
+            "#,
+        )
+        .bind(rate_plan_id)
+        .bind(room_type_id)
+        .bind(date)
+        .fetch_optional(pool)
+        .await
+        .map_err(ApiError::from)
+    }
+
+    pub async fn list_restrictions(
+        pool: &DbPool,
+        rate_plan_id: i64,
+        from_date: Option<NaiveDate>,
+        to_date: Option<NaiveDate>,
+    ) -> Result<Vec<RatePlanRestriction>, ApiError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, rate_plan_id, restriction_date, stop_sell,
+                   closed_to_arrival, closed_to_departure,
+                   min_stay_override, max_stay_override,
+                   notes, updated_by, created_at, updated_at
+            FROM rate_plan_restrictions
+            WHERE rate_plan_id = $1
+              AND ($2::date IS NULL OR restriction_date >= $2)
+              AND ($3::date IS NULL OR restriction_date <= $3)
+            ORDER BY restriction_date ASC
+            "#,
+        )
+        .bind(rate_plan_id)
+        .bind(from_date)
+        .bind(to_date)
+        .fetch_all(pool)
+        .await
+        .map_err(ApiError::from)?;
+
+        Ok(rows.iter().map(row_to_restriction).collect())
+    }
+
+    pub async fn upsert_restrictions(
+        pool: &DbPool,
+        rate_plan_id: i64,
+        user_id: i64,
+        items: &[RateRestrictionUpsertItem],
+    ) -> Result<Vec<RatePlanRestriction>, ApiError> {
+        let mut tx = pool.begin().await.map_err(ApiError::from)?;
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            let row = sqlx::query(
+                r#"
+                INSERT INTO rate_plan_restrictions (
+                    rate_plan_id, restriction_date, stop_sell,
+                    closed_to_arrival, closed_to_departure,
+                    min_stay_override, max_stay_override, notes, updated_by
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                ON CONFLICT (rate_plan_id, restriction_date) DO UPDATE SET
+                    stop_sell = EXCLUDED.stop_sell,
+                    closed_to_arrival = EXCLUDED.closed_to_arrival,
+                    closed_to_departure = EXCLUDED.closed_to_departure,
+                    min_stay_override = EXCLUDED.min_stay_override,
+                    max_stay_override = EXCLUDED.max_stay_override,
+                    notes = EXCLUDED.notes,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = CURRENT_TIMESTAMP
+                RETURNING id, rate_plan_id, restriction_date, stop_sell,
+                          closed_to_arrival, closed_to_departure,
+                          min_stay_override, max_stay_override,
+                          notes, updated_by, created_at, updated_at
+                "#,
+            )
+            .bind(rate_plan_id)
+            .bind(item.restriction_date)
+            .bind(item.stop_sell)
+            .bind(item.closed_to_arrival)
+            .bind(item.closed_to_departure)
+            .bind(item.min_stay_override)
+            .bind(item.max_stay_override)
+            .bind(item.notes.as_deref())
+            .bind(user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(ApiError::from)?;
+            out.push(row_to_restriction(&row));
+        }
+        tx.commit().await.map_err(ApiError::from)?;
+        Ok(out)
+    }
+
+    pub async fn delete_restriction(
+        pool: &DbPool,
+        rate_plan_id: i64,
+        date: NaiveDate,
+    ) -> Result<(), ApiError> {
+        let res = sqlx::query(
+            "DELETE FROM rate_plan_restrictions WHERE rate_plan_id = $1 AND restriction_date = $2",
+        )
+        .bind(rate_plan_id)
+        .bind(date)
+        .execute(pool)
+        .await
+        .map_err(ApiError::from)?;
+        if res.rows_affected() == 0 {
+            return Err(ApiError::NotFound(
+                "Rate plan restriction not found".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
     pub async fn find_room_type<'e, E>(executor: E, room_type_id: i64) -> Result<RoomType, ApiError>
     where
         E: sqlx::PgExecutor<'e>,
@@ -554,6 +754,23 @@ impl RateRepository {
         .await
         .map(|row| row_mappers::row_to_room_type(&row))
         .map_err(map_not_found)
+    }
+}
+
+fn row_to_restriction(row: &crate::core::db::DbRow) -> RatePlanRestriction {
+    RatePlanRestriction {
+        id: row.get("id"),
+        rate_plan_id: row.get("rate_plan_id"),
+        restriction_date: row.get("restriction_date"),
+        stop_sell: row.get("stop_sell"),
+        closed_to_arrival: row.get("closed_to_arrival"),
+        closed_to_departure: row.get("closed_to_departure"),
+        min_stay_override: row.try_get("min_stay_override").ok().flatten(),
+        max_stay_override: row.try_get("max_stay_override").ok().flatten(),
+        notes: row.try_get("notes").ok().flatten(),
+        updated_by: row.try_get("updated_by").ok().flatten(),
+        created_at: row.get("created_at"),
+        updated_at: row.get("updated_at"),
     }
 }
 

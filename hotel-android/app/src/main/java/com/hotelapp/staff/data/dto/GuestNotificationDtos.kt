@@ -124,3 +124,10 @@ data class StaffNotificationsResponseDto(
     @SerialName("action_pending_count") val actionPendingCount: Long = 0,
     val items: List<StaffNotificationItemDto> = emptyList(),
 )
+
+@Serializable
+data class UpdateGuestTrustRequestDto(
+    @SerialName("vip_status") val vipStatus: String? = null,
+    @SerialName("is_blacklisted") val isBlacklisted: Boolean? = null,
+    @SerialName("blacklist_reason") val blacklistReason: String? = null,
+)

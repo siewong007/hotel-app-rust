@@ -1,4 +1,5 @@
-import { api } from './client';
+import { api, toApiError } from './client';
+import { t } from '../i18n';
 import { SKIP_API_NOTIFICATION_HEADER } from '../utils/apiNotifications';
 import {
   AssignRoleInput,
@@ -7,6 +8,7 @@ import {
   UserProfile,
   UserProfileUpdate,
   UserRoleIdsInput,
+  UserSessionInfo,
   UserWithRolesAndPermissions,
 } from '../types';
 import { withRetry } from '../utils/retry';
@@ -27,6 +29,54 @@ export interface UpdateRbacUserInput {
   phone?: string;
   is_active?: boolean;
   password?: string;
+}
+
+export interface InviteUserInput {
+  username: string;
+  email: string;
+  full_name?: string;
+  phone?: string;
+  role_ids?: number[];
+}
+
+export interface InviteUserResponse {
+  user: User;
+  invite_url: string;
+  expires_at: string;
+}
+
+export interface StaffDirectoryQuery {
+  search?: string;
+  status?: 'active' | 'suspended' | 'locked';
+  role?: string;
+  page?: number;
+  page_size?: number;
+  sort_by?: string;
+  sort_order?: 'asc' | 'desc';
+}
+
+export interface StaffDirectoryEntry {
+  id: number;
+  username: string;
+  email: string;
+  full_name: string | null;
+  phone: string | null;
+  is_active: boolean;
+  is_verified: boolean;
+  is_locked: boolean;
+  is_super_admin: boolean;
+  last_login_at: string | null;
+  roles: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StaffDirectoryResponse {
+  data: StaffDirectoryEntry[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
 }
 
 /**
@@ -93,5 +143,89 @@ export class UsersService {
 
   static async replaceUserRoles(userId: string, input: UserRoleIdsInput): Promise<void> {
     await api.put(`users/${userId}/roles`, { json: input });
+  }
+
+  static async getDirectory(params?: StaffDirectoryQuery): Promise<StaffDirectoryResponse> {
+    try {
+      const searchParams: Record<string, string | number> = {};
+      if (params?.search) searchParams.search = params.search;
+      if (params?.status) searchParams.status = params.status;
+      if (params?.role) searchParams.role = params.role;
+      if (params?.page) searchParams.page = params.page;
+      if (params?.page_size) searchParams.page_size = params.page_size;
+      if (params?.sort_by) searchParams.sort_by = params.sort_by;
+      if (params?.sort_order) searchParams.sort_order = params.sort_order;
+      return await withRetry(
+        () => api.get('users/directory', { searchParams }).json<StaffDirectoryResponse>(),
+        { maxAttempts: 3, initialDelay: 1000 },
+      );
+    } catch (error) {
+      throw await toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  // Staff lifecycle & sessions
+  static async inviteUser(input: InviteUserInput): Promise<InviteUserResponse> {
+    try {
+      return await api.post('users/invite', { json: input }).json<InviteUserResponse>();
+    } catch (error) {
+      throw await toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async resendInvite(userId: string | number): Promise<InviteUserResponse> {
+    try {
+      return await api.post(`users/${userId}/resend-invite`).json<InviteUserResponse>();
+    } catch (error) {
+      throw await toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async suspendUser(userId: string | number): Promise<User> {
+    try {
+      return await api.post(`users/${userId}/suspend`).json<User>();
+    } catch (error) {
+      throw await toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async reactivateUser(userId: string | number): Promise<User> {
+    try {
+      return await api.post(`users/${userId}/reactivate`).json<User>();
+    } catch (error) {
+      throw await toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async unlockUser(userId: string | number): Promise<User> {
+    try {
+      return await api.post(`users/${userId}/unlock`).json<User>();
+    } catch (error) {
+      throw await toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async getUserSessions(userId: string | number): Promise<UserSessionInfo[]> {
+    try {
+      return await api.get(`users/${userId}/sessions`).json<UserSessionInfo[]>();
+    } catch (error) {
+      throw await toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async revokeAllUserSessions(userId: string | number): Promise<void> {
+    try {
+      await api.delete(`users/${userId}/sessions`);
+    } catch (error) {
+      throw await toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async revokeUserSession(userId: string | number, sessionId: string): Promise<void> {
+    try {
+      await api.delete(`users/${userId}/sessions/${sessionId}`);
+    } catch (error) {
+      throw await toApiError(error, t('generic', undefined, 'errors'));
+    }
   }
 }

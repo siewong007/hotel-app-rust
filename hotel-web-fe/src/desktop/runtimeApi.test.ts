@@ -5,9 +5,12 @@ import {
   getApiBaseUrl,
   getDesktopClientToken,
   getDesktopStatus,
+  openDataFolder,
+  openLogsFolder,
   resolveApiRequestUrl,
   restartApp,
   setDesktopClientToken,
+  setDesktopWindowTheme,
   setRuntimeApiBaseUrl,
 } from './runtimeApi';
 
@@ -52,6 +55,27 @@ describe('runtime API base resolution', () => {
 
     await restartApp();
     expect(invoke).toHaveBeenCalledWith('restart_app', { accessToken: null });
+  });
+
+  it('invokes open_data_folder, open_logs_folder, and set_window_theme with expected payloads', async () => {
+    vi.stubEnv('VITE_APP_TARGET', 'tauri');
+    const invoke = vi.fn().mockResolvedValue(undefined);
+    (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
+      invoke,
+      transformCallback: vi.fn(),
+    };
+
+    await openDataFolder();
+    expect(invoke).toHaveBeenCalledWith('open_data_folder', { accessToken: null });
+
+    await openLogsFolder();
+    expect(invoke).toHaveBeenCalledWith('open_logs_folder', { accessToken: null });
+
+    await setDesktopWindowTheme('dark', 'christmas');
+    expect(invoke).toHaveBeenCalledWith('set_window_theme', {
+      theme: 'dark',
+      season: 'christmas',
+    });
   });
 
   it('ignores sessionStorage runtime API override in web builds and enforces loopback in Tauri', () => {

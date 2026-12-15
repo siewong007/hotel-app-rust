@@ -164,4 +164,79 @@ describe('UsersService', () => {
       expect(del).toHaveBeenCalledWith('users/2');
     });
   });
+
+  describe('staff lifecycle & sessions', () => {
+    it('fetches directory via GET users/directory', async () => {
+      const resp = { data: [], total: 0, page: 1, page_size: 20, total_pages: 0 };
+      get.mockReturnValue(mockJsonResponse(resp));
+
+      const result = await UsersService.getDirectory({ search: 'alice', status: 'active', page: 2 });
+
+      expect(get).toHaveBeenCalledWith('users/directory', {
+        searchParams: { search: 'alice', status: 'active', page: 2 },
+      });
+      expect(result).toEqual(resp);
+    });
+
+    it('invites a user via POST users/invite', async () => {
+      const inviteResp = {
+        user: { id: '9', username: 'alice', email: 'alice@hotel.test', is_active: true, created_at: 'x', updated_at: 'x' },
+        invite_url: 'https://app.test/accept-invite?token=abc',
+        expires_at: '2026-12-20T00:00:00Z',
+        email_queued: true,
+      };
+      post.mockReturnValue(mockJsonResponse(inviteResp));
+
+      const result = await UsersService.inviteUser({ username: 'alice', email: 'alice@hotel.test', role_ids: [2] });
+
+      expect(post).toHaveBeenCalledWith('users/invite', {
+        json: { username: 'alice', email: 'alice@hotel.test', role_ids: [2] },
+      });
+      expect(result).toEqual(inviteResp);
+    });
+
+    it('resends invite via POST users/<id>/resend-invite', async () => {
+      const inviteResp = {
+        user: { id: '9', username: 'alice', email: 'alice@hotel.test', is_active: true, created_at: 'x', updated_at: 'x' },
+        invite_url: 'https://app.test/accept-invite?token=xyz',
+        expires_at: '2026-12-20T00:00:00Z',
+        email_queued: true,
+      };
+      post.mockReturnValue(mockJsonResponse(inviteResp));
+
+      await UsersService.resendInvite('9');
+
+      expect(post).toHaveBeenCalledWith('users/9/resend-invite');
+    });
+
+    it('suspends, reactivates, and unlocks a user', async () => {
+      const user = { id: '9', username: 'alice', email: 'alice@hotel.test', is_active: false, created_at: 'x', updated_at: 'x' };
+      post.mockReturnValue(mockJsonResponse(user));
+
+      await UsersService.suspendUser('9');
+      expect(post).toHaveBeenCalledWith('users/9/suspend');
+
+      await UsersService.reactivateUser('9');
+      expect(post).toHaveBeenCalledWith('users/9/reactivate');
+
+      await UsersService.unlockUser('9');
+      expect(post).toHaveBeenCalledWith('users/9/unlock');
+    });
+
+    it('lists and revokes user sessions', async () => {
+      const sessions = [{ id: 's1', created_at: 'x', last_active_at: 'x', expires_at: 'y', is_current: false }];
+      get.mockReturnValue(mockJsonResponse(sessions));
+      del.mockReturnValue(Promise.resolve(undefined));
+
+      const result = await UsersService.getUserSessions('9');
+      expect(get).toHaveBeenCalledWith('users/9/sessions');
+      expect(result).toEqual(sessions);
+
+      await UsersService.revokeUserSession('9', 's1');
+      expect(del).toHaveBeenCalledWith('users/9/sessions/s1');
+
+      await UsersService.revokeAllUserSessions('9');
+      expect(del).toHaveBeenCalledWith('users/9/sessions');
+    });
+  });
 });

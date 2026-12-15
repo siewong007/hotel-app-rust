@@ -9,6 +9,7 @@ import {
 } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import EventBusyOutlinedIcon from '@mui/icons-material/EventBusyOutlined';
 
 import { DataTable, type ColumnDef } from '../../../components/data-table/DataTable';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
@@ -21,6 +22,7 @@ export interface RatePlanTableProps {
   plans: RatePlan[];
   canManage: boolean;
   onEdit(plan: RatePlan): void;
+  onManageRestrictions?(plan: RatePlan): void;
   onToggleActive(plan: RatePlan, active: boolean): void;
   onDelete(plan: RatePlan): void;
 }
@@ -34,6 +36,7 @@ export const RatePlanTable = ({
   plans,
   canManage,
   onEdit,
+  onManageRestrictions,
   onToggleActive,
   onDelete,
 }: RatePlanTableProps) => {
@@ -77,11 +80,25 @@ export const RatePlanTable = ({
         accessorFn: (row) => row.valid_from ?? '',
         cell: ({ row }) => {
           const plan = row.original;
+          const blackouts = plan.blackout_dates ?? [];
           return (
-            <Typography variant="body2">
-              {plan.valid_from ? formatHotelDate(plan.valid_from) : '—'} →{' '}
-              {plan.valid_to ? formatHotelDate(plan.valid_to) : '—'}
-            </Typography>
+            <Box>
+              <Typography variant="body2">
+                {plan.valid_from ? formatHotelDate(plan.valid_from) : '—'} →{' '}
+                {plan.valid_to ? formatHotelDate(plan.valid_to) : '—'}
+              </Typography>
+              {blackouts.length > 0 && (
+                <Tooltip title={blackouts.map((d) => formatHotelDate(d, d)).join(', ')}>
+                  <Chip
+                    size="small"
+                    color="warning"
+                    variant="outlined"
+                    label={t('plans.blackoutCount', { count: blackouts.length })}
+                    sx={{ mt: 0.5 }}
+                  />
+                </Tooltip>
+              )}
+            </Box>
           );
         },
       },
@@ -148,6 +165,17 @@ export const RatePlanTable = ({
           const plan = row.original;
           return (
             <>
+              {onManageRestrictions && (
+                <Tooltip title={t('plans.restrictionsAction')}>
+                  <IconButton
+                    size="small"
+                    aria-label={t('plans.restrictionsAria', { name: plan.name })}
+                    onClick={() => onManageRestrictions(plan)}
+                  >
+                    <EventBusyOutlinedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              )}
               <Tooltip title={t('plans.editPlan')}>
                 <IconButton
                   size="small"
@@ -172,7 +200,7 @@ export const RatePlanTable = ({
       });
     }
     return base;
-  }, [canManage, onDelete, onEdit, onToggleActive, t]);
+  }, [canManage, onDelete, onEdit, onManageRestrictions, onToggleActive, t]);
 
   return (
     <DataTable
@@ -185,12 +213,16 @@ export const RatePlanTable = ({
       mobileCardFlush
       renderMobileCard={(plan) => {
         const days = dowChips(plan, t);
+        const blackoutSuffix =
+          plan.blackout_dates && plan.blackout_dates.length > 0
+            ? ` · ${t('plans.blackoutCount', { count: plan.blackout_dates.length })}`
+            : '';
         return (
           <MobileCardRow
             title={plan.name}
             subtitle={`${plan.code} · ${t(`planTypes.${plan.plan_type}`)} · ${plan.adjustment_value ? `${t(`adjustmentTypes.${plan.adjustment_type}`)} ${plan.adjustment_value}` : t(`adjustmentTypes.${plan.adjustment_type}`)}`}
             wrapSubtitle
-            meta={`${plan.valid_from ? formatHotelDate(plan.valid_from) : '—'} → ${plan.valid_to ? formatHotelDate(plan.valid_to) : '—'} · ${days.length === 7 ? t('plans.allDays') : days.join(' ')} · ${plan.max_nights ? t('plans.nightsMinMax', { min: plan.min_nights, max: plan.max_nights }) : t('plans.nightsMin', { min: plan.min_nights })}`}
+            meta={`${plan.valid_from ? formatHotelDate(plan.valid_from) : '—'} → ${plan.valid_to ? formatHotelDate(plan.valid_to) : '—'} · ${days.length === 7 ? t('plans.allDays') : days.join(' ')} · ${plan.max_nights ? t('plans.nightsMinMax', { min: plan.min_nights, max: plan.max_nights }) : t('plans.nightsMin', { min: plan.min_nights })}${blackoutSuffix}`}
             wrapMeta
             onClick={canManage ? () => onEdit(plan) : undefined}
             status={

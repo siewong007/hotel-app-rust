@@ -2,9 +2,22 @@ export type HousekeepingTaskStatus = 'pending' | 'in_progress' | 'completed' | '
 export type HousekeepingPriority = 'low' | 'normal' | 'high' | 'urgent';
 export type HousekeepingTaskType =
   | 'cleaning'
+  | 'turndown'
+  | 'deep_clean'
   | 'checkout_clean'
   | 'inspection'
   | 'maintenance_followup';
+
+export interface HousekeepingChecklistItem {
+  item: string;
+  done: boolean;
+}
+
+export interface HousekeepingItemUsed {
+  sku: string;
+  qty: number;
+  name?: string;
+}
 
 export interface AssignableStaffMember {
   id: number;
@@ -30,7 +43,12 @@ export interface HousekeepingTask {
   completed_at?: string;
   notes?: string;
   inspection_notes?: string;
-  items_used?: unknown;
+  items_used?: HousekeepingItemUsed[] | unknown;
+  checklist_json?: HousekeepingChecklistItem[];
+  inspected_by?: number | null;
+  inspected_by_name?: string | null;
+  inspected_at?: string | null;
+  inspection_passed?: boolean | null;
   created_at: string;
   created_by?: number;
   updated_at: string;
@@ -65,6 +83,7 @@ export interface CreateHousekeepingTaskRequest {
   notes?: string;
   inspection_notes?: string;
   items_used?: unknown;
+  checklist_json?: HousekeepingChecklistItem[];
 }
 
 export interface UpdateHousekeepingTaskRequest {
@@ -75,8 +94,21 @@ export interface UpdateHousekeepingTaskRequest {
   notes?: string;
   inspection_notes?: string;
   items_used?: unknown;
+  checklist_json?: HousekeepingChecklistItem[];
   /** Explicit unassign — `assigned_to` alone cannot clear the field. */
   clear_assignee?: boolean;
+}
+
+export interface InspectHousekeepingTaskRequest {
+  passed: boolean;
+  inspection_notes?: string;
+  checklist_json?: HousekeepingChecklistItem[];
+}
+
+export interface DeleteHousekeepingTaskResponse {
+  success: boolean;
+  id: number;
+  message: string;
 }
 
 export interface ListHousekeepingTasksQuery {

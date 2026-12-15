@@ -53,6 +53,8 @@ const makeHandlers = () => ({
   onAssignMe: vi.fn(),
   onEditTask: vi.fn(),
   onVoidTask: vi.fn(),
+  onInspectTask: vi.fn(),
+  onDeleteTask: vi.fn(),
   onUpdateRoomStatus: vi.fn(),
   onReportMaintenance: vi.fn(),
 });
@@ -116,5 +118,36 @@ describe('TasksView', () => {
     );
 
     expect(screen.getByText('No tasks here')).toBeTruthy();
+  });
+
+  it('supports deep_clean type, inspect action, and manage-gated delete action', () => {
+    mocks.tasks.data = {
+      items: [sampleTask({ id: 77, task_type: 'deep_clean', status: 'in_progress' })],
+      total: 1,
+    };
+    const actions = makeHandlers();
+    render(
+      <TasksView
+        roomById={new Map([[10, sampleRoom]])}
+        actions={actions}
+        quick="open"
+        onQuickChange={vi.fn()}
+        canCreate
+        canUpdate
+        canManage
+        canUpdateRoomStatus
+        canWriteMaintenance
+        currentUserId={7}
+        busyTaskId={undefined}
+      />,
+    );
+
+    expect(screen.getByText('Deep clean')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect task for room 204' }));
+    expect(actions.onInspectTask).toHaveBeenCalledWith(expect.objectContaining({ id: 77 }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete task for room 204' }));
+    expect(actions.onDeleteTask).toHaveBeenCalledWith(expect.objectContaining({ id: 77 }));
   });
 });

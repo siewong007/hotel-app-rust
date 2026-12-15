@@ -24,7 +24,12 @@
     "year": "年",
     "month": "月",
     "notesOptional": "備註（選填）",
-    "notesPlaceholder": "新增關於此次稽核的備註…"
+    "notesPlaceholder": "新增關於此次稽核的備註…",
+    "sweepNoShows": "將逾期未到店標記為未入住",
+    "sweepNoShowsHint": "執行期間自動將逾期未入住的已確認預訂轉為未入住狀態。",
+    "forceReason": "重跑原因",
+    "forceReasonPlaceholder": "請說明強制重跑已完成夜間稽核的原因…",
+    "forceReasonRequired": "強制重跑時必須填寫原因。"
   },
   "status": {
     "alreadyCompleted": "稽核已完成",
@@ -168,5 +173,21 @@
     "totals": "合計 : {{amount}}",
     "total": "合計",
     "footer": "產生時間：{{time}} | 第 {{page}} 頁，共 {{total}} 頁"
+  },
+  "preflight": {
+    "title": "稽核前準備檢查",
+    "subtitle": "營業日結前的營運就緒檢查",
+    "ready": "就緒",
+    "attentionNeeded": "需要注意",
+    "loadError": "無法載入稽核前準備檢查。",
+    "overdueArrivals": "逾期未入住",
+    "overdueDepartures": "逾期未退房",
+    "openShifts": "未關閉收銀班次",
+    "unpostedBalances": "未過帳餘額",
+    "unpostedNights_other": "{{count}} 個未過帳房晚",
+    "showDetails": "顯示詳情",
+    "hideDetails": "隱藏詳情",
+    "bookingLine": "{{booking}} · {{guest}}（房間 {{room}}）· {{date}}",
+    "shiftLine": "{{shift}} · 錢箱 {{drawer}} · {{cashier}}（開班於 {{openedAt}}）"
   }
 }

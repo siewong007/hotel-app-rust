@@ -328,6 +328,7 @@ export const ms: Copy = {
   cta: {
     title: 'Jadikan Sibu<br>lebih terasa seperti rumah.',
     book: 'Tempah penginapan anda',
+    offers: 'Lihat tawaran',
     call: 'Hubungi Salim Inn',
   },
   footer: {

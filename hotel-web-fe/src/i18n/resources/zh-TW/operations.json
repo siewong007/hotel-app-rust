@@ -1,0 +1,560 @@
+{
+  "common": {
+    "all": "全部",
+    "search": "搜尋",
+    "refresh": "重新整理",
+    "create": "建立",
+    "edit": "編輯",
+    "save": "儲存",
+    "saving": "儲存中…",
+    "cancel": "取消",
+    "close": "關閉",
+    "delete": "刪除",
+    "confirm": "確認",
+    "actions": "操作",
+    "status": "狀態",
+    "notes": "備註",
+    "date": "日期",
+    "yes": "是",
+    "no": "否",
+    "none": "無",
+    "unassigned": "未指派",
+    "roomPrefix": "客房 {{number}}",
+    "bookingPrefix": "預訂 #{{id}}",
+    "filter": "篩選",
+    "filters": "篩選條件",
+    "clearFilters": "清除篩選"
+  },
+  "services": {
+    "kicker": "帳單服務目錄",
+    "title": "收費服務與加購項目",
+    "subtitle": "管理飯店收費服務、部門代碼、稅務設定與賓客入口網站可選項目",
+    "newService": "新增服務",
+    "editService": "編輯服務",
+    "searchPlaceholder": "搜尋代碼、名稱或分類…",
+    "activeOnly": "僅顯示啟用",
+    "guestSelectableOnly": "僅限賓客可選",
+    "categoryFilter": "分類",
+    "empty": "沒有符合目前篩選條件的服務。",
+    "kpi": {
+      "total": "服務總數",
+      "active": "已啟用",
+      "taxable": "應稅項目",
+      "guestSelectable": "賓客可選"
+    },
+    "cols": {
+      "code": "代碼",
+      "name": "服務名稱",
+      "category": "分類",
+      "department": "部門",
+      "price": "單價",
+      "tax": "稅率",
+      "guestSelectable": "賓客入口",
+      "sortOrder": "排序",
+      "status": "狀態"
+    },
+    "fields": {
+      "code": "服務代碼",
+      "codeHelper": "選填唯一代碼（例如 XBED、BFAST）",
+      "name": "服務名稱",
+      "category": "分類",
+      "departmentCode": "部門代碼",
+      "description": "描述",
+      "unitPrice": "單價",
+      "unitType": "計價單位",
+      "taxRate": "稅率 (%)",
+      "isTaxable": "應稅服務",
+      "isGuestSelectable": "允許賓客於入口網站選購",
+      "isActive": "於目錄中啟用",
+      "sortOrder": "排序權重",
+      "imageUrl": "圖片網址"
+    },
+    "categories": {
+      "dining": "餐飲",
+      "spa": "水療康體",
+      "transport": "接送交通",
+      "laundry": "洗衣服務",
+      "extra_bed": "加床",
+      "late_checkout": "延遲退房",
+      "parking": "停車",
+      "amenities": "客房備品",
+      "other": "其他"
+    },
+    "actions": {
+      "activate": "啟用",
+      "deactivate": "停用",
+      "deleteOrDeactivate": "刪除 / 停用"
+    },
+    "confirmDeleteTitle": "移除或停用服務？",
+    "confirmDeleteBody": "已入帳至預訂帳單的服務將會停用，而非永久刪除。",
+    "messages": {
+      "created": "服務已建立",
+      "updated": "服務已更新",
+      "deleted": "服務已刪除",
+      "deactivated": "因已有帳單紀錄，此服務已改為停用"
+    },
+    "errors": {
+      "loadFailed": "無法載入服務目錄",
+      "saveFailed": "無法儲存服務",
+      "deleteFailed": "無法移除服務",
+      "nameRequired": "請輸入服務名稱",
+      "invalidPrice": "請輸入有效的非負價格"
+    }
+  },
+  "shifts": {
+    "kicker": "前檯作業",
+    "title": "交接班與收銀台",
+    "subtitle": "協調班次交接備忘並核對前檯收銀抽屜帳款",
+    "tabs": {
+      "handovers": "交接班日誌",
+      "cashier": "收銀台班次"
+    },
+    "shiftNames": {
+      "morning": "早班",
+      "afternoon": "中班",
+      "night": "夜班"
+    },
+    "handover": {
+      "newNote": "新增交接備忘",
+      "editNote": "編輯交接備忘",
+      "pinnedOnly": "僅看置頂",
+      "shiftFilter": "班次",
+      "categoryFilter": "分類",
+      "statusFilter": "狀態",
+      "empty": "目前篩選條件下沒有交接備忘。",
+      "pinnedBadge": "置頂",
+      "pin": "置頂",
+      "unpin": "取消置頂",
+      "acknowledge": "確認收到",
+      "resolve": "標記解決",
+      "acknowledgedBy": "確認人：{{name}}",
+      "resolvedBy": "解決人：{{name}}",
+      "confirmDeleteTitle": "刪除交接備忘？",
+      "confirmDeleteBody": "此操作將永久從日誌中移除該交接項目。",
+      "categories": {
+        "general": "一般",
+        "vip": "VIP",
+        "arrival": "抵達",
+        "departure": "退房",
+        "maintenance": "工程維修",
+        "billing": "帳務",
+        "urgent": "緊急"
+      },
+      "priorities": {
+        "low": "低",
+        "normal": "一般",
+        "high": "高",
+        "urgent": "緊急"
+      },
+      "statuses": {
+        "open": "待處理",
+        "acknowledged": "已確認",
+        "resolved": "已解決"
+      },
+      "fields": {
+        "shiftDate": "班次日期",
+        "shiftName": "班次",
+        "category": "分類",
+        "priority": "優先度",
+        "title": "標題",
+        "body": "交接內容詳情",
+        "room": "關聯客房（選填）",
+        "booking": "關聯預訂（選填）",
+        "isPinned": "置頂至前檯總覽儀表板"
+      },
+      "cols": {
+        "when": "班次",
+        "title": "備忘",
+        "category": "分類",
+        "priority": "優先度",
+        "linked": "客房 / 預訂",
+        "status": "狀態"
+      }
+    },
+    "cashier": {
+      "openShift": "開立收銀班次",
+      "closeShift": "結班清點",
+      "verifyShift": "主管複核",
+      "activeDrawer": "目前開啟錢箱彙總",
+      "noOpenShift": "您目前沒有開啟中的收銀錢箱班次。",
+      "drawerCode": "錢箱代碼",
+      "openingFloat": "開班零用金",
+      "expectedCash": "應收現金",
+      "expectedCard": "應收刷卡",
+      "expectedBank": "應收銀行轉帳",
+      "expectedOther": "應收其他付款",
+      "expectedDrawerTotal": "錢箱應有現金（零用金 + 現金）",
+      "countedCash": "實盤現金",
+      "projectedVariance": "預估差異",
+      "closingNotes": "結班備註",
+      "variance": "現金差異",
+      "cashier": "收銀員",
+      "verifiedBy": "複核人",
+      "empty": "尚無收銀班次紀錄。",
+      "statuses": {
+        "open": "開啟中",
+        "closed": "已結班",
+        "verified": "已複核"
+      },
+      "cols": {
+        "shift": "班次 / 錢箱",
+        "cashier": "收銀員",
+        "float": "零用金",
+        "expectedCash": "應收現金",
+        "expectedNonCash": "刷卡 / 轉帳 / 其他",
+        "counted": "實盤現金",
+        "variance": "差異",
+        "status": "狀態"
+      }
+    },
+    "errors": {
+      "loadHandoversFailed": "無法載入交接班日誌",
+      "saveHandoverFailed": "無法儲存交接備忘",
+      "actionHandoverFailed": "無法更新交接狀態",
+      "deleteHandoverFailed": "無法刪除交接備忘",
+      "loadCashierFailed": "無法載入收銀班次",
+      "openCashierFailed": "無法開立收銀班次",
+      "closeCashierFailed": "無法結班清點",
+      "verifyCashierFailed": "無法複核收銀班次",
+      "titleBodyRequired": "請填寫標題與交接詳情",
+      "invalidAmount": "請輸入有效的非負金額"
+    }
+  },
+  "lostAndFound": {
+    "kicker": "房務與前檯",
+    "title": "失物招領",
+    "subtitle": "追蹤拾獲物品、賓客配對、現場領取、快遞寄回與超過 30 天處置",
+    "logItem": "登錄拾獲物品",
+    "editItem": "編輯物品",
+    "searchPlaceholder": "搜尋物品代碼、名稱、地點或賓客…",
+    "empty": "此檢視中沒有符合條件的失物招領項目。",
+    "kpi": {
+      "activeUnclaimed": "未領取總數",
+      "stored": "在庫保管",
+      "matched": "已配對",
+      "claimedOrShipped": "已領取 / 已寄出",
+      "olderThan30Days": "超過 30 天"
+    },
+    "tabs": {
+      "all": "全部",
+      "stored": "在庫保管",
+      "matched": "已配對",
+      "claimed": "已領取",
+      "shipped": "已寄出",
+      "disposed": "已處置"
+    },
+    "statuses": {
+      "stored": "在庫保管",
+      "matched": "已配對",
+      "claimed": "已領取",
+      "shipped": "已寄出",
+      "disposed": "已處置"
+    },
+    "categories": {
+      "electronics": "電子產品",
+      "documents": "證件與文件",
+      "jewelry": "珠寶與手錶",
+      "clothing": "衣物與配件",
+      "keys": "鑰匙與房卡",
+      "bags": "包包與行李",
+      "other": "其他"
+    },
+    "cols": {
+      "code": "物品代碼",
+      "item": "物品",
+      "location": "拾獲處 / 存放處",
+      "linked": "客房 / 賓客 / 預訂",
+      "foundDate": "拾獲日期",
+      "status": "狀態"
+    },
+    "fields": {
+      "title": "物品名稱",
+      "category": "分類",
+      "description": "描述",
+      "foundLocation": "拾獲地點",
+      "storageLocation": "存放位置",
+      "foundDate": "拾獲日期",
+      "foundByName": "拾獲人",
+      "room": "客房（選填）",
+      "booking": "預訂（選填）",
+      "guest": "賓客（選填）",
+      "status": "狀態",
+      "photoUrl": "照片網址（選填）",
+      "notes": "備註",
+      "claimedByName": "領取人姓名",
+      "claimedIdNumber": "身分證 / 護照號碼",
+      "shippingTracking": "快遞業者與追蹤單號",
+      "disposalNotes": "處置說明 / 原因"
+    },
+    "actions": {
+      "claim": "領取",
+      "ship": "寄回",
+      "dispose": "處置",
+      "claimTitle": "登錄物品領取",
+      "shipTitle": "寄回物品給賓客",
+      "disposeTitle": "處置未領取物品",
+      "confirmDeleteTitle": "刪除失物招領紀錄？",
+      "confirmDeleteBody": "此操作將永久移除該失物招領紀錄。"
+    },
+    "errors": {
+      "loadFailed": "無法載入失物招領項目",
+      "saveFailed": "無法儲存失物招領項目",
+      "actionFailed": "無法更新物品處置狀態",
+      "deleteFailed": "無法刪除失物招領項目",
+      "requiredFields": "物品名稱、分類與拾獲地點為必填",
+      "claimerRequired": "請填寫領取人姓名",
+      "trackingRequired": "請填寫快遞追蹤單號"
+    }
+  },
+  "concierge": {
+    "kicker": "住中賓客體驗",
+    "title": "禮賓與叫醒服務",
+    "subtitle": "追蹤具 SLA 時效的賓客服務請求與預約叫醒排程",
+    "tabs": {
+      "requests": "住中服務請求",
+      "wakeup": "叫醒服務"
+    },
+    "kpi": {
+      "openRequests": "待處理請求",
+      "overdueRequests": "SLA 已逾時",
+      "dueNextHour": "1 小時內叫醒",
+      "triggeredOrSnoozed": "已觸發 / 稍後提醒"
+    },
+    "requests": {
+      "newRequest": "新增服務請求",
+      "updateRequest": "更新服務請求",
+      "overdueOnly": "僅看 SLA 逾時",
+      "priorityFilter": "優先度",
+      "statusFilter": "狀態",
+      "empty": "沒有符合目前篩選條件的服務請求。",
+      "overdueBadge": "SLA 逾時",
+      "slaDue": "SLA 期限 {{time}}",
+      "acknowledge": "確認接單",
+      "start": "開始處理",
+      "complete": "完成",
+      "cancelRequest": "取消",
+      "types": {
+        "amenities": "客房備品",
+        "housekeeping": "房務清潔",
+        "maintenance": "工程維修",
+        "transport": "接送交通",
+        "luggage": "行李服務",
+        "extra_towels": "加毛巾",
+        "late_checkout": "延遲退房",
+        "room_service": "客房餐飲",
+        "other": "其他"
+      },
+      "priorities": {
+        "low": "低",
+        "normal": "一般",
+        "high": "高",
+        "urgent": "緊急"
+      },
+      "statuses": {
+        "pending": "待接單",
+        "acknowledged": "已接單",
+        "in_progress": "處理中",
+        "completed": "已完成",
+        "cancelled": "已取消"
+      },
+      "cols": {
+        "subject": "請求主旨",
+        "roomGuest": "客房 / 賓客",
+        "type": "類型",
+        "priority": "優先度",
+        "assignee": "指派人員",
+        "sla": "SLA / 期限",
+        "status": "狀態"
+      },
+      "fields": {
+        "booking": "住中 / 已確認預訂",
+        "requestType": "請求類型",
+        "priority": "優先度",
+        "subject": "主旨",
+        "details": "詳細說明",
+        "requestedFor": "預約服務時間（選填）",
+        "assignedTo": "指派人員",
+        "staffNotes": "員工處理 / 完成備註",
+        "status": "狀態"
+      }
+    },
+    "wakeup": {
+      "newCall": "預約叫醒服務",
+      "statusFilter": "狀態",
+      "dateFilter": "日期",
+      "empty": "此檢視中尚無叫醒排程。",
+      "trigger": "觸發",
+      "answer": "已接聽",
+      "snooze": "延後 10 分鐘",
+      "missed": "未接聽",
+      "cancelCall": "取消",
+      "statuses": {
+        "scheduled": "已排程",
+        "triggered": "已觸發",
+        "answered": "已接聽",
+        "snoozed": "已延後",
+        "missed": "未接聽",
+        "cancelled": "已取消"
+      },
+      "cols": {
+        "scheduledFor": "預約時間",
+        "roomGuest": "客房 / 賓客",
+        "notes": "備註",
+        "status": "狀態"
+      },
+      "fields": {
+        "booking": "預訂",
+        "scheduledFor": "預約日期與時間",
+        "notes": "備註"
+      }
+    },
+    "errors": {
+      "loadFailed": "無法載入禮賓看板",
+      "saveRequestFailed": "無法儲存服務請求",
+      "saveWakeupFailed": "無法儲存叫醒服務",
+      "bookingSubjectRequired": "預訂與主旨為必填",
+      "bookingTimeRequired": "預訂與預約時間為必填"
+    }
+  },
+  "waitlist": {
+    "kicker": "預訂候補需求",
+    "title": "滿房候補名單",
+    "subtitle": "登記滿房候補需求、偵測即時空房配對、通知賓客並轉換為正式預訂",
+    "addEntry": "新增候補登記",
+    "editEntry": "編輯候補登記",
+    "searchPlaceholder": "搜尋賓客姓名、電子郵件、電話或備註…",
+    "statusFilter": "狀態",
+    "roomTypeFilter": "房型",
+    "empty": "沒有符合目前篩選條件的候補紀錄。",
+    "matchesBannerTitle": "共有 {{count}} 筆候補紀錄目前有空房可配對",
+    "matchesBannerSubtitle": "請聯繫符合條件的賓客，或將候補項目轉換為正式預訂。",
+    "availableCount": "可用 {{count}} 間",
+    "kpi": {
+      "total": "總筆數",
+      "waiting": "候補中",
+      "notified": "已通知",
+      "liveMatches": "即時配對"
+    },
+    "statuses": {
+      "waiting": "候補中",
+      "notified": "已通知",
+      "converted": "已轉預訂",
+      "expired": "已過期",
+      "cancelled": "已取消"
+    },
+    "cols": {
+      "guest": "賓客",
+      "roomType": "房型",
+      "dates": "入住日期",
+      "party": "人數",
+      "maxRate": "最高預算",
+      "priority": "優先度",
+      "status": "狀態"
+    },
+    "fields": {
+      "guest": "現有賓客（選填）",
+      "guestName": "賓客姓名",
+      "guestEmail": "賓客電子郵件",
+      "guestPhone": "聯絡電話",
+      "roomType": "需求房型",
+      "checkInDate": "入住日期",
+      "checkOutDate": "退房日期",
+      "adults": "成人數",
+      "children": "兒童數",
+      "maxRate": "最高每晚房價（選填）",
+      "priority": "優先度（數值越高越優先）",
+      "notes": "備註",
+      "notifyNotes": "通知備註（選填）",
+      "convertedBookingId": "預訂 ID（選填）"
+    },
+    "actions": {
+      "notify": "通知",
+      "convert": "轉換",
+      "cancel": "取消",
+      "notifyTitle": "標記賓客已通知",
+      "convertTitle": "轉換候補紀錄",
+      "confirmDeleteTitle": "刪除候補紀錄？",
+      "confirmDeleteBody": "此操作將永久移除該候補紀錄。"
+    },
+    "errors": {
+      "loadFailed": "無法載入預訂候補名單",
+      "saveFailed": "無法儲存候補紀錄",
+      "actionFailed": "無法更新候補紀錄",
+      "deleteFailed": "無法刪除候補紀錄",
+      "requiredFields": "賓客姓名、房型與有效入住日期為必填"
+    }
+  },
+  "allotments": {
+    "kicker": "企業與團體留房",
+    "title": "客房配額管理",
+    "subtitle": "追蹤合約留房區塊、提房使用率、截止日期提醒與剩餘庫存釋放",
+    "createBlock": "新增配額",
+    "editBlock": "編輯配額",
+    "searchPlaceholder": "搜尋代碼、名稱、公司或聯絡人…",
+    "statusFilter": "狀態",
+    "empty": "沒有符合目前篩選條件的客房配額。",
+    "cutoffWarningTitle": "有 {{count}} 筆有效配額將於 7 天內到期",
+    "cutoffWarningSubtitle": "請檢視尚未提房的餘額，並在需要時釋放閒置庫存。",
+    "cutoffSoonBadge": "即將截止",
+    "cutoffPassedBadge": "已過截止日",
+    "kpi": {
+      "activeBlocks": "有效配額",
+      "roomsBlocked": "鎖定房數",
+      "roomsPickedUp": "已提房數",
+      "roomsRemaining": "剩餘可提",
+      "upcomingCutoffs": "近期截止"
+    },
+    "statuses": {
+      "active": "有效",
+      "released": "已釋放",
+      "cancelled": "已取消",
+      "completed": "已完成"
+    },
+    "cols": {
+      "codeName": "配額區塊",
+      "company": "公司 / 聯絡人",
+      "roomType": "房型",
+      "dates": "入住區間",
+      "pickup": "已提 / 鎖定",
+      "cutoff": "截止日期",
+      "rate": "協議房價",
+      "status": "狀態"
+    },
+    "fields": {
+      "code": "配額代碼（選填）",
+      "name": "區塊名稱",
+      "company": "合作公司（選填）",
+      "roomType": "房型",
+      "startDate": "開始日期",
+      "endDate": "結束日期",
+      "roomsBlocked": "鎖定房間數",
+      "cutoffDate": "截止日期",
+      "negotiatedRate": "協議房價（選填）",
+      "contactName": "聯絡人姓名",
+      "contactEmail": "聯絡人電子郵件",
+      "notes": "備註",
+      "pickupDelta": "本次提房數"
+    },
+    "actions": {
+      "pickup": "登錄提房",
+      "release": "釋放餘房",
+      "pickupTitle": "登錄客房提房",
+      "confirmReleaseTitle": "釋放剩餘鎖定客房？",
+      "confirmReleaseBody": "釋放此配額後，尚未使用的留房將會歸還至一般可售庫存。"
+    },
+    "errors": {
+      "loadFailed": "無法載入客房配額",
+      "saveFailed": "無法儲存客房配額",
+      "actionFailed": "無法更新客房配額",
+      "deleteFailed": "無法刪除客房配額",
+      "requiredFields": "區塊名稱、房型、日期與鎖定房數為必填"
+    }
+  },
+  "dashboardPinned": {
+    "title": "置頂交接班備忘",
+    "viewAll": "開啟交接班日誌",
+    "empty": "目前沒有置頂的交接班備忘。",
+    "loadFailed": "無法載入置頂交接班備忘",
+    "roomTag": "客房 {{number}}"
+  }
+}

@@ -155,11 +155,7 @@ struct DesktopAccessSnapshot {
 }
 
 fn snapshot_has_any_permission(snapshot: &DesktopAccessSnapshot, required_any: &[&str]) -> bool {
-    if snapshot
-        .roles
-        .iter()
-        .any(|role| matches!(role.as_str(), "super_admin" | "admin"))
-    {
+    if snapshot.roles.iter().any(|role| role == "super_admin") {
         return true;
     }
 
@@ -827,18 +823,22 @@ fn open_in_file_manager(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Open the data folder in the file explorer
+/// Open the data folder in the file explorer.
+/// When the backend sidecar is running, require staff administrative/data-transfer permissions;
+/// offline startup/upgrade recovery may open the folder for manual inspection.
 #[tauri::command]
 pub async fn open_data_folder(access_token: Option<String>) -> Result<(), String> {
-    require_desktop_permission(
-        access_token.as_deref(),
-        &[
-            "settings:manage",
-            "data_transfer:import",
-            "data_transfer:manage",
-        ],
-    )
-    .await?;
+    if BACKEND_RUNNING.load(Ordering::SeqCst) {
+        require_desktop_permission(
+            access_token.as_deref(),
+            &[
+                "settings:manage",
+                "data_transfer:import",
+                "data_transfer:manage",
+            ],
+        )
+        .await?;
+    }
     open_in_file_manager(&get_data_directory())
 }
 
@@ -1023,16 +1023,118 @@ pub async fn restart_app(
     Ok(())
 }
 
-#[tauri::command]
-pub fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
+fn parse_window_theme_mode(theme: &str) -> Result<Option<tauri::Theme>, String> {
     let normalized = theme.trim().to_ascii_lowercase();
-    let target = match normalized.as_str() {
-        "light" => Some(tauri::Theme::Light),
-        "dark" => Some(tauri::Theme::Dark),
-        "system" | "" => None,
-        _ => return Err(format!("Unsupported theme mode: {theme}")),
+    match normalized.as_str() {
+        "light" => Ok(Some(tauri::Theme::Light)),
+        "dark" => Ok(Some(tauri::Theme::Dark)),
+        "system" | "" => Ok(None),
+        _ => Err(format!("Unsupported theme mode: {theme}")),
+    }
+}
+
+fn normalize_window_season(season: Option<&str>) -> &'static str {
+    match season
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("christmas") => "christmas",
+        Some("hari_raya") => "hari_raya",
+        Some("chinese_new_year") => "chinese_new_year",
+        Some("deepavali") => "deepavali",
+        Some("new_year") => "new_year",
+        Some("merdeka") => "merdeka",
+        _ => "normal",
+    }
+}
+
+fn seasonal_window_background_color(
+    effective_theme: tauri::Theme,
+    season: &str,
+) -> tauri::window::Color {
+    let is_light = matches!(effective_theme, tauri::Theme::Light);
+    match (season, is_light) {
+        ("christmas", false) => tauri::window::Color(0x0B, 0x10, 0x16, 0xFF),
+        ("christmas", true) => tauri::window::Color(0xF1, 0xF5, 0xF8, 0xFF),
+        ("hari_raya", false) => tauri::window::Color(0x09, 0x13, 0x10, 0xFF),
+        ("hari_raya", true) => tauri::window::Color(0xF1, 0xF5, 0xF0, 0xFF),
+        ("chinese_new_year", false) => tauri::window::Color(0x14, 0x0B, 0x0C, 0xFF),
+        ("chinese_new_year", true) => tauri::window::Color(0xF9, 0xF2, 0xEC, 0xFF),
+        ("deepavali", false) => tauri::window::Color(0x11, 0x0D, 0x17, 0xFF),
+        ("deepavali", true) => tauri::window::Color(0xF6, 0xF2, 0xF8, 0xFF),
+        ("new_year", false) => tauri::window::Color(0x0B, 0x0D, 0x13, 0xFF),
+        ("new_year", true) => tauri::window::Color(0xF5, 0xF3, 0xEE, 0xFF),
+        ("merdeka", false) => tauri::window::Color(0x0A, 0x0F, 0x1D, 0xFF),
+        ("merdeka", true) => tauri::window::Color(0xF2, 0xF4, 0xF9, 0xFF),
+        (_, false) => tauri::window::Color(0x0B, 0x0E, 0x13, 0xFF),
+        (_, true) => tauri::window::Color(0xF3, 0xF0, 0xE9, 0xFF),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn apply_platform_seasonal_effects(
+    window: &tauri::WebviewWindow,
+    effective_theme: tauri::Theme,
+    season: &str,
+) {
+    use tauri::window::{Effect, EffectState, EffectsBuilder};
+
+    let tauri::window::Color(r, g, b, _) =
+        seasonal_window_background_color(effective_theme, season);
+    let tint = tauri::window::Color(r, g, b, 0xE6);
+    let effects = EffectsBuilder::new()
+        .effect(Effect::LiquidGlassRegular)
+        .effect(Effect::UnderWindowBackground)
+        .state(EffectState::FollowsWindowActiveState)
+        .color(tint)
+        .build();
+    let _ = window.set_effects(effects);
+}
+
+#[cfg(target_os = "windows")]
+fn apply_platform_seasonal_effects(
+    window: &tauri::WebviewWindow,
+    effective_theme: tauri::Theme,
+    _season: &str,
+) {
+    use tauri::window::{Effect, EffectsBuilder};
+
+    let effect = match effective_theme {
+        tauri::Theme::Light => Effect::MicaLight,
+        tauri::Theme::Dark => Effect::MicaDark,
+        _ => Effect::Mica,
     };
-    window.set_theme(target).map_err(|e| e.to_string())
+    let effects = EffectsBuilder::new().effect(effect).build();
+    let _ = window.set_effects(effects);
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn apply_platform_seasonal_effects(
+    _window: &tauri::WebviewWindow,
+    _effective_theme: tauri::Theme,
+    _season: &str,
+) {
+}
+
+#[tauri::command]
+pub fn set_window_theme(
+    window: tauri::WebviewWindow,
+    theme: String,
+    season: Option<String>,
+) -> Result<(), String> {
+    let target = parse_window_theme_mode(&theme)?;
+    window.set_theme(target).map_err(|e| e.to_string())?;
+
+    let effective_theme = target.unwrap_or_else(|| window.theme().unwrap_or(tauri::Theme::Dark));
+    let normalized_season = normalize_window_season(season.as_deref());
+    let bg_color = seasonal_window_background_color(effective_theme, normalized_season);
+    // Best-effort native frame tint and platform vibrancy: webview layer background
+    // or compositor effects are unsupported on some OS targets and must not fail theme sync.
+    let _ = window.set_background_color(Some(bg_color));
+    apply_platform_seasonal_effects(&window, effective_theme, normalized_season);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1064,14 +1166,47 @@ mod tests {
 
     #[test]
     fn snapshot_has_any_permission_checks_roles_and_manage_wildcard() {
-        let admin = DesktopAccessSnapshot {
+        let super_admin = DesktopAccessSnapshot {
+            roles: vec!["super_admin".to_string()],
+            permissions: vec![],
+        };
+        assert!(snapshot_has_any_permission(
+            &super_admin,
+            &["settings:manage"]
+        ));
+        assert!(snapshot_has_any_permission(
+            &super_admin,
+            &["data_transfer:restore"]
+        ));
+
+        let admin_without_perm = DesktopAccessSnapshot {
             roles: vec!["admin".to_string()],
             permissions: vec![],
         };
-        assert!(snapshot_has_any_permission(&admin, &["settings:manage"]));
+        assert!(!snapshot_has_any_permission(
+            &admin_without_perm,
+            &["settings:manage"]
+        ));
+        assert!(!snapshot_has_any_permission(
+            &admin_without_perm,
+            &["data_transfer:restore"]
+        ));
+
+        let admin_with_perm = DesktopAccessSnapshot {
+            roles: vec!["admin".to_string()],
+            permissions: vec!["settings:manage".to_string()],
+        };
+        assert!(snapshot_has_any_permission(
+            &admin_with_perm,
+            &["settings:manage"]
+        ));
+        assert!(!snapshot_has_any_permission(
+            &admin_with_perm,
+            &["data_transfer:restore"]
+        ));
 
         let manager = DesktopAccessSnapshot {
-            roles: vec!["staff".to_string()],
+            roles: vec!["manager".to_string()],
             permissions: vec!["data_transfer:manage".to_string()],
         };
         assert!(snapshot_has_any_permission(
@@ -1088,6 +1223,47 @@ mod tests {
             &guest,
             &["data_transfer:import", "settings:manage"]
         ));
+    }
+
+    #[test]
+    fn window_theme_and_seasonal_color_mapping_handle_all_modes_and_seasons() {
+        assert_eq!(
+            parse_window_theme_mode("light"),
+            Ok(Some(tauri::Theme::Light))
+        );
+        assert_eq!(
+            parse_window_theme_mode(" DARK "),
+            Ok(Some(tauri::Theme::Dark))
+        );
+        assert_eq!(parse_window_theme_mode("system"), Ok(None));
+        assert_eq!(parse_window_theme_mode(""), Ok(None));
+        assert!(parse_window_theme_mode("sepia").is_err());
+
+        assert_eq!(normalize_window_season(None), "normal");
+        assert_eq!(normalize_window_season(Some(" Christmas ")), "christmas");
+        assert_eq!(normalize_window_season(Some("merdeka")), "merdeka");
+        assert_eq!(normalize_window_season(Some("unknown_season")), "normal");
+
+        assert_eq!(
+            seasonal_window_background_color(tauri::Theme::Dark, "normal"),
+            tauri::window::Color(0x0B, 0x0E, 0x13, 0xFF)
+        );
+        assert_eq!(
+            seasonal_window_background_color(tauri::Theme::Light, "normal"),
+            tauri::window::Color(0xF3, 0xF0, 0xE9, 0xFF)
+        );
+        assert_eq!(
+            seasonal_window_background_color(tauri::Theme::Dark, "christmas"),
+            tauri::window::Color(0x0B, 0x10, 0x16, 0xFF)
+        );
+        assert_eq!(
+            seasonal_window_background_color(tauri::Theme::Light, "chinese_new_year"),
+            tauri::window::Color(0xF9, 0xF2, 0xEC, 0xFF)
+        );
+        assert_eq!(
+            seasonal_window_background_color(tauri::Theme::Dark, "merdeka"),
+            tauri::window::Color(0x0A, 0x0F, 0x1D, 0xFF)
+        );
     }
 
     #[test]

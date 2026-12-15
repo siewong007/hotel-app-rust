@@ -1,10 +1,13 @@
 import { api } from '../../api/client';
 import type {
   BulkRoomRateInput,
+  ListRateRestrictionsParams,
   RateCalendar,
   RatePlan,
   RatePlanInput,
+  RatePlanRestriction,
   RatePlanWithRates,
+  RateRestrictionUpsertItem,
   RoomRate,
   RoomRateWithDetails,
   RoomTypeRef,
@@ -86,5 +89,33 @@ export const RatesApi = {
       .post('room-rates/bulk', { json: input })
       .json<MutationEnvelope<RoomRate[]>>()
       .then(unwrap('room_rates'));
+  },
+
+  restrictions(
+    planId: number,
+    params?: ListRateRestrictionsParams,
+  ): Promise<RatePlanRestriction[]> {
+    const searchParams = new URLSearchParams();
+    if (params?.from_date) searchParams.set('from_date', params.from_date);
+    if (params?.to_date) searchParams.set('to_date', params.to_date);
+    return api
+      .get(`rates/plans/${planId}/restrictions`, { searchParams })
+      .json<RatePlanRestriction[]>();
+  },
+
+  upsertRestrictions(
+    planId: number,
+    restrictions: RateRestrictionUpsertItem[],
+  ): Promise<RatePlanRestriction[]> {
+    return api
+      .put(`rates/plans/${planId}/restrictions`, { json: { restrictions } })
+      .json<MutationEnvelope<RatePlanRestriction[]>>()
+      .then(unwrap('restrictions'));
+  },
+
+  deleteRestriction(planId: number, date: string): Promise<void> {
+    return api
+      .delete(`rates/plans/${planId}/restrictions/${date}`)
+      .then(() => undefined);
   },
 };

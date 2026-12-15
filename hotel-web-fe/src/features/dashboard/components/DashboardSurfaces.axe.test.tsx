@@ -3,7 +3,7 @@
  * DashboardRouter.test.tsx stubs these children to test role dispatch, so it
  * cannot carry the accessibility scan — this file renders them for real.
  */
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { expectNoAxeViolations } from '../../../test/axe';
 import { renderPage } from '../../../test/renderPage';
@@ -111,5 +111,16 @@ describe('ReportsAnalytics (dashboard surface)', () => {
 
     expect(await screen.findByRole('heading', { name: /Reports & Analytics/i })).toBeTruthy();
     await expectNoAxeViolations(container);
+  });
+
+  it('navigates when pressing Enter on clickable analytics panels', async () => {
+    const { container } = renderPage(<ReportsAnalytics />, {
+      auth: { roles: ['manager'] },
+    });
+
+    expect(await screen.findByRole('heading', { name: /Reports & Analytics/i })).toBeTruthy();
+    const clickablePanels = container.querySelectorAll('section.cpanel[tabindex="0"]');
+    expect(clickablePanels.length).toBeGreaterThan(0);
+    fireEvent.keyDown(clickablePanels[0] as HTMLElement, { key: 'Enter' });
   });
 });

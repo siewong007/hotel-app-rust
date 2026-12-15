@@ -17,6 +17,7 @@ import {
   Collapse,
   CircularProgress,
   Divider,
+  Stack,
 } from '@mui/material';
 import {
   ArrowBack as ArrowBackIcon,
@@ -84,6 +85,10 @@ const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resendEmail, setResendEmail] = useState('');
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [resendStatus, setResendStatus] = useState<{ severity: 'success' | 'error'; message: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [showFirstLoginPrompt, setShowFirstLoginPrompt] = useState(false);
   // Set once the password was accepted and the account still owes a second
@@ -268,12 +273,43 @@ const LoginPage: React.FC = () => {
       }
       // A Google-created account has no password: point at the Google button.
       if (isGoogleSignInOnly(err)) {
+        setNeedsVerification(false);
         setError(t('login.googleSignInOnly'));
         setLoading(false);
         return;
       }
-      setError(guestErrorMessage(err, t('login.failed')));
+      const message = guestErrorMessage(err, t('login.failed'));
+      const unverified = /verify your email/i.test(message);
+      setNeedsVerification(unverified);
+      setResendStatus(null);
+      if (unverified && identifier.includes('@')) {
+        setResendEmail(identifier);
+      }
+      setError(message);
       setLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    const email = resendEmail.trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setResendStatus({ severity: 'error', message: t('validation.emailInvalid') });
+      return;
+    }
+    setResendingVerification(true);
+    setResendStatus(null);
+    try {
+      await AuthService.resendVerification(email, turnstile.token ?? undefined);
+      turnstile.reset();
+      setResendStatus({ severity: 'success', message: t('login.resendVerificationSuccess') });
+    } catch (err) {
+      turnstile.reset();
+      setResendStatus({
+        severity: 'error',
+        message: guestErrorMessage(err, t('login.resendVerificationFailed')),
+      });
+    } finally {
+      setResendingVerification(false);
     }
   };
 
@@ -535,8 +571,54 @@ const LoginPage: React.FC = () => {
             )}
 
             <Collapse in={!!error}>
-              <Alert severity="error" role="alert" ref={errorRef} tabIndex={-1} sx={{ mb: 2 }} onClose={() => setError('')}>
+              <Alert
+                severity="error"
+                role="alert"
+                ref={errorRef}
+                tabIndex={-1}
+                sx={{ mb: 2 }}
+                onClose={() => {
+                  setError('');
+                  setNeedsVerification(false);
+                  setResendStatus(null);
+                }}
+              >
                 {error}
+                {needsVerification && (
+                  <Stack spacing={1} sx={{ mt: 1.5 }}>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                      <TextField
+                        size="small"
+                        type="email"
+                        label={t('login.resendEmailLabel')}
+                        value={resendEmail}
+                        onChange={(e) => setResendEmail(e.target.value)}
+                        fullWidth
+                      />
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        disabled={resendingVerification}
+                        onClick={() => void handleResendVerification()}
+                        sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                      >
+                        {resendingVerification
+                          ? t('login.resendingVerification')
+                          : t('login.resendVerification')}
+                      </Button>
+                    </Stack>
+                    {resendStatus && (
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          color: resendStatus.severity === 'success' ? 'success.main' : 'error.main',
+                        }}
+                      >
+                        {resendStatus.message}
+                      </Typography>
+                    )}
+                  </Stack>
+                )}
               </Alert>
             </Collapse>
 

@@ -45,6 +45,10 @@ export function invalidateBookingDependencies(queryClient: QueryClient) {
   invalidate(queryClient, queryKeys.invoices.all);
   invalidate(queryClient, queryKeys.complimentary.all);
   invalidate(queryClient, queryKeys.ledgers.all);
+  invalidate(queryClient, queryKeys.services.all);
+  invalidate(queryClient, queryKeys.shifts.all);
+  invalidate(queryClient, queryKeys.concierge.all);
+  invalidate(queryClient, queryKeys.waitlist.all);
 }
 
 export function invalidateGuestDependencies(queryClient: QueryClient) {
@@ -55,6 +59,10 @@ export function invalidateGuestDependencies(queryClient: QueryClient) {
   invalidate(queryClient, queryKeys.analytics.all);
   invalidate(queryClient, queryKeys.complimentary.all);
   invalidate(queryClient, queryKeys.ledgers.all);
+  invalidate(queryClient, queryKeys.services.all);
+  invalidate(queryClient, queryKeys.shifts.all);
+  invalidate(queryClient, queryKeys.concierge.all);
+  invalidate(queryClient, queryKeys.waitlist.all);
 }
 
 export function invalidateRoomDependencies(queryClient: QueryClient) {
@@ -66,6 +74,7 @@ export function invalidateRoomDependencies(queryClient: QueryClient) {
   invalidate(queryClient, queryKeys.dashboard.all);
   invalidate(queryClient, queryKeys.analytics.all);
   invalidate(queryClient, queryKeys.complimentary.all);
+  invalidate(queryClient, queryKeys.allotments.all);
 }
 
 export function invalidateLedgerDependencies(queryClient: QueryClient) {
@@ -88,6 +97,10 @@ export function invalidateNightAuditDependencies(queryClient: QueryClient) {
   invalidate(queryClient, queryKeys.invoices.all);
   invalidate(queryClient, queryKeys.complimentary.all);
   invalidate(queryClient, queryKeys.ledgers.all);
+  invalidate(queryClient, queryKeys.services.all);
+  invalidate(queryClient, queryKeys.shifts.all);
+  invalidate(queryClient, queryKeys.concierge.all);
+  invalidate(queryClient, queryKeys.waitlist.all);
 }
 
 export function invalidatePaymentApprovalDependencies(queryClient: QueryClient) {
@@ -113,6 +126,10 @@ export function invalidateImportedData(queryClient: QueryClient) {
   invalidate(queryClient, queryKeys.invoices.all);
   invalidate(queryClient, queryKeys.complimentary.all);
   invalidate(queryClient, queryKeys.ledgers.all);
+  invalidate(queryClient, queryKeys.services.all);
+  invalidate(queryClient, queryKeys.shifts.all);
+  invalidate(queryClient, queryKeys.concierge.all);
+  invalidate(queryClient, queryKeys.waitlist.all);
 }
 
 /**
@@ -151,17 +168,24 @@ export function domainForApiPath(path: string): ApiDomain | null {
     case 'invoices':
     case 'services':
     case 'complimentary':
+    case 'shifts':
+    case 'concierge':
+    case 'waitlist':
       return 'bookings';
     case 'guests':
       return 'guests';
     case 'rooms':
     case 'room-types':
+    case 'room-type-prices':
     case 'rates':
+    case 'allotments':
+    case 'ical':
       return 'rooms';
     case 'ledgers':
     case 'companies':
       return 'ledgers';
     case 'housekeeping':
+    case 'lost-and-found':
       return 'housekeeping';
     case 'night-audit':
       return 'night-audit';
@@ -193,6 +217,7 @@ export function invalidateDomain(queryClient: QueryClient, domain: ApiDomain) {
       return invalidateLedgerDependencies(queryClient);
     case 'housekeeping':
       invalidate(queryClient, queryKeys.housekeeping.all);
+      invalidate(queryClient, queryKeys.lostAndFound.all);
       invalidate(queryClient, queryKeys.system.staffNotifications());
       return;
     case 'night-audit':

@@ -80,80 +80,7 @@ class StaffNotificationManager(
         if (!hasNotificationPermission()) return
         val session = sessionProvider() ?: return
 
-        val (channel, title, body, deepLink) = when (domain.lowercase()) {
-            "bookings" -> {
-                if (!session.hasPermission("bookings:read")) return
-                Quad(
-                    CHANNEL_ARRIVALS,
-                    "Booking activity updated",
-                    "Tap to review today's arrivals and reservations.",
-                    "hotelstaff://bookings?view=arriving",
-                )
-            }
-            "payments" -> {
-                if (!session.hasPermission("payments:read")) return
-                Quad(
-                    CHANNEL_PAYMENTS,
-                    "Payment update received",
-                    "Tap to check pending payment approvals.",
-                    "hotelstaff://payments/pending",
-                )
-            }
-            "housekeeping" -> {
-                if (!session.hasPermission("housekeeping:read")) return
-                Quad(
-                    CHANNEL_ROOMS,
-                    "Housekeeping update",
-                    "Tap to view room cleaning assignments.",
-                    "hotelstaff://housekeeping",
-                )
-            }
-            "maintenance" -> {
-                if (!session.hasPermission("maintenance:read")) return
-                Quad(
-                    CHANNEL_URGENT,
-                    "Maintenance update",
-                    "Tap to inspect open room or property repair tickets.",
-                    "hotelstaff://maintenance",
-                )
-            }
-            "ekyc" -> {
-                if (!session.hasPermission("ekyc:read")) return
-                Quad(
-                    CHANNEL_URGENT,
-                    "eKYC verification update",
-                    "Tap to review identity verification queue.",
-                    "hotelstaff://ekyc",
-                )
-            }
-            "support" -> {
-                if (!session.hasPermission("support:read")) return
-                Quad(
-                    CHANNEL_URGENT,
-                    "Guest support alert",
-                    "A guest support request needs staff attention.",
-                    "hotelstaff://support",
-                )
-            }
-            "notifications" -> {
-                if (!session.hasAnyPermission(
-                        "bookings:read",
-                        "payments:read",
-                        "housekeeping:read",
-                        "maintenance:read",
-                        "ekyc:read",
-                        "support:read",
-                    )
-                ) return
-                Quad(
-                    CHANNEL_URGENT,
-                    "New staff notification",
-                    "Tap to open your hotel workspace.",
-                    "hotelstaff://dashboard",
-                )
-            }
-            else -> return
-        }
+        val (channel, title, body, deepLink) = resolveRealtimeEvent(domain, session) ?: return
 
         // Throttle per domain key (15s) so generic alerts on CHANNEL_URGENT cannot
         // starve specific maintenance/eKYC/support alerts, and debounce generic
@@ -271,7 +198,12 @@ class StaffNotificationManager(
         }
     }
 
-    private data class Quad(
+    internal fun resolveRealtimeEvent(
+        domain: String,
+        session: StaffSession,
+    ): Quad? = Companion.resolveRealtimeEvent(domain, session)
+
+    internal data class Quad(
         val channel: String,
         val title: String,
         val body: String,
@@ -283,5 +215,93 @@ class StaffNotificationManager(
         const val CHANNEL_ARRIVALS = "ops_arrivals"
         const val CHANNEL_ROOMS = "ops_rooms"
         const val CHANNEL_PAYMENTS = "ops_payments"
+
+        internal fun resolveRealtimeEvent(
+            domain: String,
+            session: StaffSession,
+        ): Quad? = when (domain.lowercase()) {
+            "bookings" -> {
+                if (!session.hasPermission("bookings:read")) null
+                else Quad(
+                    CHANNEL_ARRIVALS,
+                    "Booking activity updated",
+                    "Tap to review today's arrivals and reservations.",
+                    "hotelstaff://bookings?view=arriving",
+                )
+            }
+            "payments" -> {
+                if (!session.hasPermission("payments:read")) null
+                else Quad(
+                    CHANNEL_PAYMENTS,
+                    "Payment update received",
+                    "Tap to check pending payment approvals.",
+                    "hotelstaff://payments/pending",
+                )
+            }
+            "housekeeping" -> {
+                if (!session.hasPermission("housekeeping:read")) null
+                else Quad(
+                    CHANNEL_ROOMS,
+                    "Housekeeping update",
+                    "Tap to view room cleaning assignments.",
+                    "hotelstaff://housekeeping",
+                )
+            }
+            "maintenance" -> {
+                if (!session.hasPermission("maintenance:read")) null
+                else Quad(
+                    CHANNEL_URGENT,
+                    "Maintenance update",
+                    "Tap to inspect open room or property repair tickets.",
+                    "hotelstaff://maintenance",
+                )
+            }
+            "night-audit", "night_audit" -> {
+                if (!session.hasPermission("night_audit:read")) null
+                else Quad(
+                    CHANNEL_URGENT,
+                    "Night audit update",
+                    "Tap to review daily close status and audit journal.",
+                    "hotelstaff://night-audit",
+                )
+            }
+            "ekyc" -> {
+                if (!session.hasPermission("ekyc:read")) null
+                else Quad(
+                    CHANNEL_URGENT,
+                    "eKYC verification update",
+                    "Tap to review identity verification queue.",
+                    "hotelstaff://ekyc",
+                )
+            }
+            "support" -> {
+                if (!session.hasPermission("support:read")) null
+                else Quad(
+                    CHANNEL_URGENT,
+                    "Guest support alert",
+                    "A guest support request needs staff attention.",
+                    "hotelstaff://support",
+                )
+            }
+            "notifications" -> {
+                if (!session.hasAnyPermission(
+                        "bookings:read",
+                        "payments:read",
+                        "housekeeping:read",
+                        "maintenance:read",
+                        "night_audit:read",
+                        "ekyc:read",
+                        "support:read",
+                    )
+                ) null
+                else Quad(
+                    CHANNEL_URGENT,
+                    "New staff notification",
+                    "Tap to open your hotel workspace.",
+                    "hotelstaff://dashboard",
+                )
+            }
+            else -> null
+        }
     }
 }
