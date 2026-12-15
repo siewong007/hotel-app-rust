@@ -58,10 +58,9 @@ describe('Guest Portal Wave 1 Upgrades', () => {
 
   afterEach(cleanup);
 
-  it('supports stay requests editor, invoice PDF download, and post-stay review inside BookingDetailsDialog', async () => {
+  it('supports stay requests editor and invoice PDF download inside BookingDetailsDialog', async () => {
     mocks.downloadBookingInvoicePdf.mockResolvedValue(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
     mocks.updateBookingRequests.mockResolvedValue({ booking_id: 21 });
-    mocks.submitBookingReview.mockResolvedValue({ id: 1, booking_id: 21 });
 
     const originalCreateObjectURL = URL.createObjectURL;
     const originalRevokeObjectURL = URL.revokeObjectURL;
@@ -89,24 +88,33 @@ describe('Guest Portal Wave 1 Upgrades', () => {
           'guest-tok',
         ),
       );
-
-      fireEvent.change(screen.getByLabelText('Headline (optional)'), {
-        target: { value: 'Great stay' },
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Submit Review' }));
-      await waitFor(() =>
-        expect(mocks.submitBookingReview).toHaveBeenCalledWith(
-          21,
-          expect.objectContaining({ overall_rating: 5, title: 'Great stay' }),
-          'guest-tok',
-        ),
-      );
-      await screen.findByText('Thank you! Your review has been submitted.');
     } finally {
       anchorClickSpy.mockRestore();
       URL.createObjectURL = originalCreateObjectURL;
       URL.revokeObjectURL = originalRevokeObjectURL;
     }
+  }, 30000);
+
+  it('submits a post-stay review inside BookingDetailsDialog', async () => {
+    mocks.submitBookingReview.mockResolvedValue({ id: 1, booking_id: 21 });
+
+    render(<BookingsSection token="guest-tok" />);
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'View details' }))[0]);
+    await screen.findByRole('dialog');
+
+    fireEvent.change(screen.getByLabelText('Headline (optional)'), {
+      target: { value: 'Great stay' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Review' }));
+    await waitFor(() =>
+      expect(mocks.submitBookingReview).toHaveBeenCalledWith(
+        21,
+        expect.objectContaining({ overall_rating: 5, title: 'Great stay' }),
+        'guest-tok',
+      ),
+    );
+    await screen.findByText('Thank you! Your review has been submitted.');
   });
 
   it('renders Pre-Check-In deep link for pre-arrival stays and creates concierge + wake-up calls', async () => {

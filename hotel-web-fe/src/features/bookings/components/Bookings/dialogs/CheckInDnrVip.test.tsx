@@ -54,12 +54,13 @@ const booking: BookingWithDetails = {
 
 const makeAuth = (canOverride: boolean): AuthContextType => ({
   user: null,
-  token: null,
+  accessToken: null,
   isAuthenticated: true,
   isLoading: false,
+  shouldPromptPasskey: false,
   permissions: canOverride ? ['bookings:manage'] : ['bookings:update'],
   roles: [],
-  routePolicies: {},
+  routePolicies: [],
   login: vi.fn(),
   loginWithGoogle: vi.fn(),
   applyProfileUpdate: vi.fn(),
@@ -71,8 +72,8 @@ const makeAuth = (canOverride: boolean): AuthContextType => ({
   registerPasskey: vi.fn(),
   loginWithPasskey: vi.fn(),
   completeTwoFactorWithPasskey: vi.fn(),
-  refreshAuth: vi.fn(),
-  resetAuthState: vi.fn(),
+  dismissPasskeyPrompt: vi.fn(),
+  checkPasskeys: vi.fn(),
 });
 
 afterEach(() => {
