@@ -203,6 +203,7 @@ class MainActivity : FragmentActivity() {
             HotelTheme(
                 themePreference = serverConfig.themePreference,
                 seasonalTheme = serverConfig.effectiveSeasonalTheme,
+                useDynamicColor = serverConfig.dynamicColorEnabled,
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     when {

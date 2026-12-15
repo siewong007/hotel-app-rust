@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.AssignmentTurnedIn
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -39,10 +40,12 @@ import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RoomService
 import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,6 +73,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -146,6 +151,12 @@ class MoreViewModel(
     fun setLocalSeasonalThemeEnabled(enabled: Boolean) {
         viewModelScope.launch {
             serverConfigStore.setLocalSeasonalThemeEnabled(enabled)
+        }
+    }
+
+    fun setDynamicColorEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            serverConfigStore.setDynamicColorEnabled(enabled)
         }
     }
 
@@ -227,6 +238,9 @@ fun MoreScreen(
     onOpenEkycQueue: () -> Unit = {},
     onOpenSupport: () -> Unit = {},
     onOpenNightAudit: () -> Unit = {},
+    onOpenShifts: () -> Unit = {},
+    onOpenLostAndFound: () -> Unit = {},
+    onOpenConcierge: () -> Unit = {},
     pendingSyncCount: Int = 0,
     onSyncNow: () -> Unit = {},
     staffNotificationManager: StaffNotificationManager? = null,
@@ -275,6 +289,9 @@ fun MoreScreen(
     val canReadEkyc = session.hasPermission("ekyc:read")
     val canReadSupport = session.hasPermission("support:read")
     val canReadNightAudit = session.hasPermission("night_audit:read")
+    val canReadShifts = session.hasPermission("bookings:read")
+    val canReadLostAndFound = session.hasAnyPermission("bookings:read", "housekeeping:read")
+    val canReadConcierge = session.hasAnyPermission("bookings:read", "housekeeping:read")
     val displayName = session.user.fullName?.takeIf { it.isNotBlank() } ?: session.user.username
 
     LaunchedEffect(sessionsState.revokeNotice, showSessionsSheet) {
@@ -336,13 +353,15 @@ fun MoreScreen(
             }
         }
 
-        if (canReadMaintenance || canReadGuests || canReadPayments || canReadEkyc || canReadSupport || canReadNightAudit) {
+        if (canReadMaintenance || canReadGuests || canReadPayments || canReadEkyc || canReadSupport || canReadNightAudit || canReadShifts || canReadLostAndFound || canReadConcierge) {
             HotelCard(contentPadding = PaddingValues(vertical = 8.dp)) {
                 Text(
                     text = "Operations",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .semantics { heading() },
                 )
                 var added = false
                 if (canReadMaintenance) {
@@ -402,6 +421,36 @@ fun MoreScreen(
                         subtitle = "Daily close preview, history & journal",
                         onClick = onOpenNightAudit,
                     )
+                    added = true
+                }
+                if (canReadShifts) {
+                    if (added) HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(horizontal = 14.dp))
+                    MoreRowItem(
+                        icon = Icons.Outlined.AssignmentTurnedIn,
+                        title = "Shift Handover Logbook",
+                        subtitle = "Shift notes, pinned alerts & handoffs",
+                        onClick = onOpenShifts,
+                    )
+                    added = true
+                }
+                if (canReadLostAndFound) {
+                    if (added) HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(horizontal = 14.dp))
+                    MoreRowItem(
+                        icon = Icons.Outlined.Inventory2,
+                        title = "Lost & Found",
+                        subtitle = "Log found items, guest claims & shipping",
+                        onClick = onOpenLostAndFound,
+                    )
+                    added = true
+                }
+                if (canReadConcierge) {
+                    if (added) HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(horizontal = 14.dp))
+                    MoreRowItem(
+                        icon = Icons.Outlined.RoomService,
+                        title = "Concierge & Wake-Up Calls",
+                        subtitle = "In-stay service requests & wake-up schedule",
+                        onClick = onOpenConcierge,
+                    )
                 }
             }
         }
@@ -411,6 +460,7 @@ fun MoreScreen(
                 text = "Appearance",
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary,
+                modifier = Modifier.semantics { heading() },
             )
             Spacer(modifier = Modifier.height(10.dp))
             HotelSegmentedControl(
@@ -422,6 +472,52 @@ fun MoreScreen(
                 selected = config.themePreference,
                 onSelect = viewModel::setTheme,
             )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = colors.borderSubtle)
+                val dynamicAvailable = config.effectiveSeasonalTheme == SeasonalTheme.NORMAL
+                ListItem(
+                    modifier = Modifier.toggleable(
+                        value = config.dynamicColorEnabled,
+                        enabled = dynamicAvailable,
+                        role = Role.Switch,
+                        onValueChange = viewModel::setDynamicColorEnabled,
+                    ),
+                    leadingContent = {
+                        Icon(Icons.Outlined.Palette, contentDescription = null, tint = colors.primaryOnSurface)
+                    },
+                    headlineContent = {
+                        Text(
+                            text = "Material You Dynamic Color",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.textPrimary,
+                        )
+                    },
+                    supportingContent = {
+                        Text(
+                            text = if (dynamicAvailable) {
+                                "Use device wallpaper palette when Classic theme is active"
+                            } else {
+                                "Paused while ${config.effectiveSeasonalTheme.label} seasonal theme is active"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = config.dynamicColorEnabled,
+                            enabled = dynamicAvailable,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.primaryContrastText,
+                                checkedTrackColor = colors.primaryMain,
+                            ),
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
             if (config.seasonalTheme != SeasonalTheme.NORMAL) {
                 Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(color = colors.borderSubtle)
@@ -475,7 +571,9 @@ fun MoreScreen(
                 text = "Security & Device",
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .semantics { heading() },
             )
             val canToggleBiometric = canUseBiometrics || config.biometricLockEnabled
             val onToggleBiometric: (Boolean) -> Unit = { wantEnable ->
@@ -641,7 +739,9 @@ fun MoreScreen(
                 text = "Account & Connection",
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .semantics { heading() },
             )
             MoreRowItem(
                 icon = Icons.Outlined.Devices,
@@ -875,7 +975,7 @@ private fun MoreRowItem(
 ) {
     val colors = HotelTheme.colors
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
         leadingContent = {
             Box(
                 modifier = Modifier

@@ -126,6 +126,7 @@ import com.hotelapp.staff.core.design.HotelSnackbarHost
 import com.hotelapp.staff.core.design.HotelTheme
 import com.hotelapp.staff.core.design.HotelTooltipIconButton
 import com.hotelapp.staff.core.design.OnResumeRefreshEffect
+import com.hotelapp.staff.core.design.SeasonalAmbientOverlay
 import com.hotelapp.staff.core.design.rememberPlatformHaptics
 import com.hotelapp.staff.core.design.rememberReducedMotion
 import com.hotelapp.staff.core.network.RealtimeConnectionState
@@ -138,6 +139,8 @@ import com.hotelapp.staff.feature.bookings.BookingDetailViewModel
 import com.hotelapp.staff.feature.bookings.BookingsScreen
 import com.hotelapp.staff.feature.bookings.BookingsViewModel
 import com.hotelapp.staff.feature.bookings.CreateBookingSheet
+import com.hotelapp.staff.feature.concierge.ConciergeScreen
+import com.hotelapp.staff.feature.concierge.ConciergeViewModel
 import com.hotelapp.staff.feature.dashboard.DashboardScreen
 import com.hotelapp.staff.feature.dashboard.DashboardViewModel
 import com.hotelapp.staff.feature.ekyc.EkycQueueScreen
@@ -148,6 +151,8 @@ import com.hotelapp.staff.feature.guests.GuestsScreen
 import com.hotelapp.staff.feature.guests.GuestsViewModel
 import com.hotelapp.staff.feature.housekeeping.HousekeepingScreen
 import com.hotelapp.staff.feature.housekeeping.HousekeepingViewModel
+import com.hotelapp.staff.feature.lostfound.LostAndFoundScreen
+import com.hotelapp.staff.feature.lostfound.LostAndFoundViewModel
 import com.hotelapp.staff.feature.maintenance.MaintenanceScreen
 import com.hotelapp.staff.feature.maintenance.MaintenanceViewModel
 import com.hotelapp.staff.data.dto.StaffNotificationItemDto
@@ -166,15 +171,14 @@ import com.hotelapp.staff.feature.rooms.RoomsViewModel
 import com.hotelapp.staff.feature.search.SearchScreen
 import com.hotelapp.staff.feature.search.SearchViewModel
 import com.hotelapp.staff.feature.server.ServerConfigScreen
+import com.hotelapp.staff.feature.shifts.ShiftsScreen
+import com.hotelapp.staff.feature.shifts.ShiftsViewModel
 import com.hotelapp.staff.feature.support.SupportInboxScreen
 import com.hotelapp.staff.feature.support.SupportViewModel
 import com.hotelapp.staff.widget.WidgetRefreshWorker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import java.net.URI
-import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
 import kotlin.reflect.KClass
 
 private data class NavTab(
@@ -385,91 +389,17 @@ private fun AuthenticatedNavHost(
     fun openStaffNotification(item: StaffNotificationItemDto) {
         haptics.click()
         showNotificationsSheet = false
-        val bookingIdFromUrl = extractPositiveIdFromActionUrl(item.actionUrl, "bookings", "booking_id")
-        if (bookingIdFromUrl != null) {
-            if (session.hasPermission("bookings:read")) {
+        when (val decision = StaffNotificationRouter.resolve(item, session)) {
+            is NotificationRouteResult.Navigate -> {
                 notificationsViewModel.markRead(item.id)
-                navController.navigate(BookingDetailRoute(bookingIdFromUrl)) { launchSingleTop = true }
-            } else {
-                showMessage("Your role does not have permission to open bookings.")
-            }
-            return
-        }
-        val guestIdFromUrl = extractPositiveIdFromActionUrl(item.actionUrl, "guests", "guest_id")
-        if (guestIdFromUrl != null) {
-            if (session.hasPermission("guests:read")) {
-                notificationsViewModel.markRead(item.id)
-                navController.navigate(GuestDetailRoute(guestIdFromUrl)) { launchSingleTop = true }
-            } else {
-                showMessage("Your role does not have permission to open guests.")
-            }
-            return
-        }
-
-        val kind = item.kind.lowercase()
-        val category = item.category.lowercase()
-        when {
-            category == "payments" || kind in setOf("bank_transfer_pending", "payment_receipt_uploaded") -> {
-                if (session.hasPermission("payments:read")) {
-                    notificationsViewModel.markRead(item.id)
-                    navController.navigate(PendingPaymentsRoute) { launchSingleTop = true }
+                if (decision.isTopTab) {
+                    navigateTopTab(decision.destination, resetToRoot = true)
                 } else {
-                    showMessage("Your role does not have permission to open pending payments.")
+                    navController.navigate(decision.destination) { launchSingleTop = true }
                 }
             }
-            category == "ekyc" || kind == "ekyc_pending_review" -> {
-                if (session.hasPermission("ekyc:read")) {
-                    notificationsViewModel.markRead(item.id)
-                    navController.navigate(EkycQueueRoute) { launchSingleTop = true }
-                } else {
-                    showMessage("Your role does not have permission to review eKYC applications.")
-                }
-            }
-            category == "support" ||
-                kind in setOf(
-                    "guest_support_conversation",
-                    "guest_support_message",
-                    "support_sla_breached",
-                    "support_sla_at_risk",
-                ) ||
-                kind.startsWith("support_") -> {
-                if (session.hasPermission("support:read")) {
-                    val convId = extractPositiveIdFromActionUrl(item.actionUrl, "support", "conversation_id")
-                        ?: extractPositiveIdFromActionUrl(item.actionUrl, "conversations", "id")
-                    notificationsViewModel.markRead(item.id)
-                    navController.navigate(SupportRoute(convId)) { launchSingleTop = true }
-                } else {
-                    showMessage("Your role does not have permission to open support conversations.")
-                }
-            }
-            category == "maintenance" || kind in setOf("maintenance_critical", "maintenance_high") -> {
-                if (session.hasPermission("maintenance:read")) {
-                    notificationsViewModel.markRead(item.id)
-                    navController.navigate(MaintenanceRoute) { launchSingleTop = true }
-                } else {
-                    showMessage("Your role does not have permission to open maintenance tickets.")
-                }
-            }
-            category == "housekeeping" -> {
-                if (session.hasPermission("housekeeping:read")) {
-                    notificationsViewModel.markRead(item.id)
-                    navigateTopTab(HousekeepingRoute, resetToRoot = true)
-                } else {
-                    showMessage("Your role does not have permission to open housekeeping.")
-                }
-            }
-            category == "bookings" || kind == "online_booking_created" -> {
-                if (session.hasPermission("bookings:read")) {
-                    notificationsViewModel.markRead(item.id)
-                    navigateTopTab(BookingsRoute("all"), resetToRoot = true)
-                } else {
-                    showMessage("Your role does not have permission to open bookings.")
-                }
-            }
-            else -> {
-                val ref = item.subject?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                showMessage("Open the web console to handle: ${item.title}$ref")
-            }
+            is NotificationRouteResult.Denied -> showMessage(decision.message)
+            is NotificationRouteResult.Fallback -> showMessage(decision.message)
         }
     }
 
@@ -775,12 +705,14 @@ private fun AuthenticatedNavHost(
         },
     ) { padding ->
         val contentInsets = if (isTopTab) padding else PaddingValues(0.dp)
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentInsets)
                 .consumeWindowInsets(contentInsets),
         ) {
+            SeasonalAmbientOverlay(seasonalTheme = serverConfig.effectiveSeasonalTheme)
+            Row(modifier = Modifier.fillMaxSize()) {
             if (isTopTab && useNavigationRail) {
                 NavigationRail(
                     containerColor = colors.surfaceBase,
@@ -858,6 +790,7 @@ private fun AuthenticatedNavHost(
                             },
                             hotelTimezoneProvider = { container.serverConfigStore.config.value.hotelTimezone },
                             sessionProvider = { currentSession },
+                            offlineOps = container.offlineOpsCoordinator,
                         )
                     }
                     DashboardScreen(
@@ -889,6 +822,7 @@ private fun AuthenticatedNavHost(
                             initialView = route.view,
                             repository = container.bookingsRepository,
                             realtimeSocketClient = container.realtimeSocketClient,
+                            offlineOps = container.offlineOpsCoordinator,
                         )
                     }
                     var selectedBookingId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -1051,6 +985,9 @@ private fun AuthenticatedNavHost(
                         onOpenEkycQueue = { navController.navigate(EkycQueueRoute) },
                         onOpenSupport = { navController.navigate(SupportRoute()) },
                         onOpenNightAudit = { navController.navigate(NightAuditRoute) },
+                        onOpenShifts = { navController.navigate(ShiftsRoute) },
+                        onOpenLostAndFound = { navController.navigate(LostAndFoundRoute) },
+                        onOpenConcierge = { navController.navigate(ConciergeRoute) },
                         pendingSyncCount = pendingSyncCount,
                         onSyncNow = { container.triggerSyncNow() },
                         staffNotificationManager = container.staffNotificationManager,
@@ -1110,7 +1047,11 @@ private fun AuthenticatedNavHost(
                     popExitTransition = { detailPopExit },
                 ) {
                     val vm = rememberViewModel(key = "pending_pay_${session.user.id}") {
-                        PendingPaymentsViewModel(container.paymentsRepository, container.realtimeSocketClient)
+                        PendingPaymentsViewModel(
+                            repository = container.paymentsRepository,
+                            realtimeSocketClient = container.realtimeSocketClient,
+                            offlineOps = container.offlineOpsCoordinator,
+                        )
                     }
                     PendingPaymentsScreen(
                         session = session,
@@ -1133,6 +1074,7 @@ private fun AuthenticatedNavHost(
                             repository = container.ekycRepository,
                             realtimeSocketClient = container.realtimeSocketClient,
                             sessionProvider = { currentSession },
+                            offlineOps = container.offlineOpsCoordinator,
                         )
                     }
                     EkycQueueScreen(
@@ -1177,12 +1119,79 @@ private fun AuthenticatedNavHost(
                             repository = container.operationsRepository,
                             hotelTimezoneProvider = { container.serverConfigStore.config.value.hotelTimezone },
                             sessionProvider = { currentSession },
+                            offlineOps = container.offlineOpsCoordinator,
                         )
                     }
                     NightAuditScreen(
                         session = session,
                         viewModel = vm,
                         serverConfigStore = container.serverConfigStore,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable<ShiftsRoute>(
+                    enterTransition = { detailEnter },
+                    exitTransition = { detailExit },
+                    popEnterTransition = { detailPopEnter },
+                    popExitTransition = { detailPopExit },
+                ) {
+                    val vm = rememberViewModel(key = "shifts_${session.user.id}") {
+                        ShiftsViewModel(
+                            session = session,
+                            repository = container.shiftsRepository,
+                            realtimeSocketClient = container.realtimeSocketClient,
+                            offlineOps = container.offlineOpsCoordinator,
+                            sessionProvider = { currentSession },
+                        )
+                    }
+                    ShiftsScreen(
+                        session = session,
+                        viewModel = vm,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable<LostAndFoundRoute>(
+                    enterTransition = { detailEnter },
+                    exitTransition = { detailExit },
+                    popEnterTransition = { detailPopEnter },
+                    popExitTransition = { detailPopExit },
+                ) {
+                    val vm = rememberViewModel(key = "lost_found_${session.user.id}") {
+                        LostAndFoundViewModel(
+                            session = session,
+                            repository = container.lostAndFoundRepository,
+                            realtimeSocketClient = container.realtimeSocketClient,
+                            offlineOps = container.offlineOpsCoordinator,
+                            sessionProvider = { currentSession },
+                        )
+                    }
+                    LostAndFoundScreen(
+                        session = session,
+                        viewModel = vm,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable<ConciergeRoute>(
+                    enterTransition = { detailEnter },
+                    exitTransition = { detailExit },
+                    popEnterTransition = { detailPopEnter },
+                    popExitTransition = { detailPopExit },
+                ) {
+                    val vm = rememberViewModel(key = "concierge_${session.user.id}") {
+                        ConciergeViewModel(
+                            session = session,
+                            repository = container.conciergeRepository,
+                            realtimeSocketClient = container.realtimeSocketClient,
+                            offlineOps = container.offlineOpsCoordinator,
+                            sessionProvider = { currentSession },
+                        )
+                    }
+                    ConciergeScreen(
+                        session = session,
+                        viewModel = vm,
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -1218,7 +1227,11 @@ private fun AuthenticatedNavHost(
                     popExitTransition = { detailPopExit },
                 ) {
                     val vm = rememberViewModel(key = "guests_${session.user.id}") {
-                        GuestsViewModel(container.guestsRepository, container.realtimeSocketClient)
+                        GuestsViewModel(
+                            repository = container.guestsRepository,
+                            realtimeSocketClient = container.realtimeSocketClient,
+                            offlineOps = container.offlineOpsCoordinator,
+                        )
                     }
                     var selectedGuestId by rememberSaveable { mutableStateOf<Long?>(null) }
                     if (isExpandedWidth) {
@@ -1253,6 +1266,7 @@ private fun AuthenticatedNavHost(
                                             onBack = null,
                                             onOpenBookingDetail = { id -> navController.navigate(BookingDetailRoute(id)) },
                                             canReadBookings = session.hasPermission("bookings:read"),
+                                            canUpdateGuest = session.hasPermission("guests:update"),
                                         )
                                     }
                                 }
@@ -1283,6 +1297,7 @@ private fun AuthenticatedNavHost(
                         onBack = { navController.popBackStack() },
                         onOpenBookingDetail = { id -> navController.navigate(BookingDetailRoute(id)) },
                         canReadBookings = session.hasPermission("bookings:read"),
+                        canUpdateGuest = session.hasPermission("guests:update"),
                     )
                 }
 
@@ -1302,6 +1317,7 @@ private fun AuthenticatedNavHost(
                     )
                 }
             }
+        }
         }
     }
 
@@ -1414,35 +1430,4 @@ private fun RealtimeStatusChip(
             border = BorderStroke(1.dp, tone.border),
         )
     }
-}
-
-private fun extractPositiveIdFromActionUrl(
-    actionUrl: String?,
-    segmentPrefix: String,
-    queryKey: String,
-): Long? {
-    val raw = actionUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    val normalized = if (raw.startsWith("http://") || raw.startsWith("https://")) {
-        raw
-    } else {
-        "https://local.invalid${if (raw.startsWith("/")) raw else "/$raw"}"
-    }
-    val uri = runCatching { URI.create(normalized) }.getOrNull() ?: return null
-    val segments = uri.path?.split('/')?.filter { it.isNotBlank() }.orEmpty()
-    val segIdx = segments.indexOfFirst { it.equals(segmentPrefix, ignoreCase = true) }
-    if (segIdx >= 0 && segIdx + 1 < segments.size) {
-        segments[segIdx + 1].toLongOrNull()?.takeIf { it > 0L }?.let { return it }
-    }
-    return uri.rawQuery
-        ?.split('&')
-        ?.firstNotNullOfOrNull { pair ->
-            val idx = pair.indexOf('=')
-            if (idx <= 0) {
-                null
-            } else {
-                val key = runCatching { URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8.name()) }.getOrNull()
-                val value = runCatching { URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8.name()) }.getOrNull()
-                if (key == queryKey) value?.toLongOrNull()?.takeIf { it > 0L } else null
-            }
-        }
 }

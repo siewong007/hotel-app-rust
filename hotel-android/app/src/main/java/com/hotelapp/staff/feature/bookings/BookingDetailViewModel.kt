@@ -5,8 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.hotelapp.staff.core.auth.StaffSession
 import com.hotelapp.staff.core.format.MoneyInputParser
 import com.hotelapp.staff.core.network.RealtimeSocketClient
+import com.hotelapp.staff.data.dto.AddBookingServiceRequestDto
 import com.hotelapp.staff.data.dto.BookingGroupDetailDto
 import com.hotelapp.staff.data.dto.BookingPaymentRecordDto
+import com.hotelapp.staff.data.dto.BookingServiceItemDto
+import com.hotelapp.staff.data.dto.BookingServicesResponseDto
 import com.hotelapp.staff.data.dto.BookingTimelineEntryDto
 import com.hotelapp.staff.data.dto.BookingWithDetailsDto
 import com.hotelapp.staff.data.dto.CheckInAdvisoryDto
@@ -20,6 +23,7 @@ import com.hotelapp.staff.data.dto.InvoiceDto
 import com.hotelapp.staff.data.dto.PaymentWorkflowSummaryDto
 import com.hotelapp.staff.data.dto.RecordPaymentRequestDto
 import com.hotelapp.staff.data.dto.RefundDepositRequestDto
+import com.hotelapp.staff.data.dto.ServiceCatalogItemDto
 import com.hotelapp.staff.data.repository.BookingsRepository
 import com.hotelapp.staff.data.repository.PaymentsRepository
 import kotlinx.coroutines.Job
@@ -50,6 +54,9 @@ data class BookingDetailUiState(
     val advisory: CheckInAdvisoryDto? = null,
     val paymentSummary: PaymentWorkflowSummaryDto? = null,
     val payments: List<BookingPaymentRecordDto> = emptyList(),
+    val bookingServices: BookingServicesResponseDto? = null,
+    val serviceCatalog: List<ServiceCatalogItemDto> = emptyList(),
+    val isLoadingServiceCatalog: Boolean = false,
     val invoicePreview: InvoiceDto? = null,
     val isLoadingInvoice: Boolean = false,
     val invoiceError: String? = null,
@@ -155,9 +162,10 @@ class BookingDetailViewModel(
                 val readPayments = canReadPaymentsNow() && paymentsRepository != null
                 coroutineScope {
                     val timelineDef = async { repository.timeline(targetId) }
+                    val servicesDef = async { repository.bookingServices(targetId).getOrNull() }
                     val summaryDef = if (readPayments) async { paymentsRepository!!.workflowSummary(targetId) } else null
                     val paymentsDef = if (readPayments) async { paymentsRepository!!.bookingPayments(targetId) } else null
-                    val advisoryDef = if (booking.status.lowercase() in CHECKIN_ELIGIBLE_STATUSES) {
+                    val advisoryDef = if (booking.status.lowercase() !in setOf("voided", "cancelled", "comp_void")) {
                         async { repository.checkinAdvisory(targetId).getOrNull() }
                     } else null
                     val groupDef = if (!booking.groupNumber.isNullOrBlank()) {
@@ -165,6 +173,7 @@ class BookingDetailViewModel(
                     } else null
 
                     val timeline = timelineDef.await().getOrDefault(emptyList())
+                    val bookingServices = servicesDef.await()
                     val summary = summaryDef?.await()?.getOrNull()
                     val paymentRows = paymentsDef?.await()?.getOrNull()
                     val advisory = advisoryDef?.await()
@@ -180,6 +189,7 @@ class BookingDetailViewModel(
                             advisory = advisory,
                             paymentSummary = summary ?: it.paymentSummary,
                             payments = paymentRows ?: it.payments,
+                            bookingServices = bookingServices ?: it.bookingServices,
                             error = null,
                             refreshError = null,
                         )
@@ -392,6 +402,121 @@ class BookingDetailViewModel(
     suspend fun downloadInvoicePdfOrNull(): ByteArray? =
         paymentsRepository?.downloadInvoicePdf(bookingId)?.getOrNull()
 
+    fun voidPayment(
+        paymentId: Long,
+        reason: String,
+        onSuccess: () -> Unit,
+    ) {
+        if (_uiState.value.isSubmittingAction) return
+        if (sessionProvider?.invoke()?.hasPermission("payments:delete") == false) {
+            _uiState.update { it.copy(actionError = "Your role lacks permission to void payments.") }
+            return
+        }
+        val repo = paymentsRepository ?: return
+        val trimmed = reason.trim()
+        if (trimmed.length < MIN_RELEASE_REASON_LEN) {
+            _uiState.update { it.copy(actionError = "Enter at least $MIN_RELEASE_REASON_LEN characters to void a payment.") }
+            return
+        }
+        _uiState.update { it.copy(isSubmittingAction = true, actionError = null, actionNotice = null) }
+        viewModelScope.launch {
+            repo.voidPayment(paymentId, trimmed)
+                .onSuccess {
+                    _uiState.update { it.copy(isSubmittingAction = false, actionError = null, actionNotice = "Payment voided.") }
+                    _effects.trySend(BookingDetailEffect.ShowMessage("Payment voided."))
+                    onBookingMutated?.invoke()
+                    refresh(silent = true)
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Failed to void payment."
+                    _uiState.update { it.copy(isSubmittingAction = false, actionError = msg) }
+                }
+        }
+    }
+
+    fun loadServiceCatalog() {
+        if (_uiState.value.isLoadingServiceCatalog) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingServiceCatalog = true) }
+            repository.listServices(activeOnly = true)
+                .onSuccess { list ->
+                    _uiState.update { it.copy(isLoadingServiceCatalog = false, serviceCatalog = list) }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingServiceCatalog = false,
+                            actionError = err.message ?: "Unable to load services catalog.",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun addBookingService(
+        serviceId: Long,
+        quantity: Int,
+        folioWindow: String,
+        notes: String?,
+        onSuccess: () -> Unit,
+    ) {
+        if (_uiState.value.isSubmittingAction) return
+        if (quantity !in 1..1000) {
+            _uiState.update { it.copy(actionError = "Quantity must be between 1 and 1000.") }
+            return
+        }
+        val targetId = bookingId
+        _uiState.update { it.copy(isSubmittingAction = true, actionError = null, actionNotice = null) }
+        viewModelScope.launch {
+            repository.addBookingService(
+                bookingId = targetId,
+                request = AddBookingServiceRequestDto(
+                    serviceId = serviceId,
+                    quantity = quantity,
+                    folioWindow = folioWindow,
+                    notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+                ),
+            ).onSuccess { item ->
+                _uiState.update { it.copy(isSubmittingAction = false, actionError = null, actionNotice = "Added ${item.serviceName}.") }
+                _effects.trySend(BookingDetailEffect.ShowMessage("Added ${item.serviceName} to folio."))
+                onBookingMutated?.invoke()
+                refresh(silent = true)
+                onSuccess()
+            }.onFailure { err ->
+                _uiState.update { it.copy(isSubmittingAction = false, actionError = err.message ?: "Failed to add service charge.") }
+            }
+        }
+    }
+
+    fun voidBookingService(
+        itemId: String,
+        reason: String,
+        onSuccess: () -> Unit,
+    ) {
+        if (_uiState.value.isSubmittingAction) return
+        val trimmed = reason.trim()
+        if (trimmed.isEmpty()) {
+            _uiState.update { it.copy(actionError = "A reason is required to void a folio charge.") }
+            return
+        }
+        val targetId = bookingId
+        _uiState.update { it.copy(isSubmittingAction = true, actionError = null, actionNotice = null) }
+        viewModelScope.launch {
+            repository.voidBookingService(targetId, itemId, trimmed)
+                .onSuccess {
+                    _uiState.update { it.copy(isSubmittingAction = false, actionError = null, actionNotice = "Service charge voided.") }
+                    _effects.trySend(BookingDetailEffect.ShowMessage("Service charge voided."))
+                    onBookingMutated?.invoke()
+                    refresh(silent = true)
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isSubmittingAction = false, actionError = err.message ?: "Failed to void service charge.") }
+                }
+        }
+    }
+
     fun checkIn(
         firstName: String,
         lastName: String,
@@ -399,6 +524,7 @@ class BookingDetailViewModel(
         icNumber: String = "",
         paymentAmount: String,
         paymentMethod: String,
+        dnrOverrideReason: String? = null,
         onSuccess: () -> Unit,
     ) {
         if (_uiState.value.isSubmittingAction) return
@@ -436,7 +562,11 @@ class BookingDetailViewModel(
 
             repository.checkIn(
                 targetId,
-                CheckInRequestDto(guestUpdate = guestUpdate, paymentRecord = paymentRecord),
+                CheckInRequestDto(
+                    guestUpdate = guestUpdate,
+                    paymentRecord = paymentRecord,
+                    dnrOverrideReason = dnrOverrideReason?.trim()?.takeIf { it.isNotEmpty() },
+                ),
             ).onSuccess {
                 _uiState.update { it.copy(isSubmittingAction = false, actionError = null, actionNotice = "Guest checked in.") }
                 _effects.trySend(BookingDetailEffect.ShowMessage("Guest checked in."))

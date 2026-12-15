@@ -1,8 +1,11 @@
 package com.hotelapp.staff.data.api
 
+import com.hotelapp.staff.data.dto.AddBookingServiceRequestDto
 import com.hotelapp.staff.data.dto.BookingBoardSummaryDto
 import com.hotelapp.staff.data.dto.BookingCancellationRequestDto
 import com.hotelapp.staff.data.dto.BookingDto
+import com.hotelapp.staff.data.dto.BookingServiceItemDto
+import com.hotelapp.staff.data.dto.BookingServicesResponseDto
 import com.hotelapp.staff.data.dto.BookingStatusUpdateDto
 import com.hotelapp.staff.data.dto.BookingTimelineEntryDto
 import com.hotelapp.staff.data.dto.BookingWithDetailsDto
@@ -17,6 +20,8 @@ import com.hotelapp.staff.data.dto.GroupPayRequestDto
 import com.hotelapp.staff.data.dto.NewReservationsResponseDto
 import com.hotelapp.staff.data.dto.PaginatedResponseDto
 import com.hotelapp.staff.data.dto.ReleaseBookingRequestDto
+import com.hotelapp.staff.data.dto.ServiceCatalogItemDto
+import com.hotelapp.staff.data.dto.VoidBookingServiceRequestDto
 import kotlinx.serialization.json.JsonElement
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -103,4 +108,25 @@ interface BookingsApi {
         @Path("id") id: Long,
         @Body body: GroupActionRequestDto = GroupActionRequestDto(),
     ): GroupActionResultDto
+
+    @GET("/api/services")
+    suspend fun listServices(
+        @Query("active_only") activeOnly: Boolean = true,
+    ): List<ServiceCatalogItemDto>
+
+    @GET("/api/bookings/{id}/services")
+    suspend fun bookingServices(@Path("id") bookingId: Long): BookingServicesResponseDto
+
+    @POST("/api/bookings/{id}/services")
+    suspend fun addBookingService(
+        @Path("id") bookingId: Long,
+        @Body body: AddBookingServiceRequestDto,
+    ): BookingServiceItemDto
+
+    @POST("/api/bookings/{id}/services/{itemId}/void")
+    suspend fun voidBookingService(
+        @Path("id") bookingId: Long,
+        @Path("itemId") itemId: String,
+        @Body body: VoidBookingServiceRequestDto,
+    ): BookingServiceItemDto
 }

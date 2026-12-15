@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import androidx.core.content.FileProvider
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.updateAll
 import com.hotelapp.staff.core.auth.AuthState
 import com.hotelapp.staff.core.auth.SessionManager
 import com.hotelapp.staff.core.auth.StaffCredentialHelper
@@ -26,9 +27,11 @@ import com.hotelapp.staff.core.sync.OfflineOpsCoordinator
 import com.hotelapp.staff.core.sync.SyncPendingMutationsWorker
 import com.hotelapp.staff.data.api.AuthApi
 import com.hotelapp.staff.data.api.BookingsApi
+import com.hotelapp.staff.data.api.ConciergeApi
 import com.hotelapp.staff.data.api.EkycApi
 import com.hotelapp.staff.data.api.GuestsApi
 import com.hotelapp.staff.data.api.HousekeepingApi
+import com.hotelapp.staff.data.api.LostAndFoundApi
 import com.hotelapp.staff.data.api.MaintenanceApi
 import com.hotelapp.staff.data.api.NotificationsApi
 import com.hotelapp.staff.data.api.OperationsApi
@@ -37,14 +40,18 @@ import com.hotelapp.staff.data.api.PaymentsApi
 import com.hotelapp.staff.data.api.RoomsApi
 import com.hotelapp.staff.data.api.SearchApi
 import com.hotelapp.staff.data.api.SettingsApi
+import com.hotelapp.staff.data.api.ShiftsApi
 import com.hotelapp.staff.data.api.SupportApi
 import com.hotelapp.staff.data.repository.AuthRepository
 import com.hotelapp.staff.data.repository.BookingsRepository
+import com.hotelapp.staff.data.repository.ConciergeRepository
 import com.hotelapp.staff.data.repository.DefaultAuthRepository
 import com.hotelapp.staff.data.repository.DefaultBookingsRepository
+import com.hotelapp.staff.data.repository.DefaultConciergeRepository
 import com.hotelapp.staff.data.repository.DefaultEkycRepository
 import com.hotelapp.staff.data.repository.DefaultGuestsRepository
 import com.hotelapp.staff.data.repository.DefaultHousekeepingRepository
+import com.hotelapp.staff.data.repository.DefaultLostAndFoundRepository
 import com.hotelapp.staff.data.repository.DefaultMaintenanceRepository
 import com.hotelapp.staff.data.repository.DefaultNotificationsRepository
 import com.hotelapp.staff.data.repository.DefaultOperationsRepository
@@ -52,10 +59,12 @@ import com.hotelapp.staff.data.repository.DefaultPaymentsRepository
 import com.hotelapp.staff.data.repository.DefaultRoomsRepository
 import com.hotelapp.staff.data.repository.DefaultSearchRepository
 import com.hotelapp.staff.data.repository.DefaultServerRepository
+import com.hotelapp.staff.data.repository.DefaultShiftsRepository
 import com.hotelapp.staff.data.repository.DefaultSupportRepository
 import com.hotelapp.staff.data.repository.EkycRepository
 import com.hotelapp.staff.data.repository.GuestsRepository
 import com.hotelapp.staff.data.repository.HousekeepingRepository
+import com.hotelapp.staff.data.repository.LostAndFoundRepository
 import com.hotelapp.staff.data.repository.MaintenanceRepository
 import com.hotelapp.staff.data.repository.NotificationsRepository
 import com.hotelapp.staff.data.repository.OperationsRepository
@@ -63,6 +72,7 @@ import com.hotelapp.staff.data.repository.PaymentsRepository
 import com.hotelapp.staff.data.repository.RoomsRepository
 import com.hotelapp.staff.data.repository.SearchRepository
 import com.hotelapp.staff.data.repository.ServerRepository
+import com.hotelapp.staff.data.repository.ShiftsRepository
 import com.hotelapp.staff.data.repository.SupportRepository
 import com.hotelapp.staff.widget.HotelOpsWidget
 import com.hotelapp.staff.widget.WidgetRefreshWorker
@@ -72,6 +82,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -190,6 +203,15 @@ class AppContainer(val application: Application) {
     }
     private val supportApi: SupportApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         retrofit.create(SupportApi::class.java)
+    }
+    private val shiftsApi: ShiftsApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(ShiftsApi::class.java)
+    }
+    private val lostAndFoundApi: LostAndFoundApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(LostAndFoundApi::class.java)
+    }
+    private val conciergeApi: ConciergeApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(ConciergeApi::class.java)
     }
 
     private val sessionCleanupMutex = Mutex()
@@ -341,6 +363,15 @@ class AppContainer(val application: Application) {
     val supportRepository: SupportRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         DefaultSupportRepository(supportApi)
     }
+    val shiftsRepository: ShiftsRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultShiftsRepository(shiftsApi)
+    }
+    val lostAndFoundRepository: LostAndFoundRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultLostAndFoundRepository(lostAndFoundApi)
+    }
+    val conciergeRepository: ConciergeRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultConciergeRepository(conciergeApi)
+    }
 
     fun triggerSyncNow() {
         SyncPendingMutationsWorker.schedule(application, replace = true)
@@ -419,6 +450,20 @@ class HotelStaffApp : Application() {
                     container.serverRepository.refreshBranding()
                 }
             }
+        }
+        appScope.launch {
+            container.serverConfigStore.config
+                .map { it.effectiveSeasonalTheme }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    val ids = runCatching {
+                        GlanceAppWidgetManager(this@HotelStaffApp).getGlanceIds(HotelOpsWidget::class.java)
+                    }.getOrDefault(emptyList())
+                    if (ids.isNotEmpty()) {
+                        runCatching { HotelOpsWidget().updateAll(this@HotelStaffApp) }
+                    }
+                }
         }
     }
 }

@@ -177,6 +177,11 @@ data class RequestPaymentReceiptRequestDto(
     val message: String? = null,
 )
 
+@Serializable
+data class VoidPaymentRequestDto(
+    val reason: String,
+)
+
 data class PaymentReceiptFile(
     val bytes: ByteArray,
     val contentType: String,

@@ -3,6 +3,7 @@ package com.hotelapp.staff.feature.nightaudit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hotelapp.staff.core.auth.StaffSession
+import com.hotelapp.staff.core.sync.OfflineOpsCoordinator
 import com.hotelapp.staff.data.dto.AuditDetailsResponseDto
 import com.hotelapp.staff.data.dto.NightAuditPreviewDto
 import com.hotelapp.staff.data.dto.NightAuditRunWithUserDto
@@ -16,13 +17,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.ZoneId
+
+@Serializable
+data class NightAuditCachedSnapshot(
+    val preview: NightAuditPreviewDto? = null,
+    val history: List<NightAuditRunWithUserDto> = emptyList(),
+)
 
 data class NightAuditUiState(
     val auditDate: String,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isShowingCachedData: Boolean = false,
     val preview: NightAuditPreviewDto? = null,
     val history: List<NightAuditRunWithUserDto> = emptyList(),
     val selectedDetails: AuditDetailsResponseDto? = null,
@@ -38,6 +47,7 @@ class NightAuditViewModel(
     private val repository: OperationsRepository,
     private val hotelTimezoneProvider: () -> String = { "Asia/Kuala_Lumpur" },
     private val sessionProvider: () -> StaffSession = { session },
+    private val offlineOps: OfflineOpsCoordinator? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -72,19 +82,42 @@ class NightAuditViewModel(
                 val historyResult = historyDeferred.await()
 
                 val failure = previewResult.exceptionOrNull() ?: historyResult.exceptionOrNull()
+                val bothFailed = previewResult.isFailure && historyResult.isFailure
+                val currentState = _uiState.value
+                val cachedSnapshot = if (bothFailed && currentState.preview == null && currentState.history.isEmpty()) {
+                    offlineOps?.loadCache(cacheKeyFor(targetDate), NightAuditCachedSnapshot.serializer())
+                } else null
+
                 _uiState.update { state ->
+                    val nextPreview = previewResult.getOrNull() ?: state.preview ?: cachedSnapshot?.preview
+                    val nextHistory = historyResult.getOrNull()?.data ?: if (state.history.isNotEmpty()) state.history else cachedSnapshot?.history.orEmpty()
                     state.copy(
                         isLoading = false,
                         isRefreshing = false,
-                        preview = previewResult.getOrNull() ?: state.preview,
-                        history = historyResult.getOrNull()?.data ?: state.history,
-                        error = if (previewResult.isFailure && historyResult.isFailure) {
+                        isShowingCachedData = when {
+                            previewResult.isSuccess || historyResult.isSuccess -> false
+                            cachedSnapshot != null -> true
+                            bothFailed && (nextPreview != null || nextHistory.isNotEmpty()) -> state.isShowingCachedData || (nextPreview != null || nextHistory.isNotEmpty())
+                            else -> false
+                        },
+                        preview = nextPreview,
+                        history = nextHistory,
+                        error = if (bothFailed && nextPreview == null && nextHistory.isEmpty()) {
                             failure?.message ?: "Unable to load night audit data."
-                        } else if (!silent && failure != null && state.preview == null) {
+                        } else if (!silent && failure != null && nextPreview == null && cachedSnapshot == null) {
                             failure.message ?: "Unable to load night audit preview."
                         } else {
                             null
                         },
+                    )
+                }
+
+                if (previewResult.isSuccess || historyResult.isSuccess) {
+                    val snap = _uiState.value
+                    offlineOps?.saveCache(
+                        cacheKeyFor(targetDate),
+                        NightAuditCachedSnapshot.serializer(),
+                        NightAuditCachedSnapshot(preview = snap.preview, history = snap.history),
                     )
                 }
             }
@@ -93,7 +126,14 @@ class NightAuditViewModel(
 
     fun selectDate(date: String) {
         if (date.isBlank() || _uiState.value.auditDate == date) return
-        _uiState.update { it.copy(auditDate = date, actionError = null) }
+        _uiState.update {
+            it.copy(
+                auditDate = date,
+                preview = null,
+                isShowingCachedData = false,
+                actionError = null,
+            )
+        }
         refresh()
     }
 
@@ -183,6 +223,8 @@ class NightAuditViewModel(
     }
 
     companion object {
+        private fun cacheKeyFor(date: String): String = "night_audit_$date"
+
         internal fun resolveHotelToday(timezone: String): String =
             runCatching { LocalDate.now(ZoneId.of(timezone)) }
                 .getOrElse { LocalDate.now() }
