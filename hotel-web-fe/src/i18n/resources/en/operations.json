@@ -1,0 +1,560 @@
+{
+  "common": {
+    "all": "All",
+    "search": "Search",
+    "refresh": "Refresh",
+    "create": "Create",
+    "edit": "Edit",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "close": "Close",
+    "delete": "Delete",
+    "confirm": "Confirm",
+    "actions": "Actions",
+    "status": "Status",
+    "notes": "Notes",
+    "date": "Date",
+    "yes": "Yes",
+    "no": "No",
+    "none": "None",
+    "unassigned": "Unassigned",
+    "roomPrefix": "Room {{number}}",
+    "bookingPrefix": "Booking #{{id}}",
+    "filter": "Filter",
+    "filters": "Filters",
+    "clearFilters": "Clear filters"
+  },
+  "services": {
+    "kicker": "Folio Catalog",
+    "title": "Services & Add-Ons",
+    "subtitle": "Manage chargeable hotel services, department codes, taxability, and guest self-selection",
+    "newService": "Add service",
+    "editService": "Edit service",
+    "searchPlaceholder": "Search by code, name, or category…",
+    "activeOnly": "Active only",
+    "guestSelectableOnly": "Guest selectable",
+    "categoryFilter": "Category",
+    "empty": "No services match the current filters.",
+    "kpi": {
+      "total": "Total services",
+      "active": "Active",
+      "taxable": "Taxable",
+      "guestSelectable": "Guest selectable"
+    },
+    "cols": {
+      "code": "Code",
+      "name": "Service",
+      "category": "Category",
+      "department": "Department",
+      "price": "Unit price",
+      "tax": "Tax",
+      "guestSelectable": "Guest portal",
+      "sortOrder": "Order",
+      "status": "Status"
+    },
+    "fields": {
+      "code": "Code",
+      "codeHelper": "Optional unique SKU (e.g. XBED, BFAST)",
+      "name": "Service name",
+      "category": "Category",
+      "departmentCode": "Department code",
+      "description": "Description",
+      "unitPrice": "Unit price",
+      "unitType": "Unit type",
+      "taxRate": "Tax rate (%)",
+      "isTaxable": "Taxable service",
+      "isGuestSelectable": "Selectable by guests in portal",
+      "isActive": "Active in catalog",
+      "sortOrder": "Sort order",
+      "imageUrl": "Image URL"
+    },
+    "categories": {
+      "dining": "Dining",
+      "spa": "Spa & Wellness",
+      "transport": "Transport",
+      "laundry": "Laundry",
+      "extra_bed": "Extra Bed",
+      "late_checkout": "Late Checkout",
+      "parking": "Parking",
+      "amenities": "Amenities",
+      "other": "Other"
+    },
+    "actions": {
+      "activate": "Activate",
+      "deactivate": "Deactivate",
+      "deleteOrDeactivate": "Delete / Deactivate"
+    },
+    "confirmDeleteTitle": "Remove or deactivate service?",
+    "confirmDeleteBody": "Services already posted to a booking folio will be deactivated instead of permanently deleted.",
+    "messages": {
+      "created": "Service created",
+      "updated": "Service updated",
+      "deleted": "Service deleted",
+      "deactivated": "Service deactivated because it has folio history"
+    },
+    "errors": {
+      "loadFailed": "Could not load services catalog",
+      "saveFailed": "Could not save service",
+      "deleteFailed": "Could not remove service",
+      "nameRequired": "Service name is required",
+      "invalidPrice": "Enter a valid non-negative price"
+    }
+  },
+  "shifts": {
+    "kicker": "Front Office Operations",
+    "title": "Shifts & Cashier",
+    "subtitle": "Coordinate shift handover notes and reconcile front-desk cashier drawers",
+    "tabs": {
+      "handovers": "Shift Handover Logbook",
+      "cashier": "Cashier Drawer Shifts"
+    },
+    "shiftNames": {
+      "morning": "Morning",
+      "afternoon": "Afternoon",
+      "night": "Night"
+    },
+    "handover": {
+      "newNote": "New handover note",
+      "editNote": "Edit handover note",
+      "pinnedOnly": "Pinned only",
+      "shiftFilter": "Shift",
+      "categoryFilter": "Category",
+      "statusFilter": "Status",
+      "empty": "No handover notes found for these filters.",
+      "pinnedBadge": "Pinned",
+      "pin": "Pin",
+      "unpin": "Unpin",
+      "acknowledge": "Acknowledge",
+      "resolve": "Resolve",
+      "acknowledgedBy": "Ack: {{name}}",
+      "resolvedBy": "Resolved: {{name}}",
+      "confirmDeleteTitle": "Delete handover note?",
+      "confirmDeleteBody": "This permanently removes the handover entry from the logbook.",
+      "categories": {
+        "general": "General",
+        "vip": "VIP",
+        "arrival": "Arrival",
+        "departure": "Departure",
+        "maintenance": "Maintenance",
+        "billing": "Billing",
+        "urgent": "Urgent"
+      },
+      "priorities": {
+        "low": "Low",
+        "normal": "Normal",
+        "high": "High",
+        "urgent": "Urgent"
+      },
+      "statuses": {
+        "open": "Open",
+        "acknowledged": "Acknowledged",
+        "resolved": "Resolved"
+      },
+      "fields": {
+        "shiftDate": "Shift date",
+        "shiftName": "Shift",
+        "category": "Category",
+        "priority": "Priority",
+        "title": "Title",
+        "body": "Handover details",
+        "room": "Linked room (optional)",
+        "booking": "Linked booking (optional)",
+        "isPinned": "Pin to front-desk dashboard"
+      },
+      "cols": {
+        "when": "Shift",
+        "title": "Note",
+        "category": "Category",
+        "priority": "Priority",
+        "linked": "Room / Booking",
+        "status": "Status"
+      }
+    },
+    "cashier": {
+      "openShift": "Open cashier shift",
+      "closeShift": "Close shift",
+      "verifyShift": "Manager verify",
+      "activeDrawer": "Active Drawer Summary",
+      "noOpenShift": "No active open drawer shift for your user.",
+      "drawerCode": "Drawer code",
+      "openingFloat": "Opening float",
+      "expectedCash": "Expected cash",
+      "expectedCard": "Expected card",
+      "expectedBank": "Expected bank transfer",
+      "expectedOther": "Expected other",
+      "expectedDrawerTotal": "Expected cash in drawer (float + cash)",
+      "countedCash": "Counted cash",
+      "projectedVariance": "Projected variance",
+      "closingNotes": "Closing notes",
+      "variance": "Variance",
+      "cashier": "Cashier",
+      "verifiedBy": "Verified by",
+      "empty": "No cashier shifts recorded.",
+      "statuses": {
+        "open": "Open",
+        "closed": "Closed",
+        "verified": "Verified"
+      },
+      "cols": {
+        "shift": "Shift / Drawer",
+        "cashier": "Cashier",
+        "float": "Float",
+        "expectedCash": "Exp. Cash",
+        "expectedNonCash": "Card / Bank / Other",
+        "counted": "Counted",
+        "variance": "Variance",
+        "status": "Status"
+      }
+    },
+    "errors": {
+      "loadHandoversFailed": "Could not load shift handover logbook",
+      "saveHandoverFailed": "Could not save handover note",
+      "actionHandoverFailed": "Could not update handover status",
+      "deleteHandoverFailed": "Could not delete handover note",
+      "loadCashierFailed": "Could not load cashier shifts",
+      "openCashierFailed": "Could not open cashier shift",
+      "closeCashierFailed": "Could not close cashier shift",
+      "verifyCashierFailed": "Could not verify cashier shift",
+      "titleBodyRequired": "Title and handover details are required",
+      "invalidAmount": "Enter a valid non-negative amount"
+    }
+  },
+  "lostAndFound": {
+    "kicker": "Housekeeping & Front Desk",
+    "title": "Lost & Found",
+    "subtitle": "Track found items, guest matching, claims, courier shipping, and 30+ day disposals",
+    "logItem": "Log found item",
+    "editItem": "Edit item",
+    "searchPlaceholder": "Search item code, title, location, or guest…",
+    "empty": "No lost & found items match the current view.",
+    "kpi": {
+      "activeUnclaimed": "Active unclaimed",
+      "stored": "Stored",
+      "matched": "Matched",
+      "claimedOrShipped": "Claimed / Shipped",
+      "olderThan30Days": "Over 30 days old"
+    },
+    "tabs": {
+      "all": "All",
+      "stored": "Stored",
+      "matched": "Matched",
+      "claimed": "Claimed",
+      "shipped": "Shipped",
+      "disposed": "Disposed"
+    },
+    "statuses": {
+      "stored": "Stored",
+      "matched": "Matched",
+      "claimed": "Claimed",
+      "shipped": "Shipped",
+      "disposed": "Disposed"
+    },
+    "categories": {
+      "electronics": "Electronics",
+      "documents": "Documents & IDs",
+      "jewelry": "Jewelry & Watches",
+      "clothing": "Clothing & Accessories",
+      "keys": "Keys & Cards",
+      "bags": "Bags & Luggage",
+      "other": "Other"
+    },
+    "cols": {
+      "code": "Item code",
+      "item": "Item",
+      "location": "Found at / Storage",
+      "linked": "Room / Guest / Booking",
+      "foundDate": "Found date",
+      "status": "Status"
+    },
+    "fields": {
+      "title": "Item title",
+      "category": "Category",
+      "description": "Description",
+      "foundLocation": "Found location",
+      "storageLocation": "Storage location",
+      "foundDate": "Found date",
+      "foundByName": "Found by",
+      "room": "Room (optional)",
+      "booking": "Booking (optional)",
+      "guest": "Guest (optional)",
+      "status": "Status",
+      "photoUrl": "Photo URL (optional)",
+      "notes": "Notes",
+      "claimedByName": "Claimed by (full name)",
+      "claimedIdNumber": "ID / Passport number",
+      "shippingTracking": "Courier & tracking number",
+      "disposalNotes": "Disposal notes / reason"
+    },
+    "actions": {
+      "claim": "Claim",
+      "ship": "Ship",
+      "dispose": "Dispose",
+      "claimTitle": "Record item claim",
+      "shipTitle": "Ship item to guest",
+      "disposeTitle": "Dispose unclaimed item",
+      "confirmDeleteTitle": "Delete lost & found record?",
+      "confirmDeleteBody": "This permanently removes the lost & found record."
+    },
+    "errors": {
+      "loadFailed": "Could not load lost & found items",
+      "saveFailed": "Could not save lost & found item",
+      "actionFailed": "Could not update item disposition",
+      "deleteFailed": "Could not delete lost & found item",
+      "requiredFields": "Title, category, and found location are required",
+      "claimerRequired": "Claimant name is required",
+      "trackingRequired": "Tracking number is required"
+    }
+  },
+  "concierge": {
+    "kicker": "In-Stay Guest Experience",
+    "title": "Concierge & Wake-Up",
+    "subtitle": "Track SLA-driven guest service requests and scheduled room wake-up calls",
+    "tabs": {
+      "requests": "In-Stay Service Requests",
+      "wakeup": "Wake-Up Calls"
+    },
+    "kpi": {
+      "openRequests": "Open requests",
+      "overdueRequests": "Overdue SLA",
+      "dueNextHour": "Wake-ups next hour",
+      "triggeredOrSnoozed": "Triggered / Snoozed"
+    },
+    "requests": {
+      "newRequest": "New request",
+      "updateRequest": "Update request",
+      "overdueOnly": "Overdue SLA only",
+      "priorityFilter": "Priority",
+      "statusFilter": "Status",
+      "empty": "No service requests match the current filters.",
+      "overdueBadge": "SLA Overdue",
+      "slaDue": "SLA due {{time}}",
+      "acknowledge": "Acknowledge",
+      "start": "Start",
+      "complete": "Complete",
+      "cancelRequest": "Cancel",
+      "types": {
+        "amenities": "Amenities",
+        "housekeeping": "Housekeeping",
+        "maintenance": "Maintenance",
+        "transport": "Transport",
+        "luggage": "Luggage",
+        "extra_towels": "Extra Towels",
+        "late_checkout": "Late Checkout",
+        "room_service": "Room Service",
+        "other": "Other"
+      },
+      "priorities": {
+        "low": "Low",
+        "normal": "Normal",
+        "high": "High",
+        "urgent": "Urgent"
+      },
+      "statuses": {
+        "pending": "Pending",
+        "acknowledged": "Acknowledged",
+        "in_progress": "In Progress",
+        "completed": "Completed",
+        "cancelled": "Cancelled"
+      },
+      "cols": {
+        "subject": "Request",
+        "roomGuest": "Room / Guest",
+        "type": "Type",
+        "priority": "Priority",
+        "assignee": "Assigned to",
+        "sla": "SLA / Due",
+        "status": "Status"
+      },
+      "fields": {
+        "booking": "In-house / confirmed booking",
+        "requestType": "Request type",
+        "priority": "Priority",
+        "subject": "Subject",
+        "details": "Details",
+        "requestedFor": "Requested for (optional)",
+        "assignedTo": "Assign staff member",
+        "staffNotes": "Staff completion / internal notes",
+        "status": "Status"
+      }
+    },
+    "wakeup": {
+      "newCall": "Schedule wake-up call",
+      "statusFilter": "Status",
+      "dateFilter": "Date",
+      "empty": "No wake-up calls scheduled for this view.",
+      "trigger": "Trigger",
+      "answer": "Answered",
+      "snooze": "Snooze +10m",
+      "missed": "Missed",
+      "cancelCall": "Cancel",
+      "statuses": {
+        "scheduled": "Scheduled",
+        "triggered": "Triggered",
+        "answered": "Answered",
+        "snoozed": "Snoozed",
+        "missed": "Missed",
+        "cancelled": "Cancelled"
+      },
+      "cols": {
+        "scheduledFor": "Scheduled for",
+        "roomGuest": "Room / Guest",
+        "notes": "Notes",
+        "status": "Status"
+      },
+      "fields": {
+        "booking": "Booking",
+        "scheduledFor": "Scheduled date & time",
+        "notes": "Notes"
+      }
+    },
+    "errors": {
+      "loadFailed": "Could not load concierge board",
+      "saveRequestFailed": "Could not save service request",
+      "saveWakeupFailed": "Could not save wake-up call",
+      "bookingSubjectRequired": "Booking and subject are required",
+      "bookingTimeRequired": "Booking and scheduled time are required"
+    }
+  },
+  "waitlist": {
+    "kicker": "Reservations Pipeline",
+    "title": "Sold-Out Waitlist",
+    "subtitle": "Capture sold-out demand, spot live availability matches, notify guests, and convert to bookings",
+    "addEntry": "Add waitlist entry",
+    "editEntry": "Edit waitlist entry",
+    "searchPlaceholder": "Search guest name, email, phone, or notes…",
+    "statusFilter": "Status",
+    "roomTypeFilter": "Room type",
+    "empty": "No waitlist entries match the current filters.",
+    "matchesBannerTitle": "{{count}} waitlist entries now have live room availability",
+    "matchesBannerSubtitle": "Contact matched guests or convert their waitlist entry into a booking.",
+    "availableCount": "{{count}} rooms available",
+    "kpi": {
+      "total": "Total entries",
+      "waiting": "Waiting",
+      "notified": "Notified",
+      "liveMatches": "Live matches"
+    },
+    "statuses": {
+      "waiting": "Waiting",
+      "notified": "Notified",
+      "converted": "Converted",
+      "expired": "Expired",
+      "cancelled": "Cancelled"
+    },
+    "cols": {
+      "guest": "Guest",
+      "roomType": "Room type",
+      "dates": "Stay dates",
+      "party": "Guests",
+      "maxRate": "Max rate",
+      "priority": "Priority",
+      "status": "Status"
+    },
+    "fields": {
+      "guest": "Existing guest (optional)",
+      "guestName": "Guest name",
+      "guestEmail": "Guest email",
+      "guestPhone": "Guest phone",
+      "roomType": "Requested room type",
+      "checkInDate": "Check-in date",
+      "checkOutDate": "Check-out date",
+      "adults": "Adults",
+      "children": "Children",
+      "maxRate": "Max nightly rate (optional)",
+      "priority": "Priority (higher = sooner)",
+      "notes": "Notes",
+      "notifyNotes": "Notification notes (optional)",
+      "convertedBookingId": "Booking ID (optional)"
+    },
+    "actions": {
+      "notify": "Notify",
+      "convert": "Convert",
+      "cancel": "Cancel",
+      "notifyTitle": "Mark guest notified",
+      "convertTitle": "Convert waitlist entry",
+      "confirmDeleteTitle": "Delete waitlist entry?",
+      "confirmDeleteBody": "This permanently removes the waitlist entry."
+    },
+    "errors": {
+      "loadFailed": "Could not load booking waitlist",
+      "saveFailed": "Could not save waitlist entry",
+      "actionFailed": "Could not update waitlist entry",
+      "deleteFailed": "Could not delete waitlist entry",
+      "requiredFields": "Guest name, room type, and valid stay dates are required"
+    }
+  },
+  "allotments": {
+    "kicker": "Corporate & Group Blocks",
+    "title": "Room Allotments",
+    "subtitle": "Track contracted room blocks, pickup utilization, cutoff dates, and inventory releases",
+    "createBlock": "New allotment",
+    "editBlock": "Edit allotment",
+    "searchPlaceholder": "Search code, block name, company, or contact…",
+    "statusFilter": "Status",
+    "empty": "No room allotments match the current filters.",
+    "cutoffWarningTitle": "{{count}} active allotments reach cutoff within 7 days",
+    "cutoffWarningSubtitle": "Review remaining unpicked rooms and release unused inventory if needed.",
+    "cutoffSoonBadge": "Cutoff soon",
+    "cutoffPassedBadge": "Past cutoff",
+    "kpi": {
+      "activeBlocks": "Active blocks",
+      "roomsBlocked": "Rooms blocked",
+      "roomsPickedUp": "Picked up",
+      "roomsRemaining": "Remaining",
+      "upcomingCutoffs": "Upcoming cutoffs"
+    },
+    "statuses": {
+      "active": "Active",
+      "released": "Released",
+      "cancelled": "Cancelled",
+      "completed": "Completed"
+    },
+    "cols": {
+      "codeName": "Block",
+      "company": "Company / Contact",
+      "roomType": "Room type",
+      "dates": "Stay window",
+      "pickup": "Pickup / Blocked",
+      "cutoff": "Cutoff date",
+      "rate": "Negotiated rate",
+      "status": "Status"
+    },
+    "fields": {
+      "code": "Allotment code (optional)",
+      "name": "Block name",
+      "company": "Company (optional)",
+      "roomType": "Room type",
+      "startDate": "Start date",
+      "endDate": "End date",
+      "roomsBlocked": "Rooms blocked",
+      "cutoffDate": "Cutoff date",
+      "negotiatedRate": "Negotiated rate (optional)",
+      "contactName": "Contact name",
+      "contactEmail": "Contact email",
+      "notes": "Notes",
+      "pickupDelta": "Rooms to pick up"
+    },
+    "actions": {
+      "pickup": "Record pickup",
+      "release": "Release remaining",
+      "pickupTitle": "Record room pickup",
+      "confirmReleaseTitle": "Release remaining blocked rooms?",
+      "confirmReleaseBody": "Releasing this allotment frees remaining unpicked rooms back to general inventory."
+    },
+    "errors": {
+      "loadFailed": "Could not load room allotments",
+      "saveFailed": "Could not save room allotment",
+      "actionFailed": "Could not update room allotment",
+      "deleteFailed": "Could not delete room allotment",
+      "requiredFields": "Block name, room type, dates, and blocked count are required"
+    }
+  },
+  "dashboardPinned": {
+    "title": "Pinned Shift Handover Notes",
+    "viewAll": "Open shift logbook",
+    "empty": "No pinned handover notes right now.",
+    "loadFailed": "Could not load pinned handover notes",
+    "roomTag": "Room {{number}}"
+  }
+}

@@ -11,16 +11,25 @@ describe('domainForApiPath', () => {
     expect(domainForApiPath('/api/bookings/5/check-in')).toBe('bookings');
     expect(domainForApiPath('/api/payments/refund-deposit/3')).toBe('bookings');
     expect(domainForApiPath('/api/invoices/9/send')).toBe('bookings');
+    expect(domainForApiPath('/api/services')).toBe('bookings');
+    expect(domainForApiPath('/api/shifts/handovers')).toBe('bookings');
+    expect(domainForApiPath('/api/concierge/requests')).toBe('bookings');
+    expect(domainForApiPath('/api/waitlist/4')).toBe('bookings');
   });
 
-  it('maps guest, room, ledger, housekeeping, and night-audit paths', () => {
+  it('maps guest, room, ledger, housekeeping, maintenance, and night-audit paths', () => {
     expect(domainForApiPath('/api/guests/12')).toBe('guests');
     expect(domainForApiPath('/api/rooms/4/status')).toBe('rooms');
     expect(domainForApiPath('/api/room-types/2')).toBe('rooms');
+    expect(domainForApiPath('/api/room-type-prices/2')).toBe('rooms');
     expect(domainForApiPath('/api/rates/1')).toBe('rooms');
+    expect(domainForApiPath('/api/allotments/2')).toBe('rooms');
+    expect(domainForApiPath('/api/ical/feeds')).toBe('rooms');
     expect(domainForApiPath('/api/ledgers/7/payments')).toBe('ledgers');
     expect(domainForApiPath('/api/companies/3')).toBe('ledgers');
     expect(domainForApiPath('/api/housekeeping/tasks/1')).toBe('housekeeping');
+    expect(domainForApiPath('/api/lost-and-found/1')).toBe('housekeeping');
+    expect(domainForApiPath('/api/maintenance/tickets/1')).toBe('maintenance');
     expect(domainForApiPath('/api/night-audit/run')).toBe('night-audit');
   });
 

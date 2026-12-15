@@ -1,0 +1,560 @@
+{
+  "common": {
+    "all": "Semua",
+    "search": "Cari",
+    "refresh": "Muat semula",
+    "create": "Cipta",
+    "edit": "Sunting",
+    "save": "Simpan",
+    "saving": "Menyimpan…",
+    "cancel": "Batal",
+    "close": "Tutup",
+    "delete": "Padam",
+    "confirm": "Sahkan",
+    "actions": "Tindakan",
+    "status": "Status",
+    "notes": "Nota",
+    "date": "Tarikh",
+    "yes": "Ya",
+    "no": "Tidak",
+    "none": "Tiada",
+    "unassigned": "Belum ditugaskan",
+    "roomPrefix": "Bilik {{number}}",
+    "bookingPrefix": "Tempahan #{{id}}",
+    "filter": "Tapis",
+    "filters": "Penapis",
+    "clearFilters": "Kosongkan penapis"
+  },
+  "services": {
+    "kicker": "Katalog Folio",
+    "title": "Perkhidmatan & Tambahan",
+    "subtitle": "Urus perkhidmatan hotel berbayar, kod jabatan, cukai, dan pilihan sendiri tetamu",
+    "newService": "Tambah perkhidmatan",
+    "editService": "Sunting perkhidmatan",
+    "searchPlaceholder": "Cari mengikut kod, nama, atau kategori…",
+    "activeOnly": "Aktif sahaja",
+    "guestSelectableOnly": "Pilihan tetamu",
+    "categoryFilter": "Kategori",
+    "empty": "Tiada perkhidmatan sepadan dengan penapis semasa.",
+    "kpi": {
+      "total": "Jumlah perkhidmatan",
+      "active": "Aktif",
+      "taxable": "Bercukai",
+      "guestSelectable": "Pilihan tetamu"
+    },
+    "cols": {
+      "code": "Kod",
+      "name": "Perkhidmatan",
+      "category": "Kategori",
+      "department": "Jabatan",
+      "price": "Harga seunit",
+      "tax": "Cukai",
+      "guestSelectable": "Portal tetamu",
+      "sortOrder": "Susunan",
+      "status": "Status"
+    },
+    "fields": {
+      "code": "Kod",
+      "codeHelper": "SKU unik pilihan (cth. XBED, BFAST)",
+      "name": "Nama perkhidmatan",
+      "category": "Kategori",
+      "departmentCode": "Kod jabatan",
+      "description": "Penerangan",
+      "unitPrice": "Harga seunit",
+      "unitType": "Jenis unit",
+      "taxRate": "Kadar cukai (%)",
+      "isTaxable": "Perkhidmatan bercukai",
+      "isGuestSelectable": "Boleh dipilih tetamu di portal",
+      "isActive": "Aktif dalam katalog",
+      "sortOrder": "Susunan paparan",
+      "imageUrl": "URL imej"
+    },
+    "categories": {
+      "dining": "Makanan & Minuman",
+      "spa": "Spa & Kesihatan",
+      "transport": "Pengangkutan",
+      "laundry": "Dobi",
+      "extra_bed": "Katil Tambahan",
+      "late_checkout": "Daftar Keluar Lewat",
+      "parking": "Tempat Letak Kereta",
+      "amenities": "Kemudahan",
+      "other": "Lain-lain"
+    },
+    "actions": {
+      "activate": "Aktifkan",
+      "deactivate": "Nyahaktifkan",
+      "deleteOrDeactivate": "Padam / Nyahaktifkan"
+    },
+    "confirmDeleteTitle": "Buang atau nyahaktifkan perkhidmatan?",
+    "confirmDeleteBody": "Perkhidmatan yang telah dicaj ke folio tempahan akan dinyahaktifkan dan bukannya dipadam kekal.",
+    "messages": {
+      "created": "Perkhidmatan dicipta",
+      "updated": "Perkhidmatan dikemas kini",
+      "deleted": "Perkhidmatan dipadam",
+      "deactivated": "Perkhidmatan dinyahaktifkan kerana mempunyai sejarah folio"
+    },
+    "errors": {
+      "loadFailed": "Gagal memuatkan katalog perkhidmatan",
+      "saveFailed": "Gagal menyimpan perkhidmatan",
+      "deleteFailed": "Gagal membuang perkhidmatan",
+      "nameRequired": "Nama perkhidmatan diperlukan",
+      "invalidPrice": "Masukkan harga bukan negatif yang sah"
+    }
+  },
+  "shifts": {
+    "kicker": "Operasi Pejabat Hadapan",
+    "title": "Syif & Juruwang",
+    "subtitle": "Selaraskan nota serahan syif dan imbangkan laci tunai kaunter hadapan",
+    "tabs": {
+      "handovers": "Buku Log Serahan Syif",
+      "cashier": "Syif Laci Juruwang"
+    },
+    "shiftNames": {
+      "morning": "Pagi",
+      "afternoon": "Petang",
+      "night": "Malam"
+    },
+    "handover": {
+      "newNote": "Nota serahan baharu",
+      "editNote": "Sunting nota serahan",
+      "pinnedOnly": "Disemat sahaja",
+      "shiftFilter": "Syif",
+      "categoryFilter": "Kategori",
+      "statusFilter": "Status",
+      "empty": "Tiada nota serahan ditemui untuk penapis ini.",
+      "pinnedBadge": "Disemat",
+      "pin": "Semat",
+      "unpin": "Nyahsemat",
+      "acknowledge": "Akui",
+      "resolve": "Selesaikan",
+      "acknowledgedBy": "Diakui: {{name}}",
+      "resolvedBy": "Diselesaikan: {{name}}",
+      "confirmDeleteTitle": "Padam nota serahan?",
+      "confirmDeleteBody": "Tindakan ini memadam entri serahan dari buku log secara kekal.",
+      "categories": {
+        "general": "Umum",
+        "vip": "VIP",
+        "arrival": "Ketibaan",
+        "departure": "Berlepas",
+        "maintenance": "Penyelenggaraan",
+        "billing": "Pengebilan",
+        "urgent": "Segera"
+      },
+      "priorities": {
+        "low": "Rendah",
+        "normal": "Biasa",
+        "high": "Tinggi",
+        "urgent": "Segera"
+      },
+      "statuses": {
+        "open": "Terbuka",
+        "acknowledged": "Diakui",
+        "resolved": "Selesai"
+      },
+      "fields": {
+        "shiftDate": "Tarikh syif",
+        "shiftName": "Syif",
+        "category": "Kategori",
+        "priority": "Keutamaan",
+        "title": "Tajuk",
+        "body": "Butiran serahan",
+        "room": "Bilik berkait (pilihan)",
+        "booking": "Tempahan berkait (pilihan)",
+        "isPinned": "Semat pada papan pemuka kaunter hadapan"
+      },
+      "cols": {
+        "when": "Syif",
+        "title": "Nota",
+        "category": "Kategori",
+        "priority": "Keutamaan",
+        "linked": "Bilik / Tempahan",
+        "status": "Status"
+      }
+    },
+    "cashier": {
+      "openShift": "Buka syif juruwang",
+      "closeShift": "Tutup syif",
+      "verifyShift": "Sahkan pengurus",
+      "activeDrawer": "Ringkasan Laci Aktif",
+      "noOpenShift": "Tiada syif laci terbuka yang aktif untuk pengguna anda.",
+      "drawerCode": "Kod laci",
+      "openingFloat": "Apungan permulaan",
+      "expectedCash": "Tunai dijangka",
+      "expectedCard": "Kad dijangka",
+      "expectedBank": "Pindahan bank dijangka",
+      "expectedOther": "Lain-lain dijangka",
+      "expectedDrawerTotal": "Jumlah tunai dijangka dalam laci (apungan + tunai)",
+      "countedCash": "Tunai dikira",
+      "projectedVariance": "Varians diunjurkan",
+      "closingNotes": "Nota penutupan",
+      "variance": "Varians",
+      "cashier": "Juruwang",
+      "verifiedBy": "Disahkan oleh",
+      "empty": "Tiada syif juruwang direkodkan.",
+      "statuses": {
+        "open": "Terbuka",
+        "closed": "Ditutup",
+        "verified": "Disahkan"
+      },
+      "cols": {
+        "shift": "Syif / Laci",
+        "cashier": "Juruwang",
+        "float": "Apungan",
+        "expectedCash": "Tunai Dijangka",
+        "expectedNonCash": "Kad / Bank / Lain",
+        "counted": "Dikira",
+        "variance": "Varians",
+        "status": "Status"
+      }
+    },
+    "errors": {
+      "loadHandoversFailed": "Gagal memuatkan buku log serahan syif",
+      "saveHandoverFailed": "Gagal menyimpan nota serahan",
+      "actionHandoverFailed": "Gagal mengemas kini status serahan",
+      "deleteHandoverFailed": "Gagal memadam nota serahan",
+      "loadCashierFailed": "Gagal memuatkan syif juruwang",
+      "openCashierFailed": "Gagal membuka syif juruwang",
+      "closeCashierFailed": "Gagal menutup syif juruwang",
+      "verifyCashierFailed": "Gagal mengesahkan syif juruwang",
+      "titleBodyRequired": "Tajuk dan butiran serahan diperlukan",
+      "invalidAmount": "Masukkan jumlah bukan negatif yang sah"
+    }
+  },
+  "lostAndFound": {
+    "kicker": "Pengemasan & Pejabat Hadapan",
+    "title": "Hilang & Ditemui",
+    "subtitle": "Jejaki barangan ditemui, padanan tetamu, tuntutan, penghantaran kurier, dan pelupusan >30 hari",
+    "logItem": "Rekod barang ditemui",
+    "editItem": "Sunting barang",
+    "searchPlaceholder": "Cari kod barang, tajuk, lokasi, atau tetamu…",
+    "empty": "Tiada rekod hilang & ditemui untuk paparan ini.",
+    "kpi": {
+      "activeUnclaimed": "Belum dituntut aktif",
+      "stored": "Disimpan",
+      "matched": "Dipadankan",
+      "claimedOrShipped": "Dituntut / Dihantar",
+      "olderThan30Days": "Melebihi 30 hari"
+    },
+    "tabs": {
+      "all": "Semua",
+      "stored": "Disimpan",
+      "matched": "Dipadankan",
+      "claimed": "Dituntut",
+      "shipped": "Dihantar",
+      "disposed": "Dilupuskan"
+    },
+    "statuses": {
+      "stored": "Disimpan",
+      "matched": "Dipadankan",
+      "claimed": "Dituntut",
+      "shipped": "Dihantar",
+      "disposed": "Dilupuskan"
+    },
+    "categories": {
+      "electronics": "Elektronik",
+      "documents": "Dokumen & ID",
+      "jewelry": "Barang Kemas & Jam",
+      "clothing": "Pakaian & Aksesori",
+      "keys": "Kunci & Kad",
+      "bags": "Beg & Bagasi",
+      "other": "Lain-lain"
+    },
+    "cols": {
+      "code": "Kod barang",
+      "item": "Barang",
+      "location": "Ditemui di / Simpanan",
+      "linked": "Bilik / Tetamu / Tempahan",
+      "foundDate": "Tarikh ditemui",
+      "status": "Status"
+    },
+    "fields": {
+      "title": "Nama barang",
+      "category": "Kategori",
+      "description": "Penerangan",
+      "foundLocation": "Lokasi ditemui",
+      "storageLocation": "Lokasi simpanan",
+      "foundDate": "Tarikh ditemui",
+      "foundByName": "Ditemui oleh",
+      "room": "Bilik (pilihan)",
+      "booking": "Tempahan (pilihan)",
+      "guest": "Tetamu (pilihan)",
+      "status": "Status",
+      "photoUrl": "URL foto (pilihan)",
+      "notes": "Nota",
+      "claimedByName": "Dituntut oleh (nama penuh)",
+      "claimedIdNumber": "Nombor IC / Pasport",
+      "shippingTracking": "Kurier & nombor penjejakan",
+      "disposalNotes": "Nota / sebab pelupusan"
+    },
+    "actions": {
+      "claim": "Tuntut",
+      "ship": "Hantar",
+      "dispose": "Lupuskan",
+      "claimTitle": "Rekod tuntutan barang",
+      "shipTitle": "Hantar barang kepada tetamu",
+      "disposeTitle": "Lupuskan barang tidak dituntut",
+      "confirmDeleteTitle": "Padam rekod hilang & ditemui?",
+      "confirmDeleteBody": "Tindakan ini memadam rekod hilang & ditemui secara kekal."
+    },
+    "errors": {
+      "loadFailed": "Gagal memuatkan senarai hilang & ditemui",
+      "saveFailed": "Gagal menyimpan rekod hilang & ditemui",
+      "actionFailed": "Gagal mengemas kini tindakan barang",
+      "deleteFailed": "Gagal memadam rekod hilang & ditemui",
+      "requiredFields": "Nama barang, kategori, dan lokasi ditemui diperlukan",
+      "claimerRequired": "Nama penuntut diperlukan",
+      "trackingRequired": "Nombor penjejakan diperlukan"
+    }
+  },
+  "concierge": {
+    "kicker": "Pengalaman Tetamu Menginap",
+    "title": "Koncierj & Panggilan Bangun",
+    "subtitle": "Pantau permintaan perkhidmatan tetamu mengikut SLA dan jadual panggilan bangun",
+    "tabs": {
+      "requests": "Permintaan Perkhidmatan Tetamu",
+      "wakeup": "Panggilan Bangun"
+    },
+    "kpi": {
+      "openRequests": "Permintaan terbuka",
+      "overdueRequests": "Melepasi SLA",
+      "dueNextHour": "Panggilan jam berikutnya",
+      "triggeredOrSnoozed": "Dicetus / Ditunda"
+    },
+    "requests": {
+      "newRequest": "Permintaan baharu",
+      "updateRequest": "Kemas kini permintaan",
+      "overdueOnly": "Melepasi SLA sahaja",
+      "priorityFilter": "Keutamaan",
+      "statusFilter": "Status",
+      "empty": "Tiada permintaan perkhidmatan sepadan dengan penapis.",
+      "overdueBadge": "SLA Lewat",
+      "slaDue": "Tamat SLA {{time}}",
+      "acknowledge": "Akui",
+      "start": "Mula",
+      "complete": "Selesai",
+      "cancelRequest": "Batal",
+      "types": {
+        "amenities": "Kemudahan",
+        "housekeeping": "Pengemasan",
+        "maintenance": "Penyelenggaraan",
+        "transport": "Pengangkutan",
+        "luggage": "Bagasi",
+        "extra_towels": "Tuala Tambahan",
+        "late_checkout": "Daftar Keluar Lewat",
+        "room_service": "Perkhidmatan Bilik",
+        "other": "Lain-lain"
+      },
+      "priorities": {
+        "low": "Rendah",
+        "normal": "Biasa",
+        "high": "Tinggi",
+        "urgent": "Segera"
+      },
+      "statuses": {
+        "pending": "Menunggu",
+        "acknowledged": "Diakui",
+        "in_progress": "Dalam Proses",
+        "completed": "Selesai",
+        "cancelled": "Dibatalkan"
+      },
+      "cols": {
+        "subject": "Permintaan",
+        "roomGuest": "Bilik / Tetamu",
+        "type": "Jenis",
+        "priority": "Keutamaan",
+        "assignee": "Ditugaskan kepada",
+        "sla": "SLA / Masa",
+        "status": "Status"
+      },
+      "fields": {
+        "booking": "Tempahan menginap / disahkan",
+        "requestType": "Jenis permintaan",
+        "priority": "Keutamaan",
+        "subject": "Subjek",
+        "details": "Butiran",
+        "requestedFor": "Diminta untuk masa (pilihan)",
+        "assignedTo": "Tugaskan kakitangan",
+        "staffNotes": "Nota penyelesaian / dalaman kakitangan",
+        "status": "Status"
+      }
+    },
+    "wakeup": {
+      "newCall": "Jadualkan panggilan bangun",
+      "statusFilter": "Status",
+      "dateFilter": "Tarikh",
+      "empty": "Tiada panggilan bangun dijadualkan untuk paparan ini.",
+      "trigger": "Cetuskan",
+      "answer": "Dijawab",
+      "snooze": "Tunda +10m",
+      "missed": "Terlepas",
+      "cancelCall": "Batal",
+      "statuses": {
+        "scheduled": "Dijadualkan",
+        "triggered": "Dicetuskan",
+        "answered": "Dijawab",
+        "snoozed": "Ditunda",
+        "missed": "Terlepas",
+        "cancelled": "Dibatalkan"
+      },
+      "cols": {
+        "scheduledFor": "Masa dijadualkan",
+        "roomGuest": "Bilik / Tetamu",
+        "notes": "Nota",
+        "status": "Status"
+      },
+      "fields": {
+        "booking": "Tempahan",
+        "scheduledFor": "Tarikh & masa dijadualkan",
+        "notes": "Nota"
+      }
+    },
+    "errors": {
+      "loadFailed": "Gagal memuatkan papan koncierj",
+      "saveRequestFailed": "Gagal menyimpan permintaan perkhidmatan",
+      "saveWakeupFailed": "Gagal menyimpan panggilan bangun",
+      "bookingSubjectRequired": "Tempahan dan subjek diperlukan",
+      "bookingTimeRequired": "Tempahan dan masa dijadualkan diperlukan"
+    }
+  },
+  "waitlist": {
+    "kicker": "Saluran Tempahan",
+    "title": "Senarai Menunggu Penuh",
+    "subtitle": "Rekod permintaan ketika bilik penuh, kesan padanan bilik tersedia, maklumkan tetamu, dan tukar kepada tempahan",
+    "addEntry": "Tambah senarai menunggu",
+    "editEntry": "Sunting senarai menunggu",
+    "searchPlaceholder": "Cari nama tetamu, e-mel, telefon, atau nota…",
+    "statusFilter": "Status",
+    "roomTypeFilter": "Jenis bilik",
+    "empty": "Tiada entri senarai menunggu sepadan dengan penapis.",
+    "matchesBannerTitle": "{{count}} entri senarai menunggu kini mempunyai bilik tersedia",
+    "matchesBannerSubtitle": "Hubungi tetamu yang sepadan atau tukarkan entri mereka kepada tempahan.",
+    "availableCount": "{{count}} bilik tersedia",
+    "kpi": {
+      "total": "Jumlah entri",
+      "waiting": "Menunggu",
+      "notified": "Dimaklumkan",
+      "liveMatches": "Padanan langsung"
+    },
+    "statuses": {
+      "waiting": "Menunggu",
+      "notified": "Dimaklumkan",
+      "converted": "Ditukar",
+      "expired": "Tamat tempoh",
+      "cancelled": "Dibatalkan"
+    },
+    "cols": {
+      "guest": "Tetamu",
+      "roomType": "Jenis bilik",
+      "dates": "Tarikh menginap",
+      "party": "Tetamu",
+      "maxRate": "Kadar maks",
+      "priority": "Keutamaan",
+      "status": "Status"
+    },
+    "fields": {
+      "guest": "Tetamu sedia ada (pilihan)",
+      "guestName": "Nama tetamu",
+      "guestEmail": "E-mel tetamu",
+      "guestPhone": "Telefon tetamu",
+      "roomType": "Jenis bilik diminta",
+      "checkInDate": "Tarikh daftar masuk",
+      "checkOutDate": "Tarikh daftar keluar",
+      "adults": "Dewasa",
+      "children": "Kanak-kanak",
+      "maxRate": "Kadar malam maksimum (pilihan)",
+      "priority": "Keutamaan (lebih tinggi = lebih awal)",
+      "notes": "Nota",
+      "notifyNotes": "Nota pemakluman (pilihan)",
+      "convertedBookingId": "ID Tempahan (pilihan)"
+    },
+    "actions": {
+      "notify": "Maklumkan",
+      "convert": "Tukar",
+      "cancel": "Batal",
+      "notifyTitle": "Tandakan tetamu dimaklumkan",
+      "convertTitle": "Tukar entri senarai menunggu",
+      "confirmDeleteTitle": "Padam entri senarai menunggu?",
+      "confirmDeleteBody": "Tindakan ini memadam entri senarai menunggu secara kekal."
+    },
+    "errors": {
+      "loadFailed": "Gagal memuatkan senarai menunggu tempahan",
+      "saveFailed": "Gagal menyimpan entri senarai menunggu",
+      "actionFailed": "Gagal mengemas kini entri senarai menunggu",
+      "deleteFailed": "Gagal memadam entri senarai menunggu",
+      "requiredFields": "Nama tetamu, jenis bilik, dan tarikh sah diperlukan"
+    }
+  },
+  "allotments": {
+    "kicker": "Blok Korporat & Kumpulan",
+    "title": "Peruntukan Bilik",
+    "subtitle": "Jejaki blok bilik kontrak, penggunaan pengambilan, tarikh tutup, dan pelepasan inventori",
+    "createBlock": "Peruntukan baharu",
+    "editBlock": "Sunting peruntukan",
+    "searchPlaceholder": "Cari kod, nama blok, syarikat, atau kenalan…",
+    "statusFilter": "Status",
+    "empty": "Tiada peruntukan bilik sepadan dengan penapis.",
+    "cutoffWarningTitle": "{{count}} peruntukan aktif menghampiri tarikh tutup dalam 7 hari",
+    "cutoffWarningSubtitle": "Semak baki bilik belum diambil dan lepaskan inventori tidak digunakan jika perlu.",
+    "cutoffSoonBadge": "Tutup segera",
+    "cutoffPassedBadge": "Melepasi tutup",
+    "kpi": {
+      "activeBlocks": "Blok aktif",
+      "roomsBlocked": "Bilik disekat",
+      "roomsPickedUp": "Diambil",
+      "roomsRemaining": "Baki",
+      "upcomingCutoffs": "Tutup akan datang"
+    },
+    "statuses": {
+      "active": "Aktif",
+      "released": "Dilepaskan",
+      "cancelled": "Dibatalkan",
+      "completed": "Selesai"
+    },
+    "cols": {
+      "codeName": "Blok",
+      "company": "Syarikat / Kenalan",
+      "roomType": "Jenis bilik",
+      "dates": "Tempoh menginap",
+      "pickup": "Diambil / Disekat",
+      "cutoff": "Tarikh tutup",
+      "rate": "Kadar dirunding",
+      "status": "Status"
+    },
+    "fields": {
+      "code": "Kod peruntukan (pilihan)",
+      "name": "Nama blok",
+      "company": "Syarikat (pilihan)",
+      "roomType": "Jenis bilik",
+      "startDate": "Tarikh mula",
+      "endDate": "Tarikh tamat",
+      "roomsBlocked": "Bilangan bilik disekat",
+      "cutoffDate": "Tarikh tutup",
+      "negotiatedRate": "Kadar dirunding (pilihan)",
+      "contactName": "Nama kenalan",
+      "contactEmail": "E-mel kenalan",
+      "notes": "Nota",
+      "pickupDelta": "Bilik untuk direkodkan"
+    },
+    "actions": {
+      "pickup": "Rekod pengambilan",
+      "release": "Lepaskan baki",
+      "pickupTitle": "Rekod pengambilan bilik",
+      "confirmReleaseTitle": "Lepaskan baki bilik disekat?",
+      "confirmReleaseBody": "Melepaskan peruntukan ini memulangkan baki bilik yang belum diambil ke inventori umum."
+    },
+    "errors": {
+      "loadFailed": "Gagal memuatkan peruntukan bilik",
+      "saveFailed": "Gagal menyimpan peruntukan bilik",
+      "actionFailed": "Gagal mengemas kini peruntukan bilik",
+      "deleteFailed": "Gagal memadam peruntukan bilik",
+      "requiredFields": "Nama blok, jenis bilik, tarikh, dan jumlah bilik diperlukan"
+    }
+  },
+  "dashboardPinned": {
+    "title": "Nota Serahan Syif Disemat",
+    "viewAll": "Buka buku log syif",
+    "empty": "Tiada nota serahan disemat buat masa ini.",
+    "loadFailed": "Gagal memuatkan nota serahan disemat",
+    "roomTag": "Bilik {{number}}"
+  }
+}

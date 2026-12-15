@@ -157,6 +157,30 @@
     "guest-directory": {
       "label": "客人",
       "breadcrumb": "宾客目录"
+    },
+    "services": {
+      "label": "服务目录",
+      "breadcrumb": "收费服务与附加项"
+    },
+    "shifts": {
+      "label": "交接班",
+      "breadcrumb": "交接班与收银"
+    },
+    "lost-and-found": {
+      "label": "失物招领",
+      "breadcrumb": "失物招领"
+    },
+    "concierge": {
+      "label": "礼宾服务",
+      "breadcrumb": "礼宾与叫醒服务"
+    },
+    "waitlist": {
+      "label": "候补名单",
+      "breadcrumb": "预订候补名单"
+    },
+    "allotments": {
+      "label": "配额管理",
+      "breadcrumb": "团队与协议留房"
     }
   },
   "userMenu": {

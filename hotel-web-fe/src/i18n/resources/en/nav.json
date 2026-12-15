@@ -157,6 +157,30 @@
     "timeline": {
       "label": "Timeline",
       "breadcrumb": "Reservation Timeline"
+    },
+    "services": {
+      "label": "Services",
+      "breadcrumb": "Services & Add-Ons"
+    },
+    "shifts": {
+      "label": "Shifts",
+      "breadcrumb": "Shifts & Cashier"
+    },
+    "lost-and-found": {
+      "label": "Lost & Found",
+      "breadcrumb": "Lost & Found"
+    },
+    "concierge": {
+      "label": "Concierge",
+      "breadcrumb": "Concierge & Wake-Up"
+    },
+    "waitlist": {
+      "label": "Waitlist",
+      "breadcrumb": "Booking Waitlist"
+    },
+    "allotments": {
+      "label": "Allotments",
+      "breadcrumb": "Room Allotments"
     }
   },
   "userMenu": {

@@ -1,0 +1,560 @@
+{
+  "common": {
+    "all": "全部",
+    "search": "搜索",
+    "refresh": "刷新",
+    "create": "新建",
+    "edit": "编辑",
+    "save": "保存",
+    "saving": "保存中…",
+    "cancel": "取消",
+    "close": "关闭",
+    "delete": "删除",
+    "confirm": "确认",
+    "actions": "操作",
+    "status": "状态",
+    "notes": "备注",
+    "date": "日期",
+    "yes": "是",
+    "no": "否",
+    "none": "无",
+    "unassigned": "未指派",
+    "roomPrefix": "客房 {{number}}",
+    "bookingPrefix": "预订 #{{id}}",
+    "filter": "筛选",
+    "filters": "筛选条件",
+    "clearFilters": "清除筛选"
+  },
+  "services": {
+    "kicker": "账单服务目录",
+    "title": "收费服务与附加项",
+    "subtitle": "管理酒店收费服务、部门代码、税率及宾客门户可选项目",
+    "newService": "新增服务",
+    "editService": "编辑服务",
+    "searchPlaceholder": "搜索代码、名称或分类…",
+    "activeOnly": "仅显示启用",
+    "guestSelectableOnly": "仅限宾客可选",
+    "categoryFilter": "分类",
+    "empty": "没有符合当前筛选条件的服务。",
+    "kpi": {
+      "total": "服务总数",
+      "active": "已启用",
+      "taxable": "应税项目",
+      "guestSelectable": "宾客可选"
+    },
+    "cols": {
+      "code": "代码",
+      "name": "服务名称",
+      "category": "分类",
+      "department": "部门",
+      "price": "单价",
+      "tax": "税率",
+      "guestSelectable": "宾客门户",
+      "sortOrder": "排序",
+      "status": "状态"
+    },
+    "fields": {
+      "code": "服务代码",
+      "codeHelper": "可选唯一编码（如 XBED、BFAST）",
+      "name": "服务名称",
+      "category": "分类",
+      "departmentCode": "部门代码",
+      "description": "描述",
+      "unitPrice": "单价",
+      "unitType": "计价单位",
+      "taxRate": "税率 (%)",
+      "isTaxable": "应税服务",
+      "isGuestSelectable": "允许宾客在门户中选择",
+      "isActive": "目录中启用",
+      "sortOrder": "排序权重",
+      "imageUrl": "图片链接"
+    },
+    "categories": {
+      "dining": "餐饮",
+      "spa": "水疗康体",
+      "transport": "接送交通",
+      "laundry": "洗衣服务",
+      "extra_bed": "加床",
+      "late_checkout": "延迟退房",
+      "parking": "停车",
+      "amenities": "客房用品",
+      "other": "其他"
+    },
+    "actions": {
+      "activate": "启用",
+      "deactivate": "停用",
+      "deleteOrDeactivate": "删除 / 停用"
+    },
+    "confirmDeleteTitle": "删除或停用此服务？",
+    "confirmDeleteBody": "已入账至预订账单的服务将被停用，而不是永久删除。",
+    "messages": {
+      "created": "服务已创建",
+      "updated": "服务已更新",
+      "deleted": "服务已删除",
+      "deactivated": "由于存在账单历史记录，该服务已停用"
+    },
+    "errors": {
+      "loadFailed": "无法加载服务目录",
+      "saveFailed": "无法保存服务",
+      "deleteFailed": "无法移除服务",
+      "nameRequired": "请填写服务名称",
+      "invalidPrice": "请输入有效的非负价格"
+    }
+  },
+  "shifts": {
+    "kicker": "前厅运营",
+    "title": "交接班与收银",
+    "subtitle": "协同班次交接记录并核对前台收银抽屉账款",
+    "tabs": {
+      "handovers": "交接班日志",
+      "cashier": "收银班次抽屉"
+    },
+    "shiftNames": {
+      "morning": "早班",
+      "afternoon": "中班",
+      "night": "夜班"
+    },
+    "handover": {
+      "newNote": "新建交接记录",
+      "editNote": "编辑交接记录",
+      "pinnedOnly": "仅看置顶",
+      "shiftFilter": "班次",
+      "categoryFilter": "分类",
+      "statusFilter": "状态",
+      "empty": "当前筛选条件下暂无交接记录。",
+      "pinnedBadge": "置顶",
+      "pin": "置顶",
+      "unpin": "取消置顶",
+      "acknowledge": "确认已知",
+      "resolve": "标记解决",
+      "acknowledgedBy": "确认人：{{name}}",
+      "resolvedBy": "解决人：{{name}}",
+      "confirmDeleteTitle": "删除交接记录？",
+      "confirmDeleteBody": "此操作将永久从交接班日志中移除该记录。",
+      "categories": {
+        "general": "常规",
+        "vip": "VIP",
+        "arrival": "抵店",
+        "departure": "离店",
+        "maintenance": "工程维修",
+        "billing": "账务",
+        "urgent": "紧急"
+      },
+      "priorities": {
+        "low": "低",
+        "normal": "普通",
+        "high": "高",
+        "urgent": "紧急"
+      },
+      "statuses": {
+        "open": "待处理",
+        "acknowledged": "已确认",
+        "resolved": "已解决"
+      },
+      "fields": {
+        "shiftDate": "班次日期",
+        "shiftName": "班次",
+        "category": "分类",
+        "priority": "优先级",
+        "title": "标题",
+        "body": "交接内容详情",
+        "room": "关联客房（可选）",
+        "booking": "关联预订（可选）",
+        "isPinned": "置顶至前台仪表盘"
+      },
+      "cols": {
+        "when": "班次",
+        "title": "交接内容",
+        "category": "分类",
+        "priority": "优先级",
+        "linked": "客房 / 预订",
+        "status": "状态"
+      }
+    },
+    "cashier": {
+      "openShift": "开启收银班次",
+      "closeShift": "结班清点",
+      "verifyShift": "主管核验",
+      "activeDrawer": "当前活动钱箱汇总",
+      "noOpenShift": "您当前没有开启中的收银钱箱班次。",
+      "drawerCode": "钱箱编号",
+      "openingFloat": "开班备用金",
+      "expectedCash": "应收现金",
+      "expectedCard": "应收银行卡",
+      "expectedBank": "应收银行转账",
+      "expectedOther": "应收其他方式",
+      "expectedDrawerTotal": "钱箱应有现金（备用金 + 现金收款）",
+      "countedCash": "实盘现金",
+      "projectedVariance": "预计现金差异",
+      "closingNotes": "结班备注",
+      "variance": "现金差异",
+      "cashier": "收银员",
+      "verifiedBy": "核验人",
+      "empty": "暂无收银班次记录。",
+      "statuses": {
+        "open": "进行中",
+        "closed": "已结班",
+        "verified": "已核验"
+      },
+      "cols": {
+        "shift": "班次 / 钱箱",
+        "cashier": "收银员",
+        "float": "备用金",
+        "expectedCash": "应收现金",
+        "expectedNonCash": "卡 / 转账 / 其他",
+        "counted": "实盘现金",
+        "variance": "差异",
+        "status": "状态"
+      }
+    },
+    "errors": {
+      "loadHandoversFailed": "无法加载交接班日志",
+      "saveHandoverFailed": "无法保存交接记录",
+      "actionHandoverFailed": "无法更新交接状态",
+      "deleteHandoverFailed": "无法删除交接记录",
+      "loadCashierFailed": "无法加载收银班次",
+      "openCashierFailed": "无法开启收银班次",
+      "closeCashierFailed": "无法结班清点",
+      "verifyCashierFailed": "无法核验收银班次",
+      "titleBodyRequired": "请填写标题和交接详情",
+      "invalidAmount": "请输入有效的非负金额"
+    }
+  },
+  "lostAndFound": {
+    "kicker": "客房与前厅",
+    "title": "失物招领",
+    "subtitle": "登记遗失物品、匹配宾客、办理认领、快递寄回及超30天处置",
+    "logItem": "登记拾获物品",
+    "editItem": "编辑物品",
+    "searchPlaceholder": "搜索物品编号、名称、地点或客人…",
+    "empty": "当前视图下暂无失物招领记录。",
+    "kpi": {
+      "activeUnclaimed": "待认领总数",
+      "stored": "在库保管",
+      "matched": "已匹配客人",
+      "claimedOrShipped": "已认领 / 已寄出",
+      "olderThan30Days": "存放超 30 天"
+    },
+    "tabs": {
+      "all": "全部",
+      "stored": "在库保管",
+      "matched": "已匹配",
+      "claimed": "已认领",
+      "shipped": "已寄出",
+      "disposed": "已处置"
+    },
+    "statuses": {
+      "stored": "在库保管",
+      "matched": "已匹配",
+      "claimed": "已认领",
+      "shipped": "已寄出",
+      "disposed": "已处置"
+    },
+    "categories": {
+      "electronics": "电子产品",
+      "documents": "证件文件",
+      "jewelry": "珠宝首饰与手表",
+      "clothing": "衣物配饰",
+      "keys": "钥匙与门卡",
+      "bags": "箱包行李",
+      "other": "其他"
+    },
+    "cols": {
+      "code": "物品编号",
+      "item": "物品名称",
+      "location": "拾获地点 / 存放位置",
+      "linked": "客房 / 宾客 / 预订",
+      "foundDate": "拾获日期",
+      "status": "状态"
+    },
+    "fields": {
+      "title": "物品名称",
+      "category": "分类",
+      "description": "描述",
+      "foundLocation": "拾获地点",
+      "storageLocation": "存放位置",
+      "foundDate": "拾获日期",
+      "foundByName": "拾获人",
+      "room": "客房（可选）",
+      "booking": "预订（可选）",
+      "guest": "宾客（可选）",
+      "status": "状态",
+      "photoUrl": "照片链接（可选）",
+      "notes": "备注",
+      "claimedByName": "认领人姓名",
+      "claimedIdNumber": "身份证 / 护照号",
+      "shippingTracking": "快递公司及单号",
+      "disposalNotes": "处置说明 / 原因"
+    },
+    "actions": {
+      "claim": "认领",
+      "ship": "寄回",
+      "dispose": "处置",
+      "claimTitle": "登记物品认领",
+      "shipTitle": "寄回物品给宾客",
+      "disposeTitle": "处置未认领物品",
+      "confirmDeleteTitle": "删除失物招领记录？",
+      "confirmDeleteBody": "此操作将永久删除该失物招领记录。"
+    },
+    "errors": {
+      "loadFailed": "无法加载失物招领列表",
+      "saveFailed": "无法保存失物招领记录",
+      "actionFailed": "无法更新物品处置状态",
+      "deleteFailed": "无法删除失物招领记录",
+      "requiredFields": "物品名称、分类和拾获地点为必填项",
+      "claimerRequired": "请填写认领人姓名",
+      "trackingRequired": "请填写快递单号"
+    }
+  },
+  "concierge": {
+    "kicker": "住中宾客体验",
+    "title": "礼宾与叫醒服务",
+    "subtitle": "跟踪 SLA 住中服务请求及客房定时叫醒任务",
+    "tabs": {
+      "requests": "住中服务请求",
+      "wakeup": "叫醒服务"
+    },
+    "kpi": {
+      "openRequests": "待处理请求",
+      "overdueRequests": "SLA 已超时",
+      "dueNextHour": "1 小时内叫醒",
+      "triggeredOrSnoozed": "已触发 / 稍后提醒"
+    },
+    "requests": {
+      "newRequest": "新建服务请求",
+      "updateRequest": "更新服务请求",
+      "overdueOnly": "仅显示超时 SLA",
+      "priorityFilter": "优先级",
+      "statusFilter": "状态",
+      "empty": "没有符合当前筛选条件的服务请求。",
+      "overdueBadge": "SLA 超时",
+      "slaDue": "SLA 截止 {{time}}",
+      "acknowledge": "接单",
+      "start": "开始处理",
+      "complete": "完成",
+      "cancelRequest": "取消",
+      "types": {
+        "amenities": "客房用品",
+        "housekeeping": "客房保洁",
+        "maintenance": "工程维修",
+        "transport": "用车接送",
+        "luggage": "行李服务",
+        "extra_towels": "加毛巾",
+        "late_checkout": "延迟退房",
+        "room_service": "送餐服务",
+        "other": "其他"
+      },
+      "priorities": {
+        "low": "低",
+        "normal": "普通",
+        "high": "高",
+        "urgent": "紧急"
+      },
+      "statuses": {
+        "pending": "待接单",
+        "acknowledged": "已接单",
+        "in_progress": "处理中",
+        "completed": "已完成",
+        "cancelled": "已取消"
+      },
+      "cols": {
+        "subject": "请求主题",
+        "roomGuest": "客房 / 宾客",
+        "type": "类型",
+        "priority": "优先级",
+        "assignee": "指派人员",
+        "sla": "SLA / 截止时间",
+        "status": "状态"
+      },
+      "fields": {
+        "booking": "在住 / 已确认预订",
+        "requestType": "请求类型",
+        "priority": "优先级",
+        "subject": "主题",
+        "details": "详细说明",
+        "requestedFor": "预约服务时间（可选）",
+        "assignedTo": "指派员工",
+        "staffNotes": "处理备注 / 完成说明",
+        "status": "状态"
+      }
+    },
+    "wakeup": {
+      "newCall": "安排叫醒服务",
+      "statusFilter": "状态",
+      "dateFilter": "日期",
+      "empty": "当前视图下暂无叫醒安排。",
+      "trigger": "触发叫醒",
+      "answer": "已应答",
+      "snooze": "延后 10 分钟",
+      "missed": "未接听",
+      "cancelCall": "取消",
+      "statuses": {
+        "scheduled": "已预约",
+        "triggered": "已触发",
+        "answered": "已应答",
+        "snoozed": "已延后",
+        "missed": "未接听",
+        "cancelled": "已取消"
+      },
+      "cols": {
+        "scheduledFor": "预约时间",
+        "roomGuest": "客房 / 宾客",
+        "notes": "备注",
+        "status": "状态"
+      },
+      "fields": {
+        "booking": "预订",
+        "scheduledFor": "预约日期与时间",
+        "notes": "备注"
+      }
+    },
+    "errors": {
+      "loadFailed": "无法加载礼宾看板",
+      "saveRequestFailed": "无法保存服务请求",
+      "saveWakeupFailed": "无法保存叫醒服务",
+      "bookingSubjectRequired": "预订和主题为必填项",
+      "bookingTimeRequired": "预订和预约时间为必填项"
+    }
+  },
+  "waitlist": {
+    "kicker": "预订需求管道",
+    "title": "满房候补名单",
+    "subtitle": "记录满房期间候补需求、识别实时空房匹配、通知宾客并转为正式预订",
+    "addEntry": "添加候补登记",
+    "editEntry": "编辑候补登记",
+    "searchPlaceholder": "搜索宾客姓名、邮箱、电话或备注…",
+    "statusFilter": "状态",
+    "roomTypeFilter": "房型",
+    "empty": "没有符合当前筛选条件的候补记录。",
+    "matchesBannerTitle": "共有 {{count}} 条候补记录现已匹配到可用客房",
+    "matchesBannerSubtitle": "请及时联系已匹配的宾客，或将其候补记录转为正式预订。",
+    "availableCount": "可用 {{count}} 间",
+    "kpi": {
+      "total": "候补总数",
+      "waiting": "排队等待",
+      "notified": "已通知",
+      "liveMatches": "实时匹配"
+    },
+    "statuses": {
+      "waiting": "等待中",
+      "notified": "已通知",
+      "converted": "已转预订",
+      "expired": "已过期",
+      "cancelled": "已取消"
+    },
+    "cols": {
+      "guest": "宾客",
+      "roomType": "房型",
+      "dates": "入住日期",
+      "party": "人数",
+      "maxRate": "最高预算价",
+      "priority": "优先级",
+      "status": "状态"
+    },
+    "fields": {
+      "guest": "已有宾客（可选）",
+      "guestName": "宾客姓名",
+      "guestEmail": "宾客邮箱",
+      "guestPhone": "联系电话",
+      "roomType": "需求房型",
+      "checkInDate": "入住日期",
+      "checkOutDate": "离店日期",
+      "adults": "成人数",
+      "children": "儿童数",
+      "maxRate": "最高可接受房价（可选）",
+      "priority": "优先级（数值越大越优先）",
+      "notes": "备注",
+      "notifyNotes": "通知备注（可选）",
+      "convertedBookingId": "关联预订 ID（可选）"
+    },
+    "actions": {
+      "notify": "通知宾客",
+      "convert": "转为预订",
+      "cancel": "取消",
+      "notifyTitle": "标记宾客已通知",
+      "convertTitle": "转换候补记录",
+      "confirmDeleteTitle": "删除候补记录？",
+      "confirmDeleteBody": "此操作将永久删除该候补记录。"
+    },
+    "errors": {
+      "loadFailed": "无法加载预订候补名单",
+      "saveFailed": "无法保存候补记录",
+      "actionFailed": "无法更新候补记录",
+      "deleteFailed": "无法删除候补记录",
+      "requiredFields": "宾客姓名、房型及有效入住日期为必填项"
+    }
+  },
+  "allotments": {
+    "kicker": "协议公司与团队留房",
+    "title": "客房配额管理",
+    "subtitle": "跟踪协议与团队留房配额、提房进度、截止释放日期及库存释放",
+    "createBlock": "新建配额",
+    "editBlock": "编辑配额",
+    "searchPlaceholder": "搜索配额编号、名称、公司或联系人…",
+    "statusFilter": "状态",
+    "empty": "没有符合当前筛选条件的客房配额。",
+    "cutoffWarningTitle": "有 {{count}} 个有效配额将在 7 天内到期",
+    "cutoffWarningSubtitle": "请核查未提房余量，并在需要时释放闲置库存。",
+    "cutoffSoonBadge": "即将截止",
+    "cutoffPassedBadge": "已过截止日",
+    "kpi": {
+      "activeBlocks": "有效配额",
+      "roomsBlocked": "锁定房数",
+      "roomsPickedUp": "已提房数",
+      "roomsRemaining": "剩余可提",
+      "upcomingCutoffs": "近期截止"
+    },
+    "statuses": {
+      "active": "有效",
+      "released": "已释放",
+      "cancelled": "已取消",
+      "completed": "已完成"
+    },
+    "cols": {
+      "codeName": "配额名称",
+      "company": "公司 / 联系人",
+      "roomType": "房型",
+      "dates": "适用日期",
+      "pickup": "已提 / 锁定",
+      "cutoff": "截止日期",
+      "rate": "协议房价",
+      "status": "状态"
+    },
+    "fields": {
+      "code": "配额编号（可选）",
+      "name": "配额名称",
+      "company": "合作公司（可选）",
+      "roomType": "房型",
+      "startDate": "开始日期",
+      "endDate": "结束日期",
+      "roomsBlocked": "锁定房间数",
+      "cutoffDate": "截止日期",
+      "negotiatedRate": "协议房价（可选）",
+      "contactName": "联系人姓名",
+      "contactEmail": "联系人邮箱",
+      "notes": "备注",
+      "pickupDelta": "本次提房数量"
+    },
+    "actions": {
+      "pickup": "登记提房",
+      "release": "释放余房",
+      "pickupTitle": "登记配额提房",
+      "confirmReleaseTitle": "释放剩余锁定客房？",
+      "confirmReleaseBody": "释放配额后，尚未使用的留房将退回至酒店通用可售库存。"
+    },
+    "errors": {
+      "loadFailed": "无法加载客房配额",
+      "saveFailed": "无法保存客房配额",
+      "actionFailed": "无法更新客房配额",
+      "deleteFailed": "无法删除客房配额",
+      "requiredFields": "配额名称、房型、日期和锁定房数为必填项"
+    }
+  },
+  "dashboardPinned": {
+    "title": "置顶交接班备忘",
+    "viewAll": "打开交接班日志",
+    "empty": "暂无置顶的交接班备忘。",
+    "loadFailed": "无法加载置顶交接班备忘",
+    "roomTag": "客房 {{number}}"
+  }
+}

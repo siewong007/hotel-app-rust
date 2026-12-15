@@ -2,18 +2,20 @@ import React from 'react';
 import { Navigate, useLocation } from '../../../router';
 import { useAuth } from '../../../auth/AuthContext';
 import { LogoLoader } from '../../../components';
-import { policyAdmits } from '../../../navigation/routeAccess';
+import { policyAdmits, type PageRule } from '../../../navigation/routeAccess';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
   routeId?: string;
   requiresPolicy?: boolean;
+  fallbackRule?: PageRule;
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   children,
   routeId,
   requiresPolicy = false,
+  fallbackRule,
 }) => {
   const { user, isAuthenticated, isLoading, hasPermission, hasRole, getRoutePolicy } = useAuth();
   const location = useLocation();
@@ -46,6 +48,13 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
       if (hasPermission('guests:read') || hasPermission('guests:manage')) {
         return <>{children}</>;
       }
+    }
+    if (fallbackRule) {
+      return policyAdmits(fallbackRule, { hasPermission, hasRole }) ? (
+        <>{children}</>
+      ) : (
+        <Navigate to="/403" replace />
+      );
     }
     return <Navigate to="/403" replace />;
   }

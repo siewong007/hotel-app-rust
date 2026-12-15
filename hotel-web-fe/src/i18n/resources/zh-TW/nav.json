@@ -157,6 +157,30 @@
     "timeline": {
       "label": "時間軸",
       "breadcrumb": "預訂時間軸"
+    },
+    "services": {
+      "label": "服務目錄",
+      "breadcrumb": "收費服務與加購項目"
+    },
+    "shifts": {
+      "label": "交接班",
+      "breadcrumb": "交接班與收銀台"
+    },
+    "lost-and-found": {
+      "label": "失物招領",
+      "breadcrumb": "失物招領"
+    },
+    "concierge": {
+      "label": "禮賓服務",
+      "breadcrumb": "禮賓與叫醒服務"
+    },
+    "waitlist": {
+      "label": "候補名單",
+      "breadcrumb": "預訂候補名單"
+    },
+    "allotments": {
+      "label": "配額管理",
+      "breadcrumb": "團體與合約留房"
     }
   },
   "userMenu": {

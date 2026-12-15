@@ -30,6 +30,7 @@ import msLegal from './ms/legal.json';
 import msNav from './ms/nav.json';
 import msNotifications from './ms/notifications.json';
 import msOnlineInventory from './ms/onlineInventory.json';
+import msOperations from './ms/operations.json';
 import msPromotions from './ms/promotions.json';
 import msNightAudit from './ms/nightAudit.json';
 import msRates from './ms/rates.json';
@@ -62,6 +63,7 @@ export const msResources = {
   nav: msNav as TranslationBundle,
   notifications: msNotifications as TranslationBundle,
   onlineInventory: msOnlineInventory as TranslationBundle,
+  operations: msOperations as TranslationBundle,
   promotions: msPromotions as TranslationBundle,
   nightAudit: msNightAudit as TranslationBundle,
   rates: msRates as TranslationBundle,

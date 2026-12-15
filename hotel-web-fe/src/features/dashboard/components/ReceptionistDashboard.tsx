@@ -57,6 +57,7 @@ import { useCurrency } from '../../../hooks/useCurrency';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { Link, useNavigate } from '../../../router';
 import { NewReservationsStrip } from './NewReservationsStrip';
+import { PinnedHandoversStrip } from './PinnedHandoversStrip';
 import { getHotelSetting, getHotelSettings } from '../../../utils/hotelSettings';
 import { getBookingChannelInfo } from '../../bookings/utils/bookingChannel';
 import RoomEventDialog from '../../rooms/components/RoomEventDialog';
@@ -1072,6 +1073,7 @@ const ReceptionistDashboard: React.FC = () => {
         </Grid>
       </Grid>
       <NewReservationsStrip refreshKey={newReservationsRefresh} />
+      <PinnedHandoversStrip refreshKey={newReservationsRefresh} />
         </>
       )}
       {(!isPhone || phoneTab === 'rooms') && (
