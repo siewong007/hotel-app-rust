@@ -195,8 +195,31 @@ fn is_valid_mykad_birth_code(code: u8) -> bool {
     )
 }
 
+pub const DEFAULT_MYKAD_REFERENCE_YEAR: i32 = 2026;
+
+/// Resolves a 2-digit MyKad birth year against `reference_year` using a sliding 100-year window.
+pub fn resolve_mykad_birth_year(yy: u16, reference_year: i32) -> i32 {
+    let ref_year = reference_year.clamp(1900, 9999);
+    let century_base = (ref_year / 100) * 100;
+    let pivot = ref_year % 100;
+    let yy_i32 = i32::from(yy);
+    if yy_i32 <= pivot {
+        century_base + yy_i32
+    } else {
+        century_base - 100 + yy_i32
+    }
+}
+
 /// Validates Malaysian MyKad (12-digit NRIC: YYMMDD-BP-###G) calendar, JPN state code, and gender bit.
 pub fn validate_mykad(raw: &str) -> MykadValidationOutput {
+    validate_mykad_with_reference_year(raw, None)
+}
+
+/// Validates Malaysian MyKad using an explicit `reference_year` for the 2-digit `YY` century pivot.
+pub fn validate_mykad_with_reference_year(
+    raw: &str,
+    reference_year: Option<i32>,
+) -> MykadValidationOutput {
     let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
     let stripped_len = raw.trim().replace(['-', ' '], "").len();
     let mut errors = Vec::new();
@@ -216,8 +239,8 @@ pub fn validate_mykad(raw: &str) -> MykadValidationOutput {
     let mm: u8 = digits[2..4].parse().unwrap_or(0);
     let dd: u8 = digits[4..6].parse().unwrap_or(0);
     let bp: u8 = digits[6..8].parse().unwrap_or(0);
-    let year = if yy <= 30 { 2000 + yy } else { 1900 + yy };
-    let is_leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    let year = resolve_mykad_birth_year(yy, reference_year.unwrap_or(DEFAULT_MYKAD_REFERENCE_YEAR));
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
     let max_day = match mm {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
@@ -345,6 +368,37 @@ mod tests {
 
         let bad_state = validate_mykad("920314-00-5122");
         assert!(!bad_state.valid);
+    }
+
+    #[test]
+    fn resolves_mykad_century_pivot_dynamically_for_1926_vs_2026_and_post_2030() {
+        let pre_centennial = validate_mykad_with_reference_year("260101-10-1234", Some(2025));
+        assert!(pre_centennial.valid);
+        assert_eq!(pre_centennial.birth_date.as_deref(), Some("1926-01-01"));
+
+        let same_year = validate_mykad_with_reference_year("260101-10-1234", Some(2026));
+        assert!(same_year.valid);
+        assert_eq!(same_year.birth_date.as_deref(), Some("2026-01-01"));
+
+        let future_yy_in_2026 = validate_mykad_with_reference_year("270101-10-1234", Some(2026));
+        assert!(future_yy_in_2026.valid);
+        assert_eq!(future_yy_in_2026.birth_date.as_deref(), Some("1927-01-01"));
+
+        let post_2030 = validate_mykad_with_reference_year("320101-10-1234", Some(2035));
+        assert!(post_2030.valid);
+        assert_eq!(post_2030.birth_date.as_deref(), Some("2032-01-01"));
+
+        let post_2030_prior_century =
+            validate_mykad_with_reference_year("360101-10-1234", Some(2035));
+        assert!(post_2030_prior_century.valid);
+        assert_eq!(
+            post_2030_prior_century.birth_date.as_deref(),
+            Some("1936-01-01")
+        );
+
+        let year_2000_leap = validate_mykad_with_reference_year("000229-10-1234", Some(2026));
+        assert!(year_2000_leap.valid);
+        assert_eq!(year_2000_leap.birth_date.as_deref(), Some("2000-02-29"));
     }
 
     #[test]
