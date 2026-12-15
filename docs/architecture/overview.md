@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Canonical architecture reference for the Hotel Property Management System (`2026-12-07`). It consolidates system layers, request/database/reservation/payment/realtime flows, the gRPC-Web transport, and the Guest Relations CRM boundary into one document. Architectural rationale lives in [decision-records.md](decision-records.md); setup commands live in [../development.md](../development.md).
+Canonical architecture reference for the Hotel Property Management System (`2026-12-16`). It consolidates system layers, request/database/reservation/payment/realtime flows, the gRPC-Web transport, and the Guest Relations CRM boundary into one document. Architectural rationale lives in [decision-records.md](decision-records.md); setup commands live in [../development.md](../development.md).
 
 ## System overview
 
@@ -104,7 +104,7 @@ bin/               seed/ (deterministic demo dataset, `make db-seed`),
 database/postgres/ Baseline, seed, and the checksum-verified patch catalog
 ```
 
-Forty-three domain directories live in `modules/<domain>/` — 41 are merged into `routes/mod.rs::create_router`; `consent` and `booking_groups` are internal routeless modules.
+Fifty-one domain directories live in `modules/<domain>/` — 48 are merged under `/api` in `routes/mod.rs::create_router`, `platform` exposes loopback-only `/platform/{manifest,health,summary}` endpoints, and `consent` and `booking_groups` are internal routeless modules.
 
 Cross-cutting machinery:
 
@@ -124,16 +124,16 @@ Cross-cutting machinery:
 index.tsx           Entry: providers (QueryClient, Theme, Auth, i18n)
 App.tsx / routes/   TanStack Router file routes (routeTree.gen.ts generated)
 router/             RootLayout, route guards, registry→router rendering
-navigation/         routeRegistry.tsx — 53 lazy page definitions driving sidebar & routing
-features/<domain>/  26 feature modules: components/, hooks/, api.ts, utils, types
-api/                client.ts (ky), grpc/, gen/ Connect-ES stubs, 24 <domain>.service.ts
+navigation/         routeRegistry.tsx — 59 lazy page definitions driving sidebar & routing
+features/<domain>/  32 feature modules: components/, hooks/, api.ts, utils, types
+api/                client.ts (ky), grpc/, gen/ Connect-ES stubs, 33 <domain>.service.ts
 auth/               AuthContext (session state, permissions, in-memory token store)
 components/         Shared UI (data-table, dialogs, layout, common, charts)
 hooks/              Shared hooks (useApi, usePermissions, useOnlineStatus, sockets, …)
 guest/              Guest-facing app shell — separate `guest.html` Vite entry
 desktop/            Tauri runtime helpers (service gate, IPC bridge)
 theme/              MUI theme, semantic tokens & seasonal themes (see ../design-system.md)
-i18n/               In-house Intl-based i18n engine + JSON locale bundles (30 namespaces)
+i18n/               In-house Intl-based i18n engine + JSON locale bundles (31 namespaces)
 utils/              date.ts, errorMessage, errorReporter, pagination, sanitization, …
 ```
 
@@ -151,9 +151,10 @@ app/src/main/java/com/hotelapp/staff/
   MainActivity.kt     Single-activity Compose host, SplashScreen, BiometricPrompt lock, deep-link routing
   core/               auth, config (DataStore), design (M3 theme/tokens), format, network (OkHttp/Retrofit/WS),
                       notifications (NotificationManager), print (PrintManager), storage (SQLite), sync (WorkManager), ui
-  data/               api/ (14 Retrofit interfaces), dto/ (kotlinx.serialization), repository/ (13 repositories)
-  feature/            15 screens/flows: auth, bookings, dashboard, ekyc, guests, housekeeping, maintenance,
-                      more, nightaudit, notifications, payments, rooms, search, server, support
+  data/               api/ (17 Retrofit interfaces), dto/ (kotlinx.serialization), repository/ (16 repositories)
+  feature/            18 screens/flows: auth, bookings, concierge, dashboard, ekyc, guests, housekeeping,
+                      lostfound, maintenance, more, nightaudit, notifications, payments, rooms, search,
+                      server, shifts, support
   navigation/         AppDestination routes, HotelNavHost (strict RBAC + deep-link validation)
   widget/             Glance home-screen operational summary widget + WidgetRefreshWorker
 ```
@@ -170,7 +171,7 @@ database/postgres/migrations/0001_v1_baseline.sql   (V1 baseline, fresh installs
       → database/postgres/patches/                   (manifest.tsv-ordered, sha256-verified)
 ```
 
-- Every additive schema change lands in **both** the baseline (fresh installs) and a new catalog patch (installed DBs). Only files registered in `patches/manifest.tsv` (generation 1; `0002–0038` folded on `2026-11-29` and `0002–0006` folded on `2026-12-05`, leaving the catalog empty at `1.1` so future iterative patches resume at version 2) execute, and shipped versions/checksums are immutable; `deploy/deploy{,-staging}.sh` automatically converge and retire verified pre-fold `1.2..1.37/38` and `1.2..1.6` lineages before applying post-fold patches.
+- Every additive schema change lands in **both** the baseline (fresh installs) and a new catalog patch (installed DBs). Only files registered in `patches/manifest.tsv` (generation 1; `0002–0038` folded on `2026-11-29` and `0002–0006` folded on `2026-12-05`; active post-fold patches `0002–0006` / `1.2–1.6`, head `0006_pms_operations_expansion.sql`) execute, and shipped versions/checksums are immutable; `deploy/deploy{,-staging}.sh` automatically converge and retire verified pre-fold `1.2..1.37/38` and `1.2..1.6` lineages before applying post-fold patches.
 - Production and staging split database privileges (`deploy/db-least-privilege.sql`, ADR 017): `hotel_admin` owns the schema and runs baseline/patches/backups, while the backend runtime connects as least-privilege `hotel_app` using only two allowlisted `SECURITY DEFINER` runtime capabilities (`public.transfer_import_ddl` and `public.maintain_audit_partition`).
 - Each patch runs as `_begin.sql` + `<patch>.sql` + `_end.sql` in a single transaction under `pg_advisory_xact_lock`, verifying the recorded V1 baseline checksum (`unsupported V1 baseline checksum` aborts legacy layouts) and skipping already-applied revisions via `\if`.
 - Backend startup validates `manifest.tsv` via `core/schema_catalog.rs` and refuses to boot if any compiled-in revision is missing or mismatched. Revisions newer than the build are accepted for safe app rollback.
