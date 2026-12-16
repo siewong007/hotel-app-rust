@@ -703,6 +703,9 @@ impl GuestBookingRepository {
             currency,
             booking_channel_id,
         } = query;
+        let today = crate::core::db::hotel_today(pool)
+            .await
+            .map_err(ApiError::from)?;
         let row = sqlx::query(r#"
                 SELECT v.id AS voucher_id, p.id AS promotion_id, p.name AS promotion_name,
                        p.discount_type, p.discount_value::text AS discount_value,
@@ -710,18 +713,36 @@ impl GuestBookingRepository {
                        p.is_cancellable
                 FROM vouchers v JOIN promotions p ON p.id = v.promotion_id
                 WHERE v.id = $1 AND v.guest_id = $2 AND v.status = 'available'
+                  AND v.uses_count < v.max_uses
                   AND (v.expires_at IS NULL OR v.expires_at > CURRENT_TIMESTAMP)
                   AND p.status = 'published'
+                  AND (p.budget_cap IS NULL OR p.budget_spent < p.budget_cap)
                   AND (p.stay_starts_on IS NULL OR p.stay_starts_on <= $4)
                   AND (p.stay_ends_on IS NULL OR p.stay_ends_on >= $5)
                   AND (p.min_nights IS NULL OR p.min_nights <= $6)
                   AND (p.max_nights IS NULL OR p.max_nights >= $6)
                   AND p.min_subtotal <= $7
                   AND p.currency = $8
+                  AND (p.advance_booking_min_days IS NULL OR ($4::date - $10::date) >= p.advance_booking_min_days)
+                  AND (p.advance_booking_max_days IS NULL OR ($4::date - $10::date) <= p.advance_booking_max_days)
+                  AND (p.allowed_checkin_days IS NULL OR cardinality(p.allowed_checkin_days) = 0
+                    OR EXTRACT(ISODOW FROM $4::date)::smallint = ANY(p.allowed_checkin_days))
+                  AND (p.allowed_stay_days IS NULL OR cardinality(p.allowed_stay_days) = 0
+                    OR NOT EXISTS (
+                        SELECT 1 FROM generate_series($4::date, ($5::date - INTERVAL '1 day')::date, INTERVAL '1 day') AS d(stay_date)
+                        WHERE NOT (EXTRACT(ISODOW FROM d.stay_date)::smallint = ANY(p.allowed_stay_days))
+                    ))
                   AND (NOT EXISTS (SELECT 1 FROM promotion_room_types pr0 WHERE pr0.promotion_id = p.id)
                     OR EXISTS (SELECT 1 FROM promotion_room_types pr WHERE pr.promotion_id = p.id AND pr.room_type_id = $3))
                   AND (NOT EXISTS (SELECT 1 FROM promotion_channels pc0 WHERE pc0.promotion_id = p.id)
                     OR EXISTS (SELECT 1 FROM promotion_channels pc WHERE pc.promotion_id = p.id AND pc.booking_channel_id = $9))
+                  AND (NOT EXISTS (SELECT 1 FROM promotion_loyalty_tiers plt0 WHERE plt0.promotion_id = p.id)
+                    OR EXISTS (
+                        SELECT 1 FROM promotion_loyalty_tiers plt
+                        JOIN loyalty_accounts la ON la.current_tier_id = plt.loyalty_tier_id
+                        JOIN loyalty_members lm ON lm.id = la.member_id
+                        WHERE plt.promotion_id = p.id AND lm.guest_id = $2 AND lm.status = 'active'
+                    ))
             "#)
         .bind(voucher_id)
         .bind(guest_id)
@@ -732,6 +753,7 @@ impl GuestBookingRepository {
         .bind(decimal_to_db(subtotal))
         .bind(currency)
         .bind(booking_channel_id)
+        .bind(today)
         .fetch_optional(pool)
         .await
         .map_err(ApiError::from)?
@@ -763,22 +785,43 @@ impl GuestBookingRepository {
             currency,
             booking_channel_id,
         } = query;
+        let today = crate::core::db::hotel_today(pool)
+            .await
+            .map_err(ApiError::from)?;
         sqlx::query_scalar(r#"
                 SELECT v.id
                 FROM vouchers v JOIN promotions p ON p.id = v.promotion_id
                 WHERE v.guest_id = $1 AND v.status = 'available'
+                  AND v.uses_count < v.max_uses
                   AND (v.expires_at IS NULL OR v.expires_at > CURRENT_TIMESTAMP)
                   AND p.status = 'published'
+                  AND (p.budget_cap IS NULL OR p.budget_spent < p.budget_cap)
                   AND (p.stay_starts_on IS NULL OR p.stay_starts_on <= $3)
                   AND (p.stay_ends_on IS NULL OR p.stay_ends_on >= $4)
                   AND (p.min_nights IS NULL OR p.min_nights <= $5)
                   AND (p.max_nights IS NULL OR p.max_nights >= $5)
                   AND p.min_subtotal <= $6
                   AND p.currency = $7
+                  AND (p.advance_booking_min_days IS NULL OR ($3::date - $9::date) >= p.advance_booking_min_days)
+                  AND (p.advance_booking_max_days IS NULL OR ($3::date - $9::date) <= p.advance_booking_max_days)
+                  AND (p.allowed_checkin_days IS NULL OR cardinality(p.allowed_checkin_days) = 0
+                    OR EXTRACT(ISODOW FROM $3::date)::smallint = ANY(p.allowed_checkin_days))
+                  AND (p.allowed_stay_days IS NULL OR cardinality(p.allowed_stay_days) = 0
+                    OR NOT EXISTS (
+                        SELECT 1 FROM generate_series($3::date, ($4::date - INTERVAL '1 day')::date, INTERVAL '1 day') AS d(stay_date)
+                        WHERE NOT (EXTRACT(ISODOW FROM d.stay_date)::smallint = ANY(p.allowed_stay_days))
+                    ))
                   AND (NOT EXISTS (SELECT 1 FROM promotion_room_types pr0 WHERE pr0.promotion_id = p.id)
                     OR EXISTS (SELECT 1 FROM promotion_room_types pr WHERE pr.promotion_id = p.id AND pr.room_type_id = $2))
                   AND (NOT EXISTS (SELECT 1 FROM promotion_channels pc0 WHERE pc0.promotion_id = p.id)
                     OR EXISTS (SELECT 1 FROM promotion_channels pc WHERE pc.promotion_id = p.id AND pc.booking_channel_id = $8))
+                  AND (NOT EXISTS (SELECT 1 FROM promotion_loyalty_tiers plt0 WHERE plt0.promotion_id = p.id)
+                    OR EXISTS (
+                        SELECT 1 FROM promotion_loyalty_tiers plt
+                        JOIN loyalty_accounts la ON la.current_tier_id = plt.loyalty_tier_id
+                        JOIN loyalty_members lm ON lm.id = la.member_id
+                        WHERE plt.promotion_id = p.id AND lm.guest_id = $1 AND lm.status = 'active'
+                    ))
                 ORDER BY v.id
             "#)
         .bind(guest_id)
@@ -789,6 +832,7 @@ impl GuestBookingRepository {
         .bind(decimal_to_db(subtotal))
         .bind(currency)
         .bind(booking_channel_id)
+        .bind(today)
         .fetch_all(pool)
         .await
         .map_err(ApiError::from)

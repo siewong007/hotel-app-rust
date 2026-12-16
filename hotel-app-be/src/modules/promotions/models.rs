@@ -37,6 +37,18 @@ pub struct Promotion {
     /// Loyalty tiers allowed to claim or be issued the campaign's vouchers.
     /// Empty = every guest.
     pub loyalty_tier_ids: Vec<i64>,
+    pub budget_cap: Option<f64>,
+    pub budget_spent: f64,
+    pub auto_pause_on_budget: bool,
+    pub stacking_mode: String,
+    pub exclusion_group: Option<String>,
+    pub advance_booking_min_days: Option<i32>,
+    pub advance_booking_max_days: Option<i32>,
+    pub allowed_checkin_days: Vec<i16>,
+    pub allowed_stay_days: Vec<i16>,
+    pub cloned_from_id: Option<i64>,
+    pub rate_plan_ids: Vec<i64>,
+    pub excluded_promotion_ids: Vec<i64>,
     /// Derived lifecycle: stored status plus `scheduled`/`live`/`expired`
     /// resolution for published rows. Never persisted.
     pub lifecycle: String,
@@ -46,6 +58,8 @@ pub struct Promotion {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
+
+pub type PromotionAdminDetail = Promotion;
 
 /// Promotion fields safe to expose to guests and public catalogue visitors.
 /// Staff actor identifiers deliberately remain on [`Promotion`].
@@ -159,7 +173,8 @@ pub struct GuestPromotionListResponse {
 pub struct Voucher {
     pub id: i64,
     pub promotion_id: i64,
-    pub guest_id: i64,
+    pub guest_id: Option<i64>,
+    pub batch_id: Option<i64>,
     pub promotion_name: String,
     pub promotion_slug: String,
     /// The owning portal guest is allowed to see the full code. Staff lists
@@ -168,6 +183,12 @@ pub struct Voucher {
     pub code_masked: String,
     pub status: String,
     pub source: String,
+    pub voucher_kind: String,
+    pub initial_value: Option<f64>,
+    pub remaining_balance: Option<f64>,
+    pub currency: Option<String>,
+    pub max_uses: i32,
+    pub uses_count: i32,
     /// `promotions.is_cancellable` — a non-cancellable voucher locks the
     /// booking against cancellation, so the guest must see it before applying.
     pub is_cancellable: bool,
@@ -200,6 +221,10 @@ pub struct PromotionListQuery {
     pub search: Option<String>,
     /// Optional voucher-list filter; promotion and guest lists ignore it.
     pub promotion_id: Option<i64>,
+    /// Optional voucher-list/batch-list filter.
+    pub batch_id: Option<i64>,
+    /// Optional voucher-list filter (`promo`, `gift_card`, `stored_value`).
+    pub voucher_kind: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -229,6 +254,17 @@ pub struct PromotionInput {
     pub objective: Option<String>,
     pub booking_channel_ids: Option<Vec<i64>>,
     pub loyalty_tier_ids: Option<Vec<i64>>,
+    pub budget_cap: Option<f64>,
+    pub auto_pause_on_budget: Option<bool>,
+    pub stacking_mode: Option<String>,
+    pub exclusion_group: Option<String>,
+    pub advance_booking_min_days: Option<i32>,
+    pub advance_booking_max_days: Option<i32>,
+    pub allowed_checkin_days: Option<Vec<i16>>,
+    pub allowed_stay_days: Option<Vec<i16>>,
+    pub cloned_from_id: Option<i64>,
+    pub rate_plan_ids: Option<Vec<i64>>,
+    pub excluded_promotion_ids: Option<Vec<i64>>,
     pub expected_version: Option<i64>,
 }
 
@@ -301,11 +337,20 @@ pub struct TargetingTierOption {
     pub name: String,
 }
 
-/// Pick-list values for the campaign editor's channel/tier targeting controls.
+#[derive(Debug, Serialize)]
+pub struct TargetingRatePlanOption {
+    pub id: i64,
+    pub code: String,
+    pub name: String,
+    pub plan_type: Option<String>,
+}
+
+/// Pick-list values for the campaign editor's channel/tier/rate-plan targeting controls.
 #[derive(Debug, Serialize)]
 pub struct TargetingOptionsResponse {
     pub channels: Vec<TargetingChannelOption>,
     pub loyalty_tiers: Vec<TargetingTierOption>,
+    pub rate_plans: Vec<TargetingRatePlanOption>,
 }
 
 #[derive(Debug, Serialize)]
@@ -350,6 +395,15 @@ pub struct CampaignChannelMixRow {
     pub net_total: f64,
 }
 
+#[derive(Debug, Serialize)]
+pub struct CampaignDailySeriesRow {
+    pub date: NaiveDate,
+    pub redemptions: i64,
+    pub discount_total: f64,
+    pub gross_revenue: f64,
+    pub net_revenue: f64,
+}
+
 /// Per-campaign performance over `vouchers`, `voucher_redemptions`, and
 /// `voucher_redemption_allocations`. Everything here is counted from real
 /// rows — there are no impression or click metrics to fabricate.
@@ -357,10 +411,272 @@ pub struct CampaignChannelMixRow {
 pub struct CampaignPerformance {
     pub promotion_id: i64,
     pub currency: String,
+    pub budget_cap: Option<f64>,
+    pub budget_spent: f64,
+    pub budget_utilization_pct: Option<f64>,
     pub vouchers: CampaignVoucherFunnel,
     pub redemptions: CampaignRedemptionTotals,
     pub per_night: CampaignPerNightTotals,
     pub channel_mix: Vec<CampaignChannelMixRow>,
+    pub daily_series: Vec<CampaignDailySeriesRow>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClonePromotionInput {
+    pub slug: Option<String>,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PromotionSimulateInput {
+    pub promotion_id: Option<i64>,
+    pub check_in_date: NaiveDate,
+    pub check_out_date: NaiveDate,
+    pub room_type_id: i64,
+    pub rate_plan_id: Option<i64>,
+    pub booking_channel_id: Option<i64>,
+    pub loyalty_tier_id: Option<i64>,
+    pub nightly_rate: f64,
+    pub guest_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SimulationNightBreakdown {
+    pub stay_date: NaiveDate,
+    pub gross: f64,
+    pub discount: f64,
+    pub net: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PromotionSimulationItem {
+    pub promotion_id: i64,
+    pub promotion_slug: String,
+    pub promotion_name: String,
+    pub stacking_mode: String,
+    pub exclusion_group: Option<String>,
+    pub eligible: bool,
+    pub ineligible_reasons: Vec<String>,
+    pub gross: f64,
+    pub discount: f64,
+    pub net: f64,
+    pub nightly_breakdown: Vec<SimulationNightBreakdown>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PromotionSimulateResponse {
+    pub eligible: bool,
+    pub ineligible_reasons: Vec<String>,
+    pub gross: f64,
+    pub discount: f64,
+    pub net: f64,
+    pub nightly_breakdown: Vec<SimulationNightBreakdown>,
+    pub results: Vec<PromotionSimulationItem>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateVoucherBatchInput {
+    pub promotion_id: i64,
+    pub quantity: i32,
+    pub prefix: Option<String>,
+    pub voucher_kind: Option<String>,
+    pub initial_value: Option<f64>,
+    pub max_uses: Option<i32>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct VoucherBatch {
+    pub id: i64,
+    pub promotion_id: i64,
+    pub promotion_name: String,
+    pub promotion_slug: String,
+    pub batch_code: String,
+    pub prefix: String,
+    pub quantity: i32,
+    pub voucher_kind: String,
+    pub initial_value: Option<f64>,
+    pub currency: String,
+    pub max_uses: i32,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub notes: Option<String>,
+    pub created_by: Option<i64>,
+    pub created_at: DateTime<Utc>,
+    pub issued_count: i64,
+    pub available_count: i64,
+    pub redeemed_count: i64,
+    pub revoked_count: i64,
+    pub expired_count: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VoucherBatchListResponse {
+    pub items: Vec<VoucherBatch>,
+    pub total: i64,
+    pub page: i64,
+    pub page_size: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VoucherBatchCodeEntry {
+    pub id: i64,
+    pub code: String,
+    pub code_masked: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CreateVoucherBatchResponse {
+    pub batch: VoucherBatch,
+    pub codes: Vec<String>,
+    pub vouchers: Vec<VoucherBatchCodeEntry>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VoucherRedemptionAllocationItem {
+    pub id: i64,
+    pub stay_date: NaiveDate,
+    pub gross_amount: f64,
+    pub discount_amount: f64,
+    pub net_amount: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VoucherRedemptionDetail {
+    pub id: i64,
+    pub voucher_id: i64,
+    pub promotion_id: i64,
+    pub booking_id: i64,
+    pub booking_number: String,
+    pub guest_id: i64,
+    pub guest_name: Option<String>,
+    pub status: String,
+    pub gross_subtotal: f64,
+    pub discount_type: String,
+    pub discount_value: f64,
+    pub discount_amount: f64,
+    pub net_total: f64,
+    pub balance_before: Option<f64>,
+    pub balance_after: Option<f64>,
+    pub applied_by: Option<i64>,
+    pub applied_by_name: Option<String>,
+    pub applied_at: DateTime<Utc>,
+    pub reversed_by: Option<i64>,
+    pub reversed_by_name: Option<String>,
+    pub reversed_at: Option<DateTime<Utc>>,
+    pub reversal_reason: Option<String>,
+    pub allocations: Vec<VoucherRedemptionAllocationItem>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VoucherRedemptionsResponse {
+    pub voucher_id: i64,
+    pub items: Vec<VoucherRedemptionDetail>,
+    pub total: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct VoucherValidateInput {
+    pub code: String,
+    pub booking_id: Option<i64>,
+    pub guest_id: Option<i64>,
+    pub room_type_id: Option<i64>,
+    pub rate_plan_id: Option<i64>,
+    pub booking_channel_id: Option<i64>,
+    pub check_in_date: Option<NaiveDate>,
+    pub check_out_date: Option<NaiveDate>,
+    pub nightly_rate: Option<f64>,
+    pub subtotal: Option<f64>,
+    pub currency: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VoucherValidateResponse {
+    pub valid: bool,
+    pub ineligible_reasons: Vec<String>,
+    pub voucher_id: i64,
+    pub code_masked: String,
+    pub voucher_kind: String,
+    pub status: String,
+    pub promotion_id: i64,
+    pub promotion_name: String,
+    pub promotion_slug: String,
+    pub discount_type: String,
+    pub discount_value: f64,
+    pub currency: String,
+    pub max_uses: i32,
+    pub uses_count: i32,
+    pub initial_value: Option<f64>,
+    pub remaining_balance: Option<f64>,
+    pub balance_before: Option<f64>,
+    pub balance_after: Option<f64>,
+    pub estimated_discount: Option<f64>,
+    pub gross_subtotal: Option<f64>,
+    pub net_total: Option<f64>,
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RedeemBookingVoucherInput {
+    pub code: Option<String>,
+    pub voucher_id: Option<i64>,
+    pub booking_id: i64,
+    pub amount: Option<f64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RedeemBookingVoucherResponse {
+    pub redemption_id: i64,
+    pub voucher: Voucher,
+    pub booking_id: i64,
+    pub booking_number: String,
+    pub gross_subtotal: f64,
+    pub discount_amount: f64,
+    pub net_total: f64,
+    pub balance_before: Option<f64>,
+    pub balance_after: Option<f64>,
+    pub booking_discount_amount: f64,
+    pub booking_total_amount: f64,
+    pub promotion_auto_paused: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoucherRevealInput {
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoucherUpdateExpiryInput {
+    pub expires_at: Option<DateTime<Utc>>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BulkRevokeVouchersInput {
+    pub voucher_ids: Vec<i64>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BulkExtendVouchersInput {
+    pub voucher_ids: Vec<i64>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub extend_days: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BulkVoucherActionResponse {
+    pub requested_count: i64,
+    pub updated_count: i64,
+    pub skipped_count: i64,
+    pub updated_ids: Vec<i64>,
 }
 
 #[cfg(test)]

@@ -5,21 +5,16 @@ use crate::core::db::{DbPool, DbTransaction, hotel_today};
 use crate::core::error::ApiError;
 use crate::models::AuditEvent;
 use crate::modules::promotions::repository::PromotionRepository;
+use crate::modules::promotions::service::allocate_voucher_code_tx;
 use crate::services::audit::AuditLog;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
-use uuid::Uuid;
 use validator::Validate;
 
 /// System-managed loyalty reward that issues a voucher immediately after points are redeemed.
 const JULY_DELUXE_VOUCHER_REWARD_NAME: &str = "July Deluxe Room 20% Voucher";
 const JULY_DELUXE_PROMOTION_SLUG: &str = "july-deluxe-20-loyalty";
 const JULY_DELUXE_VOUCHER_TERMS: &str = "The voucher is issued immediately, may be used once, and is valid only for a Deluxe Room stay in July 2026.";
-
-fn generate_voucher_code() -> String {
-    let random = Uuid::new_v4().simple().to_string().to_ascii_uppercase();
-    format!("VCH{}", &random[..20])
-}
 
 pub async fn resolve_user_guest(
     pool: &DbPool,
@@ -311,11 +306,12 @@ pub async fn redeem_reward_for_guest(
     )
     .await?;
     if let Some(promotion_id) = july_deluxe_promotion_id {
+        let voucher_code = allocate_voucher_code_tx(&mut tx, None).await?;
         let voucher_id = PromotionRepository::insert_voucher_if_new(
             &mut tx,
             promotion_id,
             guest_id,
-            &generate_voucher_code(),
+            &voucher_code,
             // Voucher provenance is intentionally constrained to guest_claim or
             // admin_issue in the database. This redemption is a
             // guest-initiated claim; using a longer ad-hoc value also exceeds
