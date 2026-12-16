@@ -307,7 +307,7 @@ export function DataTable<TData extends RowData>({
             defaultSorting={defaultSorting}
             presets={sortPresets}
             maxLevels={maxMultiSortColCount}
-            showChips={effectiveSorting.length > 0 ? 'auto' : 'never'}
+            showChips={isMobileList || effectiveSorting.length > 1 ? 'always' : 'never'}
           />
         </Box>
       ) : null}

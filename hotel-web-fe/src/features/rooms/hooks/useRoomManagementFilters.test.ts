@@ -1,8 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BookingWithDetails, Room } from '../../../types';
 import { addLocalDays, formatLocalDate } from '../../../utils/date';
 import { useRoomManagementFilters } from './useRoomManagementFilters';
+
+vi.mock('../../../router', () => ({
+  useSearchParams: () => [new URLSearchParams(), vi.fn()],
+}));
 
 const today = formatLocalDate();
 const tomorrow = formatLocalDate(addLocalDays(new Date(), 1));
