@@ -23,6 +23,7 @@ interface BookingDetailDrawerProps extends BookingActionCallbacks {
   open: boolean;
   onClose: () => void;
   isAdmin: boolean;
+  canPayGroup?: boolean;
   onOpenFullDetails: (booking: BookingWithDetails) => void;
   onError: (message: string) => void;
   onCompleted: () => Promise<void> | void;
@@ -39,6 +40,7 @@ const BookingDetailDrawer: React.FC<BookingDetailDrawerProps> = ({
   open,
   onClose,
   isAdmin,
+  canPayGroup,
   onOpenFullDetails,
   onError,
   onCompleted,
@@ -85,6 +87,7 @@ const BookingDetailDrawer: React.FC<BookingDetailDrawerProps> = ({
         <BookingDetailsPanel
           booking={booking}
           isAdmin={isAdmin}
+          canPayGroup={canPayGroup}
           onClose={onClose}
           onOpenFullDetails={onOpenFullDetails}
           onGroupChanged={onCompleted}

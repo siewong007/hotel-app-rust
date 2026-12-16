@@ -2736,6 +2736,13 @@ pub async fn update_booking_handler(
     )
     .await?;
 
+    if !matches!(booking.status.as_str(), "voided" | "comp_void") {
+        crate::modules::payments::repository::PaymentRepository::refresh_booking_invoice_settlement_tx(
+            &mut tx, booking_id,
+        )
+        .await?;
+    }
+
     tx.commit().await.map_err(ApiError::from)?;
 
     // ------------------------------------------------------------------

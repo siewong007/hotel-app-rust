@@ -4,6 +4,7 @@ export interface CheckoutPaymentRecord {
   id: number;
   payment_status: CheckoutPaymentStatus;
   total_amount?: number | string | null;
+  refund_amount?: number | string | null;
   payment_method?: string | null;
   payment_type?: string | null;
   transaction_reference?: string | null;

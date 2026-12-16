@@ -37,6 +37,7 @@ const BookingDetailPage: React.FC<BookingDetailPageProps> = ({ bookingId }) => {
   const { t } = useTranslation('bookings');
   const navigate = useNavigate();
   const isAdmin = hasPermission('bookings:update') || hasPermission('bookings:manage');
+  const canPayGroup = hasPermission('payments:create') || hasPermission('payments:manage');
   const isValidBookingId = /^\d+$/.test(String(bookingId).trim());
 
   const bookingQuery = useBooking(bookingId, isValidBookingId);
@@ -108,6 +109,7 @@ const BookingDetailPage: React.FC<BookingDetailPageProps> = ({ bookingId }) => {
           <BookingDetailsPanel
             booking={booking}
             isAdmin={isAdmin}
+            canPayGroup={canPayGroup}
             onClose={backToList}
             onGroupChanged={async () => {
               await bookingQuery.refetch();

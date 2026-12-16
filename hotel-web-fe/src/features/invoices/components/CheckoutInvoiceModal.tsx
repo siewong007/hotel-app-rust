@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Dialog,
   DialogTitle,
@@ -39,6 +39,7 @@ import {
 import { BookingWithDetails, CustomerLedger } from '../../../types';
 import { useCurrency } from '../../../hooks/useCurrency';
 import { BookingsService } from '../../../api';
+import { toApiError } from '../../../api/client';
 import { InvoicesService, type PaymentVoidPreview } from '../../../api/invoices.service';
 import { LedgerService } from '../../../api/ledger.service';
 import { queryKeys } from '../../../api/queryKeys';
@@ -57,7 +58,10 @@ import {
   initialRoomMethod,
   isRoomMethodAllowed,
   isSettlementLocked,
+  paymentMethodsMatch,
 } from '../../bookings/utils/settlementLock';
+import { fetchBookingGroup, payBookingGroup } from '../../bookings/api';
+import { defaultGroupPayMethod, getGroupPayMethods } from '../../bookings/utils/groupPayMethods';
 import RoomPaymentMethodSelect, { getRoomMethodContext } from '../../bookings/components/payment/RoomPaymentMethodSelect';
 import ReasonDialog from './ReasonDialog';
 import type { DepositForfeitInput, DepositRefundInput } from './DepositSection';
@@ -66,7 +70,6 @@ import { compareMoney, divideMoney, isGreaterMoney, isPositiveMoney, subtractMon
 import { escapeHtml } from '../../admin/components/CustomerLedger/customerLedgerPrint';
 import { formatStatusLabel } from '../../../utils/formatters';
 import { getIdempotencyAttempt, type IdempotencyAttempt } from '../../../utils/idempotency';
-import { getHotelSettings } from '../../../utils/hotelSettings';
 import { useConfirm } from '../../../components/common/ConfirmProvider';
 import { useTranslation, statusLabel } from '../../../i18n';
 import CollapsibleSection, { type CollapsibleSectionProps } from '../../../components/common/CollapsibleSection';
@@ -134,7 +137,7 @@ const PhoneCollapsibleSection: React.FC<CollapsibleSectionProps & { isPhone: boo
 const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
   open,
   onClose,
-  booking,
+  booking: initialBooking,
   onConfirmCheckout,
   readOnly = false,
   ledger = null,
@@ -149,6 +152,31 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [checkoutStep, setCheckoutStep] = useState<'preview' | 'confirm'>('preview');
 
+  // Company city-ledger receipt: payments come from the ledger and are managed
+  // there, so the inline record/edit/delete controls are hidden here.
+  const isLedgerView = Boolean(ledger);
+  const liveBookingQuery = useQuery({
+    queryKey: queryKeys.bookings.detail(initialBooking?.id ?? ''),
+    queryFn: async () => {
+      if (typeof BookingsService.getBookingById !== 'function') return null;
+      return (await BookingsService.getBookingById(String(initialBooking!.id))) ?? null;
+    },
+    enabled:
+      open
+      && Boolean(initialBooking?.id)
+      && !isLedgerView
+      && typeof BookingsService.getBookingById === 'function',
+    retry: false,
+  });
+  const booking = React.useMemo(
+    () => (
+      initialBooking && liveBookingQuery.data && String(liveBookingQuery.data.id) === String(initialBooking.id)
+        ? { ...initialBooking, ...liveBookingQuery.data }
+        : initialBooking
+    ),
+    [initialBooking, liveBookingQuery.data],
+  );
+
   const {
     hotelSettings,
     roomPrice,
@@ -157,6 +185,8 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
     guestPhone,
     guestIcNumber,
     payments,
+    paymentsLoaded,
+    paymentsLoadError,
     setPayments,
     depositRefunded,
     setDepositRefunded,
@@ -164,20 +194,31 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
     setEditableDailyRates,
     reloadPayments,
   } = useCheckoutInvoiceData(booking, open, ledger);
-
-  // Company city-ledger receipt: payments come from the ledger and are managed
-  // there, so the inline record/edit/delete controls are hidden here.
-  const isLedgerView = Boolean(ledger);
+  const paymentMethodsRef = useRef(hotelSettings.payment_methods);
+  const latestBookingRef = useRef(booking);
+  const activeBookingIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    paymentMethodsRef.current = hotelSettings.payment_methods;
+    latestBookingRef.current = booking;
+    activeBookingIdRef.current = open && booking ? String(booking.id) : null;
+  }, [hotelSettings.payment_methods, open, booking]);
 
   const { hasPermission } = useAuth();
 
-  const invalidateInvoiceState = () => {
+  const invalidateInvoiceStateFor = async (targetBookingId: string | number) => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.invoices.preview(targetBookingId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.invoices.payments(targetBookingId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.bookings.detail(targetBookingId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.bookings.paymentWorkflow(targetBookingId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.bookings.all }),
+      queryClient.invalidateQueries({ queryKey: ['booking-groups'] }),
+    ]);
+  };
+
+  const invalidateInvoiceState = async () => {
     if (!booking) return;
-    void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.preview(booking.id) });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.payments(booking.id) });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.bookings.detail(booking.id) });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.bookings.paymentWorkflow(booking.id) });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.bookings.all });
+    await invalidateInvoiceStateFor(booking.id);
   };
 
   // Payment recording state
@@ -188,7 +229,13 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
   const [paymentNotes, setPaymentNotes] = useState('');
   const [paymentDate, setPaymentDate] = useState(formatLocalDate());
   const [recordingPayment, setRecordingPayment] = useState(false);
+  const [currentRoomPaidMethod, setCurrentRoomPaidMethod] = useState<string | null>(null);
   const paymentAttemptRef = useRef<IdempotencyAttempt | null>(null);
+  const bookingIdForReset = booking?.id ?? null;
+  useEffect(() => {
+    setCurrentRoomPaidMethod(null);
+    setRecordingPayment(false);
+  }, [open, bookingIdForReset]);
 
   // Payment editing state
   const [editingPayment, setEditingPayment] = useState<CheckoutPaymentRecord | null>(null);
@@ -256,31 +303,45 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
 
 
 
-  // Reset UI state when booking/open changes
+  // Reset UI state when booking id / open changes (preserving state across live refetches of the same booking)
   useEffect(() => {
-    if (open && booking) {
+    const targetBooking = latestBookingRef.current;
+    if (open && targetBooking) {
       setEditingRates(false);
       setRateDrafts({});
       setCheckoutStep('preview');
       setShowPaymentForm(true);
       setPaymentAmount(0);
-      const bookingPaymentMethod = booking.payment_method
-        ? formatStatusLabel(booking.payment_method)
+      const bookingPaymentMethod = targetBooking.payment_method
+        ? formatStatusLabel(targetBooking.payment_method)
         : 'Cash';
+      const bookingIsGroup = Boolean(targetBooking.group_number) && !isLedgerView;
+      const settingsMethods = paymentMethodsRef.current;
+      const availableMethods = bookingIsGroup ? getGroupPayMethods(settingsMethods) : settingsMethods;
+      const matchedBookingMethod = bookingIsGroup
+        ? availableMethods.find(
+            (method) =>
+              paymentMethodsMatch(method, targetBooking.payment_method)
+              || paymentMethodsMatch(method, bookingPaymentMethod),
+          )
+        : undefined;
+      const initialMethodBase = bookingIsGroup
+        ? (matchedBookingMethod ?? defaultGroupPayMethod(availableMethods))
+        : bookingPaymentMethod;
       // Online bookings: the channel tender until its payout is recorded,
       // then a desk tender for the remainder (e.g. an upgrade difference).
       setPaymentMethod(initialRoomMethod(
-        getSettlementLock(booking),
-        getHotelSettings().payment_methods,
-        bookingPaymentMethod,
-        getRoomMethodContext(booking),
+        getSettlementLock(targetBooking),
+        availableMethods,
+        initialMethodBase,
+        getRoomMethodContext(targetBooking),
       ));
       setPaymentReference('');
       setPaymentNotes('');
       setDepositWaived(false);
       setDepositWaiveReason('');
     }
-  }, [open, booking]);
+  }, [open, bookingIdForReset, isLedgerView]);
 
   // Pre-fill payment amount with the outstanding balance. For a city-ledger
   // invoice that balance comes from the ledger (the receipt's authoritative
@@ -309,26 +370,82 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
     ? toMoneyNumber(ledger.balance_due)
     : subtractMoney(charges.grandTotal, paymentRowsTotal);
   const hasBalanceDue = isPositiveMoney(balanceDue);
-  // A grouped room cannot take a room-charge payment on its own — the desk
-  // collects every unpaid room together from the booking's group Pay button.
-  const isGroupRoomCharge = Boolean(booking?.group_number) && !isLedgerView;
+  const isCompanyBilling = Boolean(booking?.company_name?.trim());
+  // A grouped room settles every unpaid non-company room in the group together
+  // via POST /bookings/{id}/group/pay rather than a single-room payment.
+  const isGroupedBooking = Boolean(booking?.group_number) && !isLedgerView;
+  const isGroupRoomCharge = isGroupedBooking && !isCompanyBilling;
+  const hideDeskPaymentForCompanyGroup = isGroupedBooking && isCompanyBilling;
+  const canRecordGroupPayment = hasPermission('payments:create') || hasPermission('payments:manage');
+  const groupPaymentMethods = React.useMemo(
+    () => getGroupPayMethods(hotelSettings.payment_methods),
+    [hotelSettings.payment_methods],
+  );
+  const groupQuery = useQuery({
+    queryKey: ['bookings', 'group', Number(booking?.id)],
+    queryFn: () => fetchBookingGroup(booking!.id),
+    enabled: open && isGroupRoomCharge && Boolean(booking?.id),
+  });
+  const hasAuthoritativeGroupBalance =
+    Boolean(groupQuery.data?.group)
+    && groupQuery.data?.remaining_balance != null
+    && !groupQuery.isError;
+  const liveGroupRooms = (groupQuery.data?.rooms ?? []).filter(
+    (room) => room.status !== 'voided' && room.status !== 'comp_void',
+  );
+  const unpaidGroupRooms = liveGroupRooms.filter((room) =>
+    room.status !== 'no_show'
+    && !room.is_company_billed
+    && (room.balance_due != null
+      ? isPositiveMoney(toMoneyNumber(room.balance_due))
+      : ['unpaid', 'unpaid_deposit', 'partial'].includes(room.payment_status)),
+  );
+  const currentGroupRoom = liveGroupRooms.find(
+    (room) => String(room.booking_id) === String(booking?.id),
+  );
+  const groupClaimOpen = liveGroupRooms.some((room) => room.status === 'pending_confirmation');
+  const groupRemainingBalance = hasAuthoritativeGroupBalance
+    ? toMoneyNumber(groupQuery.data!.remaining_balance!)
+    : 0;
+  const hasGroupPaymentDue = hasAuthoritativeGroupBalance
+    ? (isPositiveMoney(groupRemainingBalance)
+        || (currentGroupRoom?.balance_due != null && isPositiveMoney(toMoneyNumber(currentGroupRoom.balance_due))))
+    : hasBalanceDue;
+  const groupNumberDisplay = groupQuery.data?.group?.group_number ?? booking?.group_number ?? '';
   // Room-charge tender rule (settlement lock) for the record-payment form.
-  const roomSettlementLock = getSettlementLock(booking);
-  const roomChannelPaid = hasChannelPayout(roomSettlementLock, booking, payments);
+  const roomSettlementLock = React.useMemo(() => getSettlementLock(booking), [booking]);
+  const liveRoomChannelPaid = paymentsLoaded
+    ? hasChannelPayout(roomSettlementLock, null, payments)
+    : hasChannelPayout(roomSettlementLock, booking, payments);
+  const roomChannelPaid = isGroupRoomCharge && roomSettlementLock.kind === 'locked'
+    ? (hasAuthoritativeGroupBalance && unpaidGroupRooms.length > 0
+        ? unpaidGroupRooms.every((room) =>
+            String(room.booking_id) === String(booking?.id)
+              ? liveRoomChannelPaid
+              : Boolean(room.channel_payout_recorded),
+          )
+        : false)
+    : liveRoomChannelPaid;
   const roomMethodAllowed = isLedgerView
     || isRoomMethodAllowed(roomSettlementLock, paymentMethod, getRoomMethodContext(booking, roomChannelPaid));
-  // The payout can surface only once the payments list loads: move the
-  // form off the channel tender then, once, onto a desk tender.
+  // Re-preset the tender whenever settlement-lock payout status changes
+  // (including when voiding a channel payout re-locks the form).
   useEffect(() => {
-    if (!open || !booking || isLedgerView || !roomChannelPaid) return;
+    if (!open || !booking || isLedgerView || roomSettlementLock.kind === 'unlocked') return;
+    const settingsMethods = paymentMethodsRef.current;
+    const availableMethods = isGroupRoomCharge ? getGroupPayMethods(settingsMethods) : settingsMethods;
     setPaymentMethod((current) => initialRoomMethod(
-      getSettlementLock(booking),
-      getHotelSettings().payment_methods,
+      roomSettlementLock,
+      availableMethods,
       current,
-      getRoomMethodContext(booking, true),
+      getRoomMethodContext(booking, roomChannelPaid),
     ));
-  }, [open, booking, isLedgerView, roomChannelPaid]);
-  const isCompanyBilling = Boolean(booking?.company_id || booking?.company_name?.trim());
+  }, [open, booking, isLedgerView, roomChannelPaid, isGroupRoomCharge, roomSettlementLock]);
+  const canShowPaymentAction =
+    !readOnly
+    && !editingPayment
+    && !hideDeskPaymentForCompanyGroup
+    && (isGroupRoomCharge ? (canRecordGroupPayment && (hasGroupPaymentDue || groupQuery.isError)) : hasBalanceDue);
   const requiresFullPaymentBeforeCheckout = !isCompanyBilling && hasBalanceDue;
   const completedPayments = payments.filter(
     (payment) => payment.payment_status === 'completed' && !isDepositLikePayment(payment),
@@ -391,7 +508,53 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
   };
 
   const handleRecordPayment = async () => {
-    if (!booking || !isPositiveMoney(paymentAmount) || isGroupRoomCharge) return;
+    if (!booking || editingRates || savingRates || paymentsLoadError) return;
+    if (isGroupRoomCharge) {
+      if (
+        !canRecordGroupPayment
+        || !hasAuthoritativeGroupBalance
+        || !isPositiveMoney(groupRemainingBalance)
+        || groupClaimOpen
+        || groupQuery.isFetching
+        || !paymentMethod.trim()
+      ) return;
+      const submittedBookingId = String(booking.id);
+      const submittedMethod = paymentMethod.trim();
+      const currentRoomWasUnpaid = unpaidGroupRooms.some(
+        (room) => String(room.booking_id) === submittedBookingId,
+      );
+      try {
+        setRecordingPayment(true);
+        setError(null);
+        await payBookingGroup(submittedBookingId, {
+          payment_method: submittedMethod,
+          transaction_reference: paymentReference.trim() || null,
+          notes: paymentNotes.trim() || null,
+          expected_amount: groupRemainingBalance.toFixed(2),
+        });
+        await invalidateInvoiceStateFor(submittedBookingId);
+        if (activeBookingIdRef.current !== submittedBookingId) return;
+        if (currentRoomWasUnpaid) {
+          setCurrentRoomPaidMethod(submittedMethod);
+        }
+        await reloadPayments();
+        if (activeBookingIdRef.current !== submittedBookingId) return;
+        setShowPaymentForm(false);
+        setPaymentReference('');
+        setPaymentNotes('');
+      } catch (err) {
+        await invalidateInvoiceStateFor(submittedBookingId);
+        if (activeBookingIdRef.current === submittedBookingId) {
+          setError(toApiError(err, t('checkout.errors.recordPayment')).message);
+        }
+      } finally {
+        if (activeBookingIdRef.current === submittedBookingId) {
+          setRecordingPayment(false);
+        }
+      }
+      return;
+    }
+    if (!isPositiveMoney(paymentAmount)) return;
     const amount = toMoneyNumber(paymentAmount);
     const paymentMethodValue = isLedgerView ? paymentMethod.trim() : paymentMethod;
     const paymentReferenceValue = isLedgerView
@@ -573,10 +736,17 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
       setDeletingPaymentId(payment.id);
       setError(null);
       await InvoicesService.voidPayment(payment.id, reason);
+      if (!isDepositLikePayment(payment)) {
+        setCurrentRoomPaidMethod(null);
+      }
       // Reload rather than drop the row locally: the voided row stays on the
       // folio (with its reason/actor/time) and the balance recomputes.
       await reloadPayments();
-      invalidateInvoiceState();
+      if (isGroupRoomCharge && booking) {
+        await queryClient.cancelQueries({ queryKey: ['bookings', 'group', Number(booking.id)] });
+      }
+      await invalidateInvoiceState();
+      setShowPaymentForm(true);
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : t('checkout.errors.voidPayment'));
     } finally {
@@ -658,7 +828,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
         return;
       }
 
-      await onConfirmCheckout?.(undefined, paymentMethod);
+      await onConfirmCheckout?.(undefined, isGroupRoomCharge ? (currentRoomPaidMethod ?? undefined) : paymentMethod);
       onClose();
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : t('checkout.errors.processCheckout'));
@@ -677,7 +847,10 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
         daily_rates: editableDailyRates,
         room_rate_override: rateValues.length > 0 ? divideMoney(totalFromRates, rateValues.length) : 0,
       });
-      invalidateInvoiceState();
+      if (isGroupRoomCharge && booking) {
+        await queryClient.cancelQueries({ queryKey: ['bookings', 'group', Number(booking.id)] });
+      }
+      await invalidateInvoiceState();
       setRateDrafts({});
       setEditingRates(false);
       return true;
@@ -964,6 +1137,9 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
     ? depositResolution.remaining
     : depositResolution.mirrorDue;
   const blockers: string[] = [];
+  if (paymentsLoadError) {
+    blockers.push(t('checkout.errors.loadPayments'));
+  }
   if (depositResolution.status === 'pending') {
     blockers.push(t('checkout.blocker.resolveDeposit', { amount: formatCurrency(depositHeld) }));
   }
@@ -1513,14 +1689,16 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
             <PhoneCollapsibleSection
               isPhone={isPhone}
               title={t('checkout.sections.payments')}
-              actions={hasBalanceDue && !editingPayment && !isGroupRoomCharge ? (
+              actions={canShowPaymentAction ? (
                 <Button
                   size="small"
                   variant="outlined"
                   onClick={() => setShowPaymentForm(!showPaymentForm)}
                   startIcon={showPaymentForm ? <CloseIcon /> : <AddIcon />}
                 >
-                  {showPaymentForm ? t('common:actions.cancel') : t('ledger.payment.record')}
+                  {showPaymentForm
+                    ? t('common:actions.cancel')
+                    : (isGroupRoomCharge ? t('checkout.groupPay.button') : t('ledger.payment.record'))}
                 </Button>
               ) : undefined}
             >
@@ -1531,7 +1709,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
               <Box sx={{ bgcolor: 'var(--hotel-success)', color: 'var(--hotel-on-primary)', p: 1.5, display: { xs: 'none', sm: 'flex' }, alignItems: 'center', justifyContent: 'space-between' }}>
                 <Typography variant="body2" sx={{ fontWeight: 600, textTransform: 'uppercase' }}>
                   <PaymentIcon sx={{ fontSize: 16, mr: 0.5, verticalAlign: 'text-bottom' }} />{t('checkout.sections.payments')}</Typography>
-                {!readOnly && hasBalanceDue && !editingPayment && !isGroupRoomCharge && (
+                {canShowPaymentAction && (
                   <Button
                     size="small"
                     variant="outlined"
@@ -1539,15 +1717,78 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                     startIcon={showPaymentForm ? <CloseIcon /> : <AddIcon />}
                     sx={{ color: 'var(--hotel-on-primary)', borderColor: 'var(--hotel-on-primary)', fontSize: '0.75rem', py: 0.25, '&:hover': { borderColor: 'var(--hotel-on-primary)', bgcolor: 'color-mix(in srgb, var(--hotel-on-primary) 12%, transparent)' } }}
                   >
-                    {showPaymentForm ? t('common:actions.cancel') : t('ledger.payment.record')}
+                    {showPaymentForm
+                      ? t('common:actions.cancel')
+                      : (isGroupRoomCharge ? t('checkout.groupPay.button') : t('ledger.payment.record'))}
                   </Button>
                 )}
               </Box>
 
-              {isGroupRoomCharge && hasBalanceDue && (
-                <Alert severity="info" sx={{ m: 1.5 }}>
-                  {t('checkout.groupPayRequired')}
+              {!readOnly && paymentsLoadError && (
+                <Alert
+                  severity="error"
+                  sx={{ m: 1.5 }}
+                  action={(
+                    <Button size="small" color="inherit" onClick={() => void reloadPayments()}>
+                      {t('common:actions.retry')}
+                    </Button>
+                  )}
+                >
+                  {t('checkout.errors.loadPayments')}
                 </Alert>
+              )}
+
+              {!readOnly && isGroupRoomCharge && canRecordGroupPayment && (hasGroupPaymentDue || groupQuery.isError) && (
+                groupQuery.isError ? (
+                  <Alert
+                    severity="error"
+                    sx={{ m: 1.5 }}
+                    action={(
+                      <Button size="small" color="inherit" onClick={() => void groupQuery.refetch()}>
+                        {t('common:actions.retry')}
+                      </Button>
+                    )}
+                  >
+                    {t('checkout.groupPay.loadError')}
+                  </Alert>
+                ) : groupClaimOpen ? (
+                  <Alert severity="warning" sx={{ m: 1.5 }}>
+                    {t('checkout.groupPay.pendingClaim')}
+                  </Alert>
+                ) : editingRates ? (
+                  <Alert severity="warning" sx={{ m: 1.5 }}>
+                    {t('checkout.groupPay.saveRatesFirst')}
+                  </Alert>
+                ) : hasAuthoritativeGroupBalance && unpaidGroupRooms.length > 1 ? (
+                  <Alert severity="info" sx={{ m: 1.5 }}>
+                    <Typography variant="body2">
+                      {t('checkout.groupPay.multiRoomNotice', {
+                        groupNumber: groupNumberDisplay,
+                        count: unpaidGroupRooms.length,
+                        amount: formatCurrency(groupRemainingBalance),
+                      })}
+                    </Typography>
+                    <Typography variant="caption" component="div" sx={{ mt: 0.5, color: 'text.secondary' }}>
+                      {unpaidGroupRooms
+                        .map((room) => {
+                          const label = room.room_number
+                            ? t('bookings:details.roomNumber', { number: room.room_number })
+                            : room.booking_number;
+                          return room.balance_due != null
+                            ? `${label} (${formatCurrency(toMoneyNumber(room.balance_due))})`
+                            : label;
+                        })
+                        .join(' · ')}
+                    </Typography>
+                  </Alert>
+                ) : hasAuthoritativeGroupBalance ? (
+                  <Alert severity="info" sx={{ m: 1.5 }}>
+                    {t('checkout.groupPay.singleUnpaidNotice', {
+                      groupNumber: groupNumberDisplay,
+                      amount: formatCurrency(groupRemainingBalance),
+                    })}
+                  </Alert>
+                ) : null
               )}
 
               {/* Existing Payments List */}
@@ -1947,93 +2188,166 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
 
               {/* Record Payment Form — locked once fully paid (no outstanding
                   balance) and while a payment row is being edited. */}
-              <Collapse in={showPaymentForm && hasBalanceDue && !editingPayment && !isGroupRoomCharge}>
+              <Collapse in={showPaymentForm && canShowPaymentAction && (!isGroupRoomCharge || hasAuthoritativeGroupBalance)}>
                 <Box sx={{ p: 2, bgcolor: 'var(--hotel-surface-sunken)', borderTop: '1px solid var(--hotel-border)' }}>
-                  <Grid container spacing={2}>
-                    <Grid size={{ xs: 12, sm: 4 }}>
-                      <TextField
-                        label={t('common:field.amount')}
-                        type="number"
-                        size="small"
-                        fullWidth
-                        value={paymentAmount || ''}
-                        onChange={(e) => setPaymentAmount(toMoneyNumber(e.target.value))}
-                        slotProps={{
-                          input: {
-                            startAdornment: <InputAdornment position="start">{currencySymbol}</InputAdornment>,
-                          }
-                        }}
-                      />
-                    </Grid>
-                    <Grid size={{ xs: 12, sm: 4 }}>
-                      {isLedgerView ? (
-                        <FormControl fullWidth size="small">
-                          <InputLabel>{t('checkout.field.method')}</InputLabel>
-                          <Select
-                            value={paymentMethod}
-                            label={t('checkout.field.method')}
-                            onChange={(e) => setPaymentMethod(e.target.value)}
-                          >
-                            {hotelSettings.payment_methods.map((method) => (
-                              <MenuItem key={method} value={method}>{method}</MenuItem>
-                            ))}
-                          </Select>
-                        </FormControl>
-                      ) : (
+                  {isGroupRoomCharge ? (
+                    <Grid container spacing={2}>
+                      <Grid size={{ xs: 12, sm: 6 }}>
+                        <TextField
+                          label={t('common:field.amount')}
+                          size="small"
+                          fullWidth
+                          disabled
+                          value={groupRemainingBalance.toFixed(2)}
+                          helperText={t('checkout.groupPay.amountFixedHint')}
+                          slotProps={{
+                            input: {
+                              startAdornment: <InputAdornment position="start">{currencySymbol}</InputAdornment>,
+                            }
+                          }}
+                        />
+                      </Grid>
+                      <Grid size={{ xs: 12, sm: 6 }}>
                         <RoomPaymentMethodSelect
                           booking={booking}
-                          paymentMethods={hotelSettings.payment_methods}
+                          paymentMethods={groupPaymentMethods}
                           value={paymentMethod}
                           onChange={setPaymentMethod}
                           label={t('checkout.field.method')}
                           size="small"
                           channelPaid={roomChannelPaid}
                         />
-                      )}
+                      </Grid>
+                      <Grid size={{ xs: 12, sm: 6 }}>
+                        <TextField
+                          label={t('checkout.field.referenceOptional')}
+                          size="small"
+                          fullWidth
+                          value={paymentReference}
+                          onChange={(e) => setPaymentReference(e.target.value)}
+                        />
+                      </Grid>
+                      <Grid size={{ xs: 12, sm: 6 }}>
+                        <TextField
+                          label={t('checkout.field.notesOptional')}
+                          size="small"
+                          fullWidth
+                          value={paymentNotes}
+                          onChange={(e) => setPaymentNotes(e.target.value)}
+                        />
+                      </Grid>
+                      <Grid sx={{ textAlign: 'right' }} size={12}>
+                        <Button
+                          variant="contained"
+                          size="small"
+                          onClick={handleRecordPayment}
+                          disabled={
+                            recordingPayment
+                            || !hasAuthoritativeGroupBalance
+                            || groupQuery.isFetching
+                            || groupClaimOpen
+                            || editingRates
+                            || savingRates
+                            || !isPositiveMoney(groupRemainingBalance)
+                            || !paymentMethod.trim()
+                            || !roomMethodAllowed
+                            || paymentsLoadError
+                          }
+                          startIcon={recordingPayment ? <CircularProgress size={14} /> : <PaymentIcon />}
+                        >
+                          {recordingPayment
+                            ? t('common:state.recording')
+                            : t('checkout.groupPay.submit', { amount: formatCurrency(groupRemainingBalance) })}
+                        </Button>
+                      </Grid>
                     </Grid>
-                    <Grid size={{ xs: 12, sm: 4 }}>
-                      <TextField
-                        label={t('ledger.payment.date')}
-                        type="date"
-                        size="small"
-                        fullWidth
-                        value={paymentDate}
-                        onChange={(e) => setPaymentDate(e.target.value)}
-                        slotProps={{
-                          inputLabel: { shrink: true }
-                        }}
-                      />
+                  ) : (
+                    <Grid container spacing={2}>
+                      <Grid size={{ xs: 12, sm: 4 }}>
+                        <TextField
+                          label={t('common:field.amount')}
+                          type="number"
+                          size="small"
+                          fullWidth
+                          value={paymentAmount || ''}
+                          onChange={(e) => setPaymentAmount(toMoneyNumber(e.target.value))}
+                          slotProps={{
+                            input: {
+                              startAdornment: <InputAdornment position="start">{currencySymbol}</InputAdornment>,
+                            }
+                          }}
+                        />
+                      </Grid>
+                      <Grid size={{ xs: 12, sm: 4 }}>
+                        {isLedgerView ? (
+                          <FormControl fullWidth size="small">
+                            <InputLabel>{t('checkout.field.method')}</InputLabel>
+                            <Select
+                              value={paymentMethod}
+                              label={t('checkout.field.method')}
+                              onChange={(e) => setPaymentMethod(e.target.value)}
+                            >
+                              {hotelSettings.payment_methods.map((method) => (
+                                <MenuItem key={method} value={method}>{method}</MenuItem>
+                              ))}
+                            </Select>
+                          </FormControl>
+                        ) : (
+                          <RoomPaymentMethodSelect
+                            booking={booking}
+                            paymentMethods={hotelSettings.payment_methods}
+                            value={paymentMethod}
+                            onChange={setPaymentMethod}
+                            label={t('checkout.field.method')}
+                            size="small"
+                            channelPaid={roomChannelPaid}
+                          />
+                        )}
+                      </Grid>
+                      <Grid size={{ xs: 12, sm: 4 }}>
+                        <TextField
+                          label={t('ledger.payment.date')}
+                          type="date"
+                          size="small"
+                          fullWidth
+                          value={paymentDate}
+                          onChange={(e) => setPaymentDate(e.target.value)}
+                          slotProps={{
+                            inputLabel: { shrink: true }
+                          }}
+                        />
+                      </Grid>
+                      <Grid size={{ xs: 12, sm: 6 }}>
+                        <TextField
+                          label={t('checkout.field.referenceOptional')}
+                          size="small"
+                          fullWidth
+                          value={paymentReference}
+                          onChange={(e) => setPaymentReference(e.target.value)}
+                        />
+                      </Grid>
+                      <Grid size={{ xs: 12, sm: 6 }}>
+                        <TextField
+                          label={t('checkout.field.notesOptional')}
+                          size="small"
+                          fullWidth
+                          value={paymentNotes}
+                          onChange={(e) => setPaymentNotes(e.target.value)}
+                        />
+                      </Grid>
+                      <Grid sx={{ textAlign: 'right' }} size={12}>
+                        <Button
+                          variant="contained"
+                          size="small"
+                          onClick={handleRecordPayment}
+                          disabled={recordingPayment || editingRates || savingRates || paymentsLoadError || !isPositiveMoney(paymentAmount) || isGreaterMoney(paymentAmount, balanceDue) || !roomMethodAllowed}
+                          startIcon={recordingPayment ? <CircularProgress size={14} /> : <PaymentIcon />}
+                        >
+                          {recordingPayment ? t('common:state.recording') : t('ledger.payment.record')}
+                        </Button>
+                      </Grid>
                     </Grid>
-                    <Grid size={{ xs: 12, sm: 6 }}>
-                      <TextField
-                        label={t('checkout.field.referenceOptional')}
-                        size="small"
-                        fullWidth
-                        value={paymentReference}
-                        onChange={(e) => setPaymentReference(e.target.value)}
-                      />
-                    </Grid>
-                    <Grid size={{ xs: 12, sm: 6 }}>
-                      <TextField
-                        label={t('checkout.field.notesOptional')}
-                        size="small"
-                        fullWidth
-                        value={paymentNotes}
-                        onChange={(e) => setPaymentNotes(e.target.value)}
-                      />
-                    </Grid>
-                    <Grid sx={{ textAlign: 'right' }} size={12}>
-                      <Button
-                        variant="contained"
-                        size="small"
-                        onClick={handleRecordPayment}
-                        disabled={recordingPayment || !isPositiveMoney(paymentAmount) || isGreaterMoney(paymentAmount, balanceDue) || !roomMethodAllowed}
-                        startIcon={recordingPayment ? <CircularProgress size={14} /> : <PaymentIcon />}
-                      >
-                        {recordingPayment ? t('common:state.recording') : t('ledger.payment.record')}
-                      </Button>
-                    </Grid>
-                  </Grid>
+                  )}
                 </Box>
               </Collapse>
 

@@ -4,7 +4,16 @@
     "billBalance": "帳單餘額：{{amount}} — {{state}}",
     "billPaid": "帳單已付清",
     "billToLedger": "向公司帳冊請款",
-    "groupPayRequired": "此房間屬於團體預訂。請在預訂詳情的團體區塊使用「付款」按鈕，一次收取所有房間的餘額。",
+    "groupPay": {
+      "amountFixedHint": "已依團體中所有未付款房間自動計算",
+      "button": "記錄團體付款",
+      "loadError": "無法載入團體餘額明細，請重試後再記錄付款。",
+      "multiRoomNotice": "團體預訂 {{groupNumber}} — 在此記錄付款將一次結清全部 {{count}} 間未付款房間（共計 {{amount}}）。",
+      "pendingClaim": "此團體有一筆銀行轉帳申請正在等待審核。請先核准或拒絕該申請，再記錄櫃檯付款。",
+      "saveRatesFirst": "請先儲存或取消房價修改，再記錄付款。",
+      "singleUnpaidNotice": "團體預訂 {{groupNumber}} — 在此記錄付款將結清剩餘餘額 {{amount}}。",
+      "submit": "記錄團體付款（{{amount}}）"
+    },
     "blocker": {
       "resolveDeposit": "請處理 {{amount}} 的保證金",
       "settleBalance": "請結清未結帳單餘額 {{amount}}"
@@ -49,6 +58,7 @@
     "postedAmountReasonHelp": "必填。原金額、新金額、原因與操作者會寫入稽核日誌。",
     "postedMethodDateLocked": "已入帳的付款無法更改方式與日期。如需更正，請作廢後重新登記。",
     "errors": {
+      "loadPayments": "無法載入付款紀錄，請重試後再記錄付款或退房。",
       "voidPayment": "作廢付款失敗",
       "processCheckout": "處理退房失敗",
       "recordPayment": "記錄付款失敗",

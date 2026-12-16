@@ -49,6 +49,7 @@ const BookingsPage: React.FC = () => {
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const isAdmin = hasPermission('bookings:update') || hasPermission('bookings:manage');
+  const canPayGroup = hasPermission('payments:create') || hasPermission('payments:manage');
   const [drawerBookingId, setDrawerBookingId] = useState<string | null>(null);
   const PAYMENT_METHODS = getHotelSettings().payment_methods;
   const ONLINE_CHANNELS = getHotelSettings()
@@ -554,6 +555,7 @@ const BookingsPage: React.FC = () => {
         open={Boolean(drawerBookingId)}
         onClose={() => setDrawerBookingId(null)}
         isAdmin={isAdmin}
+        canPayGroup={canPayGroup}
         onOpenFullDetails={(booking) => navigate(`/bookings/${booking.id}`)}
         onError={setError}
         onCompleted={reloadBookingData}

@@ -91,7 +91,16 @@ async fn get_booking_group(
     };
     let group = BookingGroupRepository::find_by_id(&pool, group_id).await?;
     let rooms = BookingGroupRepository::members(&pool, group_id).await?;
-    Ok(Json(serde_json::json!({ "group": group, "rooms": rooms })))
+    let remaining_balance: rust_decimal::Decimal = rooms
+        .iter()
+        .filter(|r| !matches!(r.status.as_str(), "voided" | "comp_void" | "no_show"))
+        .map(|r| r.balance_due)
+        .sum();
+    Ok(Json(serde_json::json!({
+        "group": group,
+        "rooms": rooms,
+        "remaining_balance": remaining_balance,
+    })))
 }
 
 /// Staff group actions. Same permission as the per-room void, check-in and
@@ -144,6 +153,7 @@ struct GroupPayRequest {
     payment_method: String,
     transaction_reference: Option<String>,
     notes: Option<String>,
+    expected_amount: Option<rust_decimal::Decimal>,
 }
 
 /// One desk payment for every unpaid room of the group. `payments:create`,
@@ -158,13 +168,14 @@ async fn group_pay(
     let group_id = crate::modules::bookings::booking_group_id(&pool, booking_id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Booking is not part of a group".to_string()))?;
-    crate::modules::payments::service::record_group_desk_payment(
+    crate::modules::payments::service::record_group_desk_payment_with_expected(
         &pool,
         user_id,
         group_id,
         &body.payment_method,
         body.transaction_reference.as_deref(),
         body.notes.as_deref(),
+        body.expected_amount,
     )
     .await
     .map(Json)

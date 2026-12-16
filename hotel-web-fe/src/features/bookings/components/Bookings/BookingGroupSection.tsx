@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Box, Button, Chip, Stack, Typography } from '@mui/material';
 import { toApiError } from '../../../../api/client';
 import {
@@ -15,15 +16,17 @@ import { defaultGroupPayMethod } from '../../utils/groupPayMethods';
 import { BookingGroupDialogs } from './BookingGroupDialogs';
 import { statusLabel, useTranslation } from '../../../../i18n';
 import { useCurrency } from '../../../../hooks/useCurrency';
-import { toMoneyNumber } from '../../../../utils/money';
+import { isPositiveMoney, toMoneyNumber } from '../../../../utils/money';
 
 export { availableGroupActions, fetchBookingGroup };
 export type { StaffBookingGroup, StaffBookingGroupRoom };
 
 interface BookingGroupSectionProps {
   bookingId: number | string;
-  /** Staff with bookings:update — shows the group action buttons. */
+  /** Staff with bookings:update — shows lifecycle group action buttons. */
   canManage?: boolean;
+  /** Staff with payments:create — shows the group Take payment button (defaults to `canManage`). */
+  canPay?: boolean;
   /** Called after a group action succeeds so the caller can refresh the booking. */
   onChanged?: () => void | Promise<void>;
   /** True once this booking is known to belong to a group. */
@@ -31,17 +34,23 @@ interface BookingGroupSectionProps {
 }
 
 /** Staff view of the multi-room booking this room belongs to; renders nothing for a single-room booking. */
-export function BookingGroupSection({ bookingId, canManage = false, onChanged, onGroup }: BookingGroupSectionProps) {
+export function BookingGroupSection({
+  bookingId,
+  canManage = false,
+  canPay = canManage,
+  onChanged,
+  onGroup,
+}: BookingGroupSectionProps) {
   const { t } = useTranslation('bookings');
   const { format: formatCurrency } = useCurrency();
-  const [data, setData] = useState<{ id: number | string; value: StaffBookingGroup | null } | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const queryClient = useQueryClient();
   const [pending, setPending] = useState<GroupAction | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [payOpen, setPayOpen] = useState(false);
+  const [paySnapshotAmount, setPaySnapshotAmount] = useState<number | null>(null);
   const [payMethod, setPayMethod] = useState(defaultGroupPayMethod);
   const [payReference, setPayReference] = useState('');
   const [payNotes, setPayNotes] = useState('');
@@ -50,21 +59,24 @@ export function BookingGroupSection({ bookingId, canManage = false, onChanged, o
   useEffect(() => {
     onGroupRef.current = onGroup;
   }, [onGroup]);
+
+  const groupQuery = useQuery({
+    queryKey: ['bookings', 'group', Number(bookingId)],
+    queryFn: () => fetchBookingGroup(bookingId),
+    enabled: Boolean(bookingId),
+  });
+
   useEffect(() => {
-    let live = true;
-    fetchBookingGroup(bookingId)
-      .then((value) => {
-        if (!live) return;
-        setData({ id: bookingId, value });
-        onGroupRef.current?.(Boolean(value?.group));
-      })
-      .catch(() => {
-        if (!live) return;
-        setData({ id: bookingId, value: null });
-        onGroupRef.current?.(false);
-      });
-    return () => { live = false; };
-  }, [bookingId, reloadKey]);
+    if (!groupQuery.isFetched) return;
+    onGroupRef.current?.(Boolean(groupQuery.data?.group));
+  }, [groupQuery.isFetched, groupQuery.data]);
+
+  const invalidateGroupQueries = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['bookings', 'group', Number(bookingId)] }),
+      queryClient.invalidateQueries({ queryKey: ['booking-groups'] }),
+    ]);
+  }, [bookingId, queryClient]);
 
   const confirm = useCallback(async () => {
     if (!pending) return;
@@ -75,24 +87,30 @@ export function BookingGroupSection({ bookingId, canManage = false, onChanged, o
       setNotice(t(`details.group.actions.${pending}.done`, { count: result.processed.length }));
       setPending(null);
       setReason('');
-      setReloadKey((key) => key + 1);
+      await invalidateGroupQueries();
       await onChanged?.();
     } catch (err) {
       setError(toApiError(err, t('details.group.actions.failed')).message);
     } finally {
       setBusy(false);
     }
-  }, [bookingId, onChanged, pending, reason, t]);
+  }, [bookingId, invalidateGroupQueries, onChanged, pending, reason, t]);
 
-  const value = data?.id === bookingId ? data.value : null;
+  const value = groupQuery.data ?? null;
   if (!value?.group) return null;
 
   const { group, rooms } = value;
   const actions = canManage ? availableGroupActions(rooms) : [];
-  const liveRooms = rooms.filter((room) => room.status !== 'voided');
-  const owesMoney = liveRooms.some((room) => ['unpaid', 'unpaid_deposit', 'partial'].includes(room.payment_status));
+  const liveRooms = rooms.filter((room) => room.status !== 'voided' && room.status !== 'comp_void');
+  const owesMoney = value.remaining_balance != null
+    ? isPositiveMoney(toMoneyNumber(value.remaining_balance))
+    : liveRooms.some((room) =>
+        room.status !== 'no_show'
+        && !room.is_company_billed
+        && ['unpaid', 'unpaid_deposit', 'partial'].includes(room.payment_status),
+      );
   const claimOpen = liveRooms.some((room) => room.status === 'pending_confirmation');
-  const canPay = canManage && owesMoney && !claimOpen;
+  const showPayButton = canPay && owesMoney && !claimOpen;
   const canReactivateGroup = canManage && rooms.length > 0 && rooms.every((room) => room.status === 'voided');
   const refundWarning = liveRooms.some((room) => room.payment_status === 'paid' || room.payment_status === 'partial');
 
@@ -100,19 +118,29 @@ export function BookingGroupSection({ bookingId, canManage = false, onChanged, o
     setBusy(true);
     setError(null);
     try {
+      const expectedAmount = paySnapshotAmount != null
+        ? paySnapshotAmount.toFixed(2)
+        : undefined;
       const result = await payBookingGroup(bookingId, {
         payment_method: payMethod,
         transaction_reference: payReference.trim() || null,
         notes: payNotes.trim() || null,
+        ...(expectedAmount !== undefined ? { expected_amount: expectedAmount } : {}),
       });
       setNotice(t('details.group.actions.pay.done', { amount: formatCurrency(toMoneyNumber(result.amount)) }));
       setPayOpen(false);
+      setPaySnapshotAmount(null);
       setPayReference('');
       setPayNotes('');
-      setReloadKey((key) => key + 1);
+      await invalidateGroupQueries();
       await onChanged?.();
     } catch (err) {
       setError(toApiError(err, t('details.group.actions.failed')).message);
+      const refreshed = await groupQuery.refetch();
+      const updatedRemaining = refreshed.data?.remaining_balance;
+      if (updatedRemaining != null) {
+        setPaySnapshotAmount(toMoneyNumber(updatedRemaining));
+      }
     } finally {
       setBusy(false);
     }
@@ -125,7 +153,7 @@ export function BookingGroupSection({ bookingId, canManage = false, onChanged, o
       await reactivateBookingGroup(bookingId);
       setNotice(t('details.group.actions.reactivate.done'));
       setReactivateOpen(false);
-      setReloadKey((key) => key + 1);
+      await invalidateGroupQueries();
       await onChanged?.();
     } catch (err) {
       setError(toApiError(err, t('details.group.actions.failed')).message);
@@ -162,10 +190,18 @@ export function BookingGroupSection({ bookingId, canManage = false, onChanged, o
         ))}
       </Stack>
       {notice && <Alert severity="success" sx={{ mt: 1.5 }} onClose={() => setNotice(null)}>{notice}</Alert>}
-      {(actions.length > 0 || canPay || canReactivateGroup) && (
+      {(actions.length > 0 || showPayButton || canReactivateGroup) && (
         <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: 'wrap', rowGap: 1 }} data-testid="staff-booking-group-actions">
-          {canPay && (
-            <Button size="small" variant="contained" onClick={() => { setError(null); setPayOpen(true); }}>
+          {showPayButton && (
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => {
+                setError(null);
+                setPaySnapshotAmount(value.remaining_balance != null ? toMoneyNumber(value.remaining_balance) : null);
+                setPayOpen(true);
+              }}
+            >
               {t('details.group.actions.pay.button')}
             </Button>
           )}
@@ -193,6 +229,7 @@ export function BookingGroupSection({ bookingId, canManage = false, onChanged, o
         reason={reason}
         refundWarning={refundWarning}
         payOpen={payOpen}
+        payAmount={paySnapshotAmount}
         payMethod={payMethod}
         payReference={payReference}
         payNotes={payNotes}
@@ -202,7 +239,11 @@ export function BookingGroupSection({ bookingId, canManage = false, onChanged, o
         onClosePending={() => setPending(null)}
         onReasonChange={setReason}
         onConfirmAction={() => { void confirm(); }}
-        onClosePay={() => setPayOpen(false)}
+        onClosePay={() => {
+          setPayOpen(false);
+          setPaySnapshotAmount(null);
+          setError(null);
+        }}
         onPayMethodChange={setPayMethod}
         onPayReferenceChange={setPayReference}
         onPayNotesChange={setPayNotes}

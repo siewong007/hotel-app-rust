@@ -8,6 +8,10 @@ export interface StaffBookingGroupRoom {
   adults: number;
   children: number;
   extra_bed_count: number;
+  extra_bed_charge?: string | number;
+  balance_due?: string | number;
+  is_company_billed?: boolean;
+  channel_payout_recorded?: boolean;
   status: string;
   payment_status: string;
   total_amount: string | number;
@@ -23,6 +27,7 @@ export interface StaffBookingGroup {
     total_amount: string | number;
   } | null;
   rooms: StaffBookingGroupRoom[];
+  remaining_balance?: string | number;
 }
 
 export type GroupAction = 'cancel' | 'checkin' | 'checkout';
@@ -41,6 +46,7 @@ export interface GroupPayPayload {
   payment_method: GroupPaymentMethod;
   transaction_reference: string | null;
   notes: string | null;
+  expected_amount?: string | number | null;
 }
 
 export interface GroupPayResult {

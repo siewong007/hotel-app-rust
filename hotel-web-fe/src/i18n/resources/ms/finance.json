@@ -4,7 +4,16 @@
     "billBalance": "Baki bil: {{amount}} — {{state}}",
     "billPaid": "Bil dibayar",
     "billToLedger": "Bil ke lejar syarikat",
-    "groupPayRequired": "Bilik ini sebahagian daripada tempahan berkumpulan. Kutip baki tertunggak untuk semua bilik dengan butang Bayar di bahagian kumpulan pada butiran tempahan.",
+    "groupPay": {
+      "amountFixedHint": "Ditetapkan secara automatik daripada semua bilik belum dibayar dalam kumpulan",
+      "button": "Rekod Bayaran Kumpulan",
+      "loadError": "Tidak dapat memuatkan butiran baki kumpulan. Cuba lagi sebelum merekod bayaran.",
+      "multiRoomNotice": "Tempahan berkumpulan {{groupNumber}} — merekod bayaran di sini melangsaikan semua {{count}} bilik belum dibayar sekaligus (jumlah {{amount}}).",
+      "pendingClaim": "Tuntutan pindahan bank untuk kumpulan ini sedang menunggu semakan. Luluskan atau tolak tuntutan itu sebelum merekod bayaran kaunter.",
+      "saveRatesFirst": "Simpan atau batalkan perubahan kadar sebelum merekod bayaran.",
+      "singleUnpaidNotice": "Tempahan berkumpulan {{groupNumber}} — merekod bayaran di sini melangsaikan baki tertunggak sebanyak {{amount}}.",
+      "submit": "Rekod Bayaran Kumpulan ({{amount}})"
+    },
     "blocker": {
       "resolveDeposit": "Selesaikan deposit keselamatan {{amount}}",
       "settleBalance": "Langsaikan baki bil tertunggak sebanyak {{amount}}"
@@ -49,6 +58,7 @@
     "postedAmountReasonHelp": "Wajib. Jumlah lama, jumlah baharu, sebab dan nama anda disimpan dalam log audit.",
     "postedMethodDateLocked": "Kaedah dan tarikh kekal seperti direkod. Batalkan bayaran ini dan rekod semula untuk membetulkannya.",
     "errors": {
+      "loadPayments": "Tidak dapat memuatkan sejarah bayaran. Cuba lagi sebelum merekodkan bayaran atau daftar keluar.",
       "voidPayment": "Gagal membatalkan bayaran",
       "processCheckout": "Gagal memproses daftar keluar",
       "recordPayment": "Gagal merekodkan bayaran",

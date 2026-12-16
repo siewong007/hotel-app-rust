@@ -62,6 +62,7 @@ import {
 interface BookingDetailsPanelProps {
   booking: BookingWithDetails;
   isAdmin: boolean;
+  canPayGroup?: boolean;
   onClose: () => void;
   onCheckIn: (booking: BookingWithDetails) => void;
   onCheckOut: (booking: BookingWithDetails) => void;
@@ -88,6 +89,7 @@ interface BookingDetailsPanelProps {
 const BookingDetailsPanel: React.FC<BookingDetailsPanelProps> = ({
   booking,
   isAdmin,
+  canPayGroup,
   onClose,
   onCheckIn,
   onCheckOut,
@@ -458,6 +460,7 @@ const BookingDetailsPanel: React.FC<BookingDetailsPanelProps> = ({
           <BookingGroupSection
             bookingId={booking.id}
             canManage={isAdmin}
+            canPay={canPayGroup ?? isAdmin}
             onChanged={onGroupChanged}
             onGroup={(grouped) => setGroupFor({ id: booking.id, inGroup: grouped })}
           />

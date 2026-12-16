@@ -262,6 +262,8 @@ pub struct PaymentEntryRow {
     pub id: i64,
     pub booking_id: i64,
     pub total_amount: String,
+    #[sqlx(default)]
+    pub refund_amount: Option<String>,
     pub payment_method: String,
     pub payment_type: Option<String>,
     pub payment_status: Option<String>,
@@ -297,6 +299,7 @@ impl PaymentEntryRow {
             "id": self.id,
             "booking_id": self.booking_id,
             "total_amount": self.total_amount,
+            "refund_amount": self.refund_amount,
             "payment_method": self.payment_method,
             "payment_type": self.payment_type,
             "payment_status": self.payment_status,

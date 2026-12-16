@@ -12,6 +12,7 @@ import {
 import { type GroupAction, type GroupPaymentMethod } from '../../api';
 import { getGroupPayMethods } from '../../utils/groupPayMethods';
 import { useTranslation } from '../../../../i18n';
+import { useCurrency } from '../../../../hooks/useCurrency';
 
 interface BookingGroupDialogsProps {
   groupNumber: string;
@@ -19,6 +20,7 @@ interface BookingGroupDialogsProps {
   reason: string;
   refundWarning: boolean;
   payOpen: boolean;
+  payAmount?: number | null;
   payMethod: GroupPaymentMethod;
   payReference: string;
   payNotes: string;
@@ -44,6 +46,7 @@ export function BookingGroupDialogs({
   reason,
   refundWarning,
   payOpen,
+  payAmount = null,
   payMethod,
   payReference,
   payNotes,
@@ -62,6 +65,7 @@ export function BookingGroupDialogs({
   onConfirmReactivate,
 }: BookingGroupDialogsProps) {
   const { t } = useTranslation('bookings');
+  const { format: formatCurrency } = useCurrency();
 
   const payMethods = getGroupPayMethods();
 
@@ -108,6 +112,16 @@ export function BookingGroupDialogs({
         <DialogTitle>{t('details.group.actions.pay.title', { number: groupNumber })}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 2 }}>{t('details.group.actions.pay.body')}</Typography>
+          {payAmount != null && (
+            <TextField
+              fullWidth
+              size="small"
+              sx={{ mb: 2 }}
+              label={t('common:field.amount')}
+              value={formatCurrency(payAmount)}
+              slotProps={{ input: { readOnly: true } }}
+            />
+          )}
           <TextField
             select
             fullWidth

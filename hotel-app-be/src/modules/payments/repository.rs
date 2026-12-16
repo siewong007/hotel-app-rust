@@ -813,7 +813,7 @@ impl PaymentRepository {
                 idempotency_key, idempotency_fingerprint
             )
             VALUES (gen_uuidv7(), {}, {}, {}, {}, 'completed', {}, {}, {}, {}::timestamptz, {}, {})
-            RETURNING id, booking_id, amount::text AS total_amount, payment_method, payment_type,
+            RETURNING id, booking_id, amount::text AS total_amount, refund_amount::text AS refund_amount, payment_method, payment_type,
                       status AS payment_status, transaction_id AS transaction_reference, notes,
                       created_at::date::text AS payment_date, created_at
             "#,
@@ -837,7 +837,7 @@ impl PaymentRepository {
                 idempotency_key, idempotency_fingerprint
             )
             VALUES (gen_uuidv7(), {}, {}, {}, {}, 'completed', {}, {}, {}, {}, {}, {})
-            RETURNING id, booking_id, amount::text AS total_amount, payment_method, payment_type,
+            RETURNING id, booking_id, amount::text AS total_amount, refund_amount::text AS refund_amount, payment_method, payment_type,
                       status AS payment_status, transaction_id AS transaction_reference, notes,
                       created_at::date::text AS payment_date, created_at
             "#,
@@ -877,7 +877,7 @@ impl PaymentRepository {
         booking_id: i64,
     ) -> Result<Vec<PaymentEntryRow>, ApiError> {
         let list_sql = r#"
-            SELECT p.id, p.booking_id, p.amount::text AS total_amount, p.payment_method,
+            SELECT p.id, p.booking_id, p.amount::text AS total_amount, p.refund_amount::text AS refund_amount, p.payment_method,
                    p.payment_type, p.status AS payment_status,
                    p.transaction_id AS transaction_reference, p.notes,
                    p.created_at::date::text AS payment_date, p.created_at,
@@ -1947,8 +1947,8 @@ impl PaymentRepository {
             return Err(ApiError::NotFound("Booking not found".to_string()));
         }
 
-        let stub_state: Option<(i64, String, bool)> = sqlx::query_as(
-            "SELECT i.id, i.invoice_number, (i.line_items = '[]'::jsonb) AS is_stub \
+        let stub_state: Option<(i64, String, bool, String)> = sqlx::query_as(
+            "SELECT i.id, i.invoice_number, (i.line_items = '[]'::jsonb) AS is_stub, i.status \
              FROM invoices i WHERE i.booking_id = $1 ORDER BY i.created_at LIMIT 1 FOR UPDATE",
         )
         .bind(booking_id)
@@ -1956,7 +1956,7 @@ impl PaymentRepository {
         .await
         .map_err(ApiError::from)?;
 
-        if let Some((_existing_id, ref _existing_number, false)) = stub_state
+        if let Some((_existing_id, ref _existing_number, false, _)) = stub_state
             && let Some(existing) =
                 Self::enriched_invoice_by_booking_id(&mut *tx, booking_id).await?
         {
@@ -2018,7 +2018,18 @@ impl PaymentRepository {
         // Settlement is judged against the billable total: a deposit-only
         // booking is not "paid" just because some completed payment exists.
         let paid_amount = net_paid.min(total);
-        let status = if net_paid >= total { "paid" } else { "draft" };
+        let status = if net_paid >= total {
+            "paid"
+        } else if let Some((_, _, true, ref existing_status)) = stub_state
+            && matches!(
+                existing_status.as_str(),
+                "issued" | "overdue" | "sent" | "partial"
+            )
+        {
+            existing_status.as_str()
+        } else {
+            "draft"
+        };
 
         let nights = (check_out - check_in).num_days() as i32;
         let tax_amount = summary.tourism_tax_amount;
@@ -2064,7 +2075,7 @@ impl PaymentRepository {
             i64,
             uuid::Uuid,
             chrono::DateTime<chrono::Utc>,
-        ) = if let Some((existing_id, existing_number, true)) = stub_state {
+        ) = if let Some((existing_id, existing_number, true, _)) = stub_state {
             let (uuid_val, created_at): (uuid::Uuid, chrono::DateTime<chrono::Utc>) =
                 sqlx::query_as(
                     r#"
@@ -2080,6 +2091,10 @@ impl PaymentRepository {
                         currency = $9,
                         line_items = $10,
                         status = $11,
+                        paid_at = CASE
+                            WHEN $11 = 'paid' THEN COALESCE(paid_at, CURRENT_TIMESTAMP)
+                            ELSE NULL
+                        END,
                         room_charges = $12,
                         service_charges = $13,
                         updated_at = CURRENT_TIMESTAMP
@@ -2193,8 +2208,8 @@ impl PaymentRepository {
         user_id: i64,
         booking_id: i64,
     ) -> Result<Invoice, ApiError> {
-        let stub_state: Option<(i64, String, bool)> = sqlx::query_as(
-            "SELECT i.id, i.invoice_number, (i.line_items = '[]'::jsonb) AS is_stub \
+        let stub_state: Option<(i64, String, bool, String)> = sqlx::query_as(
+            "SELECT i.id, i.invoice_number, (i.line_items = '[]'::jsonb) AS is_stub, i.status \
              FROM invoices i WHERE i.booking_id = $1 ORDER BY i.created_at LIMIT 1",
         )
         .bind(booking_id)
@@ -2202,14 +2217,14 @@ impl PaymentRepository {
         .await
         .map_err(ApiError::from)?;
 
-        if let Some((_existing_id, ref _existing_number, false)) = stub_state
+        if let Some((_existing_id, ref _existing_number, false, _)) = stub_state
             && let Some(existing) = Self::enriched_invoice_by_booking_id(pool, booking_id).await?
         {
             return Ok(existing);
         }
 
         let invoice_number = match stub_state {
-            Some((_, existing_number, true)) => existing_number,
+            Some((_, ref existing_number, true, _)) => existing_number.clone(),
             _ => String::new(),
         };
 
@@ -2247,7 +2262,18 @@ impl PaymentRepository {
         let total = summary.billable_total();
         let net_paid = summary.net_room_paid();
         let paid_amount = net_paid.min(total);
-        let status = if net_paid >= total { "paid" } else { "draft" };
+        let status = if net_paid >= total {
+            "paid"
+        } else if let Some((_, _, true, ref existing_status)) = stub_state
+            && matches!(
+                existing_status.as_str(),
+                "issued" | "overdue" | "sent" | "partial"
+            )
+        {
+            existing_status.as_str()
+        } else {
+            "draft"
+        };
 
         let nights = (booking_details.check_out - booking_details.check_in).num_days() as i32;
         let tax_amount = summary.tourism_tax_amount;
@@ -2380,22 +2406,77 @@ impl PaymentRepository {
         let sql = format!(
             r#"
             UPDATE invoices AS i
-            SET paid_amount = LEAST(GREATEST(net.paid, 0), i.total_amount),
+            SET subtotal = CASE
+                    WHEN calc.ledger_amount IS NULL THEN calc.booking_subtotal
+                    WHEN i.total_amount IS DISTINCT FROM calc.effective_booking_total THEN
+                        GREATEST(i.subtotal + (calc.effective_booking_total - i.total_amount), 0)
+                    ELSE i.subtotal
+                END,
+                room_charges = CASE
+                    WHEN calc.ledger_amount IS NULL THEN calc.booking_room_charges
+                    ELSE i.room_charges
+                END,
+                tax_amount = CASE
+                    WHEN calc.ledger_amount IS NULL THEN calc.booking_tax
+                    ELSE i.tax_amount
+                END,
+                discount_amount = CASE
+                    WHEN calc.ledger_amount IS NULL THEN calc.booking_discount
+                    ELSE i.discount_amount
+                END,
+                line_items = CASE
+                    WHEN (
+                        calc.ledger_amount IS NULL
+                        AND (
+                            i.total_amount IS DISTINCT FROM calc.booking_total
+                            OR i.subtotal IS DISTINCT FROM calc.booking_subtotal
+                            OR i.tax_amount IS DISTINCT FROM calc.booking_tax
+                            OR i.discount_amount IS DISTINCT FROM calc.booking_discount
+                        )
+                    ) OR (
+                        calc.ledger_amount IS NOT NULL
+                        AND i.total_amount IS DISTINCT FROM calc.effective_booking_total
+                    )
+                    THEN '[]'::jsonb
+                    ELSE i.line_items
+                END,
+                total_amount = calc.effective_booking_total,
+                paid_amount = LEAST(
+                    GREATEST(calc.effective_paid, 0),
+                    GREATEST(calc.effective_booking_total, 0)
+                ),
                 status = CASE
-                    WHEN i.status IN ('void', 'refunded') THEN i.status
-                    WHEN net.paid >= i.total_amount AND i.total_amount > 0 THEN 'paid'
+                    WHEN calc.effective_booking_total <= 0
+                     AND i.status IN ('issued', 'overdue', 'paid') THEN 'paid'
+                    WHEN calc.effective_paid >= calc.effective_booking_total
+                     AND calc.effective_booking_total > 0 THEN 'paid'
                     WHEN i.status = 'paid' THEN 'issued'
                     ELSE i.status
                 END,
                 paid_at = CASE
-                    WHEN i.status IN ('void', 'refunded') THEN i.paid_at
-                    WHEN net.paid >= i.total_amount AND i.total_amount > 0
+                    WHEN calc.effective_booking_total <= 0
+                     AND i.status IN ('issued', 'overdue', 'paid')
+                        THEN COALESCE(i.paid_at, {now})
+                    WHEN calc.effective_paid >= calc.effective_booking_total
+                     AND calc.effective_booking_total > 0
                         THEN COALESCE(i.paid_at, {now})
                     WHEN i.status = 'paid' THEN NULL
                     ELSE i.paid_at
                 END,
                 updated_at = {now}
-            FROM (
+            FROM bookings b
+            LEFT JOIN LATERAL (
+                SELECT cl.amount, cl.paid_amount
+                FROM customer_ledgers cl
+                WHERE cl.booking_id = b.id
+                  AND cl.post_type = 'room_charge'
+                  AND cl.status <> 'void'
+                  AND cl.void_at IS NULL
+                  AND COALESCE(cl.is_reversal, FALSE) = FALSE
+                ORDER BY cl.created_at DESC
+                LIMIT 1
+            ) AS bk_charge ON TRUE
+            CROSS JOIN (
                 SELECT GREATEST(
                     COALESCE(SUM(p.amount - COALESCE(p.refund_amount, 0)) FILTER (
                         WHERE p.status = 'completed'
@@ -2420,8 +2501,27 @@ impl PaymentRepository {
                 FROM payments p
                 WHERE p.booking_id = {booking}
             ) AS net
+            CROSS JOIN LATERAL (
+                SELECT COALESCE(b.subtotal, b.total_amount + COALESCE(b.discount_amount, 0)) AS booking_room_charges,
+                       COALESCE(b.subtotal, b.total_amount + COALESCE(b.discount_amount, 0))
+                           + COALESCE(b.extra_bed_charge, 0) AS booking_subtotal,
+                       COALESCE(b.tourism_billable_amount, 0) AS booking_tax,
+                       COALESCE(b.discount_amount, 0) AS booking_discount,
+                       b.total_amount + COALESCE(b.tourism_billable_amount, 0)
+                           + COALESCE(b.extra_bed_charge, 0) AS booking_total,
+                       bk_charge.amount AS ledger_amount,
+                       COALESCE(
+                           bk_charge.amount,
+                           b.total_amount + COALESCE(b.tourism_billable_amount, 0)
+                               + COALESCE(b.extra_bed_charge, 0)
+                       ) AS effective_booking_total,
+                       COALESCE(bk_charge.paid_amount, net.paid) AS effective_paid
+            ) AS calc
             WHERE i.booking_id = {booking}
-              AND i.status <> 'void'
+              AND b.id = i.booking_id
+              AND COALESCE(b.status, 'pending') NOT IN ('voided', 'comp_void')
+              AND COALESCE(i.invoice_type, 'booking') = 'booking'
+              AND i.status NOT IN ('void', 'refunded')
             "#,
             now = now,
             booking = booking,
@@ -2739,7 +2839,7 @@ impl PaymentRepository {
         updates.push(format!("idempotency_fingerprint = ${}", param_index));
 
         let query = format!(
-            "UPDATE payments SET {} WHERE id = $1 RETURNING id, booking_id, amount::text AS total_amount, payment_method, payment_type, status AS payment_status, transaction_id AS transaction_reference, notes, created_at::date::text AS payment_date, created_at, idempotency_fingerprint",
+            "UPDATE payments SET {} WHERE id = $1 RETURNING id, booking_id, amount::text AS total_amount, refund_amount::text AS refund_amount, payment_method, payment_type, status AS payment_status, transaction_id AS transaction_reference, notes, created_at::date::text AS payment_date, created_at, idempotency_fingerprint",
             updates.join(", ")
         );
 

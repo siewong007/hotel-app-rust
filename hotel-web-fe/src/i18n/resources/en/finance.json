@@ -4,7 +4,16 @@
     "billBalance": "Bill balance: {{amount}} — {{state}}",
     "billPaid": "Bill paid",
     "billToLedger": "Bill to the company ledger",
-    "groupPayRequired": "This room is part of a group booking. Collect the remaining balance for every room with the Pay button in the group section on the booking details.",
+    "groupPay": {
+      "amountFixedHint": "Set automatically from all unpaid rooms in the group",
+      "button": "Record Group Payment",
+      "loadError": "Could not load group balance details. Retry before recording payment.",
+      "multiRoomNotice": "Group booking {{groupNumber}} — recording payment here settles all {{count}} unpaid rooms together ({{amount}} total).",
+      "pendingClaim": "A bank transfer claim for this group is pending review. Approve or reject it before recording a desk payment.",
+      "saveRatesFirst": "Save or cancel rate changes before recording payment.",
+      "singleUnpaidNotice": "Group booking {{groupNumber}} — recording payment here settles the remaining balance of {{amount}}.",
+      "submit": "Record Group Payment ({{amount}})"
+    },
     "blocker": {
       "resolveDeposit": "Resolve the {{amount}} security deposit",
       "settleBalance": "Settle the outstanding bill balance of {{amount}}"
@@ -49,6 +58,7 @@
     "postedAmountReasonHelp": "Required. The old amount, new amount, reason and your name are kept in the audit log.",
     "postedMethodDateLocked": "Method and date stay as recorded. Void this payment and record a new one to correct those.",
     "errors": {
+      "loadPayments": "Could not load payment history. Retry before recording payment or checking out.",
       "voidPayment": "Failed to void payment",
       "processCheckout": "Failed to process checkout",
       "recordPayment": "Failed to record payment",

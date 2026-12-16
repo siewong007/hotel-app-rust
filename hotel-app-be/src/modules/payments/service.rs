@@ -4490,8 +4490,16 @@ async fn unpaid_group_rooms_tx(
                  0), \
              0), \
          b.currency \
-         FROM bookings b WHERE b.booking_group_id = $1 AND b.status NOT IN ('voided', 'comp_void') \
-         AND COALESCE(b.payment_status, 'unpaid') IN ('unpaid', 'unpaid_deposit', 'partial') \
+         FROM bookings b WHERE b.booking_group_id = $1 AND b.status NOT IN ('voided', 'comp_void', 'no_show') \
+         AND NULLIF(BTRIM(COALESCE(b.company_name, '')), '') IS NULL \
+         AND NOT EXISTS ( \
+             SELECT 1 FROM customer_ledgers cl \
+             WHERE cl.booking_id = b.id \
+               AND cl.post_type = 'room_charge' \
+               AND cl.status <> 'void' \
+               AND cl.void_at IS NULL \
+               AND COALESCE(cl.is_reversal, FALSE) = FALSE \
+         ) \
          ORDER BY b.id",
     )
     .bind(group_id)
@@ -4685,6 +4693,29 @@ pub async fn record_group_desk_payment(
     transaction_reference: Option<&str>,
     notes: Option<&str>,
 ) -> Result<GroupPaymentActionResponse, ApiError> {
+    record_group_desk_payment_with_expected(
+        pool,
+        user_id,
+        group_id,
+        payment_method,
+        transaction_reference,
+        notes,
+        None,
+    )
+    .await
+}
+
+/// Variant of [`record_group_desk_payment`] that rejects stale UI previews when
+/// `expected_amount` no longer matches the current unpaid group balance.
+pub async fn record_group_desk_payment_with_expected(
+    pool: &DbPool,
+    user_id: i64,
+    group_id: i64,
+    payment_method: &str,
+    transaction_reference: Option<&str>,
+    notes: Option<&str>,
+    expected_amount: Option<Decimal>,
+) -> Result<GroupPaymentActionResponse, ApiError> {
     use crate::modules::booking_groups::repository::BookingGroupRepository;
 
     let method = payment_method.trim();
@@ -4695,14 +4726,31 @@ pub async fn record_group_desk_payment(
     }
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     let group = BookingGroupRepository::lock_tx(&mut tx, group_id).await?;
+    let _locked_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM bookings WHERE booking_group_id = $1 ORDER BY id FOR UPDATE",
+    )
+    .bind(group_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(ApiError::from)?;
     let payable = unpaid_group_rooms_tx(&mut tx, group_id).await?;
     if payable.is_empty() {
         return Err(ApiError::BadRequest(
             "This booking has nothing left to pay.".to_string(),
         ));
     }
+    let total_due: Decimal = payable.iter().map(|(_, _, _, due, _)| *due).sum();
+    if let Some(expected) = expected_amount {
+        let tolerance = Decimal::new(5, 3); // 0.005
+        if (total_due - expected).abs() > tolerance {
+            return Err(ApiError::Conflict(format!(
+                "Group remaining balance changed (expected {expected:.2}, current {total_due:.2}). Refresh and try again."
+            )));
+        }
+    }
     // Every room is locked before the reference, the order `record_payment`
     // takes them in.
+    let mut desk_remainder_channels: Vec<String> = Vec::new();
     for (booking_id, _, _, _, _) in &payable {
         PaymentRepository::lock_booking_for_payment_tx(&mut tx, *booking_id).await?;
         ensure_booking_accepts_payment_tx(&mut tx, *booking_id).await?;
@@ -4714,7 +4762,14 @@ pub async fn record_group_desk_payment(
                 &status,
             )));
         }
-        super::settlement_lock::enforce_payment(&mut *tx, *booking_id, "booking", method).await?;
+        let tender =
+            super::settlement_lock::enforce_room_payment(&mut tx, *booking_id, "booking", method)
+                .await?;
+        if let super::settlement_lock::RoomChargeTender::DeskRemainder { platform } = tender
+            && !desk_remainder_channels.contains(&platform)
+        {
+            desk_remainder_channels.push(platform);
+        }
     }
     let today = crate::core::db::hotel_today(&mut *tx).await?;
     PaymentRepository::ensure_business_date_open_tx(&mut tx, today).await?;
@@ -4769,6 +4824,7 @@ pub async fn record_group_desk_payment(
         .await
         .map_err(ApiError::from)?;
         recompute_payment_status_tx(&mut tx, *booking_id).await?;
+        PaymentRepository::refresh_booking_invoice_settlement_tx(&mut tx, *booking_id).await?;
         let confirmed = crate::modules::bookings::confirm_booking_tx(&mut tx, *booking_id).await?;
         if confirmed {
             crate::modules::bookings::record_booking_history_tx(
@@ -4788,6 +4844,31 @@ pub async fn record_group_desk_payment(
         amount += *due;
         let _ = booking_number;
     }
+    let mut audit_details = serde_json::json!({
+        "payment_ids": payment_ids,
+        "amount": amount.to_string(),
+        "method": method,
+        "source": "staff_group",
+        "group_payment_ref": reference,
+    });
+    if !desk_remainder_channels.is_empty()
+        && let Some(obj) = audit_details.as_object_mut()
+    {
+        obj.insert(
+            "settlement".to_string(),
+            serde_json::json!("desk_remainder"),
+        );
+        obj.insert(
+            "channels".to_string(),
+            serde_json::json!(desk_remainder_channels),
+        );
+        if desk_remainder_channels.len() == 1 {
+            obj.insert(
+                "channel".to_string(),
+                serde_json::json!(desk_remainder_channels[0]),
+            );
+        }
+    }
     AuditLog::log_event_tx(
         &mut tx,
         AuditEvent {
@@ -4795,13 +4876,7 @@ pub async fn record_group_desk_payment(
             action: "payment_recorded",
             resource_type: "booking_group",
             resource_id: Some(group_id),
-            details: Some(serde_json::json!({
-                "payment_ids": payment_ids,
-                "amount": amount.to_string(),
-                "method": method,
-                "source": "staff_group",
-                "group_payment_ref": reference,
-            })),
+            details: Some(audit_details),
             ..Default::default()
         },
     )

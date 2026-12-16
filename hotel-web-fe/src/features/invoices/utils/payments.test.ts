@@ -63,6 +63,32 @@ describe('settledPaymentsTotal', () => {
     expect(total).toBe(100);
   });
 
+  it('excludes completed service and damage charges from room bill settlement', () => {
+    const total = settledPaymentsTotal([
+      row({ id: 1, payment_type: 'booking', total_amount: 105 }),
+      row({ id: 2, payment_type: 'service', total_amount: 45 }),
+      row({ id: 3, payment_type: 'damage', total_amount: 60 }),
+    ]);
+
+    expect(total).toBe(105);
+  });
+
+  it('deducts unlinked room-charge refund rows without double-deducting refunded originals', () => {
+    const total = settledPaymentsTotal([
+      row({ id: 1, payment_type: 'booking', payment_status: 'refunded', total_amount: 200 }),
+      row({
+        id: 2,
+        payment_type: 'refund',
+        payment_status: 'refunded',
+        total_amount: 200,
+        notes: 'Room charge refunded when booking cancelled',
+      }),
+      row({ id: 3, payment_type: 'booking', payment_status: 'completed', total_amount: 105 }),
+    ]);
+
+    expect(total).toBe(105);
+  });
+
   it('sums string amounts with cent-safe money math', () => {
     const total = settledPaymentsTotal([
       row({ id: 1, payment_type: 'booking', total_amount: '33.33' }),

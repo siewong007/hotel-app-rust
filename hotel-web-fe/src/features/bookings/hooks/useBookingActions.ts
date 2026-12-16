@@ -183,7 +183,7 @@ export function useBookingActions({
   // Check-out functions
   const handleCheckOut = (booking: BookingWithDetails) => {
     const balanceDue = getBookingBalance(booking);
-    if (isPositiveMoney(balanceDue) && !isCompanyBooking(booking)) {
+    if (isPositiveMoney(balanceDue) && !isCompanyBooking(booking) && !booking.group_number) {
       setPaymentBooking(booking);
       setPaymentDialogContext('checkout_required');
       setPaymentDialogOpen(true);

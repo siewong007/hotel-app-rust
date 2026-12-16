@@ -26,10 +26,17 @@ const mocks = vi.hoisted(() => ({
   setPayments: vi.fn(),
   reloadPayments: vi.fn(),
   updateBooking: vi.fn(),
+  getBookingById: vi.fn(),
   refundDeposit: vi.fn(),
   forfeitDeposit: vi.fn(),
   setDepositRefunded: vi.fn(),
+  fetchBookingGroup: vi.fn(),
+  payBookingGroup: vi.fn(),
+  paymentMethods: ['Cash', 'Bank Transfer'] as string[],
   payments: [] as CheckoutPaymentRecord[],
+  paymentsLoadError: false,
+  editableDailyRates: {} as Record<string, number>,
+  setEditableDailyRates: vi.fn(),
 }));
 
 // Group receipt has its own test; keep this file free of its group lookup.
@@ -40,7 +47,10 @@ vi.mock('../../../hooks/useCurrency', () => ({
 }));
 
 vi.mock('../../../api', () => ({
-  BookingsService: { updateBooking: (...args: unknown[]) => mocks.updateBooking(...args) },
+  BookingsService: {
+    updateBooking: (...args: unknown[]) => mocks.updateBooking(...args),
+    getBookingById: (...args: unknown[]) => mocks.getBookingById(...args),
+  },
 }));
 
 vi.mock('../../../api/invoices.service', () => ({
@@ -73,7 +83,7 @@ vi.mock('../hooks/useCheckoutInvoiceData', () => ({
     hotelSettings: {
       service_tax_rate: 0,
       tourism_tax_rate: 0,
-      payment_methods: ['Cash', 'Bank Transfer'],
+      payment_methods: mocks.paymentMethods,
     },
     roomPrice: 100,
     guestCompanyName: '',
@@ -81,18 +91,26 @@ vi.mock('../hooks/useCheckoutInvoiceData', () => ({
     guestPhone: '',
     guestIcNumber: '',
     payments: mocks.payments,
+    paymentsLoaded: !mocks.paymentsLoadError,
+    paymentsLoadError: mocks.paymentsLoadError,
     setPayments: (...args: unknown[]) => mocks.setPayments(...args),
     depositRefunded: false,
     setDepositRefunded: (...args: unknown[]) => mocks.setDepositRefunded(...args),
-    editableDailyRates: {},
-    setEditableDailyRates: vi.fn(),
+    editableDailyRates: mocks.editableDailyRates,
+    setEditableDailyRates: (...args: unknown[]) => mocks.setEditableDailyRates(...args),
     reloadPayments: (...args: unknown[]) => mocks.reloadPayments(...args),
   }),
 }));
 
 vi.mock('./CheckoutInvoicePrintView', () => ({ default: () => null }));
 
+vi.mock('../../bookings/api', () => ({
+  fetchBookingGroup: (...args: unknown[]) => mocks.fetchBookingGroup(...args),
+  payBookingGroup: (...args: unknown[]) => mocks.payBookingGroup(...args),
+}));
+
 import CheckoutInvoiceModal from './CheckoutInvoiceModal';
+import { APIError } from '../../../api/client';
 import { ConfirmProvider } from '../../../components/common/ConfirmProvider';
 import { expectNoCriticalAxeViolations } from '../../../test/axe';
 
@@ -133,27 +151,46 @@ const ledger: CustomerLedger = {
 function renderModal(
   ledgerView = false,
   overrides: Partial<BookingWithDetails> = {},
-  modalProps: { readOnly?: boolean } = {},
+  modalProps: {
+    readOnly?: boolean;
+    onConfirmCheckout?: (lateCheckoutData?: { penalty: number; notes: string }, paymentMethod?: string) => Promise<void>;
+  } = {},
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  const nextBooking = { ...booking, ...overrides };
   // ConfirmProvider: the modal calls useConfirm() for its delete/revert prompts.
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
       <ConfirmProvider>{children}</ConfirmProvider>
     </QueryClientProvider>
   );
-  render(
+  const view = render(
     <CheckoutInvoiceModal
       open
       onClose={vi.fn()}
-      booking={{ ...booking, ...overrides }}
+      booking={nextBooking}
       ledger={ledgerView ? ledger : null}
       readOnly={modalProps.readOnly}
+      onConfirmCheckout={modalProps.onConfirmCheckout}
     />,
     { wrapper },
   );
+  return {
+    ...view,
+    rerenderModal: (nextOverrides: Partial<BookingWithDetails> = {}) =>
+      view.rerender(
+        <CheckoutInvoiceModal
+          open
+          onClose={vi.fn()}
+          booking={{ ...booking, ...nextOverrides }}
+          ledger={ledgerView ? ledger : null}
+          readOnly={modalProps.readOnly}
+          onConfirmCheckout={modalProps.onConfirmCheckout}
+        />,
+      ),
+  };
 }
 
 async function paymentDialog() {
@@ -197,15 +234,1146 @@ async function selectComboboxOption(combobox: HTMLElement, optionName: string) {
 }
 
 describe('CheckoutInvoiceModal group payment', () => {
+  beforeEach(() => {
+    mocks.payments = [];
+    mocks.paymentsLoadError = false;
+    mocks.editableDailyRates = {};
+    mocks.setEditableDailyRates.mockReset();
+    mocks.paymentMethods = ['Cash', 'Bank Transfer'];
+    mocks.hasPermission.mockImplementation((p: string) => p === 'payments:create' || p === 'payments:delete');
+    mocks.fetchBookingGroup.mockReset();
+    mocks.payBookingGroup.mockReset();
+    mocks.updateBooking.mockReset();
+    mocks.getBookingById.mockReset().mockResolvedValue(null);
+    mocks.recordPayment.mockReset();
+    mocks.voidPayment.mockReset();
+    mocks.getVoidPreview.mockReset().mockResolvedValue(null);
+    mocks.reloadPayments.mockReset().mockResolvedValue(undefined);
+  });
+
   afterEach(() => {
+    mocks.payments = [];
+    mocks.paymentsLoadError = false;
+    mocks.editableDailyRates = {};
+    mocks.paymentMethods = ['Cash', 'Bank Transfer'];
+    mocks.hasPermission.mockReset();
     cleanup();
   });
 
-  it('hides Record Payment on a grouped booking and tells staff to pay the group', async () => {
-    renderModal(false, { group_number: 'GBK-1' });
+  it('records a group payment directly inside the checkout modal when one room owes a balance', async () => {
+    mocks.fetchBookingGroup.mockResolvedValue({
+      group: {
+        id: 7,
+        group_number: 'GRP-20261214-b1793bdc',
+        status: 'active',
+        payment_status: 'partial',
+        room_count: 2,
+        total_amount: '210.00',
+      },
+      rooms: [
+        {
+          booking_id: 42,
+          booking_number: 'BK-42',
+          room_number: '107',
+          room_type_name: 'Deluxe King',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'unpaid',
+          balance_due: '100.00',
+          total_amount: '100.00',
+        },
+        {
+          booking_id: 43,
+          booking_number: 'BK-43',
+          room_number: '108',
+          room_type_name: 'Deluxe King',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'paid',
+          balance_due: '0.00',
+          total_amount: '110.00',
+        },
+      ],
+      remaining_balance: '100.00',
+    });
+    mocks.payBookingGroup.mockResolvedValue({ amount: '100.00' });
+
+    renderModal(false, { group_number: 'GRP-20261214-b1793bdc' });
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByRole('button', { name: 'Record Payment' })).toBeNull();
-    expect(within(dialog).getByText(/Pay button in the group section/i)).toBeDefined();
+
+    expect(
+      await within(dialog).findByText(
+        /Group booking GRP-20261214-b1793bdc — recording payment here settles the remaining balance of RM100\.00\./i,
+      ),
+    ).toBeDefined();
+
+    const amountInput = within(dialog).getByLabelText('Amount') as HTMLInputElement;
+    expect(amountInput.disabled).toBe(true);
+    expect(amountInput.value).toBe('100.00');
+
+    await selectComboboxOption(within(dialog).getByRole('combobox'), 'Debit Card');
+    fireEvent.change(within(dialog).getByLabelText('Reference (Optional)'), {
+      target: { value: 'AUTH-105' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Notes (Optional)'), {
+      target: { value: 'Replacement card charge' },
+    });
+
+    const submitButton = within(dialog).getByRole('button', {
+      name: 'Record Group Payment (RM100.00)',
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(submitButton.disabled).toBe(false));
+    fireEvent.click(submitButton);
+
+    await waitFor(() =>
+      expect(mocks.payBookingGroup).toHaveBeenCalledWith('42', {
+        payment_method: 'Debit Card',
+        transaction_reference: 'AUTH-105',
+        notes: 'Replacement card charge',
+        expected_amount: '100.00',
+      }),
+    );
+    expect(mocks.recordPayment).not.toHaveBeenCalled();
+    expect(mocks.reloadPayments).toHaveBeenCalled();
+  });
+
+  it('shows the combined balance and room list when multiple group rooms are unpaid', async () => {
+    mocks.fetchBookingGroup.mockResolvedValue({
+      group: {
+        id: 8,
+        group_number: 'GBK-8',
+        status: 'active',
+        payment_status: 'unpaid',
+        room_count: 2,
+        total_amount: '250.00',
+      },
+      rooms: [
+        {
+          booking_id: 42,
+          booking_number: 'BK-42',
+          room_number: '101',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'unpaid',
+          balance_due: '100.00',
+          total_amount: '100.00',
+        },
+        {
+          booking_id: 44,
+          booking_number: 'BK-44',
+          room_number: '102',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'unpaid',
+          balance_due: '150.00',
+          total_amount: '150.00',
+        },
+      ],
+      remaining_balance: '250.00',
+    });
+
+    renderModal(false, { group_number: 'GBK-8' });
+    const dialog = await screen.findByRole('dialog');
+
+    expect(
+      await within(dialog).findByText(
+        /Group booking GBK-8 — recording payment here settles all 2 unpaid rooms together \(RM250\.00 total\)\./i,
+      ),
+    ).toBeDefined();
+    expect(within(dialog).getByText(/Room 101 \(RM100\.00\) · Room 102 \(RM150\.00\)/)).toBeDefined();
+    expect(
+      within(dialog).getByRole('button', { name: 'Record Group Payment (RM250.00)' }),
+    ).toBeDefined();
+  });
+
+  it('blocks group desk payment when a bank transfer claim is pending confirmation', async () => {
+    mocks.fetchBookingGroup.mockResolvedValue({
+      group: {
+        id: 9,
+        group_number: 'GBK-9',
+        status: 'active',
+        payment_status: 'unpaid',
+        room_count: 2,
+        total_amount: '200.00',
+      },
+      rooms: [
+        {
+          booking_id: 42,
+          booking_number: 'BK-42',
+          room_number: '101',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'pending_confirmation',
+          payment_status: 'unpaid',
+          balance_due: '100.00',
+          total_amount: '100.00',
+        },
+        {
+          booking_id: 45,
+          booking_number: 'BK-45',
+          room_number: '102',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'pending_confirmation',
+          payment_status: 'unpaid',
+          balance_due: '100.00',
+          total_amount: '100.00',
+        },
+      ],
+      remaining_balance: '200.00',
+    });
+
+    renderModal(false, { group_number: 'GBK-9' });
+    const dialog = await screen.findByRole('dialog');
+
+    expect(
+      await within(dialog).findByText(/A bank transfer claim for this group is pending review/i),
+    ).toBeDefined();
+    const submitButton = within(dialog).getByRole('button', {
+      name: 'Record Group Payment (RM200.00)',
+    }) as HTMLButtonElement;
+    expect(submitButton.disabled).toBe(true);
+  });
+
+  it('displays the API error inside the modal and keeps the form open when group payment fails', async () => {
+    mocks.fetchBookingGroup.mockResolvedValue({
+      group: {
+        id: 10,
+        group_number: 'GBK-10',
+        status: 'active',
+        payment_status: 'unpaid',
+        room_count: 1,
+        total_amount: '100.00',
+      },
+      rooms: [
+        {
+          booking_id: 42,
+          booking_number: 'BK-42',
+          room_number: '101',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'unpaid',
+          balance_due: '100.00',
+          total_amount: '100.00',
+        },
+      ],
+      remaining_balance: '100.00',
+    });
+    mocks.payBookingGroup.mockRejectedValue(new APIError('Transaction reference already recorded', 409));
+
+    renderModal(false, { group_number: 'GBK-10' });
+    const dialog = await screen.findByRole('dialog');
+
+    const submitButton = (await within(dialog).findByRole('button', {
+      name: 'Record Group Payment (RM100.00)',
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(submitButton.disabled).toBe(false));
+    fireEvent.click(submitButton);
+
+    expect(await within(dialog).findByText('Transaction reference already recorded')).toBeDefined();
+    expect(within(dialog).getByLabelText('Amount')).toBeDefined();
+  });
+
+  it('voids RM210 Master-Card, edits rate RM210->RM105, collects replacement RM105 Master-Card, and unlocks checkout end-to-end', async () => {
+    mocks.paymentMethods = ['Cash', 'Master-Card', 'Bank Transfer'];
+    mocks.hasPermission.mockImplementation((p: string) =>
+      p === 'payments:create' || p === 'payments:delete' || p === 'bookings:update',
+    );
+    mocks.payments = [
+      { id: 501, payment_status: 'completed', total_amount: 210, payment_method: 'Master-Card', payment_type: 'booking' },
+    ];
+    mocks.editableDailyRates = { '2026-08-01': 210 };
+    mocks.setEditableDailyRates.mockImplementation(
+      (next: Record<string, number> | ((prev: Record<string, number>) => Record<string, number>)) => {
+        mocks.editableDailyRates = typeof next === 'function' ? next(mocks.editableDailyRates) : next;
+      },
+    );
+    mocks.voidPayment.mockResolvedValue({ success: true });
+    mocks.updateBooking.mockResolvedValue({
+      ...booking,
+      group_number: 'GRP-20261214-b1793bdc',
+      total_amount: 105,
+      price_per_night: 105,
+      balance_due: 105,
+      payment_method: 'Master-Card',
+    });
+    mocks.payBookingGroup.mockResolvedValue({ amount: '105.00' });
+    const onConfirmCheckout = vi.fn().mockResolvedValue(undefined);
+    let reloadCount = 0;
+    let currentBookingState: BookingWithDetails = {
+      ...booking,
+      group_number: 'GRP-20261214-b1793bdc',
+      total_amount: 210,
+      price_per_night: 210,
+      balance_due: 0,
+      payment_method: 'Master-Card',
+    } as BookingWithDetails;
+    mocks.getBookingById.mockImplementation(async () => currentBookingState);
+    mocks.fetchBookingGroup
+      .mockResolvedValueOnce({
+        group: {
+          id: 11,
+          group_number: 'GRP-20261214-b1793bdc',
+          status: 'active',
+          payment_status: 'paid',
+          room_count: 2,
+          total_amount: '410.00',
+        },
+        rooms: [
+          {
+            booking_id: 42,
+            booking_number: 'BK-42',
+            room_number: '107',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'paid',
+            balance_due: '0.00',
+            total_amount: '210.00',
+          },
+          {
+            booking_id: 43,
+            booking_number: 'BK-43',
+            room_number: '108',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'paid',
+            balance_due: '0.00',
+            total_amount: '200.00',
+          },
+        ],
+        remaining_balance: '0.00',
+      })
+      .mockResolvedValueOnce({
+        group: {
+          id: 11,
+          group_number: 'GRP-20261214-b1793bdc',
+          status: 'active',
+          payment_status: 'partial',
+          room_count: 2,
+          total_amount: '410.00',
+        },
+        rooms: [
+          {
+            booking_id: 42,
+            booking_number: 'BK-42',
+            room_number: '107',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'unpaid',
+            balance_due: '210.00',
+            total_amount: '210.00',
+          },
+          {
+            booking_id: 43,
+            booking_number: 'BK-43',
+            room_number: '108',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'paid',
+            balance_due: '0.00',
+            total_amount: '200.00',
+          },
+        ],
+        remaining_balance: '210.00',
+      })
+      .mockResolvedValueOnce({
+        group: {
+          id: 11,
+          group_number: 'GRP-20261214-b1793bdc',
+          status: 'active',
+          payment_status: 'partial',
+          room_count: 2,
+          total_amount: '305.00',
+        },
+        rooms: [
+          {
+            booking_id: 42,
+            booking_number: 'BK-42',
+            room_number: '107',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'unpaid',
+            balance_due: '105.00',
+            total_amount: '105.00',
+          },
+          {
+            booking_id: 43,
+            booking_number: 'BK-43',
+            room_number: '108',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'paid',
+            balance_due: '0.00',
+            total_amount: '200.00',
+          },
+        ],
+        remaining_balance: '105.00',
+      })
+      .mockResolvedValue({
+        group: {
+          id: 11,
+          group_number: 'GRP-20261214-b1793bdc',
+          status: 'active',
+          payment_status: 'paid',
+          room_count: 2,
+          total_amount: '305.00',
+        },
+        rooms: [
+          {
+            booking_id: 42,
+            booking_number: 'BK-42',
+            room_number: '107',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'paid',
+            balance_due: '0.00',
+            total_amount: '105.00',
+          },
+          {
+            booking_id: 43,
+            booking_number: 'BK-43',
+            room_number: '108',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'paid',
+            balance_due: '0.00',
+            total_amount: '200.00',
+          },
+        ],
+        remaining_balance: '0.00',
+      });
+
+    const modal = renderModal(false, currentBookingState, { onConfirmCheckout });
+    mocks.reloadPayments.mockImplementation(async () => {
+      reloadCount += 1;
+      if (reloadCount === 1) {
+        mocks.payments = mocks.payments.map((p) =>
+          p.id === 501 ? { ...p, payment_status: 'void', void_reason: 'DOUBLE ROOM RATE, ACTUAL RATE RM105' } : p,
+        );
+      } else {
+        mocks.payments = [
+          ...mocks.payments,
+          { id: 502, payment_status: 'completed', total_amount: 105, payment_method: 'Master-Card', payment_type: 'booking' },
+        ];
+      }
+      modal.rerenderModal({
+        ...currentBookingState,
+        balance_due: reloadCount === 1 ? currentBookingState.total_amount : 0,
+      });
+    });
+
+    const dialog = await screen.findByRole('dialog');
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Void payment' }));
+    await submitReasonDialog('Void payment', 'Void payment', 'DOUBLE ROOM RATE, ACTUAL RATE RM105');
+
+    await waitFor(() => expect(mocks.voidPayment).toHaveBeenCalledWith(501, 'DOUBLE ROOM RATE, ACTUAL RATE RM105'));
+
+    // Edit daily rate from RM210 down to RM105 and save.
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit Rates' }));
+    const rateInput = within(dialog).getByRole('spinbutton') as HTMLInputElement;
+    fireEvent.change(rateInput, { target: { value: '105' } });
+    fireEvent.blur(rateInput);
+    currentBookingState = {
+      ...currentBookingState,
+      total_amount: 105,
+      price_per_night: 105,
+      balance_due: 105,
+    } as BookingWithDetails;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save Rates' }));
+    await waitFor(() => expect(mocks.updateBooking).toHaveBeenCalledWith('42', {
+      daily_rates: { '2026-08-01': 105 },
+      room_rate_override: 105,
+    }));
+
+    const proceedBeforeRepay = (await within(dialog).findByRole('button', { name: 'Proceed to Checkout' })) as HTMLButtonElement;
+    await waitFor(() => expect(proceedBeforeRepay.disabled).toBe(true));
+
+    const submitButton = (await within(dialog).findByRole('button', {
+      name: 'Record Group Payment (RM105.00)',
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(submitButton.disabled).toBe(false));
+    fireEvent.click(submitButton);
+
+    await waitFor(() =>
+      expect(mocks.payBookingGroup).toHaveBeenCalledWith('42', {
+        payment_method: 'Master-Card',
+        transaction_reference: null,
+        notes: null,
+        expected_amount: '105.00',
+      }),
+    );
+
+    const proceedAfterRepay = within(dialog).getByRole('button', { name: 'Proceed to Checkout' }) as HTMLButtonElement;
+    await waitFor(() => expect(proceedAfterRepay.disabled).toBe(false));
+    fireEvent.click(proceedAfterRepay);
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Confirm Checkout' }));
+    await waitFor(() => expect(onConfirmCheckout).toHaveBeenCalledWith(undefined, 'Master-Card'));
+  });
+
+  it('refreshes live booking details after a 409 conflict so external RM210->RM105 edits still unlock checkout', async () => {
+    let liveTotal = 210;
+    mocks.getBookingById.mockImplementation(async () => ({
+      ...booking,
+      group_number: 'GBK-LIVE',
+      total_amount: liveTotal,
+      price_per_night: liveTotal,
+      balance_due: liveTotal,
+    }));
+    mocks.fetchBookingGroup
+      .mockResolvedValueOnce({
+        group: { id: 20, group_number: 'GBK-LIVE', status: 'active', payment_status: 'unpaid', room_count: 1, total_amount: '210.00' },
+        rooms: [{
+          booking_id: 42,
+          booking_number: 'BK-42',
+          room_number: '107',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'unpaid',
+          balance_due: '210.00',
+          total_amount: '210.00',
+        }],
+        remaining_balance: '210.00',
+      })
+      .mockResolvedValueOnce({
+        group: { id: 20, group_number: 'GBK-LIVE', status: 'active', payment_status: 'unpaid', room_count: 1, total_amount: '105.00' },
+        rooms: [{
+          booking_id: 42,
+          booking_number: 'BK-42',
+          room_number: '107',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'unpaid',
+          balance_due: '105.00',
+          total_amount: '105.00',
+        }],
+        remaining_balance: '105.00',
+      })
+      .mockResolvedValueOnce({
+        group: { id: 20, group_number: 'GBK-LIVE', status: 'active', payment_status: 'paid', room_count: 1, total_amount: '105.00' },
+        rooms: [{
+          booking_id: 42,
+          booking_number: 'BK-42',
+          room_number: '107',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'paid',
+          balance_due: '0.00',
+          total_amount: '105.00',
+        }],
+        remaining_balance: '0.00',
+      });
+    mocks.payBookingGroup
+      .mockRejectedValueOnce(new APIError('Group remaining balance changed', 409))
+      .mockResolvedValueOnce({ amount: '105.00' });
+
+    const modal = renderModal(false, {
+      group_number: 'GBK-LIVE',
+      total_amount: 210,
+      price_per_night: 210,
+      balance_due: 210,
+    });
+    mocks.reloadPayments.mockImplementation(async () => {
+      mocks.payments = [
+        { id: 801, payment_status: 'completed', total_amount: 105, payment_method: 'Cash', payment_type: 'booking' },
+      ];
+      // Intentionally keep parent prop at stale 210 to verify liveBookingQuery drives checkout readiness.
+      modal.rerenderModal({
+        group_number: 'GBK-LIVE',
+        total_amount: 210,
+        price_per_night: 210,
+        balance_due: 210,
+      });
+    });
+
+    const dialog = await screen.findByRole('dialog');
+    const firstSubmit = (await within(dialog).findByRole('button', {
+      name: 'Record Group Payment (RM210.00)',
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(firstSubmit.disabled).toBe(false));
+
+    // Simulate external RM210->RM105 correction right before submit.
+    liveTotal = 105;
+    fireEvent.click(firstSubmit);
+
+    expect(await within(dialog).findByText(/Group remaining balance changed/i)).toBeDefined();
+    const updatedSubmit = (await within(dialog).findByRole('button', {
+      name: 'Record Group Payment (RM105.00)',
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(updatedSubmit.disabled).toBe(false));
+    fireEvent.click(updatedSubmit);
+
+    const proceed = within(dialog).getByRole('button', { name: 'Proceed to Checkout' }) as HTMLButtonElement;
+    await waitFor(() => expect(proceed.disabled).toBe(false));
+  });
+
+  it('ignores a delayed payBookingGroup resolution after switching to another booking', async () => {
+    let resolveDelayedPay!: (value: { amount: string }) => void;
+    const delayedPayPromise = new Promise<{ amount: string }>((resolve) => {
+      resolveDelayedPay = resolve;
+    });
+    const onConfirmCheckout = vi.fn().mockResolvedValue(undefined);
+    mocks.payBookingGroup.mockReturnValueOnce(delayedPayPromise);
+    mocks.fetchBookingGroup.mockResolvedValue({
+      group: { id: 21, group_number: 'GBK-SWITCH', status: 'active', payment_status: 'unpaid', room_count: 2, total_amount: '200.00' },
+      rooms: [
+        { booking_id: 42, booking_number: 'BK-42', room_number: '107', adults: 2, children: 0, extra_bed_count: 0, status: 'checked_in', payment_status: 'unpaid', balance_due: '100.00', total_amount: '100.00' },
+        { booking_id: 43, booking_number: 'BK-43', room_number: '108', adults: 2, children: 0, extra_bed_count: 0, status: 'checked_in', payment_status: 'unpaid', balance_due: '100.00', total_amount: '100.00' },
+      ],
+      remaining_balance: '200.00',
+    });
+
+    const modal = renderModal(false, {
+      id: '42',
+      group_number: 'GBK-SWITCH',
+      payment_method: 'Cash',
+    }, { onConfirmCheckout });
+    const dialog = await screen.findByRole('dialog');
+
+    const submitButton = (await within(dialog).findByRole('button', {
+      name: 'Record Group Payment (RM200.00)',
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(submitButton.disabled).toBe(false));
+    fireEvent.click(submitButton);
+    await waitFor(() => expect(mocks.payBookingGroup).toHaveBeenCalledTimes(1));
+
+    // Switch modal to already-paid Booking 43 while Booking 42 payment is still in flight.
+    mocks.payments = [
+      { id: 901, payment_status: 'completed', total_amount: 100, payment_method: 'Bank Transfer', payment_type: 'booking' },
+    ];
+    modal.rerenderModal({
+      id: '43',
+      booking_number: 'BK-43',
+      group_number: 'GBK-SWITCH',
+      total_amount: 100,
+      balance_due: 0,
+      payment_status: 'paid',
+      payment_method: 'Bank Transfer',
+    });
+
+    resolveDelayedPay({ amount: '200.00' });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mocks.reloadPayments).not.toHaveBeenCalled();
+    const proceed = within(dialog).getByRole('button', { name: 'Proceed to Checkout' }) as HTMLButtonElement;
+    await waitFor(() => expect(proceed.disabled).toBe(false));
+    fireEvent.click(proceed);
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Confirm Checkout' }));
+    await waitFor(() => expect(onConfirmCheckout).toHaveBeenCalledWith(undefined, undefined));
+  });
+
+  it('shows retry alert and blocks payment and checkout when payment history fails to load', async () => {
+    mocks.paymentsLoadError = true;
+    mocks.fetchBookingGroup.mockResolvedValue({
+      group: { id: 22, group_number: 'GBK-ERR', status: 'active', payment_status: 'unpaid', room_count: 1, total_amount: '100.00' },
+      rooms: [{
+        booking_id: 42,
+        booking_number: 'BK-42',
+        room_number: '107',
+        adults: 2,
+        children: 0,
+        extra_bed_count: 0,
+        status: 'checked_in',
+        payment_status: 'unpaid',
+        balance_due: '100.00',
+        total_amount: '100.00',
+      }],
+      remaining_balance: '100.00',
+    });
+
+    renderModal(false, { group_number: 'GBK-ERR' });
+    const dialog = await screen.findByRole('dialog');
+
+    expect((await within(dialog).findAllByText(/Could not load payment history/i)).length).toBeGreaterThan(0);
+    const submitButton = (await within(dialog).findByRole('button', {
+      name: 'Record Group Payment (RM100.00)',
+    })) as HTMLButtonElement;
+    expect(submitButton.disabled).toBe(true);
+    expect((within(dialog).getByRole('button', { name: 'Proceed to Checkout' }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(mocks.reloadPayments).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not overwrite an already-paid room tender when paying a sibling balance before checkout', async () => {
+    mocks.payments = [
+      { id: 701, payment_status: 'completed', total_amount: 100, payment_method: 'Cash', payment_type: 'booking' },
+    ];
+    mocks.payBookingGroup.mockResolvedValue({ amount: '120.00' });
+    const onConfirmCheckout = vi.fn().mockResolvedValue(undefined);
+    mocks.fetchBookingGroup
+      .mockResolvedValueOnce({
+        group: {
+          id: 18,
+          group_number: 'GBK-SIBLING',
+          status: 'active',
+          payment_status: 'partial',
+          room_count: 2,
+          total_amount: '220.00',
+        },
+        rooms: [
+          {
+            booking_id: 42,
+            booking_number: 'BK-42',
+            room_number: '107',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'paid',
+            balance_due: '0.00',
+            total_amount: '100.00',
+          },
+          {
+            booking_id: 43,
+            booking_number: 'BK-43',
+            room_number: '108',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'unpaid',
+            balance_due: '120.00',
+            total_amount: '120.00',
+          },
+        ],
+        remaining_balance: '120.00',
+      })
+      .mockResolvedValueOnce({
+        group: {
+          id: 18,
+          group_number: 'GBK-SIBLING',
+          status: 'active',
+          payment_status: 'paid',
+          room_count: 2,
+          total_amount: '220.00',
+        },
+        rooms: [
+          {
+            booking_id: 42,
+            booking_number: 'BK-42',
+            room_number: '107',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'paid',
+            balance_due: '0.00',
+            total_amount: '100.00',
+          },
+          {
+            booking_id: 43,
+            booking_number: 'BK-43',
+            room_number: '108',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'paid',
+            balance_due: '0.00',
+            total_amount: '120.00',
+          },
+        ],
+        remaining_balance: '0.00',
+      });
+
+    renderModal(false, {
+      group_number: 'GBK-SIBLING',
+      total_amount: 100,
+      balance_due: 0,
+      payment_status: 'paid',
+      payment_method: 'Bank Transfer',
+    }, { onConfirmCheckout });
+    const dialog = await screen.findByRole('dialog');
+
+    const submitButton = (await within(dialog).findByRole('button', {
+      name: 'Record Group Payment (RM120.00)',
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(submitButton.disabled).toBe(false));
+    fireEvent.click(submitButton);
+
+    await waitFor(() => expect(mocks.payBookingGroup).toHaveBeenCalled());
+    const proceed = within(dialog).getByRole('button', { name: 'Proceed to Checkout' }) as HTMLButtonElement;
+    await waitFor(() => expect(proceed.disabled).toBe(false));
+    fireEvent.click(proceed);
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Confirm Checkout' }));
+    await waitFor(() => expect(onConfirmCheckout).toHaveBeenCalledWith(undefined, undefined));
+  });
+
+  it('refreshes the displayed group balance after a stale-balance conflict', async () => {
+    mocks.fetchBookingGroup
+      .mockResolvedValueOnce({
+        group: {
+          id: 19,
+          group_number: 'GBK-CONFLICT',
+          status: 'active',
+          payment_status: 'unpaid',
+          room_count: 1,
+          total_amount: '100.00',
+        },
+        rooms: [
+          {
+            booking_id: 42,
+            booking_number: 'BK-42',
+            room_number: '107',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'unpaid',
+            balance_due: '100.00',
+            total_amount: '100.00',
+          },
+        ],
+        remaining_balance: '100.00',
+      })
+      .mockResolvedValueOnce({
+        group: {
+          id: 19,
+          group_number: 'GBK-CONFLICT',
+          status: 'active',
+          payment_status: 'unpaid',
+          room_count: 1,
+          total_amount: '150.00',
+        },
+        rooms: [
+          {
+            booking_id: 42,
+            booking_number: 'BK-42',
+            room_number: '107',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'unpaid',
+            balance_due: '150.00',
+            total_amount: '150.00',
+          },
+        ],
+        remaining_balance: '150.00',
+      });
+    mocks.payBookingGroup.mockRejectedValueOnce(new APIError('Group remaining balance changed', 409));
+
+    renderModal(false, { group_number: 'GBK-CONFLICT' });
+    const dialog = await screen.findByRole('dialog');
+    const submitButton = (await within(dialog).findByRole('button', {
+      name: 'Record Group Payment (RM100.00)',
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(submitButton.disabled).toBe(false));
+    fireEvent.click(submitButton);
+
+    expect(await within(dialog).findByText(/Group remaining balance changed/i)).toBeDefined();
+    expect(await within(dialog).findByRole('button', { name: 'Record Group Payment (RM150.00)' })).toBeDefined();
+  });
+
+  it('shows an error alert with Retry and disables group payment when the group fetch fails', async () => {
+    mocks.fetchBookingGroup
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValueOnce({
+        group: {
+          id: 13,
+          group_number: 'GBK-RETRY',
+          status: 'active',
+          payment_status: 'unpaid',
+          room_count: 1,
+          total_amount: '100.00',
+        },
+        rooms: [
+          {
+            booking_id: 42,
+            booking_number: 'BK-42',
+            room_number: '107',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'unpaid',
+            balance_due: '100.00',
+            total_amount: '100.00',
+          },
+        ],
+        remaining_balance: '100.00',
+      });
+
+    renderModal(false, { group_number: 'GBK-RETRY' });
+    const dialog = await screen.findByRole('dialog');
+
+    expect(await within(dialog).findByText(/Could not load group balance details/i)).toBeDefined();
+    expect(within(dialog).queryByRole('button', { name: /Record Group Payment \(RM/i })).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    const submitButton = (await within(dialog).findByRole('button', {
+      name: 'Record Group Payment (RM100.00)',
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(submitButton.disabled).toBe(false));
+  });
+
+  it('hides group desk payment for company-billed grouped bookings', async () => {
+    renderModal(false, { group_number: 'GBK-CO', company_id: 5, company_name: 'Acme Corp' });
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(mocks.fetchBookingGroup).not.toHaveBeenCalled());
+    expect(within(dialog).queryByRole('button', { name: /Record Group Payment/i })).toBeNull();
+    expect(within(dialog).queryByText(/recording payment here/i)).toBeNull();
+  });
+
+  it('blocks group payment while rates are being edited', async () => {
+    mocks.hasPermission.mockImplementation((p: string) => p === 'payments:create' || p === 'bookings:update');
+    mocks.fetchBookingGroup.mockResolvedValue({
+      group: {
+        id: 14,
+        group_number: 'GBK-RATE',
+        status: 'active',
+        payment_status: 'unpaid',
+        room_count: 1,
+        total_amount: '210.00',
+      },
+      rooms: [
+        {
+          booking_id: 42,
+          booking_number: 'BK-42',
+          room_number: '107',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'unpaid',
+          balance_due: '210.00',
+          total_amount: '210.00',
+        },
+      ],
+      remaining_balance: '210.00',
+    });
+
+    renderModal(false, { group_number: 'GBK-RATE', total_amount: 210, price_per_night: 210, balance_due: 210 });
+    const dialog = await screen.findByRole('dialog');
+
+    const submitButton = (await within(dialog).findByRole('button', {
+      name: 'Record Group Payment (RM210.00)',
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(submitButton.disabled).toBe(false));
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit Rates' }));
+    expect(await within(dialog).findByText(/Save or cancel rate changes before recording payment/i)).toBeDefined();
+    expect(submitButton.disabled).toBe(true);
+  });
+
+  it('cancels a slow pre-void group fetch so stale RM0 cannot overwrite post-void RM100', async () => {
+    mocks.payments = [
+      { id: 502, payment_status: 'completed', total_amount: 100, payment_method: 'Cash', payment_type: 'booking' },
+    ];
+    mocks.voidPayment.mockResolvedValue({ success: true });
+    mocks.reloadPayments.mockImplementation(async () => {
+      mocks.payments = mocks.payments.map((p) =>
+        p.id === 502 ? { ...p, payment_status: 'void', void_reason: 'Correction' } : p,
+      );
+    });
+
+    let resolveSlowInitial!: (value: unknown) => void;
+    const slowInitialPromise = new Promise((resolve) => {
+      resolveSlowInitial = resolve;
+    });
+    mocks.fetchBookingGroup
+      .mockReturnValueOnce(slowInitialPromise)
+      .mockResolvedValueOnce({
+        group: {
+          id: 15,
+          group_number: 'GBK-RACE',
+          status: 'active',
+          payment_status: 'unpaid',
+          room_count: 1,
+          total_amount: '100.00',
+        },
+        rooms: [
+          {
+            booking_id: 42,
+            booking_number: 'BK-42',
+            room_number: '107',
+            adults: 2,
+            children: 0,
+            extra_bed_count: 0,
+            status: 'checked_in',
+            payment_status: 'unpaid',
+            balance_due: '100.00',
+            total_amount: '100.00',
+          },
+        ],
+        remaining_balance: '100.00',
+      });
+
+    renderModal(false, { group_number: 'GBK-RACE' });
+    const dialog = await screen.findByRole('dialog');
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Void payment' }));
+    await submitReasonDialog('Void payment', 'Void payment', 'Correction');
+
+    const submitButton = (await within(dialog).findByRole('button', {
+      name: 'Record Group Payment (RM100.00)',
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(submitButton.disabled).toBe(false));
+
+    // Late resolution of the canceled pre-void fetch must not overwrite post-void RM100.
+    resolveSlowInitial({
+      group: { id: 15, group_number: 'GBK-RACE', status: 'active', payment_status: 'paid', room_count: 1, total_amount: '100.00' },
+      rooms: [{ booking_id: 42, booking_number: 'BK-42', room_number: '107', adults: 2, children: 0, extra_bed_count: 0, status: 'checked_in', payment_status: 'paid', balance_due: '0.00', total_amount: '100.00' }],
+      remaining_balance: '0.00',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((within(dialog).getByRole('button', { name: 'Record Group Payment (RM100.00)' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('hides group payment controls when staff lacks payments:create', async () => {
+    mocks.hasPermission.mockImplementation((p: string) => p === 'payments:delete');
+    mocks.fetchBookingGroup.mockResolvedValue({
+      group: {
+        id: 16,
+        group_number: 'GBK-RBAC',
+        status: 'active',
+        payment_status: 'unpaid',
+        room_count: 1,
+        total_amount: '100.00',
+      },
+      rooms: [
+        {
+          booking_id: 42,
+          booking_number: 'BK-42',
+          room_number: '107',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'unpaid',
+          balance_due: '100.00',
+          total_amount: '100.00',
+        },
+      ],
+      remaining_balance: '100.00',
+    });
+
+    renderModal(false, { group_number: 'GBK-RBAC' });
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(mocks.fetchBookingGroup).toHaveBeenCalled());
+
+    expect(within(dialog).queryByText(/recording payment here/i)).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /Record Group Payment/i })).toBeNull();
+  });
+
+  it('re-locks the method picker to the OTA tender when the channel payout was voided', async () => {
+    mocks.payments = [
+      { id: 503, payment_status: 'void', payment_type: 'booking', total_amount: 100, payment_method: 'Agoda.com' },
+    ];
+    mocks.fetchBookingGroup.mockResolvedValue({
+      group: {
+        id: 17,
+        group_number: 'GBK-OTA',
+        status: 'active',
+        payment_status: 'unpaid',
+        room_count: 1,
+        total_amount: '100.00',
+      },
+      rooms: [
+        {
+          booking_id: 42,
+          booking_number: 'BK-42',
+          room_number: '107',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'unpaid',
+          balance_due: '100.00',
+          channel_payout_recorded: false,
+          total_amount: '100.00',
+        },
+      ],
+      remaining_balance: '100.00',
+    });
+
+    renderModal(false, {
+      group_number: 'GBK-OTA',
+      source: 'online',
+      booking_channel_name: 'Agoda',
+      booking_channel_type: 'ota',
+      booking_channel_settlement_methods: ['Agoda.com'],
+      payment_method: 'Agoda.com',
+      channel_payout_recorded: true,
+    });
+    const dialog = await screen.findByRole('dialog');
+
+    await waitFor(() =>
+      expect((within(dialog).getByTestId('room-payment-method') as HTMLInputElement).value).toBe('Agoda.com'),
+    );
+    const combobox = within(dialog).getByTestId('room-payment-method').parentElement!.querySelector('[role="combobox"]') as HTMLElement;
+    expect(combobox.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('hides the group payment banner and form in readOnly mode', async () => {
+    mocks.fetchBookingGroup.mockResolvedValue({
+      group: {
+        id: 12,
+        group_number: 'GBK-RO',
+        status: 'active',
+        payment_status: 'unpaid',
+        room_count: 1,
+        total_amount: '100.00',
+      },
+      rooms: [
+        {
+          booking_id: 42,
+          booking_number: 'BK-42',
+          room_number: '107',
+          adults: 2,
+          children: 0,
+          extra_bed_count: 0,
+          status: 'checked_in',
+          payment_status: 'unpaid',
+          balance_due: '100.00',
+          total_amount: '100.00',
+        },
+      ],
+      remaining_balance: '100.00',
+    });
+
+    renderModal(false, { group_number: 'GBK-RO' }, { readOnly: true });
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(mocks.fetchBookingGroup).toHaveBeenCalled());
+
+    expect(within(dialog).queryByText(/recording payment here/i)).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: /Record Group Payment/i })).toBeNull();
   });
 });
 

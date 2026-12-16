@@ -181,9 +181,9 @@ impl BookingGroupRepository {
         tx: &mut DbTransaction<'_>,
         group_id: i64,
     ) -> Result<BookingGroup, ApiError> {
-        let statuses: Vec<String> = sqlx::query_scalar(
+        let rows: Vec<(String, String)> = sqlx::query_as(
             r#"
-            SELECT COALESCE(payment_status, 'unpaid') FROM bookings
+            SELECT COALESCE(status, 'pending'), COALESCE(payment_status, 'unpaid') FROM bookings
             WHERE booking_group_id = $1 AND status NOT IN ('voided', 'comp_void')
             ORDER BY id
             "#,
@@ -192,8 +192,17 @@ impl BookingGroupRepository {
         .fetch_all(&mut **tx)
         .await
         .map_err(ApiError::from)?;
-        let payment_status = derive_group_payment_status(statuses.iter().map(String::as_str));
-        let status = if statuses.is_empty() {
+        let payable_statuses: Vec<&str> = rows
+            .iter()
+            .filter(|(booking_status, _)| booking_status != "no_show")
+            .map(|(_, payment_status)| payment_status.as_str())
+            .collect();
+        let payment_status = if payable_statuses.is_empty() {
+            derive_group_payment_status(rows.iter().map(|(_, ps)| ps.as_str()))
+        } else {
+            derive_group_payment_status(payable_statuses)
+        };
+        let status = if rows.is_empty() {
             GROUP_STATUS_VOIDED
         } else {
             GROUP_STATUS_ACTIVE
@@ -375,13 +384,80 @@ impl BookingGroupRepository {
             SELECT b.id, b.booking_number, b.room_id, r.room_number, r.room_type_id,
                    rt.name AS room_type_name, b.adults, COALESCE(b.children, 0) AS children,
                    COALESCE(b.extra_bed_count, 0) AS extra_bed_count,
+                   COALESCE(b.extra_bed_charge, 0) AS extra_bed_charge,
                    COALESCE(b.status, 'pending') AS status,
-                   COALESCE(b.payment_status, 'unpaid') AS payment_status,
+                   (
+                       NULLIF(BTRIM(COALESCE(b.company_name, '')), '') IS NOT NULL
+                       OR bk_charge.amount IS NOT NULL
+                   ) AS is_company_billed,
+                   COALESCE(bk_payout.recorded, FALSE) AS channel_payout_recorded,
+                   CASE
+                       WHEN COALESCE(b.status, 'pending') IN ('voided', 'comp_void') THEN 'void'
+                       WHEN COALESCE(bk_charge.amount, b.total_amount + COALESCE(b.tourism_tax_amount, 0) + COALESCE(b.extra_bed_charge, 0)) <= 0 THEN 'paid'
+                       WHEN COALESCE(bk_charge.paid_amount, pay.net_paid) >= COALESCE(bk_charge.amount, b.total_amount + COALESCE(b.tourism_tax_amount, 0) + COALESCE(b.extra_bed_charge, 0)) THEN 'paid'
+                       WHEN COALESCE(bk_charge.paid_amount, pay.net_paid) > 0 THEN 'partial'
+                       ELSE 'unpaid'
+                   END AS payment_status,
+                   CASE
+                       WHEN COALESCE(b.status, 'pending') IN ('voided', 'comp_void', 'no_show')
+                         OR NULLIF(BTRIM(COALESCE(b.company_name, '')), '') IS NOT NULL
+                         OR bk_charge.amount IS NOT NULL
+                       THEN 0::numeric
+                       ELSE GREATEST((b.total_amount + COALESCE(b.tourism_tax_amount, 0) + COALESCE(b.extra_bed_charge, 0)) - pay.net_paid, 0)
+                   END AS balance_due,
                    b.subtotal, b.discount_amount, b.tax_amount, b.tourism_tax_amount,
                    b.total_amount
             FROM bookings b
             LEFT JOIN rooms r ON r.id = b.room_id
             LEFT JOIN room_types rt ON rt.id = r.room_type_id
+            LEFT JOIN booking_channels bc ON bc.id = b.booking_channel_id
+            LEFT JOIN LATERAL (
+                SELECT cl.amount, cl.paid_amount
+                FROM customer_ledgers cl
+                WHERE cl.booking_id = b.id
+                  AND cl.post_type = 'room_charge'
+                  AND cl.status <> 'void'
+                  AND cl.void_at IS NULL
+                  AND COALESCE(cl.is_reversal, FALSE) = FALSE
+                ORDER BY cl.created_at DESC
+                LIMIT 1
+            ) bk_charge ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT TRUE AS recorded
+                FROM payments p
+                WHERE (bc.channel_type IN ('ota', 'website') OR b.source IN ('online', 'website'))
+                  AND p.booking_id = b.id
+                  AND p.status = 'completed'
+                  AND COALESCE(p.payment_type, 'booking') = 'booking'
+                  AND regexp_replace(regexp_replace(lower(p.payment_method), '[^a-z0-9]', '', 'g'), '^(.+)com$', '\1') IN (
+                      SELECT regexp_replace(regexp_replace(lower(m), '[^a-z0-9]', '', 'g'), '^(.+)com$', '\1')
+                      FROM unnest(COALESCE(NULLIF(bc.settlement_payment_methods, '{}'::text[]), ARRAY['Bank Transfer', 'PayPal']::text[])) AS m
+                  )
+                LIMIT 1
+            ) bk_payout ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT GREATEST(
+                    COALESCE(SUM(p.amount - COALESCE(p.refund_amount, 0)) FILTER (
+                        WHERE p.status = 'completed'
+                          AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+                    ), 0)
+                    - GREATEST(
+                        COALESCE(SUM(p.amount) FILTER (
+                            WHERE p.status <> 'void'
+                              AND COALESCE(p.payment_type, 'booking') = 'refund'
+                              AND COALESCE(p.notes, '') LIKE 'Room charge refunded%'
+                        ), 0)
+                        - COALESCE(SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FILTER (
+                            WHERE p.status = 'refunded'
+                              AND COALESCE(p.payment_type, 'booking') NOT IN ('refund', 'deposit', 'deposit_forfeited', 'service', 'damage')
+                        ), 0),
+                        0
+                    ),
+                    0
+                ) AS net_paid
+                FROM payments p
+                WHERE p.booking_id = b.id
+            ) AS pay ON TRUE
             WHERE b.booking_group_id = $1
             ORDER BY b.id
             "#,
@@ -408,6 +484,12 @@ impl BookingGroupRepository {
                     discount_amount: get_decimal(row, "discount_amount"),
                     tax_amount: get_decimal(row, "tax_amount"),
                     tourism_tax_amount: get_decimal(row, "tourism_tax_amount"),
+                    extra_bed_charge: get_decimal(row, "extra_bed_charge"),
+                    balance_due: get_decimal(row, "balance_due"),
+                    is_company_billed: row.try_get("is_company_billed").map_err(ApiError::from)?,
+                    channel_payout_recorded: row
+                        .try_get("channel_payout_recorded")
+                        .map_err(ApiError::from)?,
                     total_amount: get_decimal(row, "total_amount"),
                 })
             })
