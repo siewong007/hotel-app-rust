@@ -904,7 +904,7 @@ impl PromotionRepository {
         query_scalar(r#"
                 INSERT INTO vouchers (promotion_id, guest_id, code, status, source, expires_at, issued_by, claimed_at)
                 VALUES ($1, $2, $3, 'available', $4, $5, $6, CURRENT_TIMESTAMP)
-                ON CONFLICT (promotion_id, guest_id) DO NOTHING
+                ON CONFLICT (promotion_id, guest_id) WHERE guest_id IS NOT NULL AND batch_id IS NULL DO NOTHING
                 RETURNING id
             "#)
         .bind(promotion_id)

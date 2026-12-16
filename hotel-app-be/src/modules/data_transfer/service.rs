@@ -43,6 +43,8 @@ pub const TABLE_INSERT_ORDER: &[&str] = &[
     "staff_notifications",
     "staff_notification_reads",
     "promotions",
+    "promotion_exclusions",
+    "voucher_batches",
     "vouchers",
     "promotion_channels",
     // campaigns reference `promotions` and `guest_segments` (RESTRICT) plus
@@ -67,6 +69,7 @@ pub const TABLE_INSERT_ORDER: &[&str] = &[
     "reward_catalog",
     "room_status_transitions",
     "room_types",
+    "promotion_rate_plans",
     "promotion_room_types",
     "online_inventory_allocations",
     "guest_complimentary_credits",
@@ -79,7 +82,13 @@ pub const TABLE_INSERT_ORDER: &[&str] = &[
     "channel_rate_plan_mappings",
     "room_type_amenities",
     "rooms",
+    "room_amenities",
     "room_events",
+    "utility_tariffs",
+    "utility_meters",
+    "utility_meter_readings",
+    "utility_bills",
+    "utility_bill_meters",
     "ical_feeds",
     // room allotments may be referenced by bookings (`bookings.allotment_id`).
     "room_allotments",
@@ -101,6 +110,10 @@ pub const TABLE_INSERT_ORDER: &[&str] = &[
     "consent_records",
     "customer_ledgers",
     "customer_ledger_payments",
+    "event_venues",
+    "hotel_events",
+    "event_line_items",
+    "event_tasks",
     "guest_reviews",
     "housekeeping_tasks",
     "invoices",
@@ -174,6 +187,7 @@ pub const SENSITIVE_TABLES: &[&str] = &[
     "customer_ledgers",
     "customer_ledger_payments",
     "vouchers",
+    "voucher_batches",
     "voucher_redemptions",
     "voucher_redemption_allocations",
     // loyalty accounts and movement history
@@ -209,6 +223,13 @@ pub const SENSITIVE_TABLES: &[&str] = &[
     "email_campaigns",
     "sms_deliveries",
     "online_inventory_allocations",
+    // utility readings/bills & events
+    "utility_meter_readings",
+    "utility_bills",
+    "utility_bill_meters",
+    "hotel_events",
+    "event_line_items",
+    "event_tasks",
     // system configuration (gated behind sensitive/settings checks)
     "system_settings",
     "seasonal_theme_schedules",
@@ -1051,9 +1072,9 @@ mod tests {
             TABLE_INSERT_ORDER.len(),
             "TABLE_INSERT_ORDER must not contain duplicates"
         );
-        // The business-data set the API exports/imports — 94 tables outside the
+        // The business-data set the API exports/imports — 107 tables outside the
         // RBAC/credential/identity protected set (see `PROTECTED_TABLE_ORDER`).
-        assert_eq!(TABLE_INSERT_ORDER.len(), 94);
+        assert_eq!(TABLE_INSERT_ORDER.len(), 107);
         // Introspection list and the canonical order must stay in lock-step.
         assert_eq!(ALL_IMPORT_TABLES, TABLE_INSERT_ORDER);
     }

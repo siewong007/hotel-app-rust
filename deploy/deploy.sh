@@ -92,6 +92,7 @@ required_payload=(
   database/patches/0004_maintenance_idempotency.sql
   database/patches/0005_integrity_and_session_hardening.sql
   database/patches/0006_pms_operations_expansion.sql
+  database/patches/0007_six_domains_enhancement.sql
   database/db-least-privilege.sql
 )
 for payload in "${required_payload[@]}"; do
@@ -393,6 +394,7 @@ install_release_files() {
   install -m 0644 "$RELEASE_DIR/database/patches/0004_maintenance_idempotency.sql" "$APP_DIR/database/patches/0004_maintenance_idempotency.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0005_integrity_and_session_hardening.sql" "$APP_DIR/database/patches/0005_integrity_and_session_hardening.sql"
   install -m 0644 "$RELEASE_DIR/database/patches/0006_pms_operations_expansion.sql" "$APP_DIR/database/patches/0006_pms_operations_expansion.sql"
+  install -m 0644 "$RELEASE_DIR/database/patches/0007_six_domains_enhancement.sql" "$APP_DIR/database/patches/0007_six_domains_enhancement.sql"
   install -m 0644 "$RELEASE_DIR/database/db-least-privilege.sql" "$APP_DIR/database/db-least-privilege.sql"
   # The backend image runs as uid/gid 1000. Bind-mounted application state must
   # stay writable by that non-root user across container replacements.
