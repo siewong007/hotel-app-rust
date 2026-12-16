@@ -379,6 +379,17 @@ export const PAGE_MANIFEST: PageManifestEntry[] = [
     axeTests: ['features/waitlist/pages/WaitlistPage.test.tsx'],
     workflowTests: ['features/waitlist/pages/WaitlistPage.test.tsx'],
   },
+  {
+    id: 'events',
+    routePaths: ['/events'],
+    routeFiles: ['events.tsx'],
+    kind: 'page',
+    visibility: 'auth',
+    component: 'features/events/pages/EventsPage.tsx',
+    smokeTests: ['features/events/pages/EventsPage.test.tsx'],
+    axeTests: ['features/events/pages/EventsPage.test.tsx'],
+    workflowTests: ['features/events/pages/EventsPage.test.tsx'],
+  },
   // ── guests ────────────────────────────────────────────────────────────────
   {
     id: 'guest-relations',
@@ -697,6 +708,17 @@ export const PAGE_MANIFEST: PageManifestEntry[] = [
     component: 'features/admin/system/JobsPage.tsx',
     smokeTests: ['features/admin/system/JobsPage.test.tsx'],
     axeTests: ['features/admin/system/JobsPage.test.tsx'],
+  },
+  {
+    id: 'utilities',
+    routePaths: ['/utilities'],
+    routeFiles: ['utilities.tsx'],
+    kind: 'page',
+    visibility: 'auth',
+    component: 'features/utilities/pages/UtilitiesPage.tsx',
+    smokeTests: ['features/utilities/pages/UtilitiesPage.test.tsx'],
+    axeTests: ['features/utilities/pages/UtilitiesPage.test.tsx'],
+    workflowTests: ['features/utilities/pages/UtilitiesPage.test.tsx'],
   },
   // ── utility ───────────────────────────────────────────────────────────────
   {
