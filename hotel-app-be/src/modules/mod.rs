@@ -12,6 +12,7 @@ pub mod concierge;
 pub mod consent;
 pub mod data_transfer;
 pub mod ekyc;
+pub mod events;
 pub mod guest_booking;
 pub mod guest_portal;
 pub mod guest_relations;

@@ -243,6 +243,12 @@ const EXPLICIT_PUBLIC_OR_CAPABILITY_ROUTES: &[(&str, &str, &str)] = &[
         "/guest-portal/booking/{token}/payments/paypal/capture",
         "token_paypal_capture",
     ),
+    // Public guest portal upcoming events feed
+    (
+        "events",
+        "/guest-portal/events",
+        "handlers::list_public_events_handler",
+    ),
 ];
 
 fn crate_root() -> PathBuf {
