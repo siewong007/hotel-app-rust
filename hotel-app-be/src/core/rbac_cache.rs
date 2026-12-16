@@ -33,8 +33,14 @@ pub struct AccountFlags {
     pub is_active: bool,
 }
 
-/// A user's resolved permission-name set, role-name set, and account status flags.
-type RbacEntry = (Arc<HashSet<String>>, Arc<HashSet<String>>, AccountFlags);
+/// A user's resolved permission-name set, denied-permission-name set,
+/// role-name set, and account status flags.
+type RbacEntry = (
+    Arc<HashSet<String>>,
+    Arc<HashSet<String>>,
+    Arc<HashSet<String>>,
+    AccountFlags,
+);
 
 static CACHE: LazyLock<RbacCache> = LazyLock::new(RbacCache::new);
 
@@ -74,11 +80,31 @@ pub(crate) const EFFECTIVE_ROLES_CTE: &str = "\
     ) ";
 
 /// Effective permission names for `$1`.
+///
+/// Computed as `(role_permissions from active effective_roles) UNION (active
+/// non-expired user_permissions WHERE effect = 'allow') EXCEPT (active
+/// non-expired user_permissions WHERE effect = 'deny')`.
 pub(crate) const EFFECTIVE_PERMISSIONS_SQL: &str = "\
-    SELECT DISTINCT p.name \
-    FROM permissions p \
-    INNER JOIN role_permissions rp ON p.id = rp.permission_id \
-    INNER JOIN effective_roles er ON er.role_id = rp.role_id";
+    SELECT name FROM ( \
+        SELECT p.name \
+        FROM permissions p \
+        INNER JOIN role_permissions rp ON p.id = rp.permission_id \
+        INNER JOIN effective_roles er ON er.role_id = rp.role_id \
+        UNION \
+        SELECT p.name \
+        FROM permissions p \
+        INNER JOIN user_permissions up ON p.id = up.permission_id \
+        WHERE up.user_id = $1 \
+          AND up.effect = 'allow' \
+          AND (up.expires_at IS NULL OR up.expires_at > CURRENT_TIMESTAMP) \
+        EXCEPT \
+        SELECT p.name \
+        FROM permissions p \
+        INNER JOIN user_permissions up ON p.id = up.permission_id \
+        WHERE up.user_id = $1 \
+          AND up.effect = 'deny' \
+          AND (up.expires_at IS NULL OR up.expires_at > CURRENT_TIMESTAMP) \
+    ) AS effective_permissions";
 
 /// Effective role names for `$1`.
 pub(crate) const EFFECTIVE_ROLE_NAMES_SQL: &str = "\
@@ -87,7 +113,7 @@ pub(crate) const EFFECTIVE_ROLE_NAMES_SQL: &str = "\
     INNER JOIN effective_roles er ON er.role_id = r.id";
 
 /// Single roundtrip resolving permissions, effective role names, soonest
-/// grant expiry, and account status flags together.
+/// grant expiry, account status flags, and active direct deny overrides.
 const RESOLVE_RBAC_SQL: &str = "\
     WITH effective_roles AS ( \
         SELECT ur.role_id \
@@ -106,10 +132,24 @@ const RESOLVE_RBAC_SQL: &str = "\
     ) \
     SELECT \
         COALESCE(ARRAY( \
-            SELECT DISTINCT p.name::text \
+            SELECT p.name::text \
             FROM permissions p \
             INNER JOIN role_permissions rp ON p.id = rp.permission_id \
             INNER JOIN effective_roles er ON er.role_id = rp.role_id \
+            UNION \
+            SELECT p.name::text \
+            FROM permissions p \
+            INNER JOIN user_permissions up ON p.id = up.permission_id \
+            WHERE up.user_id = $1 \
+              AND up.effect = 'allow' \
+              AND (up.expires_at IS NULL OR up.expires_at > CURRENT_TIMESTAMP) \
+            EXCEPT \
+            SELECT p.name::text \
+            FROM permissions p \
+            INNER JOIN user_permissions up ON p.id = up.permission_id \
+            WHERE up.user_id = $1 \
+              AND up.effect = 'deny' \
+              AND (up.expires_at IS NULL OR up.expires_at > CURRENT_TIMESTAMP) \
         ), ARRAY[]::text[]), \
         COALESCE(ARRAY( \
             SELECT DISTINCT r.name::text \
@@ -120,12 +160,22 @@ const RESOLVE_RBAC_SQL: &str = "\
             (SELECT MIN(ur.expires_at) FROM user_roles ur \
               WHERE ur.user_id = $1 AND ur.expires_at > CURRENT_TIMESTAMP), \
             (SELECT MIN(tm.expires_at) FROM team_members tm \
-              WHERE tm.user_id = $1 AND tm.expires_at > CURRENT_TIMESTAMP) \
+              WHERE tm.user_id = $1 AND tm.expires_at > CURRENT_TIMESTAMP), \
+            (SELECT MIN(up.expires_at) FROM user_permissions up \
+              WHERE up.user_id = $1 AND up.expires_at > CURRENT_TIMESTAMP) \
         ), \
         EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL), \
         COALESCE((SELECT u.is_super_admin FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL), false), \
         COALESCE((SELECT (u.user_type::text = 'guest') FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL), false), \
-        COALESCE((SELECT u.is_active FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL), false)";
+        COALESCE((SELECT u.is_active FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL), false), \
+        COALESCE(ARRAY( \
+            SELECT DISTINCT p.name::text \
+            FROM permissions p \
+            INNER JOIN user_permissions up ON p.id = up.permission_id \
+            WHERE up.user_id = $1 \
+              AND up.effect = 'deny' \
+              AND (up.expires_at IS NULL OR up.expires_at > CURRENT_TIMESTAMP) \
+        ), ARRAY[]::text[])";
 
 const MAX_CACHE_ENTRIES: usize = 4_096;
 
@@ -136,6 +186,7 @@ struct CachedUser {
     /// expiry takes effect at the stated time rather than up to a TTL late.
     ttl: Duration,
     permissions: Arc<HashSet<String>>,
+    denied_permissions: Arc<HashSet<String>>,
     roles: Arc<HashSet<String>>,
     account: AccountFlags,
 }
@@ -166,6 +217,7 @@ impl RbacCache {
         if entry.loaded_at.elapsed() < entry.ttl {
             Some((
                 entry.permissions.clone(),
+                entry.denied_permissions.clone(),
                 entry.roles.clone(),
                 entry.account,
             ))
@@ -174,12 +226,14 @@ impl RbacCache {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn store(
         &self,
         expected_epoch: u64,
         user_id: i64,
         ttl: Duration,
         permissions: Arc<HashSet<String>>,
+        denied_permissions: Arc<HashSet<String>>,
         roles: Arc<HashSet<String>>,
         account: AccountFlags,
     ) {
@@ -202,6 +256,7 @@ impl RbacCache {
                 loaded_at: Instant::now(),
                 ttl,
                 permissions,
+                denied_permissions,
                 roles,
                 account,
             },
@@ -220,6 +275,7 @@ type RbacResolveRow = (
     bool,
     bool,
     bool,
+    Vec<String>,
 );
 
 async fn resolve(pool: &DbPool, user_id: i64) -> Result<RbacEntry, sqlx::Error> {
@@ -236,12 +292,14 @@ async fn resolve(pool: &DbPool, user_id: i64) -> Result<RbacEntry, sqlx::Error> 
         is_super_admin,
         is_guest_user_type,
         is_active,
+        denied_vec,
     ): RbacResolveRow = sqlx::query_as(RESOLVE_RBAC_SQL)
         .bind(user_id)
         .fetch_one(pool)
         .await?;
 
     let permissions: HashSet<String> = permissions_vec.into_iter().collect();
+    let denied_permissions: HashSet<String> = denied_vec.into_iter().collect();
     let roles: HashSet<String> = roles_vec.into_iter().collect();
     let account = AccountFlags {
         exists,
@@ -262,19 +320,22 @@ async fn resolve(pool: &DbPool, user_id: i64) -> Result<RbacEntry, sqlx::Error> 
     };
 
     let permissions = Arc::new(permissions);
+    let denied_permissions = Arc::new(denied_permissions);
     let roles = Arc::new(roles);
     CACHE.store(
         epoch,
         user_id,
         ttl,
         permissions.clone(),
+        denied_permissions.clone(),
         roles.clone(),
         account,
     );
-    Ok((permissions, roles, account))
+    Ok((permissions, denied_permissions, roles, account))
 }
 
-/// True if the user holds `permission` or the implied `<resource>:manage`.
+/// True if the user holds `permission` or the implied `<resource>:manage`,
+/// unless an active `user_permissions` deny override blocks `permission`.
 pub async fn has_permission(
     pool: &DbPool,
     user_id: i64,
@@ -283,13 +344,16 @@ pub async fn has_permission(
     let manage = permission
         .split_once(':')
         .map(|(resource, _)| format!("{resource}:manage"));
-    let (permissions, _roles, _account) = resolve(pool, user_id).await?;
+    let (permissions, denied, _roles, _account) = resolve(pool, user_id).await?;
+    if denied.contains(permission) {
+        return Ok(false);
+    }
     Ok(permissions.contains(permission) || manage.is_some_and(|m| permissions.contains(&m)))
 }
 
 /// True if the user holds `role_name`.
 pub async fn has_role(pool: &DbPool, user_id: i64, role_name: &str) -> Result<bool, sqlx::Error> {
-    let (_permissions, roles, _account) = resolve(pool, user_id).await?;
+    let (_permissions, _denied, roles, _account) = resolve(pool, user_id).await?;
     Ok(roles.contains(role_name))
 }
 
@@ -299,7 +363,7 @@ pub async fn effective_roles(
     pool: &DbPool,
     user_id: i64,
 ) -> Result<Arc<HashSet<String>>, sqlx::Error> {
-    let (_permissions, roles, _account) = resolve(pool, user_id).await?;
+    let (_permissions, _denied, roles, _account) = resolve(pool, user_id).await?;
     Ok(roles)
 }
 
@@ -308,7 +372,7 @@ pub async fn effective_roles_and_account(
     pool: &DbPool,
     user_id: i64,
 ) -> Result<(Arc<HashSet<String>>, AccountFlags), sqlx::Error> {
-    let (_permissions, roles, account) = resolve(pool, user_id).await?;
+    let (_permissions, _denied, roles, account) = resolve(pool, user_id).await?;
     Ok((roles, account))
 }
 
@@ -317,7 +381,7 @@ pub async fn effective_permissions(
     pool: &DbPool,
     user_id: i64,
 ) -> Result<Arc<HashSet<String>>, sqlx::Error> {
-    let (permissions, _roles, _account) = resolve(pool, user_id).await?;
+    let (permissions, _denied, _roles, _account) = resolve(pool, user_id).await?;
     Ok(permissions)
 }
 

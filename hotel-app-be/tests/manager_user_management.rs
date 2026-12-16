@@ -322,6 +322,7 @@ async fn manager_can_assign_admin_but_not_manager_or_super_admin() {
                 AssignRoleInput {
                     user_id: TARGET,
                     role_id,
+                    expires_at: None,
                 },
             )
             .await
@@ -337,6 +338,7 @@ async fn manager_can_assign_admin_but_not_manager_or_super_admin() {
         AssignRoleInput {
             user_id: MANAGER,
             role_id: super_role,
+            expires_at: None,
         },
     )
     .await;

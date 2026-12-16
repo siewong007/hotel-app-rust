@@ -50,6 +50,19 @@ fn row_to_room(row: &DbRow) -> Room {
         updated_at: row.get("updated_at"),
         notes: row.get("notes"),
         is_smoking: opt_bool(row, "is_smoking"),
+        floor: row.try_get("floor").ok().flatten(),
+        building: row.try_get("building").ok().flatten(),
+        wing: row.try_get("wing").ok().flatten(),
+        bed_override: row.try_get("bed_override").ok().flatten(),
+        is_accessible: opt_bool(row, "is_accessible"),
+        has_view: opt_bool(row, "has_view"),
+        view_type: row.try_get("view_type").ok().flatten(),
+        connecting_room_id: row.try_get("connecting_room_id").ok().flatten(),
+        last_cleaned_at: row.try_get("last_cleaned_at").ok().flatten(),
+        last_inspected_at: row.try_get("last_inspected_at").ok().flatten(),
+        status_notes: row.try_get("status_notes").ok().flatten(),
+        custom_price: get_opt_decimal(row, "custom_price"),
+        is_active: opt_bool(row, "is_active"),
     }
 }
 
@@ -79,6 +92,19 @@ fn row_to_room_with_rating(row: &DbRow) -> RoomWithRating {
         reserved_end_date: row.try_get("reserved_end_date").ok(),
         notes: row.try_get("notes").ok(),
         is_smoking: opt_bool(row, "is_smoking"),
+        floor: row.try_get("floor").ok().flatten(),
+        building: row.try_get("building").ok().flatten(),
+        wing: row.try_get("wing").ok().flatten(),
+        bed_override: row.try_get("bed_override").ok().flatten(),
+        is_accessible: opt_bool(row, "is_accessible"),
+        has_view: opt_bool(row, "has_view"),
+        view_type: row.try_get("view_type").ok().flatten(),
+        connecting_room_id: row.try_get("connecting_room_id").ok().flatten(),
+        last_cleaned_at: row.try_get("last_cleaned_at").ok().flatten(),
+        last_inspected_at: row.try_get("last_inspected_at").ok().flatten(),
+        status_notes: row.try_get("status_notes").ok().flatten(),
+        custom_price: get_opt_decimal(row, "custom_price"),
+        is_active: opt_bool(row, "is_active"),
     }
 }
 
@@ -88,6 +114,10 @@ fn row_to_room_type(row: &DbRow) -> RoomType {
     let weekday_rate = get_opt_decimal(row, "weekday_rate");
     let weekend_rate = get_opt_decimal(row, "weekend_rate");
     let extra_bed_charge = get_decimal(row, "extra_bed_charge");
+    let keycard_deposit_amount = get_decimal(row, "keycard_deposit_amount");
+    let service_charge_percentage = get_decimal(row, "service_charge_percentage");
+    let size_sqm = get_opt_decimal(row, "size_sqm");
+    let size_sqft = get_opt_decimal(row, "size_sqft");
 
     let allows_extra_bed: bool = row.try_get("allows_extra_bed").unwrap_or(false);
     let is_active: bool = row.try_get("is_active").unwrap_or(true);
@@ -106,6 +136,12 @@ fn row_to_room_type(row: &DbRow) -> RoomType {
         allows_extra_bed,
         max_extra_beds: row.try_get("max_extra_beds").unwrap_or(0),
         extra_bed_charge,
+        keycard_deposit_amount,
+        service_charge_percentage,
+        size_sqm,
+        size_sqft,
+        floor_range: row.try_get("floor_range").ok().flatten(),
+        features: row.try_get("features").ok().flatten(),
         is_active,
         sort_order: row.try_get("sort_order").unwrap_or(0),
         images: row
@@ -113,6 +149,9 @@ fn row_to_room_type(row: &DbRow) -> RoomType {
             .ok()
             .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
             .unwrap_or_default(),
+        image_captions: row
+            .try_get::<serde_json::Value, _>("image_captions")
+            .unwrap_or_else(|_| serde_json::json!({})),
         created_at: row.get("created_at"),
         updated_at: row.get("updated_at"),
     }
@@ -183,7 +222,20 @@ SELECT
     r.reserved_start_date,
     r.reserved_end_date,
     r.notes,
-    r.is_smoking
+    r.is_smoking,
+    r.floor,
+    r.building,
+    r.wing,
+    r.bed_override,
+    r.is_accessible,
+    r.has_view,
+    r.view_type,
+    r.connecting_room_id,
+    r.last_cleaned_at,
+    r.last_inspected_at,
+    r.status_notes,
+    r.custom_price,
+    r.is_active
 FROM rooms r
 INNER JOIN room_types rt ON r.room_type_id = rt.id
 LEFT JOIN current_bookings cb ON cb.room_id = r.id
@@ -245,7 +297,20 @@ SELECT
     r.reserved_start_date,
     r.reserved_end_date,
     r.notes,
-    r.is_smoking
+    r.is_smoking,
+    r.floor,
+    r.building,
+    r.wing,
+    r.bed_override,
+    r.is_accessible,
+    r.has_view,
+    r.view_type,
+    r.connecting_room_id,
+    r.last_cleaned_at,
+    r.last_inspected_at,
+    r.status_notes,
+    r.custom_price,
+    r.is_active
 FROM rooms r
 INNER JOIN room_types rt ON r.room_type_id = rt.id
 LEFT JOIN conflicting_bookings cb ON cb.room_id = r.id
@@ -325,7 +390,20 @@ SELECT
     r.reserved_start_date,
     r.reserved_end_date,
     r.notes,
-    r.is_smoking
+    r.is_smoking,
+    r.floor,
+    r.building,
+    r.wing,
+    r.bed_override,
+    r.is_accessible,
+    r.has_view,
+    r.view_type,
+    r.connecting_room_id,
+    r.last_cleaned_at,
+    r.last_inspected_at,
+    r.status_notes,
+    r.custom_price,
+    r.is_active
 FROM rooms r
 INNER JOIN room_types rt ON r.room_type_id = rt.id
 LEFT JOIN current_bookings cb ON cb.room_id = r.id
@@ -367,7 +445,10 @@ const GET_ROOM_BY_ID_QUERY: &str = r#"
 SELECT r.id, r.room_number, rt.name as room_type,
        COALESCE(r.custom_price, rt.base_price)::text as price_per_night,
        CASE WHEN r.status = 'available' THEN true ELSE false END as available,
-       rt.description, rt.max_occupancy, r.status, r.created_at, r.updated_at, r.notes, r.is_smoking
+       rt.description, rt.max_occupancy, r.status, r.created_at, r.updated_at, r.notes, r.is_smoking,
+       r.floor, r.building, r.wing, r.bed_override, r.is_accessible, r.has_view, r.view_type,
+       r.connecting_room_id, r.last_cleaned_at, r.last_inspected_at, r.status_notes,
+       r.custom_price, r.is_active
 FROM rooms r
 INNER JOIN room_types rt ON r.room_type_id = rt.id
 WHERE r.id = $1
@@ -391,7 +472,10 @@ pub async fn find_active_room_by_id(pool: &DbPool, room_id: i64) -> Result<Optio
         SELECT r.id, r.room_number, rt.name as room_type,
                COALESCE(r.custom_price, rt.base_price)::text as price_per_night,
                CASE WHEN r.status = 'available' THEN true ELSE false END as available,
-               rt.description, rt.max_occupancy, r.status, r.created_at, r.updated_at, r.notes, r.is_smoking
+               rt.description, rt.max_occupancy, r.status, r.created_at, r.updated_at, r.notes, r.is_smoking,
+               r.floor, r.building, r.wing, r.bed_override, r.is_accessible, r.has_view, r.view_type,
+               r.connecting_room_id, r.last_cleaned_at, r.last_inspected_at, r.status_notes,
+               r.custom_price, r.is_active
         FROM rooms r
         INNER JOIN room_types rt ON r.room_type_id = rt.id
         WHERE r.id = $1 AND r.is_active = true
@@ -408,6 +492,7 @@ pub struct ExistingRoomForUpdate {
     pub id: i64,
     pub room_number: String,
     pub room_type: String,
+    pub room_type_id: i64,
     pub price_per_night: Decimal,
     pub available: bool,
     pub description: Option<String>,
@@ -417,13 +502,28 @@ pub struct ExistingRoomForUpdate {
     pub updated_at: DateTime<Utc>,
     pub notes: Option<String>,
     pub is_smoking: Option<bool>,
+    pub floor: Option<i32>,
+    pub building: Option<String>,
+    pub wing: Option<String>,
+    pub bed_override: Option<String>,
+    pub is_accessible: Option<bool>,
+    pub has_view: Option<bool>,
+    pub view_type: Option<String>,
+    pub connecting_room_id: Option<i64>,
+    pub last_cleaned_at: Option<DateTime<Utc>>,
+    pub last_inspected_at: Option<DateTime<Utc>>,
+    pub status_notes: Option<String>,
+    pub custom_price: Option<Decimal>,
+    pub is_active: Option<bool>,
 }
 
 const GET_EXISTING_ROOM_FOR_UPDATE: &str = r#"
-SELECT r.id, r.room_number, rt.name as room_type,
+SELECT r.id, r.room_number, rt.name as room_type, r.room_type_id,
        COALESCE(r.custom_price, rt.base_price)::text as price_per_night,
        CASE WHEN r.status = 'available' THEN true ELSE false END as available,
-       rt.description, rt.max_occupancy, r.status, r.created_at, r.updated_at, r.custom_price::text, r.notes, r.is_smoking
+       rt.description, rt.max_occupancy, r.status, r.created_at, r.updated_at, r.custom_price, r.notes, r.is_smoking,
+       r.floor, r.building, r.wing, r.bed_override, r.is_accessible, r.has_view, r.view_type,
+       r.connecting_room_id, r.last_cleaned_at, r.last_inspected_at, r.status_notes, r.is_active
 FROM rooms r
 INNER JOIN room_types rt ON r.room_type_id = rt.id
 WHERE r.id = $1
@@ -442,6 +542,7 @@ pub async fn fetch_existing_room_for_update(
         id: row.get("id"),
         room_number: row.get("room_number"),
         room_type: row.get("room_type"),
+        room_type_id: row.get("room_type_id"),
         price_per_night: row
             .get::<String, _>("price_per_night")
             .parse()
@@ -452,71 +553,217 @@ pub async fn fetch_existing_room_for_update(
         status: row.get("status"),
         created_at: row.get("created_at"),
         updated_at: row.get("updated_at"),
-        notes: row.try_get("notes").ok(),
+        notes: row.try_get("notes").ok().flatten(),
         is_smoking: opt_bool(&row, "is_smoking"),
+        floor: row.try_get("floor").ok().flatten(),
+        building: row.try_get("building").ok().flatten(),
+        wing: row.try_get("wing").ok().flatten(),
+        bed_override: row.try_get("bed_override").ok().flatten(),
+        is_accessible: opt_bool(&row, "is_accessible"),
+        has_view: opt_bool(&row, "has_view"),
+        view_type: row.try_get("view_type").ok().flatten(),
+        connecting_room_id: row.try_get("connecting_room_id").ok().flatten(),
+        last_cleaned_at: row.try_get("last_cleaned_at").ok().flatten(),
+        last_inspected_at: row.try_get("last_inspected_at").ok().flatten(),
+        status_notes: row.try_get("status_notes").ok().flatten(),
+        custom_price: get_opt_decimal(&row, "custom_price"),
+        is_active: opt_bool(&row, "is_active"),
     }))
 }
 
-const UPDATE_ROOM_WITH_STATUS_QUERY: &str = r#"
-UPDATE rooms
-SET room_number = $1,
-    custom_price = COALESCE($2, custom_price),
-    status = $3,
-    notes = $4,
-    is_smoking = COALESCE($5, is_smoking),
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = $6
-"#;
-
-pub async fn update_room_with_status(
+pub async fn resolve_room_type_id_by_name_or_code(
     pool: &DbPool,
-    room_number: &str,
-    custom_price: Option<Decimal>,
-    status: &str,
-    notes: &Option<String>,
-    is_smoking: Option<bool>,
-    room_id: i64,
-) -> Result<(), ApiError> {
-    sqlx::query(UPDATE_ROOM_WITH_STATUS_QUERY)
-        .bind(room_number)
-        .bind(opt_decimal_to_db(custom_price))
-        .bind(status)
-        .bind(notes)
-        .bind(is_smoking)
-        .bind(room_id)
-        .execute(pool)
-        .await
-        .map_err(db_err)?;
-    Ok(())
+    room_type: &str,
+) -> Result<Option<i64>, ApiError> {
+    sqlx::query_scalar(
+        "SELECT id FROM room_types WHERE LOWER(name) = LOWER($1) OR LOWER(code) = LOWER($1) LIMIT 1",
+    )
+    .bind(room_type.trim())
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
 }
 
-const UPDATE_ROOM_NO_STATUS_QUERY: &str = r#"
-UPDATE rooms
-SET room_number = $1,
-    custom_price = COALESCE($2, custom_price),
-    notes = $3,
-    is_smoking = COALESCE($4, is_smoking),
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = $5
-"#;
+pub struct RoomFullUpdateValues<'a> {
+    pub room_id: i64,
+    pub room_number: &'a str,
+    pub room_type_id: i64,
+    pub custom_price: Option<Decimal>,
+    pub new_status: Option<&'a str>,
+    pub notes: &'a Option<String>,
+    pub status_notes: &'a Option<String>,
+    pub is_smoking: Option<bool>,
+    pub floor: Option<i32>,
+    pub building: &'a Option<String>,
+    pub wing: &'a Option<String>,
+    pub bed_override: &'a Option<String>,
+    pub is_accessible: Option<bool>,
+    pub has_view: Option<bool>,
+    pub view_type: &'a Option<String>,
+    pub is_active: Option<bool>,
+    /// `None` = leave unchanged; `Some(None)` = unpair; `Some(Some(id))` = reciprocal pair
+    pub connecting_room_change: Option<Option<i64>>,
+}
 
-pub async fn update_room_no_status(
+pub async fn update_room_full_tx(
     pool: &DbPool,
-    room_number: &str,
-    custom_price: Option<Decimal>,
-    notes: &Option<String>,
-    is_smoking: Option<bool>,
-    room_id: i64,
+    values: RoomFullUpdateValues<'_>,
 ) -> Result<(), ApiError> {
-    sqlx::query(UPDATE_ROOM_NO_STATUS_QUERY)
-        .bind(room_number)
-        .bind(opt_decimal_to_db(custom_price))
-        .bind(notes)
-        .bind(is_smoking)
-        .bind(room_id)
-        .execute(pool)
+    let mut tx = pool.begin().await.map_err(db_err)?;
+
+    let mut lock_ids = vec![values.room_id];
+    if let Some(Some(target_id)) = values.connecting_room_change {
+        if target_id == values.room_id {
+            return Err(ApiError::BadRequest(
+                "A room cannot connect to itself".to_string(),
+            ));
+        }
+        lock_ids.push(target_id);
+    }
+
+    let current_partner: Option<i64> =
+        sqlx::query_scalar::<_, Option<i64>>("SELECT connecting_room_id FROM rooms WHERE id = $1")
+            .bind(values.room_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?
+            .flatten();
+    if let Some(old_id) = current_partner {
+        lock_ids.push(old_id);
+    }
+    if let Some(Some(target_id)) = values.connecting_room_change {
+        let target_partner: Option<i64> = sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT connecting_room_id FROM rooms WHERE id = $1",
+        )
+        .bind(target_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_err)?
+        .flatten();
+        if let Some(tp) = target_partner {
+            lock_ids.push(tp);
+        }
+    }
+
+    lock_ids.sort_unstable();
+    lock_ids.dedup();
+    sqlx::query("SELECT id FROM rooms WHERE id = ANY($1) ORDER BY id FOR UPDATE")
+        .bind(&lock_ids)
+        .fetch_all(&mut *tx)
         .await
         .map_err(db_err)?;
+
+    if let Some(Some(target_id)) = values.connecting_room_change {
+        let target_exists: Option<i64> = sqlx::query_scalar("SELECT id FROM rooms WHERE id = $1")
+            .bind(target_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        if target_exists.is_none() {
+            return Err(ApiError::BadRequest(format!(
+                "Connecting room {target_id} does not exist"
+            )));
+        }
+    }
+
+    sqlx::query(
+        r#"
+        UPDATE rooms
+        SET room_number = $1,
+            room_type_id = $2,
+            custom_price = COALESCE($3, custom_price),
+            status = COALESCE($4, status),
+            notes = $5,
+            status_notes = $6,
+            is_smoking = COALESCE($7, is_smoking),
+            floor = COALESCE($8, floor),
+            building = COALESCE($9, building),
+            wing = COALESCE($10, wing),
+            bed_override = COALESCE($11, bed_override),
+            is_accessible = COALESCE($12, is_accessible),
+            has_view = COALESCE($13, has_view),
+            view_type = COALESCE($14, view_type),
+            is_active = COALESCE($15, is_active),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = $16
+        "#,
+    )
+    .bind(values.room_number)
+    .bind(values.room_type_id)
+    .bind(opt_decimal_to_db(values.custom_price))
+    .bind(values.new_status)
+    .bind(values.notes)
+    .bind(values.status_notes)
+    .bind(values.is_smoking)
+    .bind(values.floor)
+    .bind(values.building)
+    .bind(values.wing)
+    .bind(values.bed_override)
+    .bind(values.is_accessible)
+    .bind(values.has_view)
+    .bind(values.view_type)
+    .bind(values.is_active)
+    .bind(values.room_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+
+    if let Some(change) = values.connecting_room_change {
+        sqlx::query(
+            "UPDATE rooms SET connecting_room_id = NULL, updated_at = CURRENT_TIMESTAMP \
+             WHERE connecting_room_id = $1 AND id <> $1",
+        )
+        .bind(values.room_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+
+        match change {
+            None => {
+                sqlx::query(
+                    "UPDATE rooms SET connecting_room_id = NULL, updated_at = CURRENT_TIMESTAMP \
+                     WHERE id = $1",
+                )
+                .bind(values.room_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+            }
+            Some(target_id) => {
+                sqlx::query(
+                    "UPDATE rooms SET connecting_room_id = NULL, updated_at = CURRENT_TIMESTAMP \
+                     WHERE connecting_room_id = $1 AND id <> $2",
+                )
+                .bind(target_id)
+                .bind(values.room_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+
+                sqlx::query(
+                    "UPDATE rooms SET connecting_room_id = $2, updated_at = CURRENT_TIMESTAMP \
+                     WHERE id = $1",
+                )
+                .bind(values.room_id)
+                .bind(target_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+
+                sqlx::query(
+                    "UPDATE rooms SET connecting_room_id = $2, updated_at = CURRENT_TIMESTAMP \
+                     WHERE id = $1",
+                )
+                .bind(target_id)
+                .bind(values.room_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+            }
+        }
+    }
+
+    tx.commit().await.map_err(db_err)?;
     Ok(())
 }
 
@@ -671,7 +918,9 @@ pub async fn delete_room_cascade(pool: &DbPool, room_id: i64) -> Result<(), ApiE
 
 const ROOM_TYPE_COLUMNS: &str = r#"id, name, code, description, base_price, weekday_rate, weekend_rate,
        max_occupancy, bed_type, bed_count, allows_extra_bed, max_extra_beds,
-       extra_bed_charge, is_active, sort_order, images, created_at, updated_at"#;
+       extra_bed_charge, keycard_deposit_amount, service_charge_percentage,
+       size_sqm, size_sqft, floor_range, features, is_active, sort_order,
+       images, image_captions, created_at, updated_at"#;
 
 pub async fn fetch_active_room_types(pool: &DbPool) -> Result<Vec<RoomType>, ApiError> {
     let query = format!(
@@ -767,10 +1016,17 @@ pub struct RoomTypeUpdate<'a> {
     pub allows_extra_bed: Option<bool>,
     pub max_extra_beds: Option<i32>,
     pub extra_bed_charge: Option<Decimal>,
+    pub keycard_deposit_amount: Option<Decimal>,
+    pub service_charge_percentage: Option<Decimal>,
+    pub size_sqm: Option<Decimal>,
+    pub size_sqft: Option<Decimal>,
+    pub floor_range: &'a Option<String>,
+    pub features: &'a Option<serde_json::Value>,
     pub is_active: Option<bool>,
     pub sort_order: Option<i32>,
     /// `None` leaves the column untouched; `Some(vec)` replaces the list.
     pub images: &'a Option<Vec<String>>,
+    pub image_captions: &'a Option<serde_json::Value>,
 }
 
 pub async fn update_room_type(
@@ -778,7 +1034,7 @@ pub async fn update_room_type(
     id: i64,
     input: RoomTypeUpdate<'_>,
 ) -> Result<(), ApiError> {
-    sqlx::query(
+    let result = sqlx::query(
         r#"
         UPDATE room_types SET
             name = COALESCE($2, name),
@@ -796,6 +1052,13 @@ pub async fn update_room_type(
             is_active = COALESCE($14, is_active),
             sort_order = COALESCE($15, sort_order),
             images = COALESCE($16, images),
+            keycard_deposit_amount = COALESCE($17, keycard_deposit_amount),
+            service_charge_percentage = COALESCE($18, service_charge_percentage),
+            size_sqm = COALESCE($19, size_sqm),
+            size_sqft = COALESCE($20, size_sqft),
+            floor_range = COALESCE($21, floor_range),
+            features = COALESCE($22, features),
+            image_captions = COALESCE($23, image_captions),
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $1
         "#,
@@ -821,9 +1084,19 @@ pub async fn update_room_type(
             .as_ref()
             .map(|v| serde_json::to_value(v).unwrap_or_default()),
     )
+    .bind(opt_decimal_to_db(input.keycard_deposit_amount))
+    .bind(opt_decimal_to_db(input.service_charge_percentage))
+    .bind(opt_decimal_to_db(input.size_sqm))
+    .bind(opt_decimal_to_db(input.size_sqft))
+    .bind(input.floor_range)
+    .bind(input.features)
+    .bind(input.image_captions)
     .execute(pool)
     .await
     .map_err(db_err)?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::NotFound("Room type not found".to_string()));
+    }
     Ok(())
 }
 
@@ -1959,6 +2232,16 @@ pub struct RoomStatusDetailRow {
     pub cleaning_end_date: Option<DateTime<Utc>>,
     pub connecting_room_id: Option<i64>,
     pub status_notes: Option<String>,
+    pub floor: Option<i32>,
+    pub building: Option<String>,
+    pub wing: Option<String>,
+    pub bed_override: Option<String>,
+    pub is_accessible: Option<bool>,
+    pub has_view: Option<bool>,
+    pub view_type: Option<String>,
+    pub custom_price: Option<Decimal>,
+    pub is_active: Option<bool>,
+    pub is_smoking: Option<bool>,
 }
 
 const GET_ROOM_DETAILED_STATUS: &str = r#"
@@ -1968,7 +2251,10 @@ SELECT r.id, r.room_number, rt.name as room_type, r.status,
        r.reserved_start_date, r.reserved_end_date,
        r.maintenance_start_date, r.maintenance_end_date,
        r.cleaning_start_date, r.cleaning_end_date,
-       r.connecting_room_id, r.status_notes
+       r.connecting_room_id, r.status_notes,
+       r.floor, r.building, r.wing, r.bed_override,
+       r.is_accessible, r.has_view, r.view_type,
+       r.custom_price, r.is_active, r.is_smoking
 FROM rooms r
 INNER JOIN room_types rt ON r.room_type_id = rt.id
 WHERE r.id = $1
@@ -1999,8 +2285,18 @@ pub async fn fetch_room_detailed_status(
         maintenance_end_date: row.try_get("maintenance_end_date").ok(),
         cleaning_start_date: row.try_get("cleaning_start_date").ok(),
         cleaning_end_date: row.try_get("cleaning_end_date").ok(),
-        connecting_room_id: row.try_get("connecting_room_id").ok(),
-        status_notes: row.try_get("status_notes").ok(),
+        connecting_room_id: row.try_get("connecting_room_id").ok().flatten(),
+        status_notes: row.try_get("status_notes").ok().flatten(),
+        floor: row.try_get("floor").ok().flatten(),
+        building: row.try_get("building").ok().flatten(),
+        wing: row.try_get("wing").ok().flatten(),
+        bed_override: row.try_get("bed_override").ok().flatten(),
+        is_accessible: opt_bool(&row, "is_accessible"),
+        has_view: opt_bool(&row, "has_view"),
+        view_type: row.try_get("view_type").ok().flatten(),
+        custom_price: get_opt_decimal(&row, "custom_price"),
+        is_active: opt_bool(&row, "is_active"),
+        is_smoking: opt_bool(&row, "is_smoking"),
     }))
 }
 
@@ -2089,10 +2385,13 @@ pub struct RoomHistoryRow {
     pub start_date: Option<DateTime<Utc>>,
     pub end_date: Option<DateTime<Utc>>,
     pub changed_by: Option<i64>,
+    pub changed_by_username: Option<String>,
     pub changed_by_name: Option<String>,
     pub created_at: DateTime<Utc>,
     pub notes: Option<String>,
     pub is_auto_generated: bool,
+    pub booking_id: Option<i64>,
+    pub guest_name: Option<String>,
 }
 
 const GET_ROOM_HISTORY: &str = r#"
@@ -2104,14 +2403,44 @@ SELECT
     rh.start_date,
     rh.end_date,
     rh.changed_by,
+    u.username as changed_by_username,
     u.full_name as changed_by_name,
     rh.created_at,
     rh.notes,
-    rh.is_auto_generated
+    rh.is_auto_generated,
+    linked.booking_id,
+    linked.guest_name
 FROM room_history rh
 LEFT JOIN users u ON rh.changed_by = u.id
+LEFT JOIN LATERAL (
+    SELECT b.id AS booking_id,
+           COALESCE(NULLIF(TRIM(CONCAT_WS(' ', g.first_name, g.last_name)), ''), g.nick_name) AS guest_name
+    FROM (
+        SELECT scl.booking_id, 1 AS prio
+        FROM room_status_change_log scl
+        WHERE scl.room_id = rh.room_id
+          AND scl.to_status = rh.to_status
+          AND scl.booking_id IS NOT NULL
+          AND scl.created_at BETWEEN rh.created_at - INTERVAL '10 seconds'
+                                 AND rh.created_at + INTERVAL '10 seconds'
+        UNION ALL
+        SELECT b2.id AS booking_id, 2 AS prio
+        FROM bookings b2
+        WHERE b2.room_id = rh.room_id
+          AND (rh.to_status IN ('occupied', 'reserved', 'reserved_dirty') OR rh.from_status = 'occupied')
+          AND b2.status NOT IN ('voided', 'cancelled')
+          AND (
+              (rh.start_date IS NOT NULL AND b2.check_in_date = (rh.start_date AT TIME ZONE 'UTC')::date)
+              OR ((rh.created_at AT TIME ZONE 'UTC')::date BETWEEN b2.check_in_date AND b2.check_out_date)
+          )
+    ) cand
+    INNER JOIN bookings b ON b.id = cand.booking_id
+    LEFT JOIN guests g ON g.id = b.guest_id
+    ORDER BY cand.prio ASC, b.id DESC
+    LIMIT 1
+) linked ON true
 WHERE rh.room_id = $1
-ORDER BY rh.created_at DESC
+ORDER BY rh.created_at DESC, rh.id DESC
 LIMIT 50
 "#;
 
@@ -2135,10 +2464,13 @@ pub async fn fetch_room_history(
             start_date: row.get("start_date"),
             end_date: row.get("end_date"),
             changed_by: row.get("changed_by"),
+            changed_by_username: row.try_get("changed_by_username").ok().flatten(),
             changed_by_name: row.get("changed_by_name"),
             created_at: row.get("created_at"),
             notes: row.get("notes"),
             is_auto_generated: row.get("is_auto_generated"),
+            booking_id: row.try_get("booking_id").ok().flatten(),
+            guest_name: row.try_get("guest_name").ok().flatten(),
         })
         .collect())
 }
@@ -2307,6 +2639,21 @@ SELECT
     r.status,
     r.created_at,
     r.updated_at,
+    r.notes,
+    r.is_smoking,
+    r.floor,
+    r.building,
+    r.wing,
+    r.bed_override,
+    r.is_accessible,
+    r.has_view,
+    r.view_type,
+    r.connecting_room_id,
+    r.last_cleaned_at,
+    r.last_inspected_at,
+    r.status_notes,
+    r.custom_price,
+    r.is_active,
     COALESCE(rco.current_adults, 0) as current_adults,
     COALESCE(rco.current_children, 0) as current_children,
     COALESCE(rco.current_infants, 0) as current_infants,
@@ -2330,23 +2677,7 @@ pub async fn fetch_rooms_with_occupancy(pool: &DbPool) -> Result<Vec<RoomWithOcc
     Ok(rows
         .iter()
         .map(|row| {
-            let room = Room {
-                id: row.get("id"),
-                room_number: row.get("room_number"),
-                room_type: row.get("room_type"),
-                price_per_night: row
-                    .get::<String, _>("price_per_night")
-                    .parse()
-                    .unwrap_or_default(),
-                available: row.get("available"),
-                description: row.get("description"),
-                max_occupancy: row.get("max_occupancy"),
-                status: row.get("status"),
-                created_at: row.get("created_at"),
-                updated_at: row.get("updated_at"),
-                notes: None,
-                is_smoking: None,
-            };
+            let room = row_to_room(row);
 
             RoomWithOccupancy {
                 room,
@@ -2360,6 +2691,288 @@ pub async fn fetch_rooms_with_occupancy(pool: &DbPool) -> Result<Vec<RoomWithOcc
             }
         })
         .collect())
+}
+
+// ==================== Amenities & Room/RoomType Amenities ====================
+
+pub async fn list_amenities(
+    pool: &DbPool,
+    include_inactive: bool,
+    category: Option<&str>,
+) -> Result<Vec<Amenity>, ApiError> {
+    sqlx::query_as::<_, Amenity>(
+        r#"
+        SELECT id, name, category, icon, description,
+               COALESCE(is_paid, false) AS is_paid,
+               price,
+               COALESCE(is_active, true) AS is_active,
+               COALESCE(created_at, CURRENT_TIMESTAMP) AS created_at
+        FROM amenities
+        WHERE ($1 OR COALESCE(is_active, true))
+          AND ($2::text IS NULL OR LOWER(category) = LOWER($2))
+        ORDER BY category, name
+        "#,
+    )
+    .bind(include_inactive)
+    .bind(category)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+pub async fn find_amenity_by_id(pool: &DbPool, id: i64) -> Result<Option<Amenity>, ApiError> {
+    sqlx::query_as::<_, Amenity>(
+        r#"
+        SELECT id, name, category, icon, description,
+               COALESCE(is_paid, false) AS is_paid,
+               price,
+               COALESCE(is_active, true) AS is_active,
+               COALESCE(created_at, CURRENT_TIMESTAMP) AS created_at
+        FROM amenities
+        WHERE id = $1
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db_err)
+}
+
+pub struct NewAmenity<'a> {
+    pub name: &'a str,
+    pub category: &'a str,
+    pub icon: Option<&'a str>,
+    pub description: Option<&'a str>,
+    pub is_paid: bool,
+    pub price: Option<Decimal>,
+    pub is_active: bool,
+}
+
+pub struct UpdateAmenity<'a> {
+    pub name: Option<&'a str>,
+    pub category: Option<&'a str>,
+    pub icon: Option<&'a str>,
+    pub description: Option<&'a str>,
+    pub is_paid: Option<bool>,
+    pub price: Option<Decimal>,
+    pub is_active: Option<bool>,
+}
+
+pub async fn create_amenity(pool: &DbPool, params: NewAmenity<'_>) -> Result<Amenity, ApiError> {
+    sqlx::query_as::<_, Amenity>(
+        r#"
+        INSERT INTO amenities (name, category, icon, description, is_paid, price, is_active)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING id, name, category, icon, description,
+                  COALESCE(is_paid, false) AS is_paid,
+                  price,
+                  COALESCE(is_active, true) AS is_active,
+                  COALESCE(created_at, CURRENT_TIMESTAMP) AS created_at
+        "#,
+    )
+    .bind(params.name)
+    .bind(params.category)
+    .bind(params.icon)
+    .bind(params.description)
+    .bind(params.is_paid)
+    .bind(opt_decimal_to_db(params.price))
+    .bind(params.is_active)
+    .fetch_one(pool)
+    .await
+    .map_err(|e| {
+        if e.to_string().contains("amenities_name_key") {
+            ApiError::BadRequest(format!("Amenity '{}' already exists", params.name))
+        } else {
+            db_err(e)
+        }
+    })
+}
+
+pub async fn update_amenity(
+    pool: &DbPool,
+    id: i64,
+    params: UpdateAmenity<'_>,
+) -> Result<Amenity, ApiError> {
+    sqlx::query_as::<_, Amenity>(
+        r#"
+        UPDATE amenities
+        SET name = COALESCE($2, name),
+            category = COALESCE($3, category),
+            icon = COALESCE($4, icon),
+            description = COALESCE($5, description),
+            is_paid = COALESCE($6, is_paid),
+            price = COALESCE($7, price),
+            is_active = COALESCE($8, is_active)
+        WHERE id = $1
+        RETURNING id, name, category, icon, description,
+                  COALESCE(is_paid, false) AS is_paid,
+                  price,
+                  COALESCE(is_active, true) AS is_active,
+                  COALESCE(created_at, CURRENT_TIMESTAMP) AS created_at
+        "#,
+    )
+    .bind(id)
+    .bind(params.name)
+    .bind(params.category)
+    .bind(params.icon)
+    .bind(params.description)
+    .bind(params.is_paid)
+    .bind(opt_decimal_to_db(params.price))
+    .bind(params.is_active)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| {
+        if e.to_string().contains("amenities_name_key") {
+            ApiError::BadRequest("Amenity name already exists".to_string())
+        } else {
+            db_err(e)
+        }
+    })?
+    .ok_or_else(|| ApiError::NotFound("Amenity not found".to_string()))
+}
+
+pub async fn delete_amenity(pool: &DbPool, id: i64) -> Result<bool, ApiError> {
+    let result = sqlx::query("DELETE FROM amenities WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    Ok(result.rows_affected() > 0)
+}
+
+pub async fn existing_amenity_ids(
+    pool: &DbPool,
+    ids: &[i64],
+) -> Result<std::collections::HashSet<i64>, ApiError> {
+    if ids.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    let found: Vec<i64> = sqlx::query_scalar("SELECT id FROM amenities WHERE id = ANY($1)")
+        .bind(ids)
+        .fetch_all(pool)
+        .await
+        .map_err(db_err)?;
+    Ok(found.into_iter().collect())
+}
+
+pub async fn list_room_type_amenities(
+    pool: &DbPool,
+    room_type_id: i64,
+) -> Result<Vec<RoomTypeAmenity>, ApiError> {
+    sqlx::query_as::<_, RoomTypeAmenity>(
+        r#"
+        SELECT a.id AS amenity_id, a.name, a.category, a.icon, a.description,
+               COALESCE(a.is_paid, false) AS is_paid,
+               a.price,
+               COALESCE(a.is_active, true) AS is_active,
+               COALESCE(rta.is_complimentary, true) AS is_complimentary
+        FROM room_type_amenities rta
+        INNER JOIN amenities a ON a.id = rta.amenity_id
+        WHERE rta.room_type_id = $1
+        ORDER BY a.category, a.name
+        "#,
+    )
+    .bind(room_type_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+pub async fn replace_room_type_amenities(
+    pool: &DbPool,
+    room_type_id: i64,
+    items: &[RoomTypeAmenityItemInput],
+) -> Result<(), ApiError> {
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    sqlx::query("DELETE FROM room_type_amenities WHERE room_type_id = $1")
+        .bind(room_type_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+
+    for item in items {
+        sqlx::query(
+            r#"
+            INSERT INTO room_type_amenities (room_type_id, amenity_id, is_complimentary)
+            VALUES ($1, $2, $3)
+            "#,
+        )
+        .bind(room_type_id)
+        .bind(item.amenity_id)
+        .bind(item.is_complimentary)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(())
+}
+
+pub async fn room_id_and_type_id(
+    pool: &DbPool,
+    room_id: i64,
+) -> Result<Option<(i64, i64)>, ApiError> {
+    sqlx::query_as("SELECT id, room_type_id FROM rooms WHERE id = $1")
+        .bind(room_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(db_err)
+}
+
+pub async fn list_room_amenity_overrides(
+    pool: &DbPool,
+    room_id: i64,
+) -> Result<Vec<RoomAmenityOverride>, ApiError> {
+    sqlx::query_as::<_, RoomAmenityOverride>(
+        r#"
+        SELECT a.id AS amenity_id, a.name, a.category, a.icon, a.description,
+               COALESCE(a.is_paid, false) AS is_paid,
+               a.price,
+               COALESCE(a.is_active, true) AS is_active,
+               ra.is_complimentary,
+               ra.notes,
+               ra.created_at
+        FROM room_amenities ra
+        INNER JOIN amenities a ON a.id = ra.amenity_id
+        WHERE ra.room_id = $1
+        ORDER BY a.category, a.name
+        "#,
+    )
+    .bind(room_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db_err)
+}
+
+pub async fn replace_room_amenities(
+    pool: &DbPool,
+    room_id: i64,
+    items: &[RoomAmenityItemInput],
+) -> Result<(), ApiError> {
+    let mut tx = pool.begin().await.map_err(db_err)?;
+    sqlx::query("DELETE FROM room_amenities WHERE room_id = $1")
+        .bind(room_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+
+    for item in items {
+        sqlx::query(
+            r#"
+            INSERT INTO room_amenities (room_id, amenity_id, is_complimentary, notes)
+            VALUES ($1, $2, $3, $4)
+            "#,
+        )
+        .bind(room_id)
+        .bind(item.amenity_id)
+        .bind(item.is_complimentary)
+        .bind(&item.notes)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(())
 }
 
 // ==================== Room blocks (OOO / OOS / holds) ====================

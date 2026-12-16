@@ -964,8 +964,8 @@ mod postgres_tests {
         assert_eq!(task_type, "cleaning");
         assert_eq!(task_status, "pending");
 
-        // dirty -> maintenance: neither leg touches occupied, so no new
-        // room_history row -- only the unconditional event log grows.
+        // dirty -> maintenance: every transition now writes a room_history row
+        // alongside the unconditional room_events row.
         let input: RoomStatusUpdateInput = serde_json::from_value(serde_json::json!({
             "status": "maintenance"
         }))
@@ -981,8 +981,8 @@ mod postgres_tests {
         assert_eq!(room.status.as_deref(), Some("maintenance"));
         assert_eq!(
             count_room_rows(&pool, "room_history", room_id).await,
-            2,
-            "a non-guest-facing transition must not add a room_history row"
+            3,
+            "every status transition must add a room_history row"
         );
         assert_eq!(count_room_rows(&pool, "room_events", room_id).await, 3);
 

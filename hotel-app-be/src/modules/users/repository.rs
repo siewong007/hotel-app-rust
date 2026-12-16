@@ -20,7 +20,14 @@ const UNCONFIGURED_EMAIL_PATTERN: &str = "%@no-email.invalid";
 pub(crate) const USER_COLUMNS: &str = "id, username, email, full_name, phone, is_active, is_verified, \
      user_type, two_factor_enabled, two_factor_secret, two_factor_recovery_codes, \
      created_at, updated_at, last_login_at, is_locked, locked_until, \
-     failed_login_attempts, is_super_admin";
+     failed_login_attempts, is_super_admin, must_change_password, password_reset_required_at";
+
+const USER_SELECT_COLUMNS: &str = "users.id, users.username, users.email, users.full_name, users.phone, \
+     users.is_active, users.is_verified, users.user_type, users.two_factor_enabled, \
+     users.two_factor_secret, users.two_factor_recovery_codes, users.created_at, users.updated_at, \
+     users.last_login_at, users.is_locked, users.locked_until, users.failed_login_attempts, \
+     users.is_super_admin, users.must_change_password, users.password_reset_required_at, \
+     (SELECT COUNT(*) FROM passkeys pk WHERE pk.user_id = users.id AND pk.is_active = true) AS passkey_count";
 
 pub struct UserRepository;
 
@@ -28,7 +35,7 @@ impl UserRepository {
     /// Find a user by ID
     pub async fn find_by_id(pool: &DbPool, id: i64) -> Result<Option<User>, ApiError> {
         sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(format!(
-            "SELECT {USER_COLUMNS} FROM users WHERE id = $1 AND deleted_at IS NULL"
+            "SELECT {USER_SELECT_COLUMNS} FROM users WHERE users.id = $1 AND users.deleted_at IS NULL"
         )))
         .bind(id)
         .fetch_optional(pool)
@@ -41,8 +48,8 @@ impl UserRepository {
     /// and must never appear in staff administration lists.
     pub async fn list_all(pool: &DbPool) -> Result<Vec<User>, ApiError> {
         sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(format!(
-            "SELECT {USER_COLUMNS} FROM users \
-             WHERE deleted_at IS NULL AND user_type = 'staff' ORDER BY username"
+            "SELECT {USER_SELECT_COLUMNS} FROM users \
+             WHERE users.deleted_at IS NULL AND users.user_type = 'staff' ORDER BY users.username"
         )))
         .fetch_all(pool)
         .await
@@ -100,8 +107,23 @@ impl UserRepository {
             "ASC"
         };
 
+        let role_filter_sql = "($3::text IS NULL OR EXISTS ( \
+                SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id \
+                WHERE ur.user_id = u.id \
+                  AND (ur.expires_at IS NULL OR ur.expires_at > CURRENT_TIMESTAMP) \
+                  AND r.name = $3 \
+                UNION ALL \
+                SELECT 1 FROM team_members tm \
+                JOIN teams t ON t.id = tm.team_id \
+                JOIN team_roles tr ON tr.team_id = tm.team_id \
+                JOIN roles r ON r.id = tr.role_id \
+                WHERE tm.user_id = u.id \
+                  AND t.is_active = true AND t.deleted_at IS NULL \
+                  AND (tm.expires_at IS NULL OR tm.expires_at > CURRENT_TIMESTAMP) \
+                  AND r.name = $3))";
+
         // Filtered set of staff ids first (count + page), then a second read
-        // joins roles for just the page — one round trip, no row bloat.
+        // joins direct + team-conferred roles for just the page.
         let ids_sql = format!(
             "SELECT u.id FROM users u \
              WHERE u.deleted_at IS NULL AND u.user_type = 'staff' \
@@ -113,14 +135,12 @@ impl UserRepository {
                     ($2 = 'active' AND u.is_active AND NOT u.is_locked) OR \
                     ($2 = 'suspended' AND NOT u.is_active) OR \
                     ($2 = 'locked' AND u.is_locked))) \
-               AND ($3::text IS NULL OR EXISTS ( \
-                    SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id \
-                    WHERE ur.user_id = u.id AND r.name = $3)) \
+               AND {role_filter_sql} \
              ORDER BY {sort_column} {sort_order}, u.id \
              LIMIT $4 OFFSET $5"
         );
 
-        let total: i64 = sqlx::query_scalar(
+        let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM users u \
              WHERE u.deleted_at IS NULL AND u.user_type = 'staff' \
                AND ($1::text IS NULL OR ( \
@@ -131,10 +151,8 @@ impl UserRepository {
                     ($2 = 'active' AND u.is_active AND NOT u.is_locked) OR \
                     ($2 = 'suspended' AND NOT u.is_active) OR \
                     ($2 = 'locked' AND u.is_locked))) \
-               AND ($3::text IS NULL OR EXISTS ( \
-                    SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id \
-                    WHERE ur.user_id = u.id AND r.name = $3))",
-        )
+               AND {role_filter_sql}"
+        )))
         .bind(search.as_deref())
         .bind(status)
         .bind(role)
@@ -145,14 +163,32 @@ impl UserRepository {
         let rows = sqlx::query_as::<_, StaffDirectoryEntry>(sqlx::AssertSqlSafe(format!(
             "SELECT u.id, u.username, u.email, u.full_name, u.phone, \
                     u.is_active, u.is_verified, u.is_locked, u.is_super_admin, \
-                    u.last_login_at, u.created_at, u.updated_at, \
-                    COALESCE(array_agg(r.name ORDER BY r.name) \
-                             FILTER (WHERE r.name IS NOT NULL), '{{}}') AS roles \
+                    u.last_login_at, \
+                    COALESCE(u.two_factor_enabled, false) AS two_factor_enabled, \
+                    u.locked_until, \
+                    COALESCE(u.failed_login_attempts, 0) AS failed_login_attempts, \
+                    u.must_change_password, \
+                    (SELECT COUNT(*) FROM passkeys pk WHERE pk.user_id = u.id AND pk.is_active = true) AS passkey_count, \
+                    u.created_at, u.updated_at, \
+                    COALESCE(ARRAY( \
+                        SELECT DISTINCT r.name::text \
+                        FROM ( \
+                            SELECT ur.role_id FROM user_roles ur \
+                            WHERE ur.user_id = u.id \
+                              AND (ur.expires_at IS NULL OR ur.expires_at > CURRENT_TIMESTAMP) \
+                            UNION \
+                            SELECT tr.role_id FROM team_roles tr \
+                            INNER JOIN team_members tm ON tm.team_id = tr.team_id \
+                            INNER JOIN teams t ON t.id = tm.team_id \
+                            WHERE tm.user_id = u.id \
+                              AND t.is_active = true AND t.deleted_at IS NULL \
+                              AND (tm.expires_at IS NULL OR tm.expires_at > CURRENT_TIMESTAMP) \
+                        ) er \
+                        INNER JOIN roles r ON r.id = er.role_id \
+                        ORDER BY r.name::text \
+                    ), ARRAY[]::text[]) AS roles \
              FROM users u \
-             LEFT JOIN user_roles ur ON ur.user_id = u.id \
-             LEFT JOIN roles r ON r.id = ur.role_id \
              WHERE u.id IN ({ids_sql}) \
-             GROUP BY u.id \
              ORDER BY {sort_column} {sort_order}, u.id"
         )))
         .bind(search.as_deref())
@@ -671,6 +707,71 @@ impl UserRepository {
             .map_err(|e| ApiError::Database(e.to_string()))?;
 
         Ok(())
+    }
+
+    /// Clear 2FA settings and delete all passkeys for a staff user inside one tx.
+    pub async fn reset_mfa(pool: &DbPool, user_id: i64) -> Result<(User, u64), ApiError> {
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?;
+
+        let user = sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(format!(
+            "UPDATE users \
+             SET two_factor_enabled = false, \
+                 two_factor_secret = NULL, \
+                 two_factor_recovery_codes = NULL, \
+                 updated_at = CURRENT_TIMESTAMP \
+             WHERE id = $1 AND deleted_at IS NULL AND user_type = 'staff' \
+             RETURNING {USER_COLUMNS}"
+        )))
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?
+        .ok_or_else(|| ApiError::NotFound("Staff user not found".to_string()))?;
+
+        sqlx::query("DELETE FROM two_factor_challenges WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?;
+
+        let passkeys_deleted = sqlx::query("DELETE FROM passkeys WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?
+            .rows_affected();
+
+        sqlx::query("DELETE FROM passkey_challenges WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?;
+
+        tx.commit()
+            .await
+            .map_err(|e| ApiError::Database(e.to_string()))?;
+
+        Ok((user, passkeys_deleted))
+    }
+
+    /// Require a staff user to change their password on next login.
+    pub async fn force_password_reset(pool: &DbPool, user_id: i64) -> Result<User, ApiError> {
+        sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(format!(
+            "UPDATE users \
+             SET must_change_password = true, \
+                 password_reset_required_at = CURRENT_TIMESTAMP, \
+                 updated_at = CURRENT_TIMESTAMP \
+             WHERE id = $1 AND deleted_at IS NULL AND user_type = 'staff' \
+             RETURNING {USER_COLUMNS}"
+        )))
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?
+        .ok_or_else(|| ApiError::NotFound("Staff user not found".to_string()))
     }
 }
 

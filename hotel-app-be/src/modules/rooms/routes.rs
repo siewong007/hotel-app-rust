@@ -31,8 +31,23 @@ pub fn routes() -> Router<DbPool> {
         )
         .route("/rooms/blocks/{id}/release", post(release_room_block))
         .route("/rooms/blocks/{id}", delete(delete_room_block))
+        .route("/rooms/bulk-status", post(bulk_room_status))
         .route("/rooms/{id}", patch(update_room))
         .route("/rooms/{id}", delete(delete_room_handler))
+        // Amenities catalog + room-type & room overrides
+        .route("/amenities", get(list_amenities).post(create_amenity))
+        .route(
+            "/amenities/{id}",
+            patch(update_amenity).delete(delete_amenity),
+        )
+        .route(
+            "/room-types/{id}/amenities",
+            get(get_room_type_amenities).put(replace_room_type_amenities),
+        )
+        .route(
+            "/rooms/{id}/amenities",
+            get(get_room_amenities).put(replace_room_amenities),
+        )
         // Room types CRUD
         .route("/room-types", get(get_room_types))
         .route("/room-types/all", get(get_all_room_types))
@@ -129,7 +144,7 @@ async fn update_room(
     path: Path<i64>,
     Json(input): Json<models::RoomUpdateInput>,
 ) -> Result<Json<models::Room>, ApiError> {
-    let required_perm = if input.price_per_night.is_some() {
+    let required_perm = if input.price_per_night.is_some() || input.custom_price.is_some() {
         "rooms:manage"
     } else {
         "rooms:update"
@@ -406,4 +421,79 @@ async fn bulk_price_last(
 ) -> Result<Json<Option<bulk_prices::LastBulkPriceChange>>, ApiError> {
     require_permission_helper(&pool, &headers, "rooms:manage").await?;
     Ok(Json(bulk_prices::last_change(&pool).await?))
+}
+
+async fn bulk_room_status(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<models::BulkRoomStatusInput>,
+) -> Result<Json<models::BulkRoomStatusResult>, ApiError> {
+    handlers::bulk_room_status_handler(State(pool), headers, Json(input)).await
+}
+
+async fn list_amenities(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    query: Query<models::AmenityListQuery>,
+) -> Result<Json<Vec<models::Amenity>>, ApiError> {
+    handlers::list_amenities_handler(State(pool), headers, query).await
+}
+
+async fn create_amenity(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<models::AmenityCreateInput>,
+) -> Result<Json<models::Amenity>, ApiError> {
+    handlers::create_amenity_handler(State(pool), headers, Json(input)).await
+}
+
+async fn update_amenity(
+    State(pool): State<DbPool>,
+    path: Path<i64>,
+    headers: HeaderMap,
+    Json(input): Json<models::AmenityUpdateInput>,
+) -> Result<Json<models::Amenity>, ApiError> {
+    handlers::update_amenity_handler(State(pool), path, headers, Json(input)).await
+}
+
+async fn delete_amenity(
+    State(pool): State<DbPool>,
+    path: Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    handlers::delete_amenity_handler(State(pool), path, headers).await
+}
+
+async fn get_room_type_amenities(
+    State(pool): State<DbPool>,
+    path: Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<models::RoomTypeAmenity>>, ApiError> {
+    handlers::get_room_type_amenities_handler(State(pool), path, headers).await
+}
+
+async fn replace_room_type_amenities(
+    State(pool): State<DbPool>,
+    path: Path<i64>,
+    headers: HeaderMap,
+    Json(input): Json<models::ReplaceRoomTypeAmenitiesInput>,
+) -> Result<Json<Vec<models::RoomTypeAmenity>>, ApiError> {
+    handlers::replace_room_type_amenities_handler(State(pool), path, headers, Json(input)).await
+}
+
+async fn get_room_amenities(
+    State(pool): State<DbPool>,
+    path: Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<models::RoomAmenitiesResponse>, ApiError> {
+    handlers::get_room_amenities_handler(State(pool), path, headers).await
+}
+
+async fn replace_room_amenities(
+    State(pool): State<DbPool>,
+    path: Path<i64>,
+    headers: HeaderMap,
+    Json(input): Json<models::ReplaceRoomAmenitiesInput>,
+) -> Result<Json<models::RoomAmenitiesResponse>, ApiError> {
+    handlers::replace_room_amenities_handler(State(pool), path, headers, Json(input)).await
 }

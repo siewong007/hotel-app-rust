@@ -199,6 +199,7 @@ async fn rbac_and_teams_block_guest_accounts_and_super_admin_exclusion() {
         AssignRoleInput {
             user_id: guest_user_id,
             role_id,
+            expires_at: None,
         },
     )
     .await

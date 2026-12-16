@@ -7,8 +7,15 @@ use sqlx::FromRow;
 
 use crate::models::BookingWithDetails;
 
-/// Core room entity - Note: This struct is used for manual construction
-/// The actual DB columns differ but handlers construct this for API responses
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
+/// Core room entity
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Room {
     pub id: i64,
@@ -24,6 +31,19 @@ pub struct Room {
     pub notes: Option<String>,
 
     pub is_smoking: Option<bool>,
+    pub floor: Option<i32>,
+    pub building: Option<String>,
+    pub wing: Option<String>,
+    pub bed_override: Option<String>,
+    pub is_accessible: Option<bool>,
+    pub has_view: Option<bool>,
+    pub view_type: Option<String>,
+    pub connecting_room_id: Option<i64>,
+    pub last_cleaned_at: Option<DateTime<Utc>>,
+    pub last_inspected_at: Option<DateTime<Utc>>,
+    pub status_notes: Option<String>,
+    pub custom_price: Option<Decimal>,
+    pub is_active: Option<bool>,
 }
 
 /// Input for creating a room (full)
@@ -38,22 +58,60 @@ pub struct RoomCreateInput {
     pub max_occupancy: i32,
     pub floor: Option<i32>,
     pub building: Option<String>,
+    #[serde(default)]
+    pub wing: Option<String>,
+    #[serde(default)]
+    pub bed_override: Option<String>,
     pub is_accessible: Option<bool>,
     pub is_smoking: Option<bool>,
+    #[serde(default)]
+    pub has_view: Option<bool>,
+    #[serde(default)]
+    pub view_type: Option<String>,
+    #[serde(default)]
+    pub connecting_room_id: Option<i64>,
+    #[serde(default)]
+    pub notes: Option<String>,
     pub status: Option<String>,
 }
 
 /// Input for updating a room
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct RoomUpdateInput {
     pub room_number: Option<String>,
     pub room_type: Option<String>,
+    #[serde(default)]
+    pub room_type_id: Option<i64>,
     pub price_per_night: Option<f64>,
+    #[serde(default)]
+    pub custom_price: Option<f64>,
     pub available: Option<bool>,
     pub description: Option<String>,
     pub max_occupancy: Option<i32>,
     pub notes: Option<String>,
     pub is_smoking: Option<bool>,
+    #[serde(default)]
+    pub floor: Option<i32>,
+    #[serde(default)]
+    pub building: Option<String>,
+    #[serde(default)]
+    pub wing: Option<String>,
+    #[serde(default)]
+    pub bed_override: Option<String>,
+    #[serde(default)]
+    pub is_accessible: Option<bool>,
+    #[serde(default)]
+    pub has_view: Option<bool>,
+    #[serde(default)]
+    pub view_type: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub connecting_room_id: Option<Option<i64>>,
+    #[serde(default)]
+    pub clear_connecting_room: Option<bool>,
+    #[serde(default)]
+    pub status_notes: Option<String>,
+    #[serde(default)]
+    pub is_active: Option<bool>,
 }
 
 /// Input for updating room status
@@ -96,6 +154,19 @@ pub struct RoomDetailedStatus {
     pub cleaning_end_date: Option<DateTime<Utc>>,
     pub target_room_id: Option<i64>,
     pub status_notes: Option<String>,
+    pub floor: Option<i32>,
+    pub building: Option<String>,
+    pub wing: Option<String>,
+    pub bed_override: Option<String>,
+    pub is_accessible: Option<bool>,
+    pub has_view: Option<bool>,
+    pub view_type: Option<String>,
+    pub connecting_room_id: Option<i64>,
+    pub last_cleaned_at: Option<DateTime<Utc>>,
+    pub last_inspected_at: Option<DateTime<Utc>>,
+    pub custom_price: Option<Decimal>,
+    pub is_active: Option<bool>,
+    pub is_smoking: Option<bool>,
 }
 
 /// Room event (maintenance, cleaning, etc.)
@@ -148,6 +219,19 @@ pub struct RoomWithRating {
     pub notes: Option<String>,
 
     pub is_smoking: Option<bool>,
+    pub floor: Option<i32>,
+    pub building: Option<String>,
+    pub wing: Option<String>,
+    pub bed_override: Option<String>,
+    pub is_accessible: Option<bool>,
+    pub has_view: Option<bool>,
+    pub view_type: Option<String>,
+    pub connecting_room_id: Option<i64>,
+    pub last_cleaned_at: Option<DateTime<Utc>>,
+    pub last_inspected_at: Option<DateTime<Utc>>,
+    pub status_notes: Option<String>,
+    pub custom_price: Option<Decimal>,
+    pub is_active: Option<bool>,
 }
 
 /// Guest review for a room
@@ -190,11 +274,19 @@ pub struct RoomType {
     pub allows_extra_bed: bool,
     pub max_extra_beds: i32,
     pub extra_bed_charge: Decimal,
+    pub keycard_deposit_amount: Decimal,
+    pub service_charge_percentage: Decimal,
+    pub size_sqm: Option<Decimal>,
+    pub size_sqft: Option<Decimal>,
+    pub floor_range: Option<String>,
+    pub features: Option<serde_json::Value>,
     pub is_active: bool,
     pub sort_order: i32,
     /// Public image URLs (e.g. `/uploads/room-types/<file>`); first is the cover.
     #[serde(default)]
     pub images: Vec<String>,
+    #[serde(default)]
+    pub image_captions: serde_json::Value,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -214,11 +306,25 @@ pub struct RoomTypeCreateInput {
     pub allows_extra_bed: Option<bool>,
     pub max_extra_beds: Option<i32>,
     pub extra_bed_charge: Option<f64>,
+    #[serde(default)]
+    pub keycard_deposit_amount: Option<f64>,
+    #[serde(default)]
+    pub service_charge_percentage: Option<f64>,
+    #[serde(default)]
+    pub size_sqm: Option<f64>,
+    #[serde(default)]
+    pub size_sqft: Option<f64>,
+    #[serde(default)]
+    pub floor_range: Option<String>,
+    #[serde(default)]
+    pub features: Option<serde_json::Value>,
+    #[serde(default)]
+    pub image_captions: Option<serde_json::Value>,
     pub sort_order: Option<i32>,
 }
 
 /// Input for updating a room type
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct RoomTypeUpdateInput {
     pub name: Option<String>,
     pub code: Option<String>,
@@ -232,10 +338,24 @@ pub struct RoomTypeUpdateInput {
     pub allows_extra_bed: Option<bool>,
     pub max_extra_beds: Option<i32>,
     pub extra_bed_charge: Option<f64>,
+    #[serde(default)]
+    pub keycard_deposit_amount: Option<f64>,
+    #[serde(default)]
+    pub service_charge_percentage: Option<f64>,
+    #[serde(default)]
+    pub size_sqm: Option<f64>,
+    #[serde(default)]
+    pub size_sqft: Option<f64>,
+    #[serde(default)]
+    pub floor_range: Option<String>,
+    #[serde(default)]
+    pub features: Option<serde_json::Value>,
     pub is_active: Option<bool>,
     pub sort_order: Option<i32>,
     /// Replaces the whole images list when present; omit to leave it untouched.
     pub images: Option<Vec<String>>,
+    #[serde(default)]
+    pub image_captions: Option<serde_json::Value>,
 }
 
 /// Room current occupancy (derived from active bookings - no manual input)
@@ -319,6 +439,19 @@ impl<'r> sqlx::FromRow<'r, crate::core::db::DbRow> for Room {
             updated_at: row.try_get("updated_at")?,
             notes: row.try_get("notes")?,
             is_smoking: row.try_get("is_smoking")?,
+            floor: row.try_get("floor").unwrap_or(None),
+            building: row.try_get("building").unwrap_or(None),
+            wing: row.try_get("wing").unwrap_or(None),
+            bed_override: row.try_get("bed_override").unwrap_or(None),
+            is_accessible: row.try_get("is_accessible").unwrap_or(None),
+            has_view: row.try_get("has_view").unwrap_or(None),
+            view_type: row.try_get("view_type").unwrap_or(None),
+            connecting_room_id: row.try_get("connecting_room_id").unwrap_or(None),
+            last_cleaned_at: row.try_get("last_cleaned_at").unwrap_or(None),
+            last_inspected_at: row.try_get("last_inspected_at").unwrap_or(None),
+            status_notes: row.try_get("status_notes").unwrap_or(None),
+            custom_price: row.try_get("custom_price").unwrap_or(None),
+            is_active: row.try_get("is_active").unwrap_or(None),
         })
     }
 }
@@ -350,6 +483,19 @@ impl<'r> sqlx::FromRow<'r, crate::core::db::DbRow> for RoomWithRating {
             review_count: row.try_get("review_count")?,
             notes: row.try_get("notes")?,
             is_smoking: row.try_get("is_smoking")?,
+            floor: row.try_get("floor").unwrap_or(None),
+            building: row.try_get("building").unwrap_or(None),
+            wing: row.try_get("wing").unwrap_or(None),
+            bed_override: row.try_get("bed_override").unwrap_or(None),
+            is_accessible: row.try_get("is_accessible").unwrap_or(None),
+            has_view: row.try_get("has_view").unwrap_or(None),
+            view_type: row.try_get("view_type").unwrap_or(None),
+            connecting_room_id: row.try_get("connecting_room_id").unwrap_or(None),
+            last_cleaned_at: row.try_get("last_cleaned_at").unwrap_or(None),
+            last_inspected_at: row.try_get("last_inspected_at").unwrap_or(None),
+            status_notes: row.try_get("status_notes").unwrap_or(None),
+            custom_price: row.try_get("custom_price").unwrap_or(None),
+            is_active: row.try_get("is_active").unwrap_or(None),
         })
     }
 }
@@ -398,6 +544,20 @@ impl<'r> sqlx::FromRow<'r, crate::core::db::DbRow> for RoomType {
             allows_extra_bed: row.try_get("allows_extra_bed")?,
             max_extra_beds: row.try_get("max_extra_beds")?,
             extra_bed_charge: { row.try_get("extra_bed_charge")? },
+            keycard_deposit_amount: row
+                .try_get::<Option<Decimal>, _>("keycard_deposit_amount")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            service_charge_percentage: row
+                .try_get::<Option<Decimal>, _>("service_charge_percentage")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            size_sqm: row.try_get("size_sqm").unwrap_or(None),
+            size_sqft: row.try_get("size_sqft").unwrap_or(None),
+            floor_range: row.try_get("floor_range").unwrap_or(None),
+            features: row.try_get("features").unwrap_or(None),
             is_active: row.try_get("is_active")?,
             sort_order: row.try_get("sort_order")?,
             // Lenient: queries that don't select `images` still map fine.
@@ -406,6 +566,9 @@ impl<'r> sqlx::FromRow<'r, crate::core::db::DbRow> for RoomType {
                 .ok()
                 .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
                 .unwrap_or_default(),
+            image_captions: row
+                .try_get::<serde_json::Value, _>("image_captions")
+                .unwrap_or_else(|_| serde_json::json!({})),
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
         })
@@ -531,4 +694,207 @@ pub struct ListRoomBlocksQuery {
     pub block_type: Option<String>,
     pub from_date: Option<NaiveDate>,
     pub to_date: Option<NaiveDate>,
+}
+
+/// Amenity catalog entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct Amenity {
+    pub id: i64,
+    pub name: String,
+    pub category: String,
+    pub icon: Option<String>,
+    pub description: Option<String>,
+    pub is_paid: bool,
+    pub price: Option<Decimal>,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct AmenityListQuery {
+    #[serde(default)]
+    pub include_inactive: Option<bool>,
+    pub category: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AmenityCreateInput {
+    pub name: String,
+    pub category: String,
+    pub icon: Option<String>,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub is_paid: Option<bool>,
+    pub price: Option<f64>,
+    #[serde(default)]
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct AmenityUpdateInput {
+    pub name: Option<String>,
+    pub category: Option<String>,
+    pub icon: Option<String>,
+    pub description: Option<String>,
+    pub is_paid: Option<bool>,
+    pub price: Option<f64>,
+    pub is_active: Option<bool>,
+}
+
+/// Amenity linked to a room type
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct RoomTypeAmenity {
+    pub amenity_id: i64,
+    pub name: String,
+    pub category: String,
+    pub icon: Option<String>,
+    pub description: Option<String>,
+    pub is_paid: bool,
+    pub price: Option<Decimal>,
+    pub is_active: bool,
+    pub is_complimentary: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RoomTypeAmenityItemInput {
+    pub amenity_id: i64,
+    #[serde(default = "default_true")]
+    pub is_complimentary: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum ReplaceRoomTypeAmenitiesInput {
+    Wrapped {
+        amenities: Vec<RoomTypeAmenityItemInput>,
+    },
+    Ids {
+        amenity_ids: Vec<i64>,
+    },
+    List(Vec<RoomTypeAmenityItemInput>),
+}
+
+impl ReplaceRoomTypeAmenitiesInput {
+    pub fn into_items(self) -> Vec<RoomTypeAmenityItemInput> {
+        match self {
+            Self::Wrapped { amenities } => amenities,
+            Self::Ids { amenity_ids } => amenity_ids
+                .into_iter()
+                .map(|amenity_id| RoomTypeAmenityItemInput {
+                    amenity_id,
+                    is_complimentary: true,
+                })
+                .collect(),
+            Self::List(items) => items,
+        }
+    }
+}
+
+/// Direct room-level amenity override row (`room_amenities`)
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct RoomAmenityOverride {
+    pub amenity_id: i64,
+    pub name: String,
+    pub category: String,
+    pub icon: Option<String>,
+    pub description: Option<String>,
+    pub is_paid: bool,
+    pub price: Option<Decimal>,
+    pub is_active: bool,
+    pub is_complimentary: bool,
+    pub notes: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Merged effective amenity for a room (room-type base + room-level override)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EffectiveRoomAmenity {
+    pub amenity_id: i64,
+    pub name: String,
+    pub category: String,
+    pub icon: Option<String>,
+    pub description: Option<String>,
+    pub is_paid: bool,
+    pub price: Option<Decimal>,
+    pub is_active: bool,
+    pub is_complimentary: bool,
+    pub notes: Option<String>,
+    pub source: String,
+    pub inherited_from_room_type: bool,
+    pub has_room_override: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoomAmenitiesResponse {
+    pub room_id: i64,
+    pub room_type_id: i64,
+    pub base_amenities: Vec<RoomTypeAmenity>,
+    pub room_overrides: Vec<RoomAmenityOverride>,
+    pub effective_amenities: Vec<EffectiveRoomAmenity>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RoomAmenityItemInput {
+    pub amenity_id: i64,
+    #[serde(default = "default_true")]
+    pub is_complimentary: bool,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum ReplaceRoomAmenitiesInput {
+    Wrapped {
+        amenities: Vec<RoomAmenityItemInput>,
+    },
+    Ids {
+        amenity_ids: Vec<i64>,
+    },
+    List(Vec<RoomAmenityItemInput>),
+}
+
+impl ReplaceRoomAmenitiesInput {
+    pub fn into_items(self) -> Vec<RoomAmenityItemInput> {
+        match self {
+            Self::Wrapped { amenities } => amenities,
+            Self::Ids { amenity_ids } => amenity_ids
+                .into_iter()
+                .map(|amenity_id| RoomAmenityItemInput {
+                    amenity_id,
+                    is_complimentary: true,
+                    notes: None,
+                })
+                .collect(),
+            Self::List(items) => items,
+        }
+    }
+}
+
+/// Input for `POST /api/rooms/bulk-status`
+#[derive(Debug, Deserialize)]
+pub struct BulkRoomStatusInput {
+    pub room_ids: Vec<i64>,
+    pub status: String,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BulkRoomStatusFailure {
+    pub room_id: i64,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BulkRoomStatusResult {
+    pub status: String,
+    pub succeeded: Vec<i64>,
+    pub failed: Vec<BulkRoomStatusFailure>,
 }

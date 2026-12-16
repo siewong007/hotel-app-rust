@@ -1268,6 +1268,19 @@ pub(crate) async fn create_booking_with_dnr_tx(
         updated_at: row.get(9),
         notes: None,
         is_smoking: None,
+        floor: None,
+        building: None,
+        wing: None,
+        bed_override: None,
+        is_accessible: None,
+        has_view: None,
+        view_type: None,
+        connecting_room_id: None,
+        last_cleaned_at: None,
+        last_inspected_at: None,
+        status_notes: None,
+        custom_price: None,
+        is_active: None,
     };
     let room_type_id: i64 = row.get(10);
 

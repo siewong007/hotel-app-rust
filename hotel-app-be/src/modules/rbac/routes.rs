@@ -48,6 +48,7 @@ pub fn routes() -> Router<DbPool> {
         // Role management
         .route("/rbac/roles", get(get_roles))
         .route("/rbac/roles", post(create_role))
+        .route("/rbac/roles/{role_id}/clone", post(clone_role))
         .route("/rbac/roles/{role_id}", put(update_role))
         .route("/rbac/roles/{role_id}", delete(delete_role))
         .route(
@@ -120,6 +121,17 @@ async fn create_role(
     let actor_user_id =
         require_any_permission_helper(&pool, &headers, ROLE_CREATE_PERMISSIONS).await?;
     handlers::create_role_handler(State(pool), Extension(actor_user_id), Json(input)).await
+}
+
+async fn clone_role(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    path: Path<i64>,
+    input: Option<Json<models::CloneRoleInput>>,
+) -> Result<Json<models::ClonedRoleResponse>, ApiError> {
+    let actor_user_id =
+        require_any_permission_helper(&pool, &headers, ROLE_CREATE_PERMISSIONS).await?;
+    handlers::clone_role_handler(State(pool), Extension(actor_user_id), path, input).await
 }
 
 async fn get_role_permissions(

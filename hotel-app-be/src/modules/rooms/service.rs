@@ -304,21 +304,39 @@ pub async fn update_room_handler(
     Path(room_id): Path<i64>,
     Json(input): Json<RoomUpdateInput>,
 ) -> Result<Json<Room>, ApiError> {
-    if input.price_per_night.is_some() {
+    if input.price_per_night.is_some() || input.custom_price.is_some() {
         check_permission(&pool, user_id, "rooms:manage").await?;
     }
-    // Check if room exists and get current values with JOIN to room_types
     let existing = rq::fetch_existing_room_for_update(&pool, room_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("Room not found".to_string()))?;
 
-    // Check if anything actually changed
-    if input.room_number.is_none()
-        && input.price_per_night.is_none()
-        && input.available.is_none()
-        && input.notes.is_none()
-        && input.is_smoking.is_none()
-    {
+    let connecting_room_change = if input.clear_connecting_room == Some(true) {
+        Some(None)
+    } else {
+        input.connecting_room_id
+    };
+
+    let has_any_change = input.room_number.is_some()
+        || input.room_type.is_some()
+        || input.room_type_id.is_some()
+        || input.price_per_night.is_some()
+        || input.custom_price.is_some()
+        || input.available.is_some()
+        || input.notes.is_some()
+        || input.status_notes.is_some()
+        || input.is_smoking.is_some()
+        || input.floor.is_some()
+        || input.building.is_some()
+        || input.wing.is_some()
+        || input.bed_override.is_some()
+        || input.is_accessible.is_some()
+        || input.has_view.is_some()
+        || input.view_type.is_some()
+        || input.is_active.is_some()
+        || connecting_room_change.is_some();
+
+    if !has_any_change {
         return Ok(Json(Room {
             id: existing.id,
             room_number: existing.room_number,
@@ -332,19 +350,74 @@ pub async fn update_room_handler(
             updated_at: existing.updated_at,
             notes: existing.notes,
             is_smoking: existing.is_smoking,
+            floor: existing.floor,
+            building: existing.building,
+            wing: existing.wing,
+            bed_override: existing.bed_override,
+            is_accessible: existing.is_accessible,
+            has_view: existing.has_view,
+            view_type: existing.view_type,
+            connecting_room_id: existing.connecting_room_id,
+            last_cleaned_at: existing.last_cleaned_at,
+            last_inspected_at: existing.last_inspected_at,
+            status_notes: existing.status_notes,
+            custom_price: existing.custom_price,
+            is_active: existing.is_active,
         }));
     }
 
-    let room_number = input.room_number.as_ref().unwrap_or(&existing.room_number);
-    let custom_price = input
-        .price_per_night
-        .map(|p| parse_positive_price("price_per_night", p))
-        .transpose()?;
-    let notes = if input.notes.is_some() {
-        input.notes.clone()
-    } else {
-        existing.notes
+    let room_number = match &input.room_number {
+        Some(rn) => {
+            let clean = Sanitizer::sanitize_text(rn).trim().to_string();
+            if clean.is_empty() {
+                return Err(ApiError::BadRequest(
+                    "room_number cannot be empty".to_string(),
+                ));
+            }
+            clean
+        }
+        None => existing.room_number.clone(),
     };
+
+    let room_type_id = if let Some(rt_id) = input.room_type_id {
+        if !rq::room_type_exists(&pool, Some(rt_id)).await? {
+            return Err(ApiError::BadRequest("Invalid room_type_id".to_string()));
+        }
+        rt_id
+    } else if let Some(ref rt_name) = input.room_type {
+        rq::resolve_room_type_id_by_name_or_code(&pool, rt_name)
+            .await?
+            .ok_or_else(|| ApiError::BadRequest(format!("Unknown room_type '{}'", rt_name)))?
+    } else {
+        existing.room_type_id
+    };
+
+    let custom_price = input
+        .custom_price
+        .or(input.price_per_night)
+        .map(|p| parse_positive_price("custom_price", p))
+        .transpose()?;
+
+    let notes = if let Some(ref n) = input.notes {
+        Some(Sanitizer::sanitize_notes(n))
+    } else {
+        existing.notes.clone()
+    };
+    let status_notes = if let Some(ref sn) = input.status_notes {
+        Some(Sanitizer::sanitize_notes(sn))
+    } else {
+        existing.status_notes.clone()
+    };
+
+    let sanitize_opt = |opt: &Option<String>| -> Option<String> {
+        opt.as_deref()
+            .map(|s| Sanitizer::sanitize_text(s.trim()))
+            .filter(|s| !s.is_empty())
+    };
+    let building = sanitize_opt(&input.building);
+    let wing = sanitize_opt(&input.wing);
+    let bed_override = sanitize_opt(&input.bed_override);
+    let view_type = sanitize_opt(&input.view_type);
 
     let new_status = if let Some(avail) = input.available {
         if avail {
@@ -356,12 +429,8 @@ pub async fn update_room_handler(
         None
     };
 
-    let is_smoking_for_db = input.is_smoking;
-
-    // Check if trying to set room as available while there's an active booking
     if new_status == Some("available") {
         let active_booking = rq::has_active_booking(&pool, room_id).await?;
-
         if active_booking {
             return Err(ApiError::BadRequest(
                 "Cannot set room as available for booking while there is an active booking. Please check out the guest first.".to_string()
@@ -369,28 +438,29 @@ pub async fn update_room_handler(
         }
     }
 
-    if let Some(status) = new_status {
-        rq::update_room_with_status(
-            &pool,
-            room_number,
-            custom_price,
-            status,
-            &notes,
-            is_smoking_for_db,
+    rq::update_room_full_tx(
+        &pool,
+        rq::RoomFullUpdateValues {
             room_id,
-        )
-        .await?;
-    } else {
-        rq::update_room_no_status(
-            &pool,
-            room_number,
+            room_number: &room_number,
+            room_type_id,
             custom_price,
-            &notes,
-            is_smoking_for_db,
-            room_id,
-        )
-        .await?;
-    }
+            new_status,
+            notes: &notes,
+            status_notes: &status_notes,
+            is_smoking: input.is_smoking,
+            floor: input.floor,
+            building: &building,
+            wing: &wing,
+            bed_override: &bed_override,
+            is_accessible: input.is_accessible,
+            has_view: input.has_view,
+            view_type: &view_type,
+            is_active: input.is_active,
+            connecting_room_change,
+        },
+    )
+    .await?;
 
     let updated_room = rq::fetch_room_by_id(&pool, room_id).await?;
 
@@ -401,7 +471,18 @@ pub async fn update_room_handler(
             action: "room_updated",
             resource_type: "room",
             resource_id: Some(updated_room.id),
-            details: Some(serde_json::json!({"room_number": &updated_room.room_number})),
+            details: Some(serde_json::json!({
+                "room_number": &updated_room.room_number,
+                "floor": updated_room.floor,
+                "building": &updated_room.building,
+                "wing": &updated_room.wing,
+                "bed_override": &updated_room.bed_override,
+                "is_accessible": updated_room.is_accessible,
+                "has_view": updated_room.has_view,
+                "view_type": &updated_room.view_type,
+                "connecting_room_id": updated_room.connecting_room_id,
+                "is_active": updated_room.is_active,
+            })),
             ..Default::default()
         },
     )
@@ -673,6 +754,21 @@ fn parse_non_negative_price(field: &str, value: f64) -> Result<Decimal, ApiError
         .ok_or_else(|| ApiError::BadRequest(format!("Invalid {field} amount")))
 }
 
+fn sanitize_json_strings(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::String(s) => serde_json::Value::String(Sanitizer::sanitize_text(&s)),
+        serde_json::Value::Array(arr) => {
+            serde_json::Value::Array(arr.into_iter().map(sanitize_json_strings).collect())
+        }
+        serde_json::Value::Object(map) => serde_json::Value::Object(
+            map.into_iter()
+                .map(|(k, v)| (Sanitizer::sanitize_text(&k), sanitize_json_strings(v)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 pub async fn update_room_type_handler(
     State(pool): State<DbPool>,
     Path(id): Path<i64>,
@@ -686,7 +782,7 @@ pub async fn update_room_type_handler(
         .map(validate_room_type_images)
         .transpose()?;
 
-    // Convert f64 prices to Decimal for proper binding to DECIMAL columns
+    // Convert f64 prices/measurements to Decimal for proper binding to DECIMAL columns
     let base_price_decimal = input
         .base_price
         .map(|v| parse_positive_price("base_price", v))
@@ -703,6 +799,56 @@ pub async fn update_room_type_handler(
         .extra_bed_charge
         .map(|v| parse_non_negative_price("extra_bed_charge", v))
         .transpose()?;
+    let keycard_deposit_decimal = input
+        .keycard_deposit_amount
+        .map(|v| parse_non_negative_price("keycard_deposit_amount", v))
+        .transpose()?;
+    let service_charge_decimal = input
+        .service_charge_percentage
+        .map(|v| {
+            if !v.is_finite() || !(0.0..=100.0).contains(&v) {
+                return Err(ApiError::BadRequest(
+                    "service_charge_percentage must be between 0 and 100".to_string(),
+                ));
+            }
+            parse_non_negative_price("service_charge_percentage", v)
+        })
+        .transpose()?;
+    let size_sqm_decimal = input
+        .size_sqm
+        .map(|v| parse_non_negative_price("size_sqm", v))
+        .transpose()?;
+    let size_sqft_decimal = input
+        .size_sqft
+        .map(|v| parse_non_negative_price("size_sqft", v))
+        .transpose()?;
+
+    let sanitized_name = input
+        .name
+        .as_deref()
+        .map(|s| Sanitizer::sanitize_text(s.trim()));
+    let sanitized_code = input
+        .code
+        .as_deref()
+        .map(|s| Sanitizer::sanitize_text(s.trim()));
+    let sanitized_description = input.description.as_deref().map(Sanitizer::sanitize_notes);
+    let sanitized_bed_type = input
+        .bed_type
+        .as_deref()
+        .map(|s| Sanitizer::sanitize_text(s.trim()));
+    let sanitized_floor_range = input
+        .floor_range
+        .as_deref()
+        .map(|s| Sanitizer::sanitize_text(s.trim()));
+    let sanitized_features = input.features.clone().map(sanitize_json_strings);
+    let sanitized_captions = input.image_captions.clone().map(sanitize_json_strings);
+    if let Some(ref captions) = sanitized_captions
+        && !captions.is_object()
+    {
+        return Err(ApiError::BadRequest(
+            "image_captions must be a JSON object".to_string(),
+        ));
+    }
 
     // Snapshot the current list so files dropped by this update can be
     // removed from disk afterwards.
@@ -716,21 +862,28 @@ pub async fn update_room_type_handler(
         &pool,
         id,
         rq::RoomTypeUpdate {
-            name: &input.name,
-            code: &input.code,
-            description: &input.description,
+            name: &sanitized_name,
+            code: &sanitized_code,
+            description: &sanitized_description,
             base_price: base_price_decimal,
             weekday_rate: weekday_rate_decimal,
             weekend_rate: weekend_rate_decimal,
             max_occupancy: input.max_occupancy,
-            bed_type: &input.bed_type,
+            bed_type: &sanitized_bed_type,
             bed_count: input.bed_count,
             allows_extra_bed: input.allows_extra_bed,
             max_extra_beds: input.max_extra_beds,
             extra_bed_charge: extra_bed_charge_decimal,
+            keycard_deposit_amount: keycard_deposit_decimal,
+            service_charge_percentage: service_charge_decimal,
+            size_sqm: size_sqm_decimal,
+            size_sqft: size_sqft_decimal,
+            floor_range: &sanitized_floor_range,
+            features: &sanitized_features,
             is_active: input.is_active,
             sort_order: input.sort_order,
             images: &validated_images,
+            image_captions: &sanitized_captions,
         },
     )
     .await?;
@@ -822,14 +975,130 @@ pub async fn update_room_status_handler(
     Json(input): Json<RoomStatusUpdateInput>,
 ) -> Result<Json<Room>, ApiError> {
     let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+    let room = transition_room_status_inner(&pool, user_id, room_id, &input).await?;
+    Ok(Json(room))
+}
 
-    let valid_statuses = vec![
+pub async fn bulk_room_status_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<BulkRoomStatusInput>,
+) -> Result<Json<BulkRoomStatusResult>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+    if input.room_ids.is_empty() {
+        return Err(ApiError::BadRequest(
+            "room_ids must contain at least one room id".to_string(),
+        ));
+    }
+    if input.room_ids.len() > 200 {
+        return Err(ApiError::BadRequest(
+            "room_ids cannot exceed 200 rooms per bulk request".to_string(),
+        ));
+    }
+
+    let valid_statuses = [
         "available",
         "occupied",
         "maintenance",
+        "out_of_order",
         "reserved",
         "reserved_dirty",
         "dirty",
+        "cleaning",
+        "clean",
+    ];
+    if !valid_statuses.contains(&input.status.as_str()) {
+        return Err(ApiError::BadRequest(format!(
+            "Invalid status. Must be one of: {:?}",
+            valid_statuses
+        )));
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    let room_ids: Vec<i64> = input
+        .room_ids
+        .iter()
+        .copied()
+        .filter(|id| seen.insert(*id))
+        .collect();
+
+    let notes = input
+        .notes
+        .as_deref()
+        .map(Sanitizer::sanitize_notes)
+        .filter(|s| !s.trim().is_empty());
+    let reason = input
+        .reason
+        .as_deref()
+        .map(Sanitizer::sanitize_notes)
+        .filter(|s| !s.trim().is_empty());
+
+    let mut succeeded = Vec::new();
+    let mut failed = Vec::new();
+    for room_id in room_ids {
+        let single = RoomStatusUpdateInput {
+            status: input.status.clone(),
+            reason: reason.clone(),
+            notes: notes.clone(),
+            reserved_start_date: None,
+            reserved_end_date: None,
+            maintenance_start_date: None,
+            maintenance_end_date: None,
+            cleaning_start_date: None,
+            cleaning_end_date: None,
+            target_room_id: None,
+            booking_id: None,
+            guest_id: None,
+            reward_id: None,
+        };
+        match transition_room_status_inner(&pool, user_id, room_id, &single).await {
+            Ok(_) => succeeded.push(room_id),
+            Err(e) => failed.push(BulkRoomStatusFailure {
+                room_id,
+                error: e.to_string(),
+            }),
+        }
+    }
+
+    let _ = AuditLog::log_event(
+        &pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "rooms_bulk_status_changed",
+            resource_type: "room",
+            resource_id: None,
+            details: Some(serde_json::json!({
+                "target_status": &input.status,
+                "succeeded": &succeeded,
+                "failed_count": failed.len(),
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(Json(BulkRoomStatusResult {
+        status: input.status,
+        succeeded,
+        failed,
+    }))
+}
+
+async fn transition_room_status_inner(
+    pool: &DbPool,
+    user_id: i64,
+    room_id: i64,
+    input: &RoomStatusUpdateInput,
+) -> Result<Room, ApiError> {
+    let valid_statuses = [
+        "available",
+        "occupied",
+        "maintenance",
+        "out_of_order",
+        "reserved",
+        "reserved_dirty",
+        "dirty",
+        "cleaning",
         "clean",
     ];
     if !valid_statuses.contains(&input.status.as_str()) {
@@ -847,7 +1116,10 @@ pub async fn update_room_status_handler(
     };
 
     // Get current status to check if we're transitioning from a protected status
-    let current_status_check = rq::room_status(&pool, room_id).await?;
+    let current_status_check = rq::room_status(pool, room_id).await?;
+    if current_status_check.is_none() {
+        return Err(ApiError::NotFound("Room not found".to_string()));
+    }
 
     // If transitioning from dirty/cleaning/maintenance to available, we need to include
     // the magic marker in status_notes to bypass the database trigger protection
@@ -875,17 +1147,14 @@ pub async fn update_room_status_handler(
         input.notes.clone()
     };
 
-    let current_status = rq::room_status(&pool, room_id).await?;
+    let current_status = rq::room_status(pool, room_id).await?;
 
     // When auto-flipping "available" -> "reserved" below, remember the
     // reservation so we can stamp the room's reservation window.
     let mut auto_reserved_dates: Option<(NaiveDate, NaiveDate)> = None;
 
-    // A reservation holds its room from its arrival day only. A dirty room
-    // with a guest arriving today reads reserved_dirty; a future stay leaves
-    // it plain dirty (it stays on the timeline until its arrival day).
     if target_status == "dirty" {
-        let reservation = rq::arrival_hold(&pool, room_id).await?;
+        let reservation = rq::arrival_hold(pool, room_id).await?;
 
         if let Some((_booking_id, check_in, check_out)) = reservation {
             target_status = "reserved_dirty".to_string();
@@ -894,7 +1163,7 @@ pub async fn update_room_status_handler(
     }
 
     if target_status == "available" {
-        let active_booking = rq::has_active_booking(&pool, room_id).await?;
+        let active_booking = rq::has_active_booking(pool, room_id).await?;
 
         if active_booking {
             return Err(ApiError::BadRequest(
@@ -902,9 +1171,7 @@ pub async fn update_room_status_handler(
             ));
         }
 
-        // A guest arriving today keeps the room held instead of releasing it
-        // to available — whether it was reserved_dirty or plain available.
-        let reservation = rq::arrival_hold(&pool, room_id).await?;
+        let reservation = rq::arrival_hold(pool, room_id).await?;
 
         if let Some((_booking_id, check_in, check_out)) = reservation {
             target_status = "reserved".to_string();
@@ -912,8 +1179,6 @@ pub async fn update_room_status_handler(
         }
     }
 
-    // Require booking_id when a caller sets "reserved" directly. The auto-flip
-    // above is exempt because it already verified the reservation exists.
     if target_status == "reserved" && auto_reserved_dates.is_none() {
         if input.booking_id.is_none() {
             return Err(ApiError::BadRequest(
@@ -921,9 +1186,8 @@ pub async fn update_room_status_handler(
             ));
         }
 
-        // Verify the booking exists and is valid
         let booking_valid =
-            rq::booking_valid_for_reservation(&pool, input.booking_id, room_id).await?;
+            rq::booking_valid_for_reservation(pool, input.booking_id, room_id).await?;
 
         if !booking_valid {
             return Err(ApiError::BadRequest(
@@ -932,30 +1196,24 @@ pub async fn update_room_status_handler(
         }
     }
 
-    // Enforce the room-status state machine on the final target — the same
-    // `validate_room_status_transition()` SQL function the booking-trigger
-    // path runs inside `update_room_status()`.
-    rq::validate_room_status_transition(&pool, room_id, target_status.as_str(), user_id).await?;
+    rq::validate_room_status_transition(pool, room_id, target_status.as_str(), user_id).await?;
 
     enforce_transition_permission(
-        &pool,
+        pool,
         user_id,
         current_status.as_deref(),
         target_status.as_str(),
     )
     .await?;
 
-    // Parse date strings to DateTime<Utc> for proper database binding
     let parse_datetime = |s: &Option<String>| -> Option<DateTime<Utc>> {
         s.as_ref().and_then(|date_str| {
             if date_str.is_empty() {
                 return None;
             }
-            // Try parsing ISO format with timezone
             if let Ok(dt) = DateTime::parse_from_rfc3339(date_str) {
                 return Some(dt.with_timezone(&Utc));
             }
-            // Try parsing as date only and convert to midnight UTC
             if let Ok(nd) = NaiveDate::parse_from_str(date_str, "%Y-%m-%d") {
                 return nd
                     .and_hms_opt(0, 0, 0)
@@ -965,8 +1223,6 @@ pub async fn update_room_status_handler(
         })
     };
 
-    // Prefer the auto-detected reservation window when we flipped to "reserved";
-    // otherwise fall back to whatever the caller supplied.
     let (reserved_start, reserved_end) = match auto_reserved_dates {
         Some((check_in, check_out)) => (date_to_utc(check_in), date_to_utc(check_out)),
         None => (
@@ -980,7 +1236,7 @@ pub async fn update_room_status_handler(
     let cleaning_end = parse_datetime(&input.cleaning_end_date);
 
     rq::update_room_status_with_dates(
-        &pool,
+        pool,
         rq::RoomStatusUpdateValues {
             target_status: &target_status,
             notes: input.notes.as_deref(),
@@ -996,49 +1252,40 @@ pub async fn update_room_status_handler(
     )
     .await?;
 
-    // Mirror the SQL `update_room_status()` behavior the booking-trigger path
-    // gets: a room flipped dirty must surface an open cleaning task.
     if matches!(target_status.as_str(), "dirty" | "reserved_dirty") {
-        rq::ensure_pending_cleaning_task(&pool, room_id, user_id, input.notes.as_deref()).await?;
+        rq::ensure_pending_cleaning_task(pool, room_id, user_id, input.notes.as_deref()).await?;
     }
 
-    // Only record room history for guest actions (check-in / check-out)
-    let is_checkin = target_status == "occupied";
-    let is_checkout = current_status.as_deref() == Some("occupied") && target_status != "occupied";
+    // Record ALL status transitions in `room_history`.
+    let history_start = reserved_start.or(maintenance_start).or(cleaning_start);
+    let history_end = reserved_end.or(maintenance_end).or(cleaning_end);
+    let history_notes = input.notes.clone().or_else(|| input.reason.clone());
+    let _ = rq::insert_room_history(
+        pool,
+        rq::RoomHistoryValues {
+            room_id,
+            from_status: &current_status,
+            to_status: &target_status,
+            start: history_start,
+            end: history_end,
+            user_id,
+            notes: &history_notes,
+        },
+    )
+    .await;
 
-    if is_checkin || is_checkout {
-        let history_start = reserved_start.or(maintenance_start).or(cleaning_start);
-        let history_end = reserved_end.or(maintenance_end).or(cleaning_end);
-
-        let _ = rq::insert_room_history(
-            &pool,
-            rq::RoomHistoryValues {
-                room_id,
-                from_status: &current_status,
-                to_status: &target_status,
-                start: history_start,
-                end: history_end,
-                user_id,
-                notes: &input.notes,
-            },
-        )
-        .await;
-    }
-
-    // Create event log
     let _ = rq::insert_room_status_event(
-        &pool,
+        pool,
         room_id,
         format!("Status changed to: {}", target_status),
         user_id,
     )
     .await;
 
-    let room = rq::fetch_room_by_id(&pool, room_id).await?;
+    let room = rq::fetch_room_by_id(pool, room_id).await?;
 
-    // Audit log: room status change
     let _ = AuditLog::log_event(
-        &pool,
+        pool,
         AuditEvent {
             user_id: Some(user_id),
             action: "room_status_changed",
@@ -1055,7 +1302,7 @@ pub async fn update_room_status_handler(
     )
     .await;
 
-    Ok(Json(room))
+    Ok(room)
 }
 
 pub async fn end_maintenance_handler(
@@ -1581,6 +1828,19 @@ pub async fn get_room_detailed_status_handler(
         cleaning_end_date: room_row.cleaning_end_date,
         target_room_id: room_row.connecting_room_id,
         status_notes: room_row.status_notes,
+        floor: room_row.floor,
+        building: room_row.building,
+        wing: room_row.wing,
+        bed_override: room_row.bed_override,
+        is_accessible: room_row.is_accessible,
+        has_view: room_row.has_view,
+        view_type: room_row.view_type,
+        connecting_room_id: room_row.connecting_room_id,
+        last_cleaned_at: room_row.last_cleaned_at,
+        last_inspected_at: room_row.last_inspected_at,
+        custom_price: room_row.custom_price,
+        is_active: room_row.is_active,
+        is_smoking: room_row.is_smoking,
     };
 
     Ok(Json(detailed_status))
@@ -1591,16 +1851,11 @@ pub async fn get_room_history_handler(
     Path(room_id): Path<i64>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<serde_json::Value>>, ApiError> {
-    // Not booking history, despite the name: `room_history` rows are the room's
-    // own status transitions (from_status/to_status, the staff member who made
-    // the change, free-text notes — see `GET_ROOM_HISTORY`). No guest identity
-    // and no financial data reach this response, so `bookings:read` was the
-    // wrong guard and shut housekeeping out of its own audit trail.
-    require_any_permission_helper(&pool, &headers, ROOM_OPERATIONS_READ).await?;
-    // Call `reject_guest_only` explicitly too so misconfigured guest roles stay blocked.
-    if let Ok(actor_id) = crate::core::middleware::require_auth(&headers).await {
-        crate::core::middleware::reject_guest_only(&pool, actor_id).await?;
-    }
+    let actor_id = require_any_permission_helper(&pool, &headers, ROOM_OPERATIONS_READ).await?;
+    crate::core::middleware::reject_guest_only(&pool, actor_id).await?;
+    let may_read_bookings = AuthService::check_permission(&pool, actor_id, "bookings:read")
+        .await
+        .map_err(|error| ApiError::Database(error.to_string()))?;
 
     let history = match rq::fetch_room_history(&pool, room_id).await {
         Ok(rows) => rows,
@@ -1615,6 +1870,7 @@ pub async fn get_room_history_handler(
     let history_json: Vec<serde_json::Value> = history
         .iter()
         .map(|row| {
+            let changed_at = row.created_at.to_rfc3339();
             serde_json::json!({
                 "id": row.id.to_string(),
                 "room_id": row.room_id.to_string(),
@@ -1623,10 +1879,14 @@ pub async fn get_room_history_handler(
                 "start_date": row.start_date.map(|d| d.to_rfc3339()),
                 "end_date": row.end_date.map(|d| d.to_rfc3339()),
                 "changed_by": row.changed_by.map(|id| id.to_string()),
+                "changed_by_username": row.changed_by_username,
                 "changed_by_name": row.changed_by_name,
+                "changed_at": changed_at,
                 "created_at": row.created_at.to_rfc3339(),
                 "notes": row.notes,
                 "is_auto_generated": row.is_auto_generated,
+                "booking_id": if may_read_bookings { row.booking_id } else { None },
+                "guest_name": if may_read_bookings { row.guest_name.clone() } else { None },
             })
         })
         .collect();
@@ -1893,6 +2153,424 @@ pub async fn delete_room_block_handler(
         "id": deleted.id,
         "message": "Room block deleted"
     })))
+}
+
+// ==================== Amenities & Room/RoomType Amenities ====================
+
+pub async fn list_amenities_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Query(query): Query<AmenityListQuery>,
+) -> Result<Json<Vec<Amenity>>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:read").await?;
+    crate::core::middleware::reject_guest_only(&pool, user_id).await?;
+
+    let include_inactive = query.include_inactive.unwrap_or(true);
+    let category = query
+        .category
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let rows = rq::list_amenities(&pool, include_inactive, category).await?;
+    Ok(Json(rows))
+}
+
+pub async fn create_amenity_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<AmenityCreateInput>,
+) -> Result<Json<Amenity>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:manage").await?;
+
+    let name = Sanitizer::sanitize_text(input.name.trim());
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(ApiError::BadRequest(
+            "Amenity name is required and must be at most 100 characters".to_string(),
+        ));
+    }
+    let category = Sanitizer::sanitize_text(input.category.trim());
+    if category.is_empty() || category.chars().count() > 50 {
+        return Err(ApiError::BadRequest(
+            "Amenity category is required and must be at most 50 characters".to_string(),
+        ));
+    }
+    let icon = input
+        .icon
+        .as_deref()
+        .map(|s| Sanitizer::sanitize_text(s.trim()))
+        .filter(|s| !s.is_empty());
+    let description = input
+        .description
+        .as_deref()
+        .map(Sanitizer::sanitize_notes)
+        .filter(|s| !s.trim().is_empty());
+    let price = input
+        .price
+        .map(|p| parse_non_negative_price("price", p))
+        .transpose()?;
+    let is_paid = input.is_paid.unwrap_or(false);
+    let is_active = input.is_active.unwrap_or(true);
+
+    let amenity = rq::create_amenity(
+        &pool,
+        rq::NewAmenity {
+            name: &name,
+            category: &category,
+            icon: icon.as_deref(),
+            description: description.as_deref(),
+            is_paid,
+            price,
+            is_active,
+        },
+    )
+    .await?;
+
+    let _ = AuditLog::log_event(
+        &pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "amenity_created",
+            resource_type: "amenity",
+            resource_id: Some(amenity.id),
+            details: Some(serde_json::json!({
+                "name": &amenity.name,
+                "category": &amenity.category,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(Json(amenity))
+}
+
+pub async fn update_amenity_handler(
+    State(pool): State<DbPool>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    Json(input): Json<AmenityUpdateInput>,
+) -> Result<Json<Amenity>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:manage").await?;
+
+    let name = match input.name.as_deref() {
+        Some(raw) => {
+            let clean = Sanitizer::sanitize_text(raw.trim());
+            if clean.is_empty() || clean.chars().count() > 100 {
+                return Err(ApiError::BadRequest(
+                    "Amenity name must be between 1 and 100 characters".to_string(),
+                ));
+            }
+            Some(clean)
+        }
+        None => None,
+    };
+    let category = match input.category.as_deref() {
+        Some(raw) => {
+            let clean = Sanitizer::sanitize_text(raw.trim());
+            if clean.is_empty() || clean.chars().count() > 50 {
+                return Err(ApiError::BadRequest(
+                    "Amenity category must be between 1 and 50 characters".to_string(),
+                ));
+            }
+            Some(clean)
+        }
+        None => None,
+    };
+    let icon = input
+        .icon
+        .as_deref()
+        .map(|s| Sanitizer::sanitize_text(s.trim()));
+    let description = input.description.as_deref().map(Sanitizer::sanitize_notes);
+    let price = input
+        .price
+        .map(|p| parse_non_negative_price("price", p))
+        .transpose()?;
+
+    let amenity = rq::update_amenity(
+        &pool,
+        id,
+        rq::UpdateAmenity {
+            name: name.as_deref(),
+            category: category.as_deref(),
+            icon: icon.as_deref(),
+            description: description.as_deref(),
+            is_paid: input.is_paid,
+            price,
+            is_active: input.is_active,
+        },
+    )
+    .await?;
+
+    let _ = AuditLog::log_event(
+        &pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "amenity_updated",
+            resource_type: "amenity",
+            resource_id: Some(amenity.id),
+            details: Some(serde_json::json!({
+                "name": &amenity.name,
+                "category": &amenity.category,
+                "is_active": amenity.is_active,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(Json(amenity))
+}
+
+pub async fn delete_amenity_handler(
+    State(pool): State<DbPool>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:manage").await?;
+    let existing = rq::find_amenity_by_id(&pool, id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("Amenity not found".to_string()))?;
+
+    if !rq::delete_amenity(&pool, id).await? {
+        return Err(ApiError::NotFound("Amenity not found".to_string()));
+    }
+
+    let _ = AuditLog::log_event(
+        &pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "amenity_deleted",
+            resource_type: "amenity",
+            resource_id: Some(id),
+            details: Some(serde_json::json!({ "name": existing.name })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "id": id,
+        "message": "Amenity deleted successfully"
+    })))
+}
+
+pub async fn get_room_type_amenities_handler(
+    State(pool): State<DbPool>,
+    Path(room_type_id): Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<RoomTypeAmenity>>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:read").await?;
+    crate::core::middleware::reject_guest_only(&pool, user_id).await?;
+
+    if rq::room_type_name_and_code(&pool, room_type_id)
+        .await?
+        .is_none()
+    {
+        return Err(ApiError::NotFound("Room type not found".to_string()));
+    }
+
+    let amenities = rq::list_room_type_amenities(&pool, room_type_id).await?;
+    Ok(Json(amenities))
+}
+
+pub async fn replace_room_type_amenities_handler(
+    State(pool): State<DbPool>,
+    Path(room_type_id): Path<i64>,
+    headers: HeaderMap,
+    Json(input): Json<ReplaceRoomTypeAmenitiesInput>,
+) -> Result<Json<Vec<RoomTypeAmenity>>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:manage").await?;
+
+    if rq::room_type_name_and_code(&pool, room_type_id)
+        .await?
+        .is_none()
+    {
+        return Err(ApiError::NotFound("Room type not found".to_string()));
+    }
+
+    let items = input.into_items();
+    let mut seen = std::collections::HashSet::new();
+    let mut deduped = Vec::with_capacity(items.len());
+    for item in items {
+        if !seen.insert(item.amenity_id) {
+            return Err(ApiError::BadRequest(format!(
+                "Duplicate amenity_id {}",
+                item.amenity_id
+            )));
+        }
+        deduped.push(item);
+    }
+
+    let ids: Vec<i64> = deduped.iter().map(|i| i.amenity_id).collect();
+    let existing = rq::existing_amenity_ids(&pool, &ids).await?;
+    for id in &ids {
+        if !existing.contains(id) {
+            return Err(ApiError::BadRequest(format!(
+                "Amenity with id {id} does not exist"
+            )));
+        }
+    }
+
+    rq::replace_room_type_amenities(&pool, room_type_id, &deduped).await?;
+    let updated = rq::list_room_type_amenities(&pool, room_type_id).await?;
+
+    let _ = AuditLog::log_event(
+        &pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "room_type_amenities_updated",
+            resource_type: "room_type",
+            resource_id: Some(room_type_id),
+            details: Some(serde_json::json!({ "amenity_ids": ids })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(Json(updated))
+}
+
+pub async fn get_room_amenities_handler(
+    State(pool): State<DbPool>,
+    Path(room_id): Path<i64>,
+    headers: HeaderMap,
+) -> Result<Json<RoomAmenitiesResponse>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:read").await?;
+    crate::core::middleware::reject_guest_only(&pool, user_id).await?;
+
+    let response = build_room_amenities_response(&pool, room_id).await?;
+    Ok(Json(response))
+}
+
+pub async fn replace_room_amenities_handler(
+    State(pool): State<DbPool>,
+    Path(room_id): Path<i64>,
+    headers: HeaderMap,
+    Json(input): Json<ReplaceRoomAmenitiesInput>,
+) -> Result<Json<RoomAmenitiesResponse>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "rooms:update").await?;
+
+    if rq::room_id_and_type_id(&pool, room_id).await?.is_none() {
+        return Err(ApiError::NotFound("Room not found".to_string()));
+    }
+
+    let items = input.into_items();
+    let mut seen = std::collections::HashSet::new();
+    let mut sanitized = Vec::with_capacity(items.len());
+    for mut item in items {
+        if !seen.insert(item.amenity_id) {
+            return Err(ApiError::BadRequest(format!(
+                "Duplicate amenity_id {}",
+                item.amenity_id
+            )));
+        }
+        item.notes = item
+            .notes
+            .as_deref()
+            .map(Sanitizer::sanitize_notes)
+            .filter(|s| !s.trim().is_empty());
+        sanitized.push(item);
+    }
+
+    let ids: Vec<i64> = sanitized.iter().map(|i| i.amenity_id).collect();
+    let existing = rq::existing_amenity_ids(&pool, &ids).await?;
+    for id in &ids {
+        if !existing.contains(id) {
+            return Err(ApiError::BadRequest(format!(
+                "Amenity with id {id} does not exist"
+            )));
+        }
+    }
+
+    rq::replace_room_amenities(&pool, room_id, &sanitized).await?;
+    let response = build_room_amenities_response(&pool, room_id).await?;
+
+    let _ = AuditLog::log_event(
+        &pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "room_amenities_updated",
+            resource_type: "room",
+            resource_id: Some(room_id),
+            details: Some(serde_json::json!({ "amenity_ids": ids })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(Json(response))
+}
+
+async fn build_room_amenities_response(
+    pool: &DbPool,
+    room_id: i64,
+) -> Result<RoomAmenitiesResponse, ApiError> {
+    let (_rid, room_type_id) = rq::room_id_and_type_id(pool, room_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("Room not found".to_string()))?;
+    let base_amenities = rq::list_room_type_amenities(pool, room_type_id).await?;
+    let room_overrides = rq::list_room_amenity_overrides(pool, room_id).await?;
+
+    let mut merged: std::collections::BTreeMap<i64, EffectiveRoomAmenity> =
+        std::collections::BTreeMap::new();
+    for base in &base_amenities {
+        merged.insert(
+            base.amenity_id,
+            EffectiveRoomAmenity {
+                amenity_id: base.amenity_id,
+                name: base.name.clone(),
+                category: base.category.clone(),
+                icon: base.icon.clone(),
+                description: base.description.clone(),
+                is_paid: base.is_paid,
+                price: base.price,
+                is_active: base.is_active,
+                is_complimentary: base.is_complimentary,
+                notes: None,
+                source: "room_type".to_string(),
+                inherited_from_room_type: true,
+                has_room_override: false,
+            },
+        );
+    }
+
+    for ov in &room_overrides {
+        merged
+            .entry(ov.amenity_id)
+            .and_modify(|entry| {
+                entry.is_complimentary = ov.is_complimentary;
+                entry.notes = ov.notes.clone();
+                entry.source = "room_override".to_string();
+                entry.has_room_override = true;
+            })
+            .or_insert_with(|| EffectiveRoomAmenity {
+                amenity_id: ov.amenity_id,
+                name: ov.name.clone(),
+                category: ov.category.clone(),
+                icon: ov.icon.clone(),
+                description: ov.description.clone(),
+                is_paid: ov.is_paid,
+                price: ov.price,
+                is_active: ov.is_active,
+                is_complimentary: ov.is_complimentary,
+                notes: ov.notes.clone(),
+                source: "room_override".to_string(),
+                inherited_from_room_type: false,
+                has_room_override: true,
+            });
+    }
+
+    let mut effective_amenities: Vec<EffectiveRoomAmenity> = merged.into_values().collect();
+    effective_amenities.sort_by(|a, b| a.category.cmp(&b.category).then(a.name.cmp(&b.name)));
+
+    Ok(RoomAmenitiesResponse {
+        room_id,
+        room_type_id,
+        base_amenities,
+        room_overrides,
+        effective_amenities,
+    })
 }
 
 #[cfg(test)]

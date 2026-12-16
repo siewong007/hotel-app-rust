@@ -43,17 +43,170 @@ pub async fn create_role(
     actor_user_id: i64,
     input: RoleInput,
 ) -> Result<Role, ApiError> {
-    let role = RbacRepository::create_role(pool, &input.name, input.description.as_deref()).await?;
+    validate_role_name(&input.name)?;
+    let priority = input.priority.unwrap_or(0);
+    if !crate::core::middleware::is_super_admin(pool, actor_user_id).await? {
+        let actor_priority =
+            RbacRepository::max_role_priority_for_user(pool, actor_user_id).await?;
+        if i64::from(priority) >= actor_priority {
+            return Err(ApiError::Forbidden(
+                "Cannot create a role at or above your access priority".to_string(),
+            ));
+        }
+    }
+    let role = RbacRepository::create_role(
+        pool,
+        &input.name,
+        input.display_name.as_deref(),
+        input.description.as_deref(),
+        priority,
+    )
+    .await?;
     log_rbac_definition_change(
         pool,
         actor_user_id,
         "role_created",
         "role",
         Some(role.id),
-        serde_json::json!({ "name": role.name }),
+        serde_json::json!({ "name": role.name, "priority": role.priority }),
     )
     .await;
     Ok(role)
+}
+
+pub async fn clone_role(
+    pool: &DbPool,
+    actor_user_id: i64,
+    source_role_id: i64,
+    input: CloneRoleInput,
+) -> Result<ClonedRoleResponse, ApiError> {
+    let source = RbacRepository::find_role_by_id(pool, source_role_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("Role not found".to_string()))?;
+    let source_permissions = RbacRepository::get_role_permissions(pool, source_role_id).await?;
+    let permission_ids: Vec<i64> = source_permissions.iter().map(|p| p.id).collect();
+    ensure_actor_can_grant_permissions(pool, actor_user_id, &permission_ids).await?;
+
+    let new_priority = if crate::core::middleware::is_super_admin(pool, actor_user_id).await? {
+        input.priority.unwrap_or(source.priority)
+    } else {
+        let actor_priority =
+            RbacRepository::max_role_priority_for_user(pool, actor_user_id).await?;
+        if actor_priority <= 0 {
+            return Err(ApiError::Forbidden(
+                "Cannot create a role at or above your access priority".to_string(),
+            ));
+        }
+        match input.priority {
+            Some(p) => {
+                if i64::from(p) >= actor_priority {
+                    return Err(ApiError::Forbidden(
+                        "Cannot create a role at or above your access priority".to_string(),
+                    ));
+                }
+                p
+            }
+            None => {
+                if i64::from(source.priority) >= actor_priority {
+                    (actor_priority - 1).max(0) as i32
+                } else {
+                    source.priority
+                }
+            }
+        }
+    };
+
+    let new_name = match input
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(name) => {
+            validate_role_name(name)?;
+            if RbacRepository::role_name_exists(pool, name).await? {
+                return Err(ApiError::BadRequest(format!(
+                    "Role with name '{name}' already exists"
+                )));
+            }
+            name.to_string()
+        }
+        None => next_cloned_role_name(pool, &source.name).await?,
+    };
+
+    let new_display_name = input
+        .display_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| format!("{} (Copy)", source.display_name));
+    let new_description = input.description.or(source.description);
+
+    let cloned = RbacRepository::clone_role(
+        pool,
+        source_role_id,
+        &new_name,
+        &new_display_name,
+        new_description.as_deref(),
+        new_priority,
+        actor_user_id,
+    )
+    .await?;
+
+    let cloned_permissions = RbacRepository::get_role_permissions(pool, cloned.id).await?;
+    log_rbac_definition_change(
+        pool,
+        actor_user_id,
+        "role_cloned",
+        "role",
+        Some(cloned.id),
+        serde_json::json!({
+            "source_role_id": source_role_id,
+            "source_role_name": source.name,
+            "name": cloned.name,
+            "permission_count": cloned_permissions.len(),
+        }),
+    )
+    .await;
+
+    Ok(ClonedRoleResponse {
+        role: cloned,
+        permissions: cloned_permissions,
+    })
+}
+
+fn validate_role_name(name: &str) -> Result<(), ApiError> {
+    let valid = !name.is_empty()
+        && name.len() <= 50
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if valid {
+        Ok(())
+    } else {
+        Err(ApiError::BadRequest(
+            "Role name must start with a lowercase letter and contain only lowercase letters, digits, and underscores (max 50 characters)".to_string(),
+        ))
+    }
+}
+
+async fn next_cloned_role_name(pool: &DbPool, base_name: &str) -> Result<String, ApiError> {
+    let prefix: String = base_name.chars().take(38).collect();
+    let candidate = format!("{prefix}_copy");
+    if !RbacRepository::role_name_exists(pool, &candidate).await? {
+        return Ok(candidate);
+    }
+    for idx in 2..1000 {
+        let candidate = format!("{prefix}_copy_{idx}");
+        if !RbacRepository::role_name_exists(pool, &candidate).await? {
+            return Ok(candidate);
+        }
+    }
+    Err(ApiError::Internal(
+        "Unable to allocate unique cloned role name".to_string(),
+    ))
 }
 
 pub async fn permissions(pool: &DbPool) -> Result<Vec<Permission>, ApiError> {
@@ -70,6 +223,7 @@ pub async fn snapshot(pool: &DbPool) -> Result<RbacSnapshot, ApiError> {
         .collect();
     let role_permissions = RbacRepository::role_permission_assignments(pool).await?;
     let user_roles = RbacRepository::user_role_assignments(pool).await?;
+    let user_permissions = RbacRepository::user_permission_assignments(pool).await?;
     let route_policies = RbacRepository::find_all_route_access_policies(pool).await?;
 
     Ok(RbacSnapshot {
@@ -78,6 +232,7 @@ pub async fn snapshot(pool: &DbPool) -> Result<RbacSnapshot, ApiError> {
         users,
         role_permissions,
         user_roles,
+        user_permissions,
         route_policies,
     })
 }
@@ -314,8 +469,16 @@ pub async fn assign_role_to_user(
     if input.user_id != actor_user_id {
         ensure_actor_can_manage_user(pool, actor_user_id, input.user_id).await?;
     }
-    ensure_actor_can_manage_roles_until(pool, actor_user_id, &[input.role_id], None).await?;
-    RbacRepository::assign_role_to_user(pool, input.user_id, input.role_id, actor_user_id).await?;
+    ensure_actor_can_manage_roles_until(pool, actor_user_id, &[input.role_id], input.expires_at)
+        .await?;
+    RbacRepository::assign_role_to_user(
+        pool,
+        input.user_id,
+        input.role_id,
+        actor_user_id,
+        input.expires_at,
+    )
+    .await?;
     // Name lookup is audit enrichment only — never fail the assignment for it.
     let role_name = RbacRepository::find_role_by_id(pool, input.role_id)
         .await
@@ -458,8 +621,9 @@ pub async fn replace_user_roles(
     let current_role_ids = RbacRepository::user_role_ids(pool, user_id).await?;
     let role_ids = unique_ids(input.role_ids);
     ensure_actor_can_manage_roles(pool, admin_user_id, &current_role_ids).await?;
-    ensure_actor_can_manage_roles_until(pool, admin_user_id, &role_ids, None).await?;
-    RbacRepository::replace_user_roles(pool, user_id, &role_ids, admin_user_id).await?;
+    ensure_actor_can_manage_roles_until(pool, admin_user_id, &role_ids, input.expires_at).await?;
+    RbacRepository::replace_user_roles(pool, user_id, &role_ids, admin_user_id, input.expires_at)
+        .await?;
 
     let current: HashSet<i64> = current_role_ids.into_iter().collect();
     let next: HashSet<i64> = role_ids.iter().copied().collect();
@@ -506,12 +670,299 @@ pub async fn role_permissions(
     Ok(RoleWithPermissions { role, permissions })
 }
 
+pub async fn get_user_permissions_overrides(
+    pool: &DbPool,
+    user_id: i64,
+) -> Result<Vec<UserPermissionDetail>, ApiError> {
+    ensure_target_is_staff_user(pool, user_id).await?;
+    RbacRepository::get_user_permission_details(pool, user_id).await
+}
+
+pub async fn replace_user_permissions(
+    pool: &DbPool,
+    actor_user_id: i64,
+    user_id: i64,
+    input: ReplaceUserPermissionsInput,
+) -> Result<Vec<UserPermissionDetail>, ApiError> {
+    ensure_target_is_staff_user(pool, user_id).await?;
+    if user_id != actor_user_id {
+        ensure_actor_can_manage_user(pool, actor_user_id, user_id).await?;
+    }
+
+    let mut items = input.into_items();
+    let mut seen_ids = HashSet::new();
+    for item in &mut items {
+        item.effect = item.effect.trim().to_ascii_lowercase();
+        if item.effect != "allow" && item.effect != "deny" {
+            return Err(ApiError::BadRequest(format!(
+                "Invalid permission effect '{}' — expected 'allow' or 'deny'",
+                item.effect
+            )));
+        }
+        if !seen_ids.insert(item.permission_id) {
+            return Err(ApiError::BadRequest(format!(
+                "Duplicate permission_id {} in user permissions update",
+                item.permission_id
+            )));
+        }
+    }
+
+    let all_permission_ids: Vec<i64> = items.iter().map(|i| i.permission_id).collect();
+    let existing = RbacRepository::existing_permission_ids(pool, &all_permission_ids).await?;
+    for permission_id in &all_permission_ids {
+        if !existing.contains(permission_id) {
+            return Err(ApiError::BadRequest(format!(
+                "Permission with id {} does not exist",
+                permission_id
+            )));
+        }
+    }
+
+    // Ensure actor holds every permission being modified and cannot extend an
+    // allow override beyond their own grant expiration.
+    ensure_actor_can_grant_permissions(pool, actor_user_id, &all_permission_ids).await?;
+    let mut allow_by_expiry: std::collections::HashMap<
+        Option<chrono::DateTime<chrono::Utc>>,
+        Vec<i64>,
+    > = std::collections::HashMap::new();
+    for item in &items {
+        if item.effect == "allow" {
+            allow_by_expiry
+                .entry(item.expires_at)
+                .or_default()
+                .push(item.permission_id);
+        }
+    }
+    for (expiry, perm_ids) in allow_by_expiry {
+        ensure_actor_can_grant_permissions_until(pool, actor_user_id, &perm_ids, expiry).await?;
+    }
+
+    let before = RbacRepository::get_user_permission_details(pool, user_id).await?;
+    RbacRepository::replace_user_permissions(pool, user_id, &items, actor_user_id).await?;
+    let after = RbacRepository::get_user_permission_details(pool, user_id).await?;
+
+    let summarize = |rows: &[UserPermissionDetail]| -> Vec<serde_json::Value> {
+        rows.iter()
+            .map(|r| {
+                serde_json::json!({
+                    "permission_id": r.permission_id,
+                    "permission_name": r.permission_name,
+                    "effect": r.effect,
+                    "expires_at": r.expires_at,
+                })
+            })
+            .collect()
+    };
+
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(actor_user_id),
+            action: "user_permissions_updated",
+            resource_type: "user",
+            resource_id: Some(user_id),
+            details: Some(serde_json::json!({
+                "before": summarize(&before),
+                "after": summarize(&after),
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    crate::core::rbac_cache::invalidate_all(pool).await;
+    Ok(after)
+}
+
+pub async fn get_user_access_breakdown(
+    pool: &DbPool,
+    user_id: i64,
+) -> Result<UserAccessBreakdown, ApiError> {
+    let user = UserRepository::find_by_id(pool, user_id)
+        .await?
+        .filter(|u| {
+            u.user_type
+                .as_ref()
+                .is_none_or(|kind| *kind == crate::constants::UserType::Staff)
+        })
+        .ok_or_else(|| ApiError::NotFound("Staff user not found".to_string()))?;
+
+    let direct_roles = RbacRepository::user_direct_roles_detail(pool, user_id).await?;
+    let teams = RbacRepository::user_active_teams_breakdown(pool, user_id).await?;
+    let user_permissions = RbacRepository::get_user_permission_details(pool, user_id).await?;
+    let denied_permissions = RbacRepository::user_denied_permissions(pool, user_id).await?;
+    let security_posture = RbacRepository::user_security_posture(pool, user_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("Staff user not found".to_string()))?;
+
+    let mut active_role_ids: Vec<i64> = direct_roles
+        .iter()
+        .filter(|r| !r.is_expired)
+        .map(|r| r.role_id)
+        .collect();
+    for team in &teams {
+        for role in &team.roles {
+            active_role_ids.push(role.role_id);
+        }
+    }
+    active_role_ids.sort_unstable();
+    active_role_ids.dedup();
+
+    let role_perm_rows =
+        RbacRepository::role_permission_rows_for_roles(pool, &active_role_ids).await?;
+    let mut perms_by_role: std::collections::HashMap<i64, Vec<Permission>> =
+        std::collections::HashMap::new();
+    for (role_id, perm) in role_perm_rows {
+        perms_by_role.entry(role_id).or_default().push(perm);
+    }
+
+    let denied_ids: HashSet<i64> = denied_permissions.iter().map(|d| d.permission_id).collect();
+
+    let mut effective_map: std::collections::BTreeMap<i64, EffectivePermissionWithProvenance> =
+        std::collections::BTreeMap::new();
+
+    for role in direct_roles.iter().filter(|r| !r.is_expired) {
+        if let Some(perms) = perms_by_role.get(&role.role_id) {
+            for perm in perms {
+                if denied_ids.contains(&perm.id) {
+                    continue;
+                }
+                let entry = effective_map.entry(perm.id).or_insert_with(|| {
+                    EffectivePermissionWithProvenance {
+                        permission_id: perm.id,
+                        name: perm.name.clone(),
+                        resource: perm.resource.clone(),
+                        action: perm.action.clone(),
+                        description: perm.description.clone(),
+                        sources: Vec::new(),
+                    }
+                });
+                entry.sources.push(PermissionSource {
+                    source_type: "role".to_string(),
+                    source_id: Some(role.role_id),
+                    source_name: Some(role.name.clone()),
+                    role_name: None,
+                    expires_at: role.expires_at,
+                });
+            }
+        }
+    }
+
+    for team in &teams {
+        for role in &team.roles {
+            if let Some(perms) = perms_by_role.get(&role.role_id) {
+                for perm in perms {
+                    if denied_ids.contains(&perm.id) {
+                        continue;
+                    }
+                    let entry = effective_map.entry(perm.id).or_insert_with(|| {
+                        EffectivePermissionWithProvenance {
+                            permission_id: perm.id,
+                            name: perm.name.clone(),
+                            resource: perm.resource.clone(),
+                            action: perm.action.clone(),
+                            description: perm.description.clone(),
+                            sources: Vec::new(),
+                        }
+                    });
+                    entry.sources.push(PermissionSource {
+                        source_type: "team".to_string(),
+                        source_id: Some(team.team_id),
+                        source_name: Some(team.name.clone()),
+                        role_name: Some(role.name.clone()),
+                        expires_at: team.expires_at,
+                    });
+                }
+            }
+        }
+    }
+
+    for up in user_permissions
+        .iter()
+        .filter(|up| !up.is_expired && up.effect == "allow")
+    {
+        if denied_ids.contains(&up.permission_id) {
+            continue;
+        }
+        let entry = effective_map.entry(up.permission_id).or_insert_with(|| {
+            EffectivePermissionWithProvenance {
+                permission_id: up.permission_id,
+                name: up.permission_name.clone(),
+                resource: up.resource.clone(),
+                action: up.action.clone(),
+                description: up.description.clone(),
+                sources: Vec::new(),
+            }
+        });
+        entry.sources.push(PermissionSource {
+            source_type: "direct_allow".to_string(),
+            source_id: None,
+            source_name: Some("direct_allow".to_string()),
+            role_name: None,
+            expires_at: up.expires_at,
+        });
+    }
+
+    // Track `<resource>:manage` wildcards across effective permissions and expand
+    // implied permissions in the same resource (unless explicitly denied).
+    let manage_resources: HashSet<String> = effective_map
+        .values()
+        .filter(|p| p.action == "manage")
+        .map(|p| p.resource.clone())
+        .collect();
+    if !manage_resources.is_empty() {
+        let all_permissions = RbacRepository::find_all_permissions(pool).await?;
+        for perm in all_permissions {
+            if perm.action != "manage"
+                && manage_resources.contains(&perm.resource)
+                && !denied_ids.contains(&perm.id)
+            {
+                let entry = effective_map.entry(perm.id).or_insert_with(|| {
+                    EffectivePermissionWithProvenance {
+                        permission_id: perm.id,
+                        name: perm.name.clone(),
+                        resource: perm.resource.clone(),
+                        action: perm.action.clone(),
+                        description: perm.description.clone(),
+                        sources: Vec::new(),
+                    }
+                });
+                entry.sources.push(PermissionSource {
+                    source_type: "manage_wildcard".to_string(),
+                    source_id: None,
+                    source_name: Some(format!("{}:manage", perm.resource)),
+                    role_name: None,
+                    expires_at: None,
+                });
+            }
+        }
+    }
+
+    let mut effective_permissions: Vec<EffectivePermissionWithProvenance> =
+        effective_map.into_values().collect();
+    effective_permissions.sort_by(|a, b| a.resource.cmp(&b.resource).then(a.action.cmp(&b.action)));
+
+    Ok(UserAccessBreakdown {
+        user_id: user.id,
+        username: user.username,
+        is_super_admin: user.is_super_admin,
+        is_active: user.is_active,
+        direct_roles,
+        teams,
+        user_permissions,
+        effective_permissions,
+        denied_permissions,
+        security_posture,
+    })
+}
+
 pub async fn update_role(
     pool: &DbPool,
     actor_user_id: i64,
     role_id: i64,
     input: RoleInput,
 ) -> Result<Role, ApiError> {
+    validate_role_name(&input.name)?;
     match RbacRepository::role_system_status(pool, role_id).await? {
         None => Err(ApiError::NotFound("Role not found".to_string())),
         Some(true) => Err(ApiError::BadRequest(
@@ -519,11 +970,24 @@ pub async fn update_role(
         )),
         Some(false) => {
             ensure_actor_can_manage_roles(pool, actor_user_id, &[role_id]).await?;
+            if let Some(priority) = input.priority
+                && !crate::core::middleware::is_super_admin(pool, actor_user_id).await?
+            {
+                let actor_priority =
+                    RbacRepository::max_role_priority_for_user(pool, actor_user_id).await?;
+                if i64::from(priority) >= actor_priority {
+                    return Err(ApiError::Forbidden(
+                        "Cannot set role priority at or above your access priority".to_string(),
+                    ));
+                }
+            }
             let role = RbacRepository::update_role(
                 pool,
                 role_id,
                 &input.name,
+                input.display_name.as_deref(),
                 input.description.as_deref(),
+                input.priority,
             )
             .await?;
             log_rbac_definition_change(
@@ -532,7 +996,7 @@ pub async fn update_role(
                 "role_updated",
                 "role",
                 Some(role_id),
-                serde_json::json!({ "name": role.name }),
+                serde_json::json!({ "name": role.name, "priority": role.priority }),
             )
             .await;
             crate::core::rbac_cache::invalidate_all(pool).await;
@@ -809,6 +1273,15 @@ pub(crate) async fn ensure_actor_can_grant_permissions(
     actor_user_id: i64,
     permission_ids: &[i64],
 ) -> Result<(), ApiError> {
+    ensure_actor_can_grant_permissions_until(pool, actor_user_id, permission_ids, None).await
+}
+
+pub(crate) async fn ensure_actor_can_grant_permissions_until(
+    pool: &DbPool,
+    actor_user_id: i64,
+    permission_ids: &[i64],
+    required_end: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<(), ApiError> {
     if permission_ids.is_empty() {
         return Ok(());
     }
@@ -818,7 +1291,7 @@ pub(crate) async fn ensure_actor_can_grant_permissions(
     }
 
     let conferred = RbacRepository::permission_names_for_ids(pool, permission_ids).await?;
-    ensure_actor_holds_all_inner(pool, actor_user_id, &conferred, true, None).await
+    ensure_actor_holds_all_inner(pool, actor_user_id, &conferred, true, required_end).await
 }
 
 /// A system role's permission set may only be changed by a super admin.
@@ -855,7 +1328,11 @@ async fn ensure_actor_holds_all_inner(
     } else {
         RbacRepository::permission_names_for_user(pool, actor_user_id).await?
     };
-    match conferred.iter().find(|name| !holds(&held, name)) {
+    let denied = RbacRepository::denied_permission_names_for_user(pool, actor_user_id).await?;
+    match conferred
+        .iter()
+        .find(|name| denied.contains(*name) || !holds(&held, name))
+    {
         Some(missing) => Err(ApiError::Forbidden(format!(
             "Cannot grant a permission you do not hold: {missing}"
         ))),
@@ -907,7 +1384,8 @@ pub(crate) async fn ensure_actor_holds_permission_valid_until(
     let held =
         RbacRepository::permission_names_for_user_valid_until(pool, actor_user_id, required_end)
             .await?;
-    if holds(&held, permission) {
+    let denied = RbacRepository::denied_permission_names_for_user(pool, actor_user_id).await?;
+    if !denied.contains(permission) && holds(&held, permission) {
         Ok(())
     } else {
         Err(ApiError::Forbidden(message.to_string()))

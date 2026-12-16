@@ -37,6 +37,12 @@ pub struct User {
     pub failed_login_attempts: i32,
     #[sqlx(default)]
     pub is_super_admin: bool,
+    #[sqlx(default)]
+    pub must_change_password: bool,
+    #[sqlx(default)]
+    pub password_reset_required_at: Option<DateTime<Utc>>,
+    #[sqlx(default)]
+    pub passkey_count: i64,
 }
 
 // Manual impl so 2FA secrets can never reach logs via `{:?}`.
@@ -131,6 +137,16 @@ pub struct UserResponse {
     pub is_verified: bool,
     #[serde(default)]
     pub is_super_admin: bool,
+    #[serde(default)]
+    pub two_factor_enabled: bool,
+    #[serde(default)]
+    pub locked_until: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub failed_login_attempts: i32,
+    #[serde(default)]
+    pub must_change_password: bool,
+    #[serde(default)]
+    pub passkey_count: i64,
 }
 
 impl From<User> for UserResponse {
@@ -150,6 +166,11 @@ impl From<User> for UserResponse {
             is_locked: user.is_locked,
             is_verified: user.is_verified,
             is_super_admin: user.is_super_admin,
+            two_factor_enabled: user.two_factor_enabled.unwrap_or(false),
+            locked_until: user.locked_until,
+            failed_login_attempts: user.failed_login_attempts,
+            must_change_password: user.must_change_password,
+            passkey_count: user.passkey_count,
         }
     }
 }
@@ -181,6 +202,11 @@ pub struct StaffDirectoryEntry {
     pub is_locked: bool,
     pub is_super_admin: bool,
     pub last_login_at: Option<DateTime<Utc>>,
+    pub two_factor_enabled: bool,
+    pub locked_until: Option<DateTime<Utc>>,
+    pub failed_login_attempts: i32,
+    pub must_change_password: bool,
+    pub passkey_count: i64,
     pub roles: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -326,4 +352,40 @@ pub struct UserUpdateInput {
     pub is_active: Option<bool>,
     #[validate(length(min = 8, max = 72, message = "Password must be between 8 and 72 bytes"))]
     pub password: Option<String>,
+}
+
+fn default_bulk_roles_mode() -> String {
+    "replace".to_string()
+}
+
+/// Input for `POST /api/users/bulk-roles`
+#[derive(Debug, Deserialize)]
+pub struct BulkUserRolesInput {
+    pub user_ids: Vec<i64>,
+    pub role_ids: Vec<i64>,
+    #[serde(default = "default_bulk_roles_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+/// Input for `POST /api/users/bulk-status`
+#[derive(Debug, Deserialize)]
+pub struct BulkUserStatusInput {
+    pub user_ids: Vec<i64>,
+    pub action: String,
+}
+
+/// Per-user failure entry returned by bulk user endpoints
+#[derive(Debug, Clone, Serialize)]
+pub struct BulkUserOpFailure {
+    pub user_id: i64,
+    pub error: String,
+}
+
+/// Outcome summary for bulk user role or status updates
+#[derive(Debug, Clone, Serialize)]
+pub struct BulkUserOpResult {
+    pub succeeded: Vec<i64>,
+    pub failed: Vec<BulkUserOpFailure>,
 }

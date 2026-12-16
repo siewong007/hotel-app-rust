@@ -95,11 +95,11 @@ fn room_pb(r: &rm::Room, cur: &str) -> pb::Room {
         maintenance_end_date: None,
         cleaning_start_date: None,
         cleaning_end_date: None,
-        floor: None,
-        building: String::new(),
-        is_accessible: None,
+        floor: r.floor,
+        building: r.building.clone().unwrap_or_default(),
+        is_accessible: r.is_accessible,
         room_type_link: String::new(),
-        custom_price: None,
+        custom_price: r.custom_price.as_ref().map(|d| c::money(d, cur)),
     }
 }
 
@@ -130,6 +130,19 @@ fn room_with_rating_pb(r: &rm::RoomWithRating, cur: &str) -> pb::Room {
                 updated_at: r.updated_at,
                 notes: r.notes.clone(),
                 is_smoking: r.is_smoking,
+                floor: r.floor,
+                building: r.building.clone(),
+                wing: r.wing.clone(),
+                bed_override: r.bed_override.clone(),
+                is_accessible: r.is_accessible,
+                has_view: r.has_view,
+                view_type: r.view_type.clone(),
+                connecting_room_id: r.connecting_room_id,
+                last_cleaned_at: r.last_cleaned_at,
+                last_inspected_at: r.last_inspected_at,
+                status_notes: r.status_notes.clone(),
+                custom_price: r.custom_price,
+                is_active: r.is_active,
             },
             cur,
         )
@@ -399,8 +412,14 @@ impl RoomService for RoomGrpc {
                         max_occupancy: r.max_occupancy,
                         floor: r.floor,
                         building: (!r.building.is_empty()).then_some(r.building),
+                        wing: None,
+                        bed_override: None,
                         is_accessible: r.is_accessible,
                         is_smoking: r.is_smoking,
+                        has_view: None,
+                        view_type: None,
+                        connecting_room_id: None,
+                        notes: None,
                         status,
                     };
                     let room = room_service::create_room_handler(
@@ -450,16 +469,7 @@ impl RoomService for RoomGrpc {
                     let room_id = c::require_name(&r.name, "rooms")?;
                     let currency = self.currency().await?;
                     let paths = c::require_update_mask(req.update_mask.as_ref(), "update_mask")?;
-                    let mut input = RoomUpdateInput {
-                        room_number: None,
-                        room_type: None,
-                        price_per_night: None,
-                        available: None,
-                        description: None,
-                        max_occupancy: None,
-                        notes: None,
-                        is_smoking: None,
-                    };
+                    let mut input = RoomUpdateInput::default();
                     for path in paths {
                         match path.as_str() {
                             "room_number" => {
@@ -1370,6 +1380,13 @@ impl RoomTypeService for RoomTypeGrpc {
                             t.extra_bed_charge.as_ref(),
                             &currency,
                         )?,
+                        keycard_deposit_amount: None,
+                        service_charge_percentage: None,
+                        size_sqm: None,
+                        size_sqft: None,
+                        floor_range: None,
+                        features: None,
+                        image_captions: None,
                         sort_order: (t.sort_order != 0).then_some(t.sort_order),
                     };
                     let rt = room_service::create_room_type_handler(
@@ -1409,23 +1426,7 @@ impl RoomTypeService for RoomTypeGrpc {
                     let id = c::require_name(&t.name, "roomTypes")?;
                     let currency = self.currency().await?;
                     let paths = c::require_update_mask(req.update_mask.as_ref(), "update_mask")?;
-                    let mut input = RoomTypeUpdateInput {
-                        name: None,
-                        code: None,
-                        description: None,
-                        base_price: None,
-                        weekday_rate: None,
-                        weekend_rate: None,
-                        max_occupancy: None,
-                        bed_type: None,
-                        bed_count: None,
-                        allows_extra_bed: None,
-                        max_extra_beds: None,
-                        extra_bed_charge: None,
-                        is_active: None,
-                        sort_order: None,
-                        images: None,
-                    };
+                    let mut input = RoomTypeUpdateInput::default();
                     for path in paths {
                         match path.as_str() {
                             "display_name" | "name" => {

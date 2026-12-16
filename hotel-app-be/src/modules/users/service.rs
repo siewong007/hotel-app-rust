@@ -10,16 +10,18 @@ use crate::core::db::DbPool;
 use crate::core::error::ApiError;
 use crate::models::AuditEvent;
 use crate::models::{
+    AssignRoleInput, BulkUserOpFailure, BulkUserOpResult, BulkUserRolesInput, BulkUserStatusInput,
     InviteUserInput, InviteUserResponse, StaffDirectoryQuery, StaffDirectoryResponse, User,
-    UserCreateInput, UserResponse, UserUpdateInput, UserWithRolesAndPermissions,
+    UserCreateInput, UserResponse, UserRoleIdsInput, UserUpdateInput, UserWithRolesAndPermissions,
 };
 use crate::modules::auth::models::UserSessionInfo;
 use crate::modules::auth::repository::AuthRepository;
 use crate::modules::profile::service::{location_from_timezone, mask_ip_address};
 use crate::modules::rbac::repository::RbacRepository;
 use crate::modules::rbac::service::{
-    ensure_actor_can_manage_roles_until, ensure_actor_can_manage_user,
-    ensure_actor_can_manage_user_until,
+    assign_role_to_user, ensure_actor_can_manage_roles, ensure_actor_can_manage_roles_until,
+    ensure_actor_can_manage_user, ensure_actor_can_manage_user_until, remove_role_from_user,
+    replace_user_roles,
 };
 use crate::services::audit::AuditLog;
 use crate::utils::pagination::normalize_pagination;
@@ -630,6 +632,270 @@ pub async fn resend_invite(
         )),
         expires_at,
     })
+}
+
+/// Admin security recovery: clear 2FA, delete passkeys, and revoke all active sessions.
+pub async fn reset_mfa(
+    pool: &DbPool,
+    admin_user_id: i64,
+    user_id: i64,
+) -> Result<UserResponse, ApiError> {
+    let existing = staff_target(pool, admin_user_id, user_id).await?;
+    ensure_actor_can_manage_user_until(pool, admin_user_id, user_id).await?;
+
+    let (user, passkeys_deleted) = UserRepository::reset_mfa(pool, user_id).await?;
+    AuthService::revoke_all_user_tokens(pool, user_id)
+        .await
+        .map_err(|error| ApiError::Database(format!("Failed to revoke sessions: {error}")))?;
+
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(admin_user_id),
+            action: "user_mfa_reset",
+            resource_type: "user",
+            resource_id: Some(user_id),
+            details: Some(serde_json::json!({
+                "username": &user.username,
+                "two_factor_was_enabled": existing.two_factor_enabled.unwrap_or(false),
+                "passkeys_deleted": passkeys_deleted,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(user.into())
+}
+
+/// Admin security recovery: force the user to change password at next sign-in.
+pub async fn force_password_reset(
+    pool: &DbPool,
+    admin_user_id: i64,
+    user_id: i64,
+) -> Result<UserResponse, ApiError> {
+    staff_target(pool, admin_user_id, user_id).await?;
+    ensure_actor_can_manage_user_until(pool, admin_user_id, user_id).await?;
+
+    let mut user = UserRepository::force_password_reset(pool, user_id).await?;
+    user.passkey_count =
+        crate::modules::passkey::repository::PasskeyRepository::passkey_count(pool, user_id)
+            .await
+            .unwrap_or(0);
+
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(admin_user_id),
+            action: "user_force_password_reset",
+            resource_type: "user",
+            resource_id: Some(user_id),
+            details: Some(serde_json::json!({
+                "username": &user.username,
+                "password_reset_required_at": user.password_reset_required_at,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(user.into())
+}
+
+pub async fn bulk_update_roles(
+    pool: &DbPool,
+    admin_user_id: i64,
+    input: BulkUserRolesInput,
+) -> Result<BulkUserOpResult, ApiError> {
+    if input.user_ids.is_empty() {
+        return Err(ApiError::BadRequest(
+            "user_ids must contain at least one user id".to_string(),
+        ));
+    }
+    if input.user_ids.len() > 200 {
+        return Err(ApiError::BadRequest(
+            "user_ids cannot exceed 200 users per bulk request".to_string(),
+        ));
+    }
+    let mode = input.mode.trim().to_ascii_lowercase();
+    if !matches!(mode.as_str(), "replace" | "add" | "remove") {
+        return Err(ApiError::BadRequest(format!(
+            "Invalid bulk role mode '{}' — expected replace, add, or remove",
+            input.mode
+        )));
+    }
+
+    let role_ids = dedup_ids(input.role_ids);
+    if (mode == "add" || mode == "remove") && role_ids.is_empty() {
+        return Err(ApiError::BadRequest(
+            "role_ids must contain at least one role id for add/remove mode".to_string(),
+        ));
+    }
+    if mode == "remove" {
+        ensure_actor_can_manage_roles(pool, admin_user_id, &role_ids).await?;
+    } else {
+        ensure_actor_can_manage_roles_until(pool, admin_user_id, &role_ids, input.expires_at)
+            .await?;
+    }
+
+    let user_ids = dedup_ids(input.user_ids);
+    let mut succeeded = Vec::new();
+    let mut failed = Vec::new();
+
+    for user_id in user_ids {
+        let outcome = match mode.as_str() {
+            "replace" => replace_user_roles(
+                pool,
+                admin_user_id,
+                user_id,
+                UserRoleIdsInput {
+                    role_ids: role_ids.clone(),
+                    expires_at: input.expires_at,
+                },
+            )
+            .await
+            .map(|_| ()),
+            "add" => {
+                let mut err: Option<ApiError> = None;
+                for &role_id in &role_ids {
+                    if let Err(e) = assign_role_to_user(
+                        pool,
+                        admin_user_id,
+                        AssignRoleInput {
+                            user_id,
+                            role_id,
+                            expires_at: input.expires_at,
+                        },
+                    )
+                    .await
+                    {
+                        err = Some(e);
+                        break;
+                    }
+                }
+                match err {
+                    Some(e) => Err(e),
+                    None => Ok(()),
+                }
+            }
+            "remove" => {
+                let mut err: Option<ApiError> = None;
+                for &role_id in &role_ids {
+                    if let Err(e) =
+                        remove_role_from_user(pool, admin_user_id, user_id, role_id).await
+                    {
+                        err = Some(e);
+                        break;
+                    }
+                }
+                match err {
+                    Some(e) => Err(e),
+                    None => Ok(()),
+                }
+            }
+            _ => unreachable!(),
+        };
+
+        match outcome {
+            Ok(()) => succeeded.push(user_id),
+            Err(e) => failed.push(BulkUserOpFailure {
+                user_id,
+                error: e.to_string(),
+            }),
+        }
+    }
+
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(admin_user_id),
+            action: "users_bulk_roles_updated",
+            resource_type: "user_role",
+            resource_id: None,
+            details: Some(serde_json::json!({
+                "mode": mode,
+                "role_ids": role_ids,
+                "expires_at": input.expires_at,
+                "succeeded": succeeded,
+                "failed_count": failed.len(),
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+    crate::core::rbac_cache::invalidate_all(pool).await;
+
+    Ok(BulkUserOpResult { succeeded, failed })
+}
+
+pub async fn bulk_update_status(
+    pool: &DbPool,
+    admin_user_id: i64,
+    input: BulkUserStatusInput,
+) -> Result<BulkUserOpResult, ApiError> {
+    if input.user_ids.is_empty() {
+        return Err(ApiError::BadRequest(
+            "user_ids must contain at least one user id".to_string(),
+        ));
+    }
+    if input.user_ids.len() > 200 {
+        return Err(ApiError::BadRequest(
+            "user_ids cannot exceed 200 users per bulk request".to_string(),
+        ));
+    }
+    let action = input.action.trim().to_ascii_lowercase();
+    if !matches!(action.as_str(), "suspend" | "reactivate" | "unlock") {
+        return Err(ApiError::BadRequest(format!(
+            "Invalid bulk status action '{}' — expected suspend, reactivate, or unlock",
+            input.action
+        )));
+    }
+
+    let user_ids = dedup_ids(input.user_ids);
+    let mut succeeded = Vec::new();
+    let mut failed = Vec::new();
+
+    for user_id in user_ids {
+        let outcome = match action.as_str() {
+            "suspend" => suspend_user(pool, admin_user_id, user_id).await.map(|_| ()),
+            "reactivate" => reactivate_user(pool, admin_user_id, user_id)
+                .await
+                .map(|_| ()),
+            "unlock" => unlock_user(pool, admin_user_id, user_id).await.map(|_| ()),
+            _ => unreachable!(),
+        };
+        match outcome {
+            Ok(()) => succeeded.push(user_id),
+            Err(e) => failed.push(BulkUserOpFailure {
+                user_id,
+                error: e.to_string(),
+            }),
+        }
+    }
+
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(admin_user_id),
+            action: "users_bulk_status_updated",
+            resource_type: "user",
+            resource_id: None,
+            details: Some(serde_json::json!({
+                "action": action,
+                "succeeded": succeeded,
+                "failed_count": failed.len(),
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(BulkUserOpResult { succeeded, failed })
+}
+
+fn dedup_ids(ids: Vec<i64>) -> Vec<i64> {
+    let mut seen = std::collections::HashSet::new();
+    ids.into_iter().filter(|id| seen.insert(*id)).collect()
 }
 
 /// Public invite acceptance: valid token + still-passwordless staff account +

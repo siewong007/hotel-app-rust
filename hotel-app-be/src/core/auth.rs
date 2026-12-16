@@ -934,11 +934,12 @@ impl AuthService {
         pool: &DbPool,
         user_id: i64,
     ) -> Result<Vec<String>, sqlx::Error> {
-        // Same definition of "effective" as the RBAC cache — direct roles
-        // UNION team-conferred roles, both filtered on expiry. Sharing the
-        // constants keeps the two from drifting apart, which would show up as
-        // a permission check that answers differently depending on which
-        // resolver ran.
+        // Same definition of "effective" as the RBAC cache — (direct roles
+        // UNION team-conferred roles UNION user_permissions allow) EXCEPT
+        // user_permissions deny, all filtered on expiry. Sharing the constants
+        // keeps the two from drifting apart, which would show up as a
+        // permission check that answers differently depending on which resolver
+        // ran.
         let permissions = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
             "{}{}",
             crate::core::rbac_cache::EFFECTIVE_ROLES_CTE,
