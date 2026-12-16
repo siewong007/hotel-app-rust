@@ -6,6 +6,8 @@ import {
   Divider,
   Drawer,
   IconButton,
+  LinearProgress,
+  Paper,
   Skeleton,
   Stack,
   Table,
@@ -13,8 +15,12 @@ import {
   TableCell,
   TableHead,
   TableRow,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from "@mui/material";
+import { useMemo, useState } from "react";
+import { HotelLineChart } from "../../../components/charts/HotelLineChart";
 import { MobileCardRow } from "../../../components/data-table/MobileCardRow";
 import { TableScroll } from "../../../components/data-table/TableScroll";
 import { useIsPhone } from "../../../hooks/useIsPhone";
@@ -22,7 +28,7 @@ import { useTranslation } from "../../../i18n";
 import { getQueryErrorMessage } from "../../../api/queryConfig";
 import { useCampaignPerformance } from "../hooks/usePromotionAdmin";
 import type { Promotion } from "../types";
-import { formatCurrencyAmount } from "../utils";
+import { formatCurrencyAmount, formatPromotionDate } from "../utils";
 
 interface CampaignPerformanceDrawerProps {
   promotion: Promotion | null;
@@ -66,10 +72,36 @@ export function CampaignPerformanceDrawer({
 }: CampaignPerformanceDrawerProps) {
   const { t } = useTranslation('promotions');
   const isPhone = useIsPhone();
+  const [seriesMode, setSeriesMode] = useState<'both' | 'discounts' | 'redemptions'>('both');
   const query = useCampaignPerformance(promotion?.id ?? null, open);
   const performance = query.data;
   const currency = performance?.currency ?? promotion?.currency ?? "USD";
   const money = (amount: number) => formatCurrencyAmount(amount, currency);
+
+  const budgetCap = performance?.budget_cap ?? promotion?.budget_cap ?? null;
+  const budgetSpent = performance?.budget_spent ?? promotion?.budget_spent ?? 0;
+  const budgetPct =
+    performance?.budget_utilization_pct ??
+    (budgetCap != null && budgetCap > 0
+      ? Math.round((budgetSpent / budgetCap) * 1000) / 10
+      : null);
+
+  const dailySeries = useMemo(() => {
+    const rows = performance?.daily_series ?? [];
+    if (rows.length === 0) return [];
+    const labels = rows.map((row) => formatPromotionDate(row.date) ?? row.date);
+    const discountSeries = {
+      id: t('perf.seriesDiscounts'),
+      data: rows.map((row, idx) => ({ x: labels[idx], y: row.discount_total })),
+    };
+    const redemptionSeries = {
+      id: t('perf.seriesRedemptions'),
+      data: rows.map((row, idx) => ({ x: labels[idx], y: row.redemptions })),
+    };
+    if (seriesMode === 'discounts') return [discountSeries];
+    if (seriesMode === 'redemptions') return [redemptionSeries];
+    return [discountSeries, redemptionSeries];
+  }, [performance?.daily_series, seriesMode, t]);
 
   return (
     <Drawer
@@ -116,6 +148,86 @@ export function CampaignPerformanceDrawer({
           </Alert>
         ) : performance ? (
           <Stack spacing={2.5}>
+            <Paper variant="outlined" sx={{ p: 1.5, bgcolor: 'var(--hotel-surface-sunken)' }}>
+              <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 0.75 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                  {t('perf.budgetBurn')}
+                </Typography>
+                {budgetPct != null ? (
+                  <Chip
+                    size="small"
+                    color={budgetPct >= 100 ? 'error' : budgetPct >= 80 ? 'warning' : 'success'}
+                    label={t('perf.budgetUtilization', { pct: Math.round(budgetPct) })}
+                  />
+                ) : (
+                  <Chip size="small" variant="outlined" label={t('perf.noBudgetCap')} />
+                )}
+              </Stack>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {budgetCap != null
+                  ? t('perf.budgetSpentOfCap', {
+                      spent: money(budgetSpent),
+                      cap: money(budgetCap),
+                    })
+                  : t('perf.budgetSpentOnly', { spent: money(budgetSpent) })}
+              </Typography>
+              {budgetPct != null ? (
+                <LinearProgress
+                  variant="determinate"
+                  value={Math.min(100, Math.max(0, budgetPct))}
+                  color={budgetPct >= 100 ? 'error' : budgetPct >= 80 ? 'warning' : 'primary'}
+                  aria-label={t('perf.budgetUtilization', { pct: Math.round(budgetPct) })}
+                  sx={{ mt: 1, height: 7, borderRadius: 99 }}
+                />
+              ) : null}
+            </Paper>
+
+            <Box>
+              <Stack
+                direction="row"
+                sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1, gap: 1, flexWrap: 'wrap' }}
+              >
+                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                  {t('perf.dailyTrend')}
+                </Typography>
+                <ToggleButtonGroup
+                  size="small"
+                  exclusive
+                  value={seriesMode}
+                  onChange={(_, next) => {
+                    if (next) setSeriesMode(next);
+                  }}
+                  aria-label={t('perf.dailyTrend')}
+                >
+                  <ToggleButton value="both">{t('perf.modeBoth')}</ToggleButton>
+                  <ToggleButton value="discounts">{t('perf.modeDiscounts')}</ToggleButton>
+                  <ToggleButton value="redemptions">{t('perf.modeRedemptions')}</ToggleButton>
+                </ToggleButtonGroup>
+              </Stack>
+              {dailySeries.length === 0 ? (
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  {t('perf.noDailySeries')}
+                </Typography>
+              ) : (
+                <HotelLineChart
+                  height={210}
+                  data={dailySeries}
+                  margin={{ top: 14, right: 16, bottom: 32, left: 52 }}
+                  axisBottom={{ tickRotation: -25 }}
+                  legends={[
+                    {
+                      anchor: 'top-left',
+                      direction: 'row',
+                      translateY: -12,
+                      itemWidth: 105,
+                      itemHeight: 16,
+                      symbolSize: 10,
+                    },
+                  ]}
+                />
+              )}
+            </Box>
+
             <Box>
               <Typography
                 variant="subtitle2"

@@ -195,4 +195,31 @@ describe('GuestPortalService', () => {
       expect(result).toEqual(response);
     });
   });
+
+  describe('getPublicEvents', () => {
+    it('calls GET guest-portal/events with x-skip-api-notification header', async () => {
+      const events = [
+        {
+          event_code: 'EVT-01',
+          title: 'Jazz Evening',
+          event_type: 'live_music',
+          venue_name: 'Lobby Lounge',
+          venue_location: 'Ground Floor',
+          start_at: '2026-12-20T19:00:00Z',
+          end_at: '2026-12-20T22:00:00Z',
+          public_description: 'Live acoustic jazz quartet.',
+        },
+      ];
+      get.mockReturnValue(mockJsonResponse(events));
+
+      const result = await GuestPortalService.getPublicEvents();
+
+      expect(get).toHaveBeenCalledWith('guest-portal/events', {
+        headers: {
+          'x-skip-api-notification': 'true',
+        },
+      });
+      expect(result).toEqual(events);
+    });
+  });
 });

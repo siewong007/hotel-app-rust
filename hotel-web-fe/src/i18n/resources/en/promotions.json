@@ -13,7 +13,9 @@
     "loadVouchersFailed": "Unable to load vouchers",
     "issueVoucherFailed": "Unable to issue voucher",
     "updateCampaignFailed": "Unable to update campaign",
-    "updateVoucherFailed": "Unable to update voucher"
+    "updateVoucherFailed": "Unable to update voucher",
+    "batchesTitle": "Voucher batches",
+    "batchesSubtitle": "Generate and track bulk promo, gift card, and stored-value voucher batches."
   },
   "stats": {
     "campaigns": "Campaigns",
@@ -47,7 +49,8 @@
     "clearFilters": "Clear filters",
     "clearSearch": "Clear search",
     "resultCount_other": "{{count}} results",
-    "resultCount_one": "{{count}} result"
+    "resultCount_one": "{{count}} result",
+    "searchBatches": "Search batches by code or offer"
   },
   "confirm": {
     "revokeTitle": "Revoke voucher",
@@ -55,7 +58,10 @@
     "revokeAction": "Revoke voucher",
     "archiveTitle": "Archive campaign",
     "archiveMessage": "Archive \"{{name}}\"? Archived campaigns are hidden from default lists and cannot be edited.",
-    "archiveAction": "Archive"
+    "archiveAction": "Archive",
+    "revealTitle": "Reveal voucher code",
+    "revealMessage": "Reveal and copy plaintext code for {{code}}? This action is recorded in the audit log.",
+    "revealAction": "Reveal & copy"
   },
   "notify": {
     "campaignTransitioned": "Campaign {{state}}",
@@ -68,7 +74,13 @@
     "voucherIssued": "Voucher issued",
     "voucherRevoked": "Voucher revoked",
     "draftCreated": "Draft campaign created",
-    "promotionUpdated": "Campaign updated"
+    "promotionUpdated": "Campaign updated",
+    "promotionCloned": "Cloned draft \"{{name}}\"",
+    "voucherExpiryUpdated": "Voucher expiry updated",
+    "batchCreated": "Generated {{count}} vouchers in batch",
+    "voucherRedeemed": "Voucher redeemed on booking {{booking}}",
+    "bulkRevoked": "Revoked {{count}} vouchers",
+    "bulkExtended": "Updated expiry on {{count}} vouchers"
   },
   "campaigns": {
     "viewVouchers": "View vouchers",
@@ -102,7 +114,9 @@
     "claimProgress": "{{percent}}% of claim limit used",
     "noLimit": "No total limit",
     "empty": "No promotions found",
-    "emptyHint": "Try changing your search or status filter."
+    "emptyHint": "Try changing your search or status filter.",
+    "clone": "Clone campaign",
+    "simulate": "Simulate"
   },
   "vouchers": {
     "copied": "Copied",
@@ -174,7 +188,58 @@
       "visibility": "Visibility",
       "unavailable": "Offer details unavailable."
     },
-    "exportCsv": "Export Vouchers CSV"
+    "exportCsv": "Export Vouchers CSV",
+    "revealAndCopy": "Reveal & copy code",
+    "revealAndCopyAria": "Reveal and copy voucher code {{code}}",
+    "revealCode": "Reveal code",
+    "revealWarning": "Revealing a plaintext voucher code is permanently recorded in the audit log.",
+    "revealReason": "Audit reason (optional)",
+    "revealing": "Revealing…",
+    "confirmReveal": "Confirm reveal",
+    "revealError": "Unable to reveal voucher code",
+    "revealAuditedNotice": "Plaintext code revealed and audit event recorded.",
+    "qrTitle": "Voucher QR code {{code}}",
+    "printQr": "Print QR",
+    "qrLockedHint": "Reveal the code to view its QR code and copy the plaintext value.",
+    "colKindBalance": "Kind & balance",
+    "fieldKind": "Kind",
+    "fieldBalance": "Balance",
+    "fieldUses": "Uses",
+    "usesCount": "{{uses}} / {{max}} uses",
+    "balanceSummary": "Balance: {{remaining}} of {{initial}}",
+    "kinds": {
+      "promo": "Promo",
+      "gift_card": "Gift card",
+      "stored_value": "Stored value"
+    },
+    "tabDetails": "Details",
+    "tabRedemptions": "Redemption history",
+    "redemptionsLoadError": "Unable to load redemption history",
+    "noRedemptions": "This voucher has not been redeemed yet.",
+    "redemptionDiscount": "Discount",
+    "redemptionNet": "Net total",
+    "balanceTransition": "Balance: {{before}} → {{after}}",
+    "extendExpiry": "Extend expiry",
+    "newExpiry": "New expiry",
+    "expiryReason": "Reason (optional)",
+    "expiryRequired": "Select a new expiry date and time.",
+    "expiryUpdateError": "Unable to update voucher expiry",
+    "saveExpiry": "Save expiry",
+    "exportError": "Unable to export vouchers CSV",
+    "batchChip": "Batch #{{id}}",
+    "selectAllOnPage": "Select all vouchers on page",
+    "selectVoucherAria": "Select voucher {{code}}",
+    "selectedBulkCount": "{{count}} selected",
+    "bulkExtend": "Bulk extend",
+    "bulkRevoke": "Bulk revoke",
+    "clearSelection": "Clear selection",
+    "bulkRevokeTitle": "Bulk revoke vouchers",
+    "bulkRevokeBody": "Revoke {{count}} selected available vouchers? Already redeemed or revoked vouchers will be skipped.",
+    "bulkExtendTitle": "Bulk extend expiry",
+    "bulkExtendBody": "Extend expiry for {{count}} selected vouchers by days or to a specific date.",
+    "bulkExtendDays": "Extend by days (1–3650)",
+    "bulkExtendDateOptional": "Or set exact expiry date (optional)",
+    "bulkExtendDaysRange": "Extend days must be an integer between 1 and 3650."
   },
   "cancel": {
     "title": "Cancel campaign",
@@ -236,7 +301,19 @@
     "stayNightsLine_other": "{{count}} nights discounted · {{discount}} off {{gross}} gross",
     "channelMix": "Channel mix",
     "noRedemptions": "No redemptions yet.",
-    "colChannel": "Channel"
+    "colChannel": "Channel",
+    "budgetBurn": "Campaign budget",
+    "budgetUtilization": "{{pct}}% used",
+    "noBudgetCap": "No budget cap",
+    "budgetSpentOfCap": "{{spent}} spent of {{cap}} cap",
+    "budgetSpentOnly": "{{spent}} spent (unlimited)",
+    "dailyTrend": "Daily claims & discounts",
+    "modeBoth": "Both",
+    "modeDiscounts": "Discounts",
+    "modeRedemptions": "Claims",
+    "seriesDiscounts": "Discounts",
+    "seriesRedemptions": "Redemptions",
+    "noDailySeries": "No daily redemption activity yet."
   },
   "editor": {
     "titleEdit": "Edit promotion",
@@ -291,13 +368,35 @@
     "errors": {
       "nameAndCodeRequired": "Name and offer code are required.",
       "discountPositive": "Discount value must be greater than zero.",
-      "perGuestMin": "Per-guest limit must be at least one."
+      "perGuestMin": "Per-guest limit must be at least one.",
+      "perGuestLimitSingle": "Per-guest limit must be 1.",
+      "stayLengthRange": "Maximum nights cannot be less than minimum nights.",
+      "budgetCapPositive": "Budget cap must be greater than zero.",
+      "advanceBookingRange": "Advance booking days must be zero or greater, and max cannot be less than min."
     },
     "simulatorTitle": "Live Discount Simulator",
     "simulatorSampleSubtotal": "Sample stay subtotal ({{nights}} nights)",
     "simulatorDiscount": "Estimated discount",
     "simulatorFinalTotal": "Net stay total",
-    "sampleNightlyRate": "Sample nightly rate"
+    "sampleNightlyRate": "Sample nightly rate",
+    "maxDiscountPercentOnly": "Only applies to percentage discounts",
+    "perGuestLimitHelp": "Currently limited to 1 voucher per guest",
+    "roomTypes": "Eligible room types",
+    "advanceBookingMinDays": "Min advance booking (days)",
+    "advanceBookingMaxDays": "Max advance booking (days)",
+    "allowedCheckinDays": "Allowed check-in weekdays (empty = any)",
+    "allowedStayDays": "Allowed stay weekdays (empty = any)",
+    "sectionBudgetStacking": "Budget & stacking",
+    "sectionBudgetStackingDesc": "Cap total discount spend and define how this campaign combines with others.",
+    "budgetCap": "Budget cap",
+    "budgetSpent": "Budget spent so far",
+    "stackingMode": "Stacking mode",
+    "exclusionGroup": "Exclusion group",
+    "autoPauseOnBudget": "Auto-pause campaign when budget cap is reached",
+    "ratePlans": "Rate plans",
+    "allRatePlans": "All rate plans",
+    "excludedPromotions": "Excluded campaigns",
+    "noExcludedPromotions": "No excluded campaigns"
   },
   "objectives": {
     "occupancy": "Occupancy",
@@ -317,5 +416,119 @@
   },
   "discount": {
     "percentOff": "{{value}}% off"
+  },
+  "stackingModes": {
+    "exclusive": "Exclusive",
+    "stackable_with_loyalty": "Stackable with loyalty",
+    "stackable": "Stackable"
+  },
+  "weekdays": {
+    "mon": "Mon",
+    "tue": "Tue",
+    "wed": "Wed",
+    "thu": "Thu",
+    "fri": "Fri",
+    "sat": "Sat",
+    "sun": "Sun"
+  },
+  "simulator": {
+    "title": "Eligibility & pricing simulator",
+    "subtitle": "Preview campaign eligibility, stacking, and nightly discount breakdown.",
+    "close": "Close simulator",
+    "campaign": "Campaign",
+    "allLiveCampaigns": "All live campaigns",
+    "roomType": "Room type",
+    "checkIn": "Check-in date",
+    "checkOut": "Check-out date",
+    "nightlyRate": "Nightly rate",
+    "ratePlan": "Rate plan (optional)",
+    "channel": "Booking channel (optional)",
+    "loyaltyTier": "Loyalty tier (optional)",
+    "guestOptional": "Guest (optional)",
+    "any": "Any",
+    "run": "Run simulation",
+    "running": "Simulating…",
+    "errorFallback": "Unable to simulate promotion eligibility",
+    "resultHeading": "Simulation result",
+    "eligible": "Eligible",
+    "ineligible": "Ineligible",
+    "gross": "Gross",
+    "discount": "Discount",
+    "net": "Net",
+    "nightlyBreakdown": "Nightly breakdown",
+    "colDate": "Stay date",
+    "evaluatedCampaigns": "Evaluated campaigns",
+    "errors": {
+      "roomTypeRequired": "Choose a room type to simulate.",
+      "datesOrder": "Check-out date must be after check-in date.",
+      "nightlyRatePositive": "Nightly rate must be greater than zero."
+    }
+  },
+  "batches": {
+    "generateButton": "Generate batch",
+    "dialogTitle": "Generate voucher batch",
+    "oneTimeWarning": "Batch {{batch}} created ({{count}} codes). Save or download these plaintext codes now — they cannot be viewed in bulk again.",
+    "downloadCsv": "Download batch CSV",
+    "copyAll": "Copy all codes",
+    "codesCopied": "All batch codes copied to clipboard",
+    "colPlaintextCode": "Plaintext code",
+    "colMaskedCode": "Masked",
+    "quantity": "Quantity",
+    "quantityHelp": "Between 1 and 500 vouchers",
+    "prefix": "Code prefix (optional)",
+    "prefixHelp": "1–16 letters or numbers (default VCH)",
+    "voucherKind": "Voucher kind",
+    "initialValue": "Initial value ({{currency}})",
+    "maxUses": "Max uses per voucher",
+    "notes": "Notes (optional)",
+    "generating": "Generating…",
+    "generateAction": "Generate batch",
+    "createError": "Unable to generate voucher batch",
+    "colBatch": "Batch",
+    "colCounts": "Voucher breakdown",
+    "issuedBadge": "{{count}} issued",
+    "availableBadge": "{{count}} available",
+    "redeemedBadge": "{{count}} redeemed",
+    "revokedBadge": "{{count}} revoked",
+    "empty": "No voucher batches yet",
+    "emptyHint": "Generate a bulk batch to issue promo, gift card, or stored-value codes.",
+    "mobileMeta": "{{issued}} issued · {{available}} available · {{redeemed}} redeemed",
+    "errors": {
+      "quantityRange": "Quantity must be a whole number between 1 and 500.",
+      "prefixPattern": "Prefix must use 1–16 letters or numbers.",
+      "initialValueRequired": "Initial value must be greater than zero for gift cards and stored-value vouchers.",
+      "maxUsesMin": "Max uses must be at least 1."
+    }
+  },
+  "redeem": {
+    "openButton": "Validate & redeem",
+    "title": "Front-desk validate & redeem",
+    "subtitle": "Check a voucher code and apply partial or full balance to a booking.",
+    "close": "Close redeem tool",
+    "codeLabel": "Voucher code",
+    "codeHelp": "Enter or scan the guest's voucher code",
+    "bookingLabel": "Booking",
+    "bookingHelp": "Search by booking number or guest name",
+    "subtotalOptional": "Dry-run subtotal (optional)",
+    "amountOptional": "Amount to redeem (optional)",
+    "amountHelp": "Leave blank for full discount / available balance",
+    "validateAction": "Validate",
+    "validating": "Validating…",
+    "redeemAction": "Redeem on booking",
+    "redeeming": "Redeeming…",
+    "validateError": "Unable to validate voucher",
+    "redeemError": "Unable to redeem voucher on booking",
+    "validBadge": "Valid",
+    "invalidBadge": "Not eligible",
+    "estimatedDiscount": "Estimated discount",
+    "netTotal": "Net total",
+    "successHeading": "Applied to booking {{booking}}",
+    "successSummary": "Discount: {{discount}} · Booking total: {{total}}",
+    "autoPausedNotice": "Campaign budget cap reached — promotion was automatically paused.",
+    "errors": {
+      "codeRequired": "Enter a voucher code.",
+      "bookingRequired": "Select a booking before redeeming.",
+      "amountPositive": "Redemption amount must be greater than zero."
+    }
   }
 }

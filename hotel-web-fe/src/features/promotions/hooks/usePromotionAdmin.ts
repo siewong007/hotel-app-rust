@@ -3,16 +3,33 @@ import { queryStaleTime } from '../../../api/queryConfig';
 import { queryKeys } from '../../../api/queryKeys';
 import { PromotionsApi } from '../api/promotionsApi';
 import type {
+  BulkExtendVouchersInput,
+  BulkRevokeVouchersInput,
+  ClonePromotionInput,
+  CreateVoucherBatchInput,
   Promotion,
   PromotionInput,
   PromotionLifecycleAction,
   PromotionListResponse,
   PromotionListParams,
+  PromotionSimulateInput,
   PromotionUpdateInput,
+  RedeemBookingVoucherInput,
+  VoucherBatchListParams,
   VoucherIssueInput,
   VoucherListParams,
+  VoucherRevealInput,
   VoucherRevokeInput,
+  VoucherUpdateExpiryInput,
+  VoucherValidateInput,
 } from '../types';
+
+const PROMOTION_ADMIN_EXTRA_KEYS = {
+  voucherBatches: (params?: VoucherBatchListParams) =>
+    [...queryKeys.promotions.all, 'admin', 'batches', params ?? {}] as const,
+  voucherRedemptions: (voucherId: number) =>
+    [...queryKeys.promotions.all, 'admin', 'voucherRedemptions', voucherId] as const,
+};
 
 function replacePromotionInAdminLists(
   current: PromotionListResponse | undefined,
@@ -173,6 +190,125 @@ export function useRevokeVoucher() {
       voucherId: number;
       input?: VoucherRevokeInput;
     }) => PromotionsApi.revokeVoucher(voucherId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.promotions.all });
+    },
+  });
+}
+
+export function useClonePromotion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      promotionId,
+      input,
+    }: {
+      promotionId: number;
+      input?: ClonePromotionInput;
+    }) => PromotionsApi.clonePromotion(promotionId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.promotions.all });
+    },
+  });
+}
+
+export function useSimulatePromotions() {
+  return useMutation({
+    mutationFn: (input: PromotionSimulateInput) => PromotionsApi.simulate(input),
+  });
+}
+
+export function useVoucherRedemptions(voucherId: number | null, enabled = true) {
+  return useQuery({
+    queryKey: PROMOTION_ADMIN_EXTRA_KEYS.voucherRedemptions(voucherId ?? 0),
+    queryFn: () => PromotionsApi.getVoucherRedemptions(voucherId as number),
+    enabled: enabled && voucherId != null,
+    staleTime: queryStaleTime.short,
+  });
+}
+
+export function useRevealVoucher() {
+  return useMutation({
+    mutationFn: ({
+      voucherId,
+      input,
+    }: {
+      voucherId: number;
+      input?: VoucherRevealInput;
+    }) => PromotionsApi.revealVoucher(voucherId, input),
+  });
+}
+
+export function useUpdateVoucherExpiry() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      voucherId,
+      input,
+    }: {
+      voucherId: number;
+      input: VoucherUpdateExpiryInput;
+    }) => PromotionsApi.updateVoucherExpiry(voucherId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.promotions.all });
+    },
+  });
+}
+
+export function useBulkRevokeVouchers() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: BulkRevokeVouchersInput) =>
+      PromotionsApi.bulkRevokeVouchers(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.promotions.all });
+    },
+  });
+}
+
+export function useBulkExtendVouchers() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: BulkExtendVouchersInput) =>
+      PromotionsApi.bulkExtendVouchers(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.promotions.all });
+    },
+  });
+}
+
+export function useVoucherBatches(params: VoucherBatchListParams, enabled = true) {
+  return useQuery({
+    queryKey: PROMOTION_ADMIN_EXTRA_KEYS.voucherBatches(params),
+    queryFn: () => PromotionsApi.listVoucherBatches(params),
+    enabled,
+    staleTime: queryStaleTime.short,
+  });
+}
+
+export function useCreateVoucherBatch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateVoucherBatchInput) =>
+      PromotionsApi.createVoucherBatch(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.promotions.all });
+    },
+  });
+}
+
+export function useValidateVoucher() {
+  return useMutation({
+    mutationFn: (input: VoucherValidateInput) =>
+      PromotionsApi.validateVoucher(input),
+  });
+}
+
+export function useRedeemBookingVoucher() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RedeemBookingVoucherInput) =>
+      PromotionsApi.redeemBookingVoucher(input),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.promotions.all });
     },

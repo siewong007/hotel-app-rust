@@ -163,7 +163,8 @@
       "creditNightsTitle": "選擇點數折抵的晚數",
       "creditNightsHint": "預設先折抵最便宜的晚數。勾選或取消勾選，可將點數移到同房型的其他房間。",
       "creditNightLabel": "為 {{room}} 在 {{date}} 使用免費住宿晚數"
-    }
+    },
+    "offerPrefilled": "已預選優惠代碼：{{code}}。請選擇適用房型以套用優惠。"
   },
   "booking": {
     "bookingNumber": "預訂編號",
@@ -1009,6 +1010,21 @@
         "high": "高",
         "urgent": "緊急"
       }
+    },
+    "events": {
+      "eyebrow": "飯店活動",
+      "title": "即將舉行的飯店活動",
+      "dressCode": "服裝要求：{{value}}",
+      "types": {
+        "conference": "會議",
+        "wedding": "婚禮",
+        "gala_dinner": "晚宴",
+        "live_music": "現場音樂",
+        "workshop": "工作坊",
+        "private_party": "私人派對",
+        "corporate": "企業活動",
+        "other": "活動"
+      }
     }
   },
   "errorBoundary": {
@@ -1085,7 +1101,31 @@
     "signInToClaim": "登入以領取",
     "stayDates": "住宿日期：{{start}} – {{end}}",
     "terms": "條款",
-    "termsNote": "優惠視供應情況而定，並受各優惠所列條款約束。"
+    "termsNote": "優惠視供應情況而定，並受各優惠所列條款約束。",
+    "bookWithOffer": "使用優惠預訂",
+    "filters": {
+      "kindAria": "按優惠類型篩選",
+      "all": "全部",
+      "deals": "特惠",
+      "vouchers": "代金券",
+      "roomType": "房型",
+      "allRoomTypes": "所有房型",
+      "noMatchesTitle": "沒有符合篩選條件的優惠",
+      "noMatchesBody": "請嘗試清除優惠類型或房型篩選。"
+    },
+    "badges": {
+      "nonCancellable": "不可取消",
+      "minSpend": "最低消費 {{amount}}",
+      "advanceMin": "需提前 {{days}} 天以上預訂",
+      "advanceMax": "最多提前 {{days}} 天預訂",
+      "roomTypesCount_one": "{{count}} 種房型",
+      "roomTypesCount_other": "{{count}} 種房型",
+      "channelRestricted": "指定通路",
+      "tierRestricted": "會員專享",
+      "claimsRemaining_one": "剩餘 {{count}} 個名額",
+      "claimsRemaining_other": "剩餘 {{count}} 個名額",
+      "budgetRemaining": "剩餘預算 {{amount}}"
+    }
   },
   "payment": {
     "acceptTermsFirst": "請先接受上方付款條款以繼續前往 PayPal。",
@@ -1324,7 +1364,9 @@
     "stayVoucher": "住宿優惠券",
     "subtitle": "現在複製代碼，或在預訂時選擇優惠券。",
     "totalCount": "共 {{count}} 張",
-    "validUntil": "有效期至 {{date}}"
+    "validUntil": "有效期至 {{date}}",
+    "qrTitle": "代金券 QR Code {{code}}",
+    "balanceLabel": "剩餘餘額：{{remaining}}"
   },
   "seasonalBanner": {
     "defaultCta": "立即預訂住宿",

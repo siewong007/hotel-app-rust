@@ -11,10 +11,11 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
+import WasmQrCode from '../../../components/common/WasmQrCode';
 import { useTranslation } from '../../../i18n';
 import { statusLabel } from '../../../i18n';
 import type { Voucher } from '../types';
-import { formatPromotionDate } from '../utils';
+import { formatCurrencyAmount, formatPromotionDate } from '../utils';
 
 interface VoucherCardProps {
   voucher: Voucher;
@@ -159,6 +160,17 @@ export function VoucherCard({ voucher }: VoucherCardProps) {
             {t('vouchers.hint')}
           </Typography>
 
+          {(voucher.remaining_balance != null || voucher.initial_value != null) ? (
+            <Typography variant="body2" sx={{ mt: 1.25, color: 'var(--hotel-primary-text)', fontWeight: 700 }}>
+              {t('vouchers.balanceLabel', {
+                remaining: formatCurrencyAmount(
+                  voucher.remaining_balance ?? 0,
+                  voucher.currency || 'USD',
+                ),
+              })}
+            </Typography>
+          ) : null}
+
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
             spacing={{ xs: 1, sm: 2.5 }}
@@ -212,22 +224,44 @@ export function VoucherCard({ voucher }: VoucherCardProps) {
           </Typography>
 
           {voucher.code ? (
-            <Button
-              variant="contained"
-              startIcon={copyState === 'copied' ? <CheckCircleOutlineIcon /> : <ContentCopyIcon />}
-              onClick={() => void copyCode()}
-              sx={{
-                mt: 2.25,
-                alignSelf: { xs: 'stretch', sm: 'flex-start' },
-                minHeight: 44,
-                px: 2.25,
-                backgroundColor: 'var(--hotel-primary)',
-                boxShadow: 'none',
-                '&:hover': { backgroundColor: 'var(--hotel-primary-hover)', boxShadow: 'none' },
-              }}
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={2}
+              sx={{ mt: 2, alignItems: { xs: 'flex-start', sm: 'center' } }}
             >
-              {copyState === 'copied' ? t('vouchers.copied') : t('vouchers.copyCode')}
-            </Button>
+              <Box
+                sx={{
+                  p: 0.75,
+                  bgcolor: '#ffffff',
+                  borderRadius: 1.5,
+                  border: '1px solid var(--hotel-border)',
+                  display: 'inline-flex',
+                  flexShrink: 0,
+                }}
+              >
+                <WasmQrCode
+                  value={voucher.code}
+                  size={88}
+                  marginSize={2}
+                  title={t('vouchers.qrTitle', { code: voucher.code })}
+                />
+              </Box>
+              <Button
+                variant="contained"
+                startIcon={copyState === 'copied' ? <CheckCircleOutlineIcon /> : <ContentCopyIcon />}
+                onClick={() => void copyCode()}
+                sx={{
+                  alignSelf: { xs: 'stretch', sm: 'center' },
+                  minHeight: 44,
+                  px: 2.25,
+                  backgroundColor: 'var(--hotel-primary)',
+                  boxShadow: 'none',
+                  '&:hover': { backgroundColor: 'var(--hotel-primary-hover)', boxShadow: 'none' },
+                }}
+              >
+                {copyState === 'copied' ? t('vouchers.copied') : t('vouchers.copyCode')}
+              </Button>
+            </Stack>
           ) : null}
           <Box role="status" aria-live="polite" aria-atomic="true" sx={{ minHeight: 20, mt: 1 }}>
             {copyState === 'copied' ? (

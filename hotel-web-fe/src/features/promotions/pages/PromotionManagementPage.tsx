@@ -1,16 +1,25 @@
 import AddIcon from "@mui/icons-material/Add";
+import BlockIcon from "@mui/icons-material/Block";
 import CampaignOutlinedIcon from "@mui/icons-material/CampaignOutlined";
 import CloseIcon from "@mui/icons-material/Close";
 import ConfirmationNumberOutlinedIcon from "@mui/icons-material/ConfirmationNumberOutlined";
 import DownloadIcon from "@mui/icons-material/Download";
+import EventRepeatOutlinedIcon from "@mui/icons-material/EventRepeatOutlined";
+import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
+import ScienceOutlinedIcon from "@mui/icons-material/ScienceOutlined";
 import SearchIcon from "@mui/icons-material/Search";
+import VerifiedOutlinedIcon from "@mui/icons-material/VerifiedOutlined";
 import {
   Alert,
   Box,
   Button,
   Chip,
   Container,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   FormControl,
   IconButton,
   InputAdornment,
@@ -23,21 +32,29 @@ import {
   Tooltip,
   ToggleButton,
   ToggleButtonGroup,
+  Typography,
 } from "@mui/material";
 import { useDeferredValue, useMemo, useState } from "react";
 import { getQueryErrorMessage } from "../../../api/queryConfig";
 import { useAuth } from "../../../auth/AuthContext";
 import { emitApiNotification } from "../../../utils/apiNotifications";
 import { statusLabel, useTranslation } from "../../../i18n";
-import { downloadCsvBlob, exportSafeCsvBytes } from "../../../wasm/csvClient";
+import { downloadCsvBlob } from "../../../wasm/csvClient";
+import { PromotionsApi } from "../api/promotionsApi";
+import { VOUCHER_KIND_OPTIONS } from "../constants";
 import {
   useAdminPromotions,
   useAdminVouchers,
+  useBulkExtendVouchers,
+  useBulkRevokeVouchers,
+  useClonePromotion,
   useCreatePromotion,
   useIssueVoucher,
   usePromotionTransition,
+  useRevealVoucher,
   useRevokeVoucher,
   useUpdatePromotion,
+  useVoucherBatches,
   useVoucherSummary,
 } from "../hooks/usePromotionAdmin";
 import type {
@@ -45,17 +62,24 @@ import type {
   PromotionInput,
   PromotionLifecycle,
   PromotionLifecycleAction,
+  Voucher,
+  VoucherBatch,
   VoucherIssueInput,
+  VoucherKind,
   VoucherStatusFilter,
 } from "../types";
-import { formatCurrencyAmount } from "../utils";
+import { formatCurrencyAmount, voucherCodeLabel } from "../utils";
 import { CampaignPerformanceDrawer } from "../components/CampaignPerformanceDrawer";
 import { CancelCampaignDialog } from "../components/CancelCampaignDialog";
 import { PromotionAdminTable } from "../components/PromotionAdminTable";
 import { PromotionEditorDialog } from "../components/PromotionEditorDialog";
+import { PromotionSimulatorDrawer } from "../components/PromotionSimulatorDrawer";
 import { VoucherAdminTable } from "../components/VoucherAdminTable";
+import { VoucherBatchDialog } from "../components/VoucherBatchDialog";
+import { VoucherBatchTable } from "../components/VoucherBatchTable";
 import { VoucherDetailsDrawer } from "../components/VoucherDetailsDrawer";
 import { VoucherIssueDialog } from "../components/VoucherIssueDialog";
+import { VoucherRedeemDrawer } from "../components/VoucherRedeemDrawer";
 import { useConfirm } from "../../../components/common/ConfirmProvider";
 import PageHeader from "../../../components/common/PageHeader";
 import { ResponsiveTabs } from "../../../components/common/ResponsiveTabs";
@@ -63,7 +87,7 @@ import StatStrip from "../../../components/common/StatStrip";
 import type { StatStripItem } from "../../../components/common/StatStrip";
 import { useIsPhone } from "../../../hooks/useIsPhone";
 
-type WorkspaceTab = "campaigns" | "vouchers";
+type WorkspaceTab = "campaigns" | "vouchers" | "batches";
 
 const CAMPAIGN_FILTER_VALUES: Array<PromotionLifecycle | "all"> = [
   "all",
@@ -126,6 +150,22 @@ export default function PromotionManagementPage() {
   const [voucherPromotionId, setVoucherPromotionId] = useState<number | null>(
     null,
   );
+  const [voucherBatchId, setVoucherBatchId] = useState<number | null>(null);
+  const [voucherKind, setVoucherKind] = useState<VoucherKind | "all">("all");
+  const [batchPage, setBatchPage] = useState(0);
+  const [batchPageSize, setBatchPageSize] = useState(25);
+  const [batchDialogOpen, setBatchDialogOpen] = useState(false);
+  const [redeemDrawerOpen, setRedeemDrawerOpen] = useState(false);
+  const [simulatorOpen, setSimulatorOpen] = useState(false);
+  const [simulatorPromotionId, setSimulatorPromotionId] = useState<number | null>(null);
+  const [selectedVoucherIds, setSelectedVoucherIds] = useState<number[]>([]);
+  const [bulkRevokeOpen, setBulkRevokeOpen] = useState(false);
+  const [bulkRevokeReason, setBulkRevokeReason] = useState("");
+  const [bulkExtendOpen, setBulkExtendOpen] = useState(false);
+  const [bulkExtendDays, setBulkExtendDays] = useState("30");
+  const [bulkExtendDate, setBulkExtendDate] = useState("");
+  const [bulkExtendError, setBulkExtendError] = useState<string | null>(null);
+  const [isExportingCsv, setIsExportingCsv] = useState(false);
 
   const promotionParams = useMemo(
     () => ({
@@ -143,6 +183,8 @@ export default function PromotionManagementPage() {
       search: deferredSearch || undefined,
       status: voucherStatus === "all" ? undefined : voucherStatus,
       promotion_id: voucherPromotionId ?? undefined,
+      batch_id: voucherBatchId ?? undefined,
+      voucher_kind: voucherKind === "all" ? undefined : voucherKind,
     }),
     [
       deferredSearch,
@@ -150,7 +192,18 @@ export default function PromotionManagementPage() {
       voucherPageSize,
       voucherStatus,
       voucherPromotionId,
+      voucherBatchId,
+      voucherKind,
     ],
+  );
+  const batchParams = useMemo(
+    () => ({
+      page: batchPage + 1,
+      page_size: batchPageSize,
+      search: deferredSearch || undefined,
+      voucher_kind: voucherKind === "all" ? undefined : voucherKind,
+    }),
+    [batchPage, batchPageSize, deferredSearch, voucherKind],
   );
 
   const promotionsQuery = useAdminPromotions(
@@ -159,19 +212,34 @@ export default function PromotionManagementPage() {
   );
   const issuePromotionOptionsQuery = useAdminPromotions(
     { page: 1, page_size: 100, status: "live" },
-    canReadPromotions && tab === "vouchers",
+    canReadPromotions && (tab === "vouchers" || tab === "batches"),
   );
   const vouchersQuery = useAdminVouchers(voucherParams, canReadVouchers);
+  const batchesQuery = useVoucherBatches(
+    batchParams,
+    canReadVouchers && tab === "batches",
+  );
   const voucherSummaryQuery = useVoucherSummary(canReadVouchers);
   const createMutation = useCreatePromotion();
   const updateMutation = useUpdatePromotion();
+  const cloneMutation = useClonePromotion();
   const transitionMutation = usePromotionTransition();
   const issueMutation = useIssueVoucher();
   const revokeMutation = useRevokeVoucher();
+  const revealMutation = useRevealVoucher();
+  const bulkRevokeMutation = useBulkRevokeVouchers();
+  const bulkExtendMutation = useBulkExtendVouchers();
 
   const promotionMutationError =
-    createMutation.error || updateMutation.error || transitionMutation.error;
-  const voucherMutationError = issueMutation.error || revokeMutation.error;
+    createMutation.error ||
+    updateMutation.error ||
+    cloneMutation.error ||
+    transitionMutation.error;
+  const voucherMutationError =
+    issueMutation.error ||
+    revokeMutation.error ||
+    bulkRevokeMutation.error ||
+    bulkExtendMutation.error;
   const isSavingPromotion =
     createMutation.isPending || updateMutation.isPending;
 
@@ -183,6 +251,26 @@ export default function PromotionManagementPage() {
   const openEdit = (promotion: Promotion) => {
     setSelectedPromotion(promotion);
     setEditorOpen(true);
+  };
+
+  const openSimulator = (promotionId: number | null = null) => {
+    setSimulatorPromotionId(promotionId);
+    setSimulatorOpen(true);
+  };
+
+  const handleClonePromotion = (promotion: Promotion) => {
+    if (!canManagePromotions) return;
+    cloneMutation.mutate(
+      { promotionId: promotion.id },
+      {
+        onSuccess: (cloned) => {
+          emitApiNotification({
+            message: t('notify.promotionCloned', { name: cloned.name }),
+            severity: "success",
+          });
+        },
+      },
+    );
   };
 
   const savePromotion = (input: PromotionInput) => {
@@ -315,33 +403,145 @@ export default function PromotionManagementPage() {
   const resetPageForSearch = (value: string) => {
     setSearch(value);
     if (tab === "campaigns") setPromotionPage(0);
-    else setVoucherPage(0);
+    else if (tab === "vouchers") setVoucherPage(0);
+    else setBatchPage(0);
   };
 
   const availablePromotions = useMemo(
     () => issuePromotionOptionsQuery.data?.items ?? [],
     [issuePromotionOptionsQuery.data?.items],
   );
-  const activeQuery = tab === "campaigns" ? promotionsQuery : vouchersQuery;
+  const activeQuery =
+    tab === "campaigns"
+      ? promotionsQuery
+      : tab === "vouchers"
+        ? vouchersQuery
+        : batchesQuery;
   const queryError = activeQuery.error;
   const activeTotal = activeQuery.data?.total ?? 0;
 
+  const handleRevealAndCopy = async (voucher: Voucher) => {
+    if (!canManageVouchers) return;
+    const confirmed = await confirm({
+      title: t('confirm.revealTitle'),
+      message: t('confirm.revealMessage', { code: voucherCodeLabel(voucher) }),
+      confirmText: t('confirm.revealAction'),
+      severity: "info",
+    });
+    if (!confirmed) return;
+    try {
+      const revealed = await revealMutation.mutateAsync({ voucherId: voucher.id });
+      const plaintext = revealed.code?.trim();
+      if (plaintext && navigator.clipboard) {
+        await navigator.clipboard.writeText(plaintext);
+      }
+      emitApiNotification({
+        message: t('vouchers.revealAuditedNotice'),
+        severity: "success",
+      });
+    } catch (error) {
+      emitApiNotification({
+        message: getQueryErrorMessage(error, t('vouchers.revealError')) ?? t('vouchers.revealError'),
+        severity: "error",
+      });
+    }
+  };
+
+  const handleBulkRevoke = () => {
+    if (!canManageVouchers || selectedVoucherIds.length === 0) return;
+    bulkRevokeMutation.mutate(
+      {
+        voucher_ids: selectedVoucherIds,
+        reason: bulkRevokeReason.trim() || undefined,
+      },
+      {
+        onSuccess: (res) => {
+          setBulkRevokeOpen(false);
+          setBulkRevokeReason("");
+          setSelectedVoucherIds([]);
+          emitApiNotification({
+            message: t('notify.bulkRevoked', { count: res.updated_count }),
+            severity: "success",
+          });
+        },
+      },
+    );
+  };
+
+  const handleBulkExtend = () => {
+    if (!canManageVouchers || selectedVoucherIds.length === 0) return;
+    if (bulkExtendDate) {
+      const parsed = new Date(bulkExtendDate);
+      if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+        setBulkExtendError(t('issue.errors.expiryFuture'));
+        return;
+      }
+      setBulkExtendError(null);
+      bulkExtendMutation.mutate(
+        {
+          voucher_ids: selectedVoucherIds,
+          expires_at: parsed.toISOString(),
+        },
+        {
+          onSuccess: (res) => {
+            setBulkExtendOpen(false);
+            setBulkExtendDate("");
+            setSelectedVoucherIds([]);
+            emitApiNotification({
+              message: t('notify.bulkExtended', { count: res.updated_count }),
+              severity: "success",
+            });
+          },
+        },
+      );
+      return;
+    }
+
+    const days = Number(bulkExtendDays);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) {
+      setBulkExtendError(t('vouchers.bulkExtendDaysRange'));
+      return;
+    }
+    setBulkExtendError(null);
+    bulkExtendMutation.mutate(
+      {
+        voucher_ids: selectedVoucherIds,
+        extend_days: days,
+      },
+      {
+        onSuccess: (res) => {
+          setBulkExtendOpen(false);
+          setSelectedVoucherIds([]);
+          emitApiNotification({
+            message: t('notify.bulkExtended', { count: res.updated_count }),
+            severity: "success",
+          });
+        },
+      },
+    );
+  };
+
   const exportVouchersCsv = async () => {
-    const items = vouchersQuery.data?.items ?? [];
-    const rows: string[][] = [
-      ['Code', 'Promotion', 'Guest', 'Status', 'Source', 'Expires At', 'Redeemed At'],
-      ...items.map((v) => [
-        v.code || v.code_masked || `#${v.id}`,
-        v.promotion_name || `#${v.promotion_id}`,
-        v.guest_name || '-',
-        v.status,
-        v.source,
-        v.expires_at || '-',
-        v.redeemed_at || '-',
-      ]),
-    ];
-    const bytes = await exportSafeCsvBytes(rows, { includeBom: true });
-    downloadCsvBlob(bytes, 'vouchers-export.csv');
+    if (isExportingCsv) return;
+    setIsExportingCsv(true);
+    try {
+      const csv = await PromotionsApi.exportVouchersCsv({
+        search: deferredSearch || undefined,
+        status: voucherStatus === "all" ? undefined : voucherStatus,
+        promotion_id: voucherPromotionId ?? undefined,
+        batch_id: voucherBatchId ?? undefined,
+        voucher_kind: voucherKind === "all" ? undefined : voucherKind,
+      });
+      const bytes = new TextEncoder().encode(csv);
+      downloadCsvBlob(bytes, 'vouchers-export.csv');
+    } catch (error) {
+      emitApiNotification({
+        message: getQueryErrorMessage(error, t('vouchers.exportError')) ?? t('vouchers.exportError'),
+        severity: "error",
+      });
+    } finally {
+      setIsExportingCsv(false);
+    }
   };
   const summary = voucherSummaryQuery.data;
   const summaryValue = (value?: number) =>
@@ -372,7 +572,16 @@ export default function PromotionManagementPage() {
   const viewVouchersForPromotion = (promotion: Promotion) => {
     setTab("vouchers");
     setVoucherPromotionId(promotion.id);
+    setVoucherBatchId(null);
     setVoucherPage(0);
+    setSelectedVoucherIds([]);
+  };
+  const viewVouchersForBatch = (batch: VoucherBatch) => {
+    setTab("vouchers");
+    setVoucherBatchId(batch.id);
+    setVoucherPromotionId(null);
+    setVoucherPage(0);
+    setSelectedVoucherIds([]);
   };
   const voucherPromotionName = useMemo(() => {
     if (voucherPromotionId == null) return null;
@@ -384,8 +593,13 @@ export default function PromotionManagementPage() {
   const activeStatus = tab === "campaigns" ? promotionStatus : voucherStatus;
   const hasActiveFilters =
     search.trim().length > 0 ||
-    activeStatus !== "all" ||
-    (tab === "vouchers" && voucherPromotionId != null);
+    (tab === "campaigns" && promotionStatus !== "all") ||
+    (tab === "vouchers" &&
+      (voucherStatus !== "all" ||
+        voucherPromotionId != null ||
+        voucherBatchId != null ||
+        voucherKind !== "all")) ||
+    (tab === "batches" && voucherKind !== "all");
 
   const statItems: StatStripItem[] =
     tab === "vouchers"
@@ -471,12 +685,79 @@ export default function PromotionManagementPage() {
     if (tab === "campaigns") {
       setPromotionStatus("all");
       setPromotionPage(0);
-    } else {
+    } else if (tab === "vouchers") {
       setVoucherStatus("all");
       setVoucherPromotionId(null);
+      setVoucherBatchId(null);
+      setVoucherKind("all");
       setVoucherPage(0);
+    } else {
+      setVoucherKind("all");
+      setBatchPage(0);
     }
   };
+
+  const canValidateRedeem =
+    canReadVouchers || canManageVouchers || hasPermission("bookings:update");
+
+  const headerActions =
+    tab === "campaigns" ? (
+      <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+        {canReadPromotions ? (
+          <Button
+            variant="outlined"
+            startIcon={<ScienceOutlinedIcon />}
+            onClick={() => openSimulator(null)}
+            sx={{ whiteSpace: "nowrap" }}
+          >
+            {t('campaigns.simulate')}
+          </Button>
+        ) : null}
+        {canManagePromotions ? (
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={openCreate}
+            sx={{ whiteSpace: "nowrap" }}
+          >
+            {t('page.createCampaign')}
+          </Button>
+        ) : null}
+      </Stack>
+    ) : (
+      <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+        {canValidateRedeem ? (
+          <Button
+            variant="outlined"
+            startIcon={<VerifiedOutlinedIcon />}
+            onClick={() => setRedeemDrawerOpen(true)}
+            sx={{ whiteSpace: "nowrap" }}
+          >
+            {t('redeem.openButton')}
+          </Button>
+        ) : null}
+        {canManageVouchers ? (
+          <>
+            <Button
+              variant="outlined"
+              startIcon={<LayersOutlinedIcon />}
+              onClick={() => setBatchDialogOpen(true)}
+              sx={{ whiteSpace: "nowrap" }}
+            >
+              {t('batches.generateButton')}
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => setIssueDialogOpen(true)}
+              sx={{ whiteSpace: "nowrap" }}
+            >
+              {t('page.issueVoucher')}
+            </Button>
+          </>
+        ) : null}
+      </Stack>
+    );
 
   const primaryHeaderAction =
     tab === "campaigns" && canManagePromotions ? (
@@ -488,14 +769,16 @@ export default function PromotionManagementPage() {
       >
         {t('page.createCampaign')}
       </Button>
-    ) : tab === "vouchers" && canManageVouchers ? (
+    ) : tab !== "campaigns" && canManageVouchers ? (
       <Button
         variant="contained"
         startIcon={<AddIcon />}
-        onClick={() => setIssueDialogOpen(true)}
+        onClick={() =>
+          tab === "batches" ? setBatchDialogOpen(true) : setIssueDialogOpen(true)
+        }
         sx={{ whiteSpace: "nowrap" }}
       >
-        {t('page.issueVoucher')}
+        {tab === "batches" ? t('batches.generateButton') : t('page.issueVoucher')}
       </Button>
     ) : undefined;
 
@@ -503,15 +786,23 @@ export default function PromotionManagementPage() {
     <Container maxWidth="xl" disableGutters={isPhone} sx={{ py: { xs: 1, md: 3 } }}>
       <PageHeader
         kicker={t('page.kicker')}
-        title={tab === "campaigns" ? t('page.campaignsTitle') : t('page.vouchersTitle')}
+        title={
+          tab === "campaigns"
+            ? t('page.campaignsTitle')
+            : tab === "vouchers"
+              ? t('page.vouchersTitle')
+              : t('page.batchesTitle')
+        }
         subtitle={
           tab === "campaigns"
             ? t('page.campaignsSubtitle')
-            : t('page.vouchersSubtitle')
+            : tab === "vouchers"
+              ? t('page.vouchersSubtitle')
+              : t('page.batchesSubtitle')
         }
         sx={{ mb: 0 }}
         mobilePrimaryAction={primaryHeaderAction}
-        actions={primaryHeaderAction}
+        actions={headerActions}
       />
       <Stack spacing={2.5} sx={{ mt: 2.5 }}>
         <StatStrip items={statItems} />
@@ -568,6 +859,7 @@ export default function PromotionManagementPage() {
               onChange={(value) => {
                 setTab(value as WorkspaceTab);
                 setSearch("");
+                setSelectedVoucherIds([]);
               }}
               phoneMode="scroll"
               tabs={[
@@ -582,6 +874,11 @@ export default function PromotionManagementPage() {
                         value: "vouchers",
                         icon: <ConfirmationNumberOutlinedIcon fontSize="small" />,
                         label: t('page.vouchersTitle'),
+                      },
+                      {
+                        value: "batches",
+                        icon: <LayersOutlinedIcon fontSize="small" />,
+                        label: t('page.batchesTitle'),
                       },
                     ]
                   : []),
@@ -609,7 +906,9 @@ export default function PromotionManagementPage() {
                 placeholder={
                   tab === "campaigns"
                     ? t('filters.searchCampaigns')
-                    : t('filters.searchVouchers')
+                    : tab === "vouchers"
+                      ? t('filters.searchVouchers')
+                      : t('filters.searchBatches')
                 }
                 value={search}
                 onChange={(event) => resetPageForSearch(event.target.value)}
@@ -664,7 +963,29 @@ export default function PromotionManagementPage() {
                 gap: 1,
                 mt: 1.5
               }}>
-              {isPhone ? (
+              {tab === "batches" ? (
+                <FormControl size="small" sx={{ minWidth: 180 }}>
+                  <InputLabel id="batch-kind-filter-label">
+                    {t('batches.voucherKind')}
+                  </InputLabel>
+                  <Select
+                    labelId="batch-kind-filter-label"
+                    label={t('batches.voucherKind')}
+                    value={voucherKind}
+                    onChange={(event) => {
+                      setVoucherKind(event.target.value as VoucherKind | "all");
+                      setBatchPage(0);
+                    }}
+                  >
+                    <MenuItem value="all">{t('filters.all')}</MenuItem>
+                    {VOUCHER_KIND_OPTIONS.map((opt) => (
+                      <MenuItem key={opt.value} value={opt.value}>
+                        {t(opt.labelKey)}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              ) : isPhone ? (
                 <FormControl size="small" fullWidth>
                   <InputLabel id="promotions-status-filter-label">
                     {t('campaigns.colStatus')}
@@ -730,8 +1051,32 @@ export default function PromotionManagementPage() {
               </Box>
               )}
               <Stack direction="row" spacing={1} sx={{
-                alignItems: "center"
+                alignItems: "center",
+                flexWrap: "wrap",
               }}>
+                {tab === "vouchers" ? (
+                  <FormControl size="small" sx={{ minWidth: 140 }}>
+                    <InputLabel id="voucher-kind-filter-label">
+                      {t('batches.voucherKind')}
+                    </InputLabel>
+                    <Select
+                      labelId="voucher-kind-filter-label"
+                      label={t('batches.voucherKind')}
+                      value={voucherKind}
+                      onChange={(event) => {
+                        setVoucherKind(event.target.value as VoucherKind | "all");
+                        setVoucherPage(0);
+                      }}
+                    >
+                      <MenuItem value="all">{t('filters.all')}</MenuItem>
+                      {VOUCHER_KIND_OPTIONS.map((opt) => (
+                        <MenuItem key={opt.value} value={opt.value}>
+                          {t(opt.labelKey)}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                ) : null}
                 {tab === "vouchers" && voucherPromotionId != null ? (
                   <Chip
                     size="small"
@@ -744,17 +1089,29 @@ export default function PromotionManagementPage() {
                     }}
                   />
                 ) : null}
+                {tab === "vouchers" && voucherBatchId != null ? (
+                  <Chip
+                    size="small"
+                    color="primary"
+                    variant="outlined"
+                    label={t('vouchers.batchChip', { id: voucherBatchId })}
+                    onDelete={() => {
+                      setVoucherBatchId(null);
+                      setVoucherPage(0);
+                    }}
+                  />
+                ) : null}
                 <Chip
                   size="small"
                   variant="outlined"
                   label={t('filters.resultCount', { count: activeTotal })}
                 />
-                {tab === "vouchers" ? (
+                {tab === "vouchers" && canManageVouchers ? (
                   <Button
                     size="small"
                     variant="outlined"
                     startIcon={<DownloadIcon />}
-                    disabled={(vouchersQuery.data?.items?.length ?? 0) === 0}
+                    disabled={isExportingCsv || activeTotal === 0}
                     onClick={() => void exportVouchersCsv()}
                   >
                     {t('vouchers.exportCsv')}
@@ -767,6 +1124,55 @@ export default function PromotionManagementPage() {
                 ) : null}
               </Stack>
             </Stack>
+            {tab === "vouchers" && canManageVouchers && selectedVoucherIds.length > 0 ? (
+              <Stack
+                direction="row"
+                spacing={1}
+                sx={{
+                  mt: 1.5,
+                  pt: 1.25,
+                  borderTop: 1,
+                  borderColor: "divider",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                <Chip
+                  size="small"
+                  color="primary"
+                  label={t('vouchers.selectedBulkCount', {
+                    count: selectedVoucherIds.length,
+                  })}
+                />
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<EventRepeatOutlinedIcon />}
+                  onClick={() => {
+                    setBulkExtendError(null);
+                    setBulkExtendOpen(true);
+                  }}
+                >
+                  {t('vouchers.bulkExtend')}
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="error"
+                  startIcon={<BlockIcon />}
+                  onClick={() => setBulkRevokeOpen(true)}
+                >
+                  {t('vouchers.bulkRevoke')}
+                </Button>
+                <Button
+                  size="small"
+                  color="inherit"
+                  onClick={() => setSelectedVoucherIds([])}
+                >
+                  {t('vouchers.clearSelection')}
+                </Button>
+              </Stack>
+            ) : null}
           </Box>
 
           {tab === "campaigns" ? (
@@ -779,7 +1185,10 @@ export default function PromotionManagementPage() {
               canManage={canManagePromotions}
               canApprove={canApprovePromotions}
               isTransitioning={transitionMutation.isPending}
+              isCloning={cloneMutation.isPending}
               onEdit={openEdit}
+              onClone={handleClonePromotion}
+              onSimulate={(promotion) => openSimulator(promotion.id)}
               onViewVouchers={
                 canReadVouchers ? viewVouchersForPromotion : undefined
               }
@@ -792,7 +1201,7 @@ export default function PromotionManagementPage() {
                 setPromotionPage(0);
               }}
             />
-          ) : (
+          ) : tab === "vouchers" ? (
             <VoucherAdminTable
               vouchers={vouchersQuery.data?.items ?? []}
               total={vouchersQuery.data?.total ?? 0}
@@ -801,12 +1210,29 @@ export default function PromotionManagementPage() {
               isLoading={vouchersQuery.isLoading}
               canManage={canManageVouchers}
               isRevoking={revokeMutation.isPending}
+              selectedIds={selectedVoucherIds}
+              onSelectionChange={setSelectedVoucherIds}
               onView={(voucher) => setDrawerVoucherId(voucher.id)}
+              onReveal={(voucher) => void handleRevealAndCopy(voucher)}
               onRevoke={revokeVoucher}
               onPageChange={setVoucherPage}
               onPageSizeChange={(pageSize) => {
                 setVoucherPageSize(pageSize);
                 setVoucherPage(0);
+              }}
+            />
+          ) : (
+            <VoucherBatchTable
+              batches={batchesQuery.data?.items ?? []}
+              total={batchesQuery.data?.total ?? 0}
+              page={batchPage}
+              pageSize={batchPageSize}
+              isLoading={batchesQuery.isLoading}
+              onViewVouchers={viewVouchersForBatch}
+              onPageChange={setBatchPage}
+              onPageSizeChange={(pageSize) => {
+                setBatchPageSize(pageSize);
+                setBatchPage(0);
               }}
             />
           )}
@@ -853,6 +1279,113 @@ export default function PromotionManagementPage() {
         open={performanceTarget != null}
         onClose={() => setPerformanceTarget(null)}
       />
+      <PromotionSimulatorDrawer
+        open={simulatorOpen}
+        initialPromotionId={simulatorPromotionId}
+        promotions={promotionsQuery.data?.items ?? []}
+        onClose={() => setSimulatorOpen(false)}
+      />
+      <VoucherBatchDialog
+        open={batchDialogOpen}
+        promotions={availablePromotions}
+        onClose={() => setBatchDialogOpen(false)}
+      />
+      <VoucherRedeemDrawer
+        open={redeemDrawerOpen}
+        onClose={() => setRedeemDrawerOpen(false)}
+      />
+      <Dialog
+        open={bulkRevokeOpen}
+        onClose={bulkRevokeMutation.isPending ? undefined : () => setBulkRevokeOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>{t('vouchers.bulkRevokeTitle')}</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+            <Typography variant="body2">
+              {t('vouchers.bulkRevokeBody', { count: selectedVoucherIds.length })}
+            </Typography>
+            <TextField
+              size="small"
+              label={t('vouchers.revokeReason')}
+              value={bulkRevokeReason}
+              onChange={(e) => setBulkRevokeReason(e.target.value)}
+              fullWidth
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => setBulkRevokeOpen(false)}
+            disabled={bulkRevokeMutation.isPending}
+          >
+            {t('common:actions.cancel')}
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={handleBulkRevoke}
+            disabled={bulkRevokeMutation.isPending}
+          >
+            {bulkRevokeMutation.isPending
+              ? t('vouchers.revoking')
+              : t('vouchers.confirmRevoke')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={bulkExtendOpen}
+        onClose={bulkExtendMutation.isPending ? undefined : () => setBulkExtendOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>{t('vouchers.bulkExtendTitle')}</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+            <Typography variant="body2">
+              {t('vouchers.bulkExtendBody', { count: selectedVoucherIds.length })}
+            </Typography>
+            <TextField
+              size="small"
+              type="number"
+              label={t('vouchers.bulkExtendDays')}
+              value={bulkExtendDays}
+              onChange={(e) => setBulkExtendDays(e.target.value)}
+              disabled={Boolean(bulkExtendDate)}
+              slotProps={{ htmlInput: { min: 1, max: 3650, step: 1 } }}
+              fullWidth
+            />
+            <TextField
+              size="small"
+              type="datetime-local"
+              label={t('vouchers.bulkExtendDateOptional')}
+              value={bulkExtendDate}
+              onChange={(e) => setBulkExtendDate(e.target.value)}
+              slotProps={{ inputLabel: { shrink: true } }}
+              fullWidth
+            />
+            {bulkExtendError ? <Alert severity="error">{bulkExtendError}</Alert> : null}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => setBulkExtendOpen(false)}
+            disabled={bulkExtendMutation.isPending}
+          >
+            {t('common:actions.cancel')}
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleBulkExtend}
+            disabled={bulkExtendMutation.isPending}
+          >
+            {bulkExtendMutation.isPending
+              ? t('common:actions.saving')
+              : t('vouchers.saveExpiry')}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Container>
   );
 }

@@ -15,6 +15,18 @@ import {
   PreCheckInUpdateRequest,
 } from '../types';
 
+export interface PublicGuestEvent {
+  event_code: string;
+  title: string;
+  event_type: string;
+  venue_name: string;
+  venue_location?: string | null;
+  start_at: string;
+  end_at: string;
+  dress_code?: string | null;
+  public_description?: string | null;
+}
+
 /** Booking-scoped access token. Sent as a header so it never appears in the
  *  request URL (access logs, browser history, Referer). Distinct from the
  *  guest-portal session `Authorization` bearer. */
@@ -216,5 +228,13 @@ export class GuestPortalService {
         headers: bookingTokenHeaders(token),
       })
       .json();
+  }
+
+  static async getPublicEvents(): Promise<PublicGuestEvent[]> {
+    return await api
+      .get('guest-portal/events', {
+        headers: { [SKIP_API_NOTIFICATION_HEADER]: 'true' },
+      })
+      .json<PublicGuestEvent[]>();
   }
 }

@@ -63,6 +63,7 @@ import { AppearancePreferenceCard } from "./AppearancePreferenceCard";
 import { PortalSupportTab } from "../PortalSupportTab";
 import { GuestPaymentPanel } from "../GuestPaymentPanel";
 import { GuestConciergePanel } from "./GuestConciergePanel";
+import { UpcomingEventsCard } from "./UpcomingEventsCard";
 import { prepareOptionalReceiptImage } from "../../utils/lazyReceiptPrep";
 import { sumMoneyFast } from "../../../../wasm/pricingClient";
 import type {
@@ -803,6 +804,7 @@ export function OverviewSection({
           </Stack>
         </Stack>
       </Paper>
+      <UpcomingEventsCard />
       <GuestFaq />
     </Stack>
   );

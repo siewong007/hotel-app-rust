@@ -121,6 +121,10 @@ const PortalBookingPage: React.FC = () => {
   // valid handoff seeds the form, runs the search on arrival and highlights
   // the chosen room in Choose; anything invalid leaves the normal Search step.
   const [prefill] = useState(() => parseBookingPrefill(window.location.search));
+  const [offerParam] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('offer') ?? params.get('voucher') ?? '').trim() || null;
+  });
   // Back from sign-in (or registration, 2FA, Google, profile completion) with
   // `?resume=checkout`: the checkout the guest left, read once on mount.
   const [resume] = useState(() => (wantsCheckoutResume(window.location.search) ? loadCheckoutResume() : null));
@@ -297,8 +301,29 @@ const PortalBookingPage: React.FC = () => {
           { ...base, room_type_id: offer.room_type_id },
           token,
         );
-        setQuote(voucherOptions.quote);
+        const matchedVoucher = offerParam
+          ? vouchers.find(
+              (v) =>
+                (v.promotion_slug === offerParam || v.code === offerParam) &&
+                voucherOptions.eligible_voucher_ids.includes(v.id),
+            )
+          : undefined;
         setEligibleVoucherIds(new Set(voucherOptions.eligible_voucher_ids));
+        if (matchedVoucher) {
+          setVoucherId(matchedVoucher.id);
+          setQuote(
+            await GuestBookingApi.quote(
+              {
+                ...base,
+                room_type_id: offer.room_type_id,
+                voucher_id: matchedVoucher.id,
+              },
+              token,
+            ),
+          );
+        } else {
+          setQuote(voucherOptions.quote);
+        }
       } else {
         // No account, so no voucher eligibility to resolve — just the price.
         setQuote(await PublicBookingApi.quote({
@@ -312,7 +337,7 @@ const PortalBookingPage: React.FC = () => {
     }
     catch (quoteError) { setSelectedOffer(null); setError(guestErrorMessage(quoteError, t('book.errors.quoteFailed'))); }
     finally { setIsQuoting(false); }
-  }, [canQuery, guestDetails.tourism_type, isQuoting, search, stay, setError, t, token]);
+  }, [canQuery, guestDetails.tourism_type, isQuoting, offerParam, search, stay, setError, t, token, vouchers]);
 
   const applyVoucher = useCallback(async (nextVoucherId: number | '') => {
     if (isQuoting) return;
@@ -675,6 +700,11 @@ const PortalBookingPage: React.FC = () => {
       <Stepper activeStep={activeStep} alternativeLabel sx={{ mb: { xs: 3, md: 4 }, '& .MuiStepLabel-label': { fontSize: { xs: '0.7rem', sm: '0.8125rem' } } }}>
         {steps.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
       </Stepper>
+      {offerParam ? (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {t('book.offerPrefilled', { code: offerParam })}
+        </Alert>
+      ) : null}
       <SearchStage search={search} isSearching={isSearching} hasOffers={offers.length > 0} onChange={setSearch} onSearch={() => { if (cart && !sameStay(cart, search)) setCart(null); else if (cart) setCart(withSearchParty(cart, search)); setGroupCheckout(false); setSelectedOffer(null); setQuote(null); setEligibleVoucherIds(new Set()); setComplimentaryDates([]); void runSearch(); }} />
       <Collapse in={Boolean(error)} timeout={animationTimeout}><Box sx={{ mt: 2 }}>{error && <Alert severity="error" role="alert" ref={errorRef} tabIndex={-1}>{error}</Alert>}</Box></Collapse>
       {groupCheckout && cart ? (

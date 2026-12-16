@@ -1,25 +1,43 @@
 import { api } from '../../../api/client';
 import { SKIP_API_NOTIFICATION_HEADER } from '../../../utils/apiNotifications';
 import type {
+  BulkExtendVouchersInput,
+  BulkRevokeVouchersInput,
+  BulkVoucherActionResponse,
   CampaignPerformance,
+  ClonePromotionInput,
+  CreateVoucherBatchInput,
+  CreateVoucherBatchResponse,
   Promotion,
   PromotionInput,
   PromotionLifecycleAction,
   PromotionLifecycleInput,
   PromotionListParams,
   PromotionListResponse,
+  PromotionSimulateInput,
+  PromotionSimulateResponse,
   PromotionUpdateInput,
+  PublicRoomTypeOption,
+  RedeemBookingVoucherInput,
+  RedeemBookingVoucherResponse,
   TargetingOptionsResponse,
   Voucher,
+  VoucherBatchListParams,
+  VoucherBatchListResponse,
   VoucherIssueInput,
   VoucherListParams,
   VoucherListResponse,
+  VoucherRedemptionsResponse,
+  VoucherRevealInput,
   VoucherRevokeInput,
   VoucherSummary,
+  VoucherUpdateExpiryInput,
+  VoucherValidateInput,
+  VoucherValidateResponse,
 } from '../types';
 
 function toSearchParams(
-  values?: PromotionListParams | VoucherListParams
+  values?: PromotionListParams | VoucherListParams | VoucherBatchListParams
 ): URLSearchParams | undefined {
   if (!values) return undefined;
   const searchParams = new URLSearchParams();
@@ -43,6 +61,14 @@ export const PromotionsApi = {
       .json<PromotionListResponse>();
   },
 
+  listPublicRoomTypes(): Promise<PublicRoomTypeOption[]> {
+    return api
+      .get('booking/room-types', {
+        headers: { [SKIP_API_NOTIFICATION_HEADER]: 'true' },
+      })
+      .json<PublicRoomTypeOption[]>();
+  },
+
   listAdmin(params?: PromotionListParams): Promise<PromotionListResponse> {
     return api
       .get('admin/promotions', { searchParams: toSearchParams(params) })
@@ -57,6 +83,21 @@ export const PromotionsApi = {
     return api
       .put(`admin/promotions/${promotionId}`, { json: input })
       .json<Promotion>();
+  },
+
+  clonePromotion(
+    promotionId: number,
+    input?: ClonePromotionInput
+  ): Promise<Promotion> {
+    return api
+      .post(`admin/promotions/${promotionId}/clone`, input ? { json: input } : {})
+      .json<Promotion>();
+  },
+
+  simulate(input: PromotionSimulateInput): Promise<PromotionSimulateResponse> {
+    return api
+      .post('admin/promotions/simulate', { json: input })
+      .json<PromotionSimulateResponse>();
   },
 
   transition(
@@ -89,8 +130,40 @@ export const PromotionsApi = {
       .json<VoucherListResponse>();
   },
 
+  exportVouchersCsv(
+    params?: Omit<VoucherListParams, 'page' | 'page_size'>
+  ): Promise<string> {
+    return api
+      .get('admin/vouchers/export', { searchParams: toSearchParams(params) })
+      .text();
+  },
+
   getVoucher(voucherId: number): Promise<Voucher> {
     return api.get(`admin/vouchers/${voucherId}`).json<Voucher>();
+  },
+
+  getVoucherRedemptions(voucherId: number): Promise<VoucherRedemptionsResponse> {
+    return api
+      .get(`admin/vouchers/${voucherId}/redemptions`)
+      .json<VoucherRedemptionsResponse>();
+  },
+
+  revealVoucher(
+    voucherId: number,
+    input?: VoucherRevealInput
+  ): Promise<Voucher> {
+    return api
+      .post(`admin/vouchers/${voucherId}/reveal`, input ? { json: input } : {})
+      .json<Voucher>();
+  },
+
+  updateVoucherExpiry(
+    voucherId: number,
+    input: VoucherUpdateExpiryInput
+  ): Promise<Voucher> {
+    return api
+      .patch(`admin/vouchers/${voucherId}/expiry`, { json: input })
+      .json<Voucher>();
   },
 
   getVoucherSummary(): Promise<VoucherSummary> {
@@ -105,5 +178,53 @@ export const PromotionsApi = {
     return api
       .post(`admin/vouchers/${voucherId}/revoke`, { json: input })
       .json<Voucher>();
+  },
+
+  bulkRevokeVouchers(
+    input: BulkRevokeVouchersInput
+  ): Promise<BulkVoucherActionResponse> {
+    return api
+      .post('admin/vouchers/bulk-revoke', { json: input })
+      .json<BulkVoucherActionResponse>();
+  },
+
+  bulkExtendVouchers(
+    input: BulkExtendVouchersInput
+  ): Promise<BulkVoucherActionResponse> {
+    return api
+      .post('admin/vouchers/bulk-extend', { json: input })
+      .json<BulkVoucherActionResponse>();
+  },
+
+  listVoucherBatches(
+    params?: VoucherBatchListParams
+  ): Promise<VoucherBatchListResponse> {
+    return api
+      .get('admin/vouchers/batches', { searchParams: toSearchParams(params) })
+      .json<VoucherBatchListResponse>();
+  },
+
+  createVoucherBatch(
+    input: CreateVoucherBatchInput
+  ): Promise<CreateVoucherBatchResponse> {
+    return api
+      .post('admin/vouchers/batches', { json: input })
+      .json<CreateVoucherBatchResponse>();
+  },
+
+  validateVoucher(
+    input: VoucherValidateInput
+  ): Promise<VoucherValidateResponse> {
+    return api
+      .post('admin/vouchers/validate', { json: input })
+      .json<VoucherValidateResponse>();
+  },
+
+  redeemBookingVoucher(
+    input: RedeemBookingVoucherInput
+  ): Promise<RedeemBookingVoucherResponse> {
+    return api
+      .post('admin/vouchers/redeem-booking', { json: input })
+      .json<RedeemBookingVoucherResponse>();
   },
 };

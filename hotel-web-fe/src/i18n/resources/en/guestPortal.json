@@ -165,7 +165,8 @@
       "creditNightsTitle": "Choose which nights your credits cover",
       "creditNightsHint": "We start with the cheapest nights. Tick or untick nights to move a credit to another room of the same type.",
       "creditNightLabel": "Use a complimentary night for {{room}} on {{date}}"
-    }
+    },
+    "offerPrefilled": "Offer code pre-selected: {{code}}. Select an eligible room to apply it."
   },
   "booking": {
     "bookingNumber": "Booking number",
@@ -1017,6 +1018,21 @@
         "high": "High",
         "urgent": "Urgent"
       }
+    },
+    "events": {
+      "eyebrow": "At the hotel",
+      "title": "Upcoming hotel events",
+      "dressCode": "Dress code: {{value}}",
+      "types": {
+        "conference": "Conference",
+        "wedding": "Wedding",
+        "gala_dinner": "Gala dinner",
+        "live_music": "Live music",
+        "workshop": "Workshop",
+        "private_party": "Private party",
+        "corporate": "Corporate",
+        "other": "Event"
+      }
     }
   },
   "errorBoundary": {
@@ -1096,7 +1112,31 @@
     "signInToClaim": "Sign in to claim",
     "stayDates": "Stay dates: {{start}} – {{end}}",
     "terms": "Terms",
-    "termsNote": "Offers are subject to availability and the terms shown on each deal."
+    "termsNote": "Offers are subject to availability and the terms shown on each deal.",
+    "bookWithOffer": "Book with Offer",
+    "filters": {
+      "kindAria": "Filter offers by type",
+      "all": "All",
+      "deals": "Deals",
+      "vouchers": "Vouchers",
+      "roomType": "Room type",
+      "allRoomTypes": "All room types",
+      "noMatchesTitle": "No offers match these filters",
+      "noMatchesBody": "Try clearing the offer type or room type filter."
+    },
+    "badges": {
+      "nonCancellable": "Non-cancellable",
+      "minSpend": "Min spend {{amount}}",
+      "advanceMin": "Book {{days}}d+ ahead",
+      "advanceMax": "Book up to {{days}}d ahead",
+      "roomTypesCount_one": "{{count}} room type",
+      "roomTypesCount_other": "{{count}} room types",
+      "channelRestricted": "Selected channels",
+      "tierRestricted": "Loyalty tier",
+      "claimsRemaining_one": "{{count}} claim left",
+      "claimsRemaining_other": "{{count}} claims left",
+      "budgetRemaining": "{{amount}} budget left"
+    }
   },
   "payment": {
     "acceptTermsFirst": "Please accept the Payment Terms above to continue to PayPal.",
@@ -1336,7 +1376,9 @@
     "stayVoucher": "Stay voucher",
     "subtitle": "Copy a code now, or choose the voucher when you book.",
     "totalCount": "{{count}} total",
-    "validUntil": "Valid until {{date}}"
+    "validUntil": "Valid until {{date}}",
+    "qrTitle": "Voucher QR code {{code}}",
+    "balanceLabel": "Remaining balance: {{remaining}}"
   },
   "seasonalBanner": {
     "defaultCta": "Explore stays",

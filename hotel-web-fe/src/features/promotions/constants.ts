@@ -3,6 +3,8 @@ import type {
   PromotionDiscountType,
   PromotionInput,
   PromotionKind,
+  StackingMode,
+  VoucherKind,
 } from './types';
 
 export const CAMPAIGN_OBJECTIVE_OPTIONS: Array<{
@@ -32,6 +34,29 @@ export const DISCOUNT_TYPE_OPTIONS: Array<{
   { value: 'fixed_amount', labelKey: 'discountTypes.fixed_amount' },
 ];
 
+export const STACKING_MODE_OPTIONS: Array<{ value: StackingMode; labelKey: string }> = [
+  { value: 'exclusive', labelKey: 'stackingModes.exclusive' },
+  { value: 'stackable_with_loyalty', labelKey: 'stackingModes.stackable_with_loyalty' },
+  { value: 'stackable', labelKey: 'stackingModes.stackable' },
+];
+
+export const VOUCHER_KIND_OPTIONS: Array<{ value: VoucherKind; labelKey: string }> = [
+  { value: 'promo', labelKey: 'vouchers.kinds.promo' },
+  { value: 'gift_card', labelKey: 'vouchers.kinds.gift_card' },
+  { value: 'stored_value', labelKey: 'vouchers.kinds.stored_value' },
+];
+
+/** ISO weekdays: 1 = Monday .. 7 = Sunday (matches backend chrono `number_from_monday`). */
+export const ISO_WEEKDAY_OPTIONS: Array<{ value: number; labelKey: string }> = [
+  { value: 1, labelKey: 'weekdays.mon' },
+  { value: 2, labelKey: 'weekdays.tue' },
+  { value: 3, labelKey: 'weekdays.wed' },
+  { value: 4, labelKey: 'weekdays.thu' },
+  { value: 5, labelKey: 'weekdays.fri' },
+  { value: 6, labelKey: 'weekdays.sat' },
+  { value: 7, labelKey: 'weekdays.sun' },
+];
+
 export const EMPTY_PROMOTION_INPUT: PromotionInput = {
   slug: '',
   name: '',
@@ -58,4 +83,14 @@ export const EMPTY_PROMOTION_INPUT: PromotionInput = {
   objective: null,
   booking_channel_ids: [],
   loyalty_tier_ids: [],
+  budget_cap: null,
+  auto_pause_on_budget: false,
+  stacking_mode: 'exclusive',
+  exclusion_group: null,
+  advance_booking_min_days: null,
+  advance_booking_max_days: null,
+  allowed_checkin_days: [],
+  allowed_stay_days: [],
+  rate_plan_ids: [],
+  excluded_promotion_ids: [],
 };

@@ -163,7 +163,8 @@
       "creditNightsTitle": "Pilih malam yang dilindungi kredit anda",
       "creditNightsHint": "Kami bermula dengan malam paling murah. Tandakan atau nyahtanda malam untuk memindahkan kredit ke bilik lain jenis yang sama.",
       "creditNightLabel": "Guna malam percuma untuk {{room}} pada {{date}}"
-    }
+    },
+    "offerPrefilled": "Kod tawaran diprapilih: {{code}}. Pilih bilik yang layak untuk menggunakannya."
   },
   "booking": {
     "bookingNumber": "Nombor Tempahan",
@@ -1010,6 +1011,21 @@
         "high": "Tinggi",
         "urgent": "Segera"
       }
+    },
+    "events": {
+      "eyebrow": "Di hotel",
+      "title": "Acara hotel akan datang",
+      "dressCode": "Kod pakaian: {{value}}",
+      "types": {
+        "conference": "Persidangan",
+        "wedding": "Perkahwinan",
+        "gala_dinner": "Makan malam gala",
+        "live_music": "Muzik langsung",
+        "workshop": "Bengkel",
+        "private_party": "Majlis peribadi",
+        "corporate": "Korporat",
+        "other": "Acara"
+      }
     }
   },
   "errorBoundary": {
@@ -1087,7 +1103,31 @@
     "signInToClaim": "Log masuk untuk menuntut",
     "stayDates": "Tarikh penginapan: {{start}} – {{end}}",
     "terms": "Terma",
-    "termsNote": "Tawaran tertakluk kepada ketersediaan dan terma yang ditunjukkan pada setiap tawaran."
+    "termsNote": "Tawaran tertakluk kepada ketersediaan dan terma yang ditunjukkan pada setiap tawaran.",
+    "bookWithOffer": "Tempah dengan Tawaran",
+    "filters": {
+      "kindAria": "Tapis tawaran mengikut jenis",
+      "all": "Semua",
+      "deals": "Tawaran",
+      "vouchers": "Baucar",
+      "roomType": "Jenis bilik",
+      "allRoomTypes": "Semua jenis bilik",
+      "noMatchesTitle": "Tiada tawaran sepadan dengan penapis ini",
+      "noMatchesBody": "Cuba kosongkan penapis jenis tawaran atau jenis bilik."
+    },
+    "badges": {
+      "nonCancellable": "Tidak boleh dibatalkan",
+      "minSpend": "Belanja min {{amount}}",
+      "advanceMin": "Tempah {{days}}h+ awal",
+      "advanceMax": "Tempah sehingga {{days}}h awal",
+      "roomTypesCount_one": "{{count}} jenis bilik",
+      "roomTypesCount_other": "{{count}} jenis bilik",
+      "channelRestricted": "Saluran terpilih",
+      "tierRestricted": "Tahap kesetiaan",
+      "claimsRemaining_one": "{{count}} tuntutan berbaki",
+      "claimsRemaining_other": "{{count}} tuntutan berbaki",
+      "budgetRemaining": "Baki bajet {{amount}}"
+    }
   },
   "payment": {
     "acceptTermsFirst": "Sila terima Terma Pembayaran di atas untuk meneruskan ke PayPal.",
@@ -1327,7 +1367,9 @@
     "stayVoucher": "Baucar penginapan",
     "subtitle": "Salin kod sekarang, atau pilih baucar semasa anda menempah.",
     "totalCount": "{{count}} keseluruhan",
-    "validUntil": "Sah sehingga {{date}}"
+    "validUntil": "Sah sehingga {{date}}",
+    "qrTitle": "Kod QR baucar {{code}}",
+    "balanceLabel": "Baki berbaki: {{remaining}}"
   },
   "seasonalBanner": {
     "defaultCta": "Terokai penginapan",

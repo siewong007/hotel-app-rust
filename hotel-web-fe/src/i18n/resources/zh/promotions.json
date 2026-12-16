@@ -13,7 +13,9 @@
     "loadVouchersFailed": "无法加载代金券",
     "issueVoucherFailed": "无法发放代金券",
     "updateCampaignFailed": "无法更新营销活动",
-    "updateVoucherFailed": "无法更新代金券"
+    "updateVoucherFailed": "无法更新代金券",
+    "batchesTitle": "代金券批次",
+    "batchesSubtitle": "生成并跟踪批量促销券、礼品卡及储值券批次。"
   },
   "stats": {
     "campaigns": "营销活动",
@@ -47,7 +49,8 @@
     "clearFilters": "清除筛选",
     "clearSearch": "清除搜索",
     "resultCount_one": "{{count}} 条结果",
-    "resultCount_other": "{{count}} 条结果"
+    "resultCount_other": "{{count}} 条结果",
+    "searchBatches": "按批次号或活动搜索"
   },
   "confirm": {
     "revokeTitle": "吊销代金券",
@@ -55,7 +58,10 @@
     "revokeAction": "吊销代金券",
     "archiveTitle": "归档活动",
     "archiveMessage": "归档“{{name}}”？已归档的活动将从默认列表中隐藏且无法编辑。",
-    "archiveAction": "归档"
+    "archiveAction": "归档",
+    "revealTitle": "显示代金券码",
+    "revealMessage": "确认显示并复制 {{code}} 的明文券码？此操作将记入审计日志。",
+    "revealAction": "显示并复制"
   },
   "notify": {
     "campaignTransitioned": "活动已{{state}}",
@@ -68,7 +74,13 @@
     "voucherIssued": "代金券已发放",
     "voucherRevoked": "代金券已吊销",
     "draftCreated": "活动草稿已创建",
-    "promotionUpdated": "活动已更新"
+    "promotionUpdated": "活动已更新",
+    "promotionCloned": "已克隆草稿“{{name}}”",
+    "voucherExpiryUpdated": "代金券有效期已更新",
+    "batchCreated": "已在批次中生成 {{count}} 张代金券",
+    "voucherRedeemed": "代金券已核销至预订 {{booking}}",
+    "bulkRevoked": "已作废 {{count}} 张代金券",
+    "bulkExtended": "已更新 {{count}} 张代金券的有效期"
   },
   "campaigns": {
     "viewVouchers": "查看代金券",
@@ -102,7 +114,9 @@
     "claimProgress": "已使用认领上限的 {{percent}}%",
     "noLimit": "无总量上限",
     "empty": "未找到促销",
-    "emptyHint": "请尝试更改搜索或状态筛选。"
+    "emptyHint": "请尝试更改搜索或状态筛选。",
+    "clone": "克隆活动",
+    "simulate": "模拟试算"
   },
   "vouchers": {
     "copied": "已复制",
@@ -174,7 +188,58 @@
       "visibility": "可见性",
       "unavailable": "优惠详情不可用。"
     },
-    "exportCsv": "导出代金券 CSV"
+    "exportCsv": "导出代金券 CSV",
+    "revealAndCopy": "显示并复制券码",
+    "revealAndCopyAria": "显示并复制代金券码 {{code}}",
+    "revealCode": "显示券码",
+    "revealWarning": "查看明文代金券码将永久记入审计日志。",
+    "revealReason": "审计原因（可选）",
+    "revealing": "正在显示…",
+    "confirmReveal": "确认显示",
+    "revealError": "无法显示代金券码",
+    "revealAuditedNotice": "已显示明文券码并记录审计事件。",
+    "qrTitle": "代金券二维码 {{code}}",
+    "printQr": "打印二维码",
+    "qrLockedHint": "显示券码后即可查看二维码并复制明文码。",
+    "colKindBalance": "类型与余额",
+    "fieldKind": "类型",
+    "fieldBalance": "余额",
+    "fieldUses": "使用次数",
+    "usesCount": "{{uses}} / {{max}} 次",
+    "balanceSummary": "余额：{{remaining}} / {{initial}}",
+    "kinds": {
+      "promo": "促销券",
+      "gift_card": "礼品卡",
+      "stored_value": "储值券"
+    },
+    "tabDetails": "详情",
+    "tabRedemptions": "核销记录",
+    "redemptionsLoadError": "无法加载核销记录",
+    "noRedemptions": "此代金券尚未核销。",
+    "redemptionDiscount": "优惠金额",
+    "redemptionNet": "折后净额",
+    "balanceTransition": "余额：{{before}} → {{after}}",
+    "extendExpiry": "延长有效期",
+    "newExpiry": "新有效期",
+    "expiryReason": "原因（可选）",
+    "expiryRequired": "请选择新的过期日期和时间。",
+    "expiryUpdateError": "无法更新代金券有效期",
+    "saveExpiry": "保存有效期",
+    "exportError": "无法导出代金券 CSV",
+    "batchChip": "批次 #{{id}}",
+    "selectAllOnPage": "全选当前页代金券",
+    "selectVoucherAria": "选择代金券 {{code}}",
+    "selectedBulkCount": "已选 {{count}} 张",
+    "bulkExtend": "批量延期",
+    "bulkRevoke": "批量作废",
+    "clearSelection": "清除选择",
+    "bulkRevokeTitle": "批量作废代金券",
+    "bulkRevokeBody": "确认作废所选 {{count}} 张可用代金券？已核销或已作废的将自动跳过。",
+    "bulkExtendTitle": "批量延长有效期",
+    "bulkExtendBody": "按天数或指定日期延长所选 {{count}} 张代金券的有效期。",
+    "bulkExtendDays": "延长天数（1–3650）",
+    "bulkExtendDateOptional": "或指定精确过期时间（可选）",
+    "bulkExtendDaysRange": "延长天数必须为 1 到 3650 之间的整数。"
   },
   "cancel": {
     "title": "取消活动",
@@ -236,7 +301,19 @@
     "stayNightsLine_other": "{{count}} 晚已优惠 · 让利 {{discount}}（总额 {{gross}}）",
     "channelMix": "渠道构成",
     "noRedemptions": "暂无兑换。",
-    "colChannel": "渠道"
+    "colChannel": "渠道",
+    "budgetBurn": "活动预算",
+    "budgetUtilization": "已用 {{pct}}%",
+    "noBudgetCap": "无预算上限",
+    "budgetSpentOfCap": "已用 {{spent}} / 上限 {{cap}}",
+    "budgetSpentOnly": "已用 {{spent}}（无上限）",
+    "dailyTrend": "每日核销与优惠趋势",
+    "modeBoth": "全部",
+    "modeDiscounts": "优惠额",
+    "modeRedemptions": "核销数",
+    "seriesDiscounts": "优惠金额",
+    "seriesRedemptions": "核销次数",
+    "noDailySeries": "暂无每日核销记录。"
   },
   "editor": {
     "titleEdit": "编辑促销",
@@ -291,13 +368,35 @@
     "errors": {
       "nameAndCodeRequired": "名称和优惠代码为必填项。",
       "discountPositive": "折扣值必须大于零。",
-      "perGuestMin": "每位客人上限至少为一。"
+      "perGuestMin": "每位客人上限至少为一。",
+      "perGuestLimitSingle": "每位宾客限领数量必须为 1。",
+      "stayLengthRange": "最多晚数不能小于最少晚数。",
+      "budgetCapPositive": "预算上限必须大于零。",
+      "advanceBookingRange": "提前预订天数需大于等于 0，且上限不能小于下限。"
     },
     "simulatorTitle": "实时优惠试算器",
     "simulatorSampleSubtotal": "模拟房费小计（{{nights}} 晚）",
     "simulatorDiscount": "预估折扣",
     "simulatorFinalTotal": "折后净额",
-    "sampleNightlyRate": "示例每晚房价"
+    "sampleNightlyRate": "示例每晚房价",
+    "maxDiscountPercentOnly": "仅适用于百分比折扣",
+    "perGuestLimitHelp": "当前每位宾客限领 1 张",
+    "roomTypes": "适用房型",
+    "advanceBookingMinDays": "最少提前预订天数",
+    "advanceBookingMaxDays": "最多提前预订天数",
+    "allowedCheckinDays": "允许入住星期（留空为不限）",
+    "allowedStayDays": "允许住宿星期（留空为不限）",
+    "sectionBudgetStacking": "预算与叠加规则",
+    "sectionBudgetStackingDesc": "设置活动总优惠预算上限及与其他活动的叠加方式。",
+    "budgetCap": "预算上限",
+    "budgetSpent": "当前已用预算",
+    "stackingMode": "叠加模式",
+    "exclusionGroup": "互斥分组",
+    "autoPauseOnBudget": "达到预算上限时自动暂停活动",
+    "ratePlans": "房价计划",
+    "allRatePlans": "所有房价计划",
+    "excludedPromotions": "互斥活动",
+    "noExcludedPromotions": "无互斥活动"
   },
   "objectives": {
     "occupancy": "入住率",
@@ -317,5 +416,119 @@
   },
   "discount": {
     "percentOff": "立减 {{value}}%"
+  },
+  "stackingModes": {
+    "exclusive": "互斥（不可叠加）",
+    "stackable_with_loyalty": "可与会员优惠叠加",
+    "stackable": "可叠加"
+  },
+  "weekdays": {
+    "mon": "周一",
+    "tue": "周二",
+    "wed": "周三",
+    "thu": "周四",
+    "fri": "周五",
+    "sat": "周六",
+    "sun": "周日"
+  },
+  "simulator": {
+    "title": "资格与价格模拟器",
+    "subtitle": "预览活动适用条件、叠加规则及逐晚优惠明细。",
+    "close": "关闭模拟器",
+    "campaign": "优惠活动",
+    "allLiveCampaigns": "所有进行中活动",
+    "roomType": "房型",
+    "checkIn": "入住日期",
+    "checkOut": "退房日期",
+    "nightlyRate": "每晚房价",
+    "ratePlan": "房价计划（可选）",
+    "channel": "预订渠道（可选）",
+    "loyaltyTier": "会员等级（可选）",
+    "guestOptional": "宾客（可选）",
+    "any": "不限",
+    "run": "运行模拟",
+    "running": "正在模拟…",
+    "errorFallback": "无法模拟活动资格",
+    "resultHeading": "模拟结果",
+    "eligible": "符合条件",
+    "ineligible": "不符合条件",
+    "gross": "原价",
+    "discount": "优惠",
+    "net": "净价",
+    "nightlyBreakdown": "逐晚明细",
+    "colDate": "住宿日期",
+    "evaluatedCampaigns": "已评估活动",
+    "errors": {
+      "roomTypeRequired": "请选择要模拟的房型。",
+      "datesOrder": "退房日期必须晚于入住日期。",
+      "nightlyRatePositive": "每晚房价必须大于零。"
+    }
+  },
+  "batches": {
+    "generateButton": "批量生成",
+    "dialogTitle": "生成代金券批次",
+    "oneTimeWarning": "批次 {{batch}} 已创建（共 {{count}} 个券码）。请立即保存或下载明文券码，关闭后无法再次批量查看。",
+    "downloadCsv": "下载批次 CSV",
+    "copyAll": "复制全部券码",
+    "codesCopied": "已复制全部批次券码",
+    "colPlaintextCode": "明文券码",
+    "colMaskedCode": "脱敏码",
+    "quantity": "生成数量",
+    "quantityHelp": "1 至 500 张",
+    "prefix": "券码前缀（可选）",
+    "prefixHelp": "1–16 位字母或数字（默认 VCH）",
+    "voucherKind": "代金券类型",
+    "initialValue": "初始面值（{{currency}}）",
+    "maxUses": "单券最大使用次数",
+    "notes": "备注（可选）",
+    "generating": "正在生成…",
+    "generateAction": "生成批次",
+    "createError": "无法生成代金券批次",
+    "colBatch": "批次",
+    "colCounts": "券数分布",
+    "issuedBadge": "已发 {{count}}",
+    "availableBadge": "可用 {{count}}",
+    "redeemedBadge": "已用 {{count}}",
+    "revokedBadge": "已作废 {{count}}",
+    "empty": "暂无代金券批次",
+    "emptyHint": "生成批量批次以发放促销券、礼品卡或储值券。",
+    "mobileMeta": "已发 {{issued}} · 可用 {{available}} · 已用 {{redeemed}}",
+    "errors": {
+      "quantityRange": "数量必须为 1 到 500 之间的整数。",
+      "prefixPattern": "前缀必须为 1–16 位字母或数字。",
+      "initialValueRequired": "礼品卡和储值券的初始面值必须大于零。",
+      "maxUsesMin": "最大使用次数至少为 1。"
+    }
+  },
+  "redeem": {
+    "openButton": "核验与核销",
+    "title": "前台核验与核销",
+    "subtitle": "核验代金券码并将部分或全部余额应用至预订。",
+    "close": "关闭核销工具",
+    "codeLabel": "代金券码",
+    "codeHelp": "输入或扫描宾客的代金券码",
+    "bookingLabel": "预订",
+    "bookingHelp": "按预订号或宾客姓名搜索",
+    "subtotalOptional": "试算小计（可选）",
+    "amountOptional": "核销金额（可选）",
+    "amountHelp": "留空则按全额折扣或可用余额核销",
+    "validateAction": "核验",
+    "validating": "正在核验…",
+    "redeemAction": "核销至预订",
+    "redeeming": "正在核销…",
+    "validateError": "无法核验代金券",
+    "redeemError": "无法核销代金券至预订",
+    "validBadge": "有效",
+    "invalidBadge": "不适用",
+    "estimatedDiscount": "预计优惠",
+    "netTotal": "折后总额",
+    "successHeading": "已应用至预订 {{booking}}",
+    "successSummary": "优惠：{{discount}} · 预订总额：{{total}}",
+    "autoPausedNotice": "活动已达预算上限，系统已自动暂停该活动。",
+    "errors": {
+      "codeRequired": "请输入代金券码。",
+      "bookingRequired": "核销前请选择预订。",
+      "amountPositive": "核销金额必须大于零。"
+    }
   }
 }
