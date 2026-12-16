@@ -74,6 +74,25 @@ object StaffNotificationRouter {
                     NotificationRouteResult.Denied("Your role does not have permission to open support conversations.")
                 }
             }
+            category in setOf("utilities", "utility") ||
+                kind in setOf("utility_anomaly", "utility_bill_overdue") ||
+                kind.startsWith("utility_") ||
+                actionPath.startsWith("/utilities") -> {
+                if (session.hasPermission("maintenance:read")) {
+                    NotificationRouteResult.Navigate(UtilitiesRoute)
+                } else {
+                    NotificationRouteResult.Denied("Your role does not have permission to open utilities.")
+                }
+            }
+            category in setOf("events", "event") ||
+                kind.startsWith("event_") ||
+                actionPath.startsWith("/events") -> {
+                if (session.hasPermission("bookings:read")) {
+                    NotificationRouteResult.Navigate(EventsRoute)
+                } else {
+                    NotificationRouteResult.Denied("Your role does not have permission to open events.")
+                }
+            }
             category == "maintenance" || kind in setOf("maintenance_critical", "maintenance_high") -> {
                 if (session.hasPermission("maintenance:read")) {
                     NotificationRouteResult.Navigate(MaintenanceRoute)

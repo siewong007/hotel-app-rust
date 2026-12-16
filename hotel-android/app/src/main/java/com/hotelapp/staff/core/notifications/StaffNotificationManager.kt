@@ -256,6 +256,24 @@ class StaffNotificationManager(
                     "hotelstaff://maintenance",
                 )
             }
+            "utilities" -> {
+                if (!session.hasPermission("maintenance:read")) null
+                else Quad(
+                    CHANNEL_URGENT,
+                    "Utility alert",
+                    "Tap to review utility meter anomalies or overdue bills.",
+                    "hotelstaff://utilities",
+                )
+            }
+            "events" -> {
+                if (!session.hasPermission("bookings:read")) null
+                else Quad(
+                    CHANNEL_ARRIVALS,
+                    "Event schedule updated",
+                    "Tap to review today's functions and run-sheet tasks.",
+                    "hotelstaff://events",
+                )
+            }
             "night-audit", "night_audit" -> {
                 if (!session.hasPermission("night_audit:read")) null
                 else Quad(

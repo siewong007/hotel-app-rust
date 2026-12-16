@@ -117,5 +117,52 @@ class StaffNotificationRouterTest {
         assertNotNull(maintQuad)
         assertEquals("hotelstaff://maintenance", maintQuad!!.deepLink)
         assertNull(StaffNotificationManager.resolveRealtimeEvent("night-audit", tech))
+
+        val utilQuad = StaffNotificationManager.resolveRealtimeEvent("utilities", tech)
+        assertNotNull(utilQuad)
+        assertEquals("hotelstaff://utilities", utilQuad!!.deepLink)
+
+        val desk = sessionWith("bookings:read")
+        val eventsQuad = StaffNotificationManager.resolveRealtimeEvent("events", desk)
+        assertNotNull(eventsQuad)
+        assertEquals("hotelstaff://events", eventsQuad!!.deepLink)
+    }
+
+    @Test
+    fun `routes utility_anomaly and utility_bill_overdue notifications to UtilitiesRoute gated on maintenance read`() {
+        val tech = sessionWith("maintenance:read")
+        val hkOnly = sessionWith("housekeeping:read")
+
+        val anomalyRes = StaffNotificationRouter.resolve(
+            notif(kind = "utility_anomaly", category = "system", title = "Utility anomaly on EL-MAIN-01"),
+            tech,
+        )
+        assertEquals(NotificationRouteResult.Navigate(UtilitiesRoute), anomalyRes)
+
+        val overdueRes = StaffNotificationRouter.resolve(
+            notif(kind = "utility_bill_overdue", category = "system", title = "Utility bill BILL-01 overdue"),
+            tech,
+        )
+        assertEquals(NotificationRouteResult.Navigate(UtilitiesRoute), overdueRes)
+
+        val deniedRes = StaffNotificationRouter.resolve(
+            notif(kind = "utility_anomaly", category = "utilities"),
+            hkOnly,
+        )
+        assertTrue(deniedRes is NotificationRouteResult.Denied)
+    }
+
+    @Test
+    fun `DeepLinkRouter parses and guards Utilities and Events routes`() {
+        assertEquals(UtilitiesRoute, DeepLinkRouter.parse("hotelstaff://utilities"))
+        assertEquals(EventsRoute, DeepLinkRouter.parse("hotelstaff://events"))
+
+        val maint = sessionWith("maintenance:read")
+        assertTrue(DeepLinkRouter.canAccess(UtilitiesRoute, maint))
+        assertFalse(DeepLinkRouter.canAccess(EventsRoute, maint))
+
+        val desk = sessionWith("bookings:read")
+        assertFalse(DeepLinkRouter.canAccess(UtilitiesRoute, desk))
+        assertTrue(DeepLinkRouter.canAccess(EventsRoute, desk))
     }
 }

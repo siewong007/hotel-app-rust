@@ -38,6 +38,8 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.ElectricBolt
+import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Inventory2
@@ -241,6 +243,8 @@ fun MoreScreen(
     onOpenShifts: () -> Unit = {},
     onOpenLostAndFound: () -> Unit = {},
     onOpenConcierge: () -> Unit = {},
+    onOpenUtilities: () -> Unit = {},
+    onOpenEvents: () -> Unit = {},
     pendingSyncCount: Int = 0,
     onSyncNow: () -> Unit = {},
     staffNotificationManager: StaffNotificationManager? = null,
@@ -292,6 +296,8 @@ fun MoreScreen(
     val canReadShifts = session.hasPermission("bookings:read")
     val canReadLostAndFound = session.hasAnyPermission("bookings:read", "housekeeping:read")
     val canReadConcierge = session.hasAnyPermission("bookings:read", "housekeeping:read")
+    val canReadUtilities = session.hasPermission("maintenance:read")
+    val canReadEvents = session.hasPermission("bookings:read")
     val displayName = session.user.fullName?.takeIf { it.isNotBlank() } ?: session.user.username
 
     LaunchedEffect(sessionsState.revokeNotice, showSessionsSheet) {
@@ -353,7 +359,7 @@ fun MoreScreen(
             }
         }
 
-        if (canReadMaintenance || canReadGuests || canReadPayments || canReadEkyc || canReadSupport || canReadNightAudit || canReadShifts || canReadLostAndFound || canReadConcierge) {
+        if (canReadMaintenance || canReadUtilities || canReadEvents || canReadGuests || canReadPayments || canReadEkyc || canReadSupport || canReadNightAudit || canReadShifts || canReadLostAndFound || canReadConcierge) {
             HotelCard(contentPadding = PaddingValues(vertical = 8.dp)) {
                 Text(
                     text = "Operations",
@@ -450,6 +456,26 @@ fun MoreScreen(
                         title = "Concierge & Wake-Up Calls",
                         subtitle = "In-stay service requests & wake-up schedule",
                         onClick = onOpenConcierge,
+                    )
+                    added = true
+                }
+                if (canReadUtilities) {
+                    if (added) HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(horizontal = 14.dp))
+                    MoreRowItem(
+                        icon = Icons.Outlined.ElectricBolt,
+                        title = "Utilities & Meters",
+                        subtitle = "Meter readings, anomaly alerts & overdue bills",
+                        onClick = onOpenUtilities,
+                    )
+                    added = true
+                }
+                if (canReadEvents) {
+                    if (added) HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(horizontal = 14.dp))
+                    MoreRowItem(
+                        icon = Icons.Outlined.EventAvailable,
+                        title = "Events & Banquets",
+                        subtitle = "Today's functions, venues & run-sheet tasks",
+                        onClick = onOpenEvents,
                     )
                 }
             }

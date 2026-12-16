@@ -145,6 +145,8 @@ import com.hotelapp.staff.feature.dashboard.DashboardScreen
 import com.hotelapp.staff.feature.dashboard.DashboardViewModel
 import com.hotelapp.staff.feature.ekyc.EkycQueueScreen
 import com.hotelapp.staff.feature.ekyc.EkycViewModel
+import com.hotelapp.staff.feature.events.EventsScreen
+import com.hotelapp.staff.feature.events.EventsViewModel
 import com.hotelapp.staff.feature.guests.GuestDetailScreen
 import com.hotelapp.staff.feature.guests.GuestDetailViewModel
 import com.hotelapp.staff.feature.guests.GuestsScreen
@@ -175,6 +177,8 @@ import com.hotelapp.staff.feature.shifts.ShiftsScreen
 import com.hotelapp.staff.feature.shifts.ShiftsViewModel
 import com.hotelapp.staff.feature.support.SupportInboxScreen
 import com.hotelapp.staff.feature.support.SupportViewModel
+import com.hotelapp.staff.feature.utilities.UtilitiesScreen
+import com.hotelapp.staff.feature.utilities.UtilitiesViewModel
 import com.hotelapp.staff.widget.WidgetRefreshWorker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -988,6 +992,8 @@ private fun AuthenticatedNavHost(
                         onOpenShifts = { navController.navigate(ShiftsRoute) },
                         onOpenLostAndFound = { navController.navigate(LostAndFoundRoute) },
                         onOpenConcierge = { navController.navigate(ConciergeRoute) },
+                        onOpenUtilities = { navController.navigate(UtilitiesRoute) },
+                        onOpenEvents = { navController.navigate(EventsRoute) },
                         pendingSyncCount = pendingSyncCount,
                         onSyncNow = { container.triggerSyncNow() },
                         staffNotificationManager = container.staffNotificationManager,
@@ -1192,6 +1198,53 @@ private fun AuthenticatedNavHost(
                     ConciergeScreen(
                         session = session,
                         viewModel = vm,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable<UtilitiesRoute>(
+                    enterTransition = { detailEnter },
+                    exitTransition = { detailExit },
+                    popEnterTransition = { detailPopEnter },
+                    popExitTransition = { detailPopExit },
+                ) {
+                    val vm = rememberViewModel(key = "utilities_${session.user.id}") {
+                        UtilitiesViewModel(
+                            session = session,
+                            repository = container.utilitiesRepository,
+                            realtimeSocketClient = container.realtimeSocketClient,
+                            offlineOps = container.offlineOpsCoordinator,
+                            sessionProvider = { currentSession },
+                        )
+                    }
+                    UtilitiesScreen(
+                        session = session,
+                        viewModel = vm,
+                        serverConfigStore = container.serverConfigStore,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable<EventsRoute>(
+                    enterTransition = { detailEnter },
+                    exitTransition = { detailExit },
+                    popEnterTransition = { detailPopEnter },
+                    popExitTransition = { detailPopExit },
+                ) {
+                    val vm = rememberViewModel(key = "events_${session.user.id}") {
+                        EventsViewModel(
+                            session = session,
+                            repository = container.eventsRepository,
+                            realtimeSocketClient = container.realtimeSocketClient,
+                            offlineOps = container.offlineOpsCoordinator,
+                            hotelTimezoneProvider = { container.serverConfigStore.config.value.hotelTimezone },
+                            sessionProvider = { currentSession },
+                        )
+                    }
+                    EventsScreen(
+                        session = session,
+                        viewModel = vm,
+                        serverConfigStore = container.serverConfigStore,
                         onBack = { navController.popBackStack() },
                     )
                 }

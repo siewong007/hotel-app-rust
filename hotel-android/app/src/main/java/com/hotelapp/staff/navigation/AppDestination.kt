@@ -63,6 +63,12 @@ data object LostAndFoundRoute
 @Serializable
 data object ConciergeRoute
 
+@Serializable
+data object UtilitiesRoute
+
+@Serializable
+data object EventsRoute
+
 object DeepLinkRouter {
     private val ALLOWED_BOOKING_VIEWS = setOf(
         "all",
@@ -125,6 +131,8 @@ object DeepLinkRouter {
             "shifts" -> ShiftsRoute
             "lost-and-found", "lost_and_found" -> LostAndFoundRoute
             "concierge" -> ConciergeRoute
+            "utilities" -> UtilitiesRoute
+            "events" -> EventsRoute
             "more" -> MoreRoute
             else -> null
         }
@@ -152,6 +160,8 @@ fun StaffSession.canAccessDestination(destination: Any): Boolean =
         ShiftsRoute -> hasPermission("bookings:read")
         LostAndFoundRoute -> hasAnyPermission("bookings:read", "housekeeping:read")
         ConciergeRoute -> hasAnyPermission("bookings:read", "housekeeping:read")
+        UtilitiesRoute -> hasPermission("maintenance:read")
+        EventsRoute -> hasPermission("bookings:read")
         SearchRoute -> hasAnyPermission("bookings:read", "guests:read", "rooms:read", "ledgers:read")
         else -> false
     }

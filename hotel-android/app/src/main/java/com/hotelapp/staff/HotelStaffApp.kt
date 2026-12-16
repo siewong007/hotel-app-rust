@@ -29,6 +29,7 @@ import com.hotelapp.staff.data.api.AuthApi
 import com.hotelapp.staff.data.api.BookingsApi
 import com.hotelapp.staff.data.api.ConciergeApi
 import com.hotelapp.staff.data.api.EkycApi
+import com.hotelapp.staff.data.api.EventsApi
 import com.hotelapp.staff.data.api.GuestsApi
 import com.hotelapp.staff.data.api.HousekeepingApi
 import com.hotelapp.staff.data.api.LostAndFoundApi
@@ -42,6 +43,7 @@ import com.hotelapp.staff.data.api.SearchApi
 import com.hotelapp.staff.data.api.SettingsApi
 import com.hotelapp.staff.data.api.ShiftsApi
 import com.hotelapp.staff.data.api.SupportApi
+import com.hotelapp.staff.data.api.UtilitiesApi
 import com.hotelapp.staff.data.repository.AuthRepository
 import com.hotelapp.staff.data.repository.BookingsRepository
 import com.hotelapp.staff.data.repository.ConciergeRepository
@@ -49,6 +51,7 @@ import com.hotelapp.staff.data.repository.DefaultAuthRepository
 import com.hotelapp.staff.data.repository.DefaultBookingsRepository
 import com.hotelapp.staff.data.repository.DefaultConciergeRepository
 import com.hotelapp.staff.data.repository.DefaultEkycRepository
+import com.hotelapp.staff.data.repository.DefaultEventsRepository
 import com.hotelapp.staff.data.repository.DefaultGuestsRepository
 import com.hotelapp.staff.data.repository.DefaultHousekeepingRepository
 import com.hotelapp.staff.data.repository.DefaultLostAndFoundRepository
@@ -61,7 +64,9 @@ import com.hotelapp.staff.data.repository.DefaultSearchRepository
 import com.hotelapp.staff.data.repository.DefaultServerRepository
 import com.hotelapp.staff.data.repository.DefaultShiftsRepository
 import com.hotelapp.staff.data.repository.DefaultSupportRepository
+import com.hotelapp.staff.data.repository.DefaultUtilitiesRepository
 import com.hotelapp.staff.data.repository.EkycRepository
+import com.hotelapp.staff.data.repository.EventsRepository
 import com.hotelapp.staff.data.repository.GuestsRepository
 import com.hotelapp.staff.data.repository.HousekeepingRepository
 import com.hotelapp.staff.data.repository.LostAndFoundRepository
@@ -74,6 +79,7 @@ import com.hotelapp.staff.data.repository.SearchRepository
 import com.hotelapp.staff.data.repository.ServerRepository
 import com.hotelapp.staff.data.repository.ShiftsRepository
 import com.hotelapp.staff.data.repository.SupportRepository
+import com.hotelapp.staff.data.repository.UtilitiesRepository
 import com.hotelapp.staff.widget.HotelOpsWidget
 import com.hotelapp.staff.widget.WidgetRefreshWorker
 import kotlinx.coroutines.CoroutineScope
@@ -212,6 +218,12 @@ class AppContainer(val application: Application) {
     }
     private val conciergeApi: ConciergeApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         retrofit.create(ConciergeApi::class.java)
+    }
+    private val utilitiesApi: UtilitiesApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(UtilitiesApi::class.java)
+    }
+    private val eventsApi: EventsApi by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        retrofit.create(EventsApi::class.java)
     }
 
     private val sessionCleanupMutex = Mutex()
@@ -371,6 +383,12 @@ class AppContainer(val application: Application) {
     }
     val conciergeRepository: ConciergeRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         DefaultConciergeRepository(conciergeApi)
+    }
+    val utilitiesRepository: UtilitiesRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultUtilitiesRepository(utilitiesApi)
+    }
+    val eventsRepository: EventsRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DefaultEventsRepository(eventsApi)
     }
 
     fun triggerSyncNow() {

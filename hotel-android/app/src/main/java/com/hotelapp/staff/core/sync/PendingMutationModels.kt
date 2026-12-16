@@ -14,6 +14,7 @@ enum class PendingMutationKind {
     ROOM_END_CLEANING,
     ROOM_END_MAINTENANCE,
     MAINTENANCE_CREATE,
+    UTILITY_READING_CREATE,
 }
 
 @Serializable

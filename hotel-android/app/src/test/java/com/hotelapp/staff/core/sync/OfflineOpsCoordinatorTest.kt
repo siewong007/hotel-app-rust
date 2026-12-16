@@ -8,16 +8,19 @@ import com.hotelapp.staff.core.storage.StoredCacheEntry
 import com.hotelapp.staff.core.storage.StoredPendingMutation
 import com.hotelapp.staff.data.dto.CreateMaintenanceTicketRequestDto
 import com.hotelapp.staff.data.dto.HotelOccupancySummaryDto
+import com.hotelapp.staff.data.dto.RecordUtilityReadingRequestDto
 import com.hotelapp.staff.data.dto.UpdateHousekeepingTaskRequestDto
 import com.hotelapp.staff.testutil.FakeHousekeepingRepository
 import com.hotelapp.staff.testutil.FakeMaintenanceRepository
 import com.hotelapp.staff.testutil.FakeRoomsRepository
+import com.hotelapp.staff.testutil.FakeUtilitiesRepository
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.math.BigDecimal
 import kotlin.random.Random
 
 private class MemoryHotelLocalStore : HotelLocalStore {
@@ -95,6 +98,59 @@ class OfflineOpsCoordinatorTest {
         assertEquals(listOf(7L), roomsRepo.endCleaningCalls)
         assertEquals("Broken bulb", maintRepo.created.single().title)
         assertFalse(maintRepo.createdIdempotencyKeys.single().isNullOrBlank())
+    }
+
+    @Test
+    fun `enqueues UTILITY_READING_CREATE with UUID idempotency key and replays idempotently`() = runTest {
+        val store = MemoryHotelLocalStore()
+        var scheduled = 0
+        val coordinator = OfflineOpsCoordinator(store, scheduleSyncWorker = { scheduled++ })
+        val req = RecordUtilityReadingRequestDto(
+            readingAt = "2026-12-16T07:30:00Z",
+            readingValue = BigDecimal("14250.75"),
+            notes = "Basement meter offline capture",
+        )
+
+        coordinator.enqueueUtilityReadingCreate(
+            meterId = 10L,
+            request = req,
+            idempotencyKey = "uuid-utility-101",
+        )
+
+        assertEquals(1, coordinator.pendingCount.value)
+        assertEquals(1, scheduled)
+        val queued = store.mutations.single()
+        assertEquals(PendingMutationKind.UTILITY_READING_CREATE.name, queued.kind)
+        assertEquals(10L, queued.targetId)
+        assertEquals("uuid-utility-101", queued.id)
+
+        val utilRepo = FakeUtilitiesRepository().apply {
+            recordReadingResult = Result.failure(GenericApiException("Gateway unavailable", statusCode = 503))
+        }
+        val firstAttempt = coordinator.replayPending(
+            FakeHousekeepingRepository(),
+            FakeRoomsRepository(),
+            FakeMaintenanceRepository(),
+            utilitiesRepository = utilRepo,
+        )
+        assertTrue(firstAttempt is SyncReplayResult.RetryNeeded)
+        assertEquals(1, coordinator.pendingCount.value)
+
+        utilRepo.recordReadingResult = null
+        val secondAttempt = coordinator.replayPending(
+            FakeHousekeepingRepository(),
+            FakeRoomsRepository(),
+            FakeMaintenanceRepository(),
+            utilitiesRepository = utilRepo,
+        )
+        assertTrue(secondAttempt is SyncReplayResult.Completed)
+        assertEquals(0, coordinator.pendingCount.value)
+        assertEquals(2, utilRepo.recordedReadings.size)
+        val replayed = utilRepo.recordedReadings.last()
+        assertEquals(10L, replayed.first)
+        assertEquals(BigDecimal("14250.75"), replayed.second.readingValue)
+        assertEquals("uuid-utility-101", replayed.second.idempotencyKey)
+        assertEquals("uuid-utility-101", replayed.third)
     }
 
     @Test
@@ -288,6 +344,7 @@ class OfflineOpsCoordinatorTest {
                     PendingMutationKind.ROOM_END_CLEANING -> "{}"
                     PendingMutationKind.ROOM_END_MAINTENANCE -> "{}"
                     PendingMutationKind.MAINTENANCE_CREATE -> """{"room_id":$targetId,"title":"Leak $idx"}"""
+                    PendingMutationKind.UTILITY_READING_CREATE -> """{"reading_value":"123.45","idempotency_key":"$id"}"""
                 }
                 store.enqueueMutation(
                     StoredPendingMutation(
@@ -329,8 +386,9 @@ class OfflineOpsCoordinatorTest {
                     createResult = Result.failure(GenericApiException("Transient $transientCode", statusCode = transientCode))
                 }
             }
+            val utilRepo = FakeUtilitiesRepository()
 
-            coordinator.replayPending(hkRepo, roomsRepo, maintRepo)
+            coordinator.replayPending(hkRepo, roomsRepo, maintRepo, utilRepo)
 
             // No cross-principal mutation may execute or survive
             assertFalse(store.mutations.any { it.userId == 99L || it.serverOrigin == "https://hotel-b.example.com" })

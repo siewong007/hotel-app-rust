@@ -6,11 +6,17 @@ import com.hotelapp.staff.core.format.StatusFormatter
 import com.hotelapp.staff.core.network.ApiException
 import com.hotelapp.staff.core.network.RealtimeSocketClient
 import com.hotelapp.staff.core.sync.OfflineOpsCoordinator
+import com.hotelapp.staff.data.dto.CreateRoomBlockInputDto
+import com.hotelapp.staff.data.dto.RoomBlockWithDetailsDto
 import com.hotelapp.staff.data.dto.RoomDetailedStatusDto
+import com.hotelapp.staff.data.dto.RoomEventInputDto
+import com.hotelapp.staff.data.dto.RoomHistoryEntryDto
 import com.hotelapp.staff.data.dto.RoomWithOccupancyDto
 import com.hotelapp.staff.data.repository.RoomsRepository
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +24,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
+import java.time.LocalDate
 
 sealed interface RoomsEffect {
     data class ShowMessage(val message: String, val isError: Boolean = false) : RoomsEffect
@@ -31,8 +38,11 @@ data class RoomsUiState(
     val isShowingCachedData: Boolean = false,
     val rooms: List<RoomWithOccupancyDto> = emptyList(),
     val selectedRoomDetail: RoomDetailedStatusDto? = null,
+    val selectedRoomBlocks: List<RoomBlockWithDetailsDto> = emptyList(),
+    val selectedRoomHistory: List<RoomHistoryEntryDto> = emptyList(),
     val isDetailOfflineFallback: Boolean = false,
     val isLoadingDetail: Boolean = false,
+    val isLoadingRoomExtras: Boolean = false,
     val isMutating: Boolean = false,
     val error: String? = null,
     val sheetError: String? = null,
@@ -133,55 +143,84 @@ class RoomsViewModel(
             _uiState.update {
                 it.copy(
                     selectedRoomDetail = null,
+                    selectedRoomBlocks = emptyList(),
+                    selectedRoomHistory = emptyList(),
                     isDetailOfflineFallback = false,
                     isLoadingDetail = true,
+                    isLoadingRoomExtras = true,
                     sheetError = null,
                 )
             }
-            repository.roomDetail(roomId)
-                .onSuccess { detail ->
-                    _uiState.update {
-                        it.copy(
-                            isLoadingDetail = false,
-                            selectedRoomDetail = detail,
-                            isDetailOfflineFallback = false,
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    val isForbidden = err is ApiException && err.statusCode == 403
-                    val isOffline = offlineOps?.isQueueableNetworkFailure(err)
-                        ?: (err !is ApiException || err.statusCode == null)
-                    val summaryRoom = if (isForbidden || isOffline) {
-                        _uiState.value.rooms.find { it.id == roomId }
-                    } else null
-                    if (summaryRoom != null) {
-                        val fallback = RoomDetailedStatusDto(
-                            id = summaryRoom.id,
-                            roomNumber = summaryRoom.roomNumber,
-                            roomType = summaryRoom.roomType,
-                            status = if (summaryRoom.isOccupied) "occupied" else (summaryRoom.status ?: "available"),
-                            available = summaryRoom.available,
-                            statusNotes = summaryRoom.notes,
-                        )
+            coroutineScope {
+                val detailDef = async { repository.roomDetail(roomId) }
+                val blocksDef = async { repository.listRoomBlocks(roomId = roomId, status = "active") }
+                val historyDef = async { repository.roomHistory(roomId) }
+
+                val detailRes = detailDef.await()
+                val blocks = blocksDef.await().getOrDefault(emptyList())
+                val history = historyDef.await().getOrDefault(emptyList())
+
+                detailRes
+                    .onSuccess { detail ->
                         _uiState.update {
                             it.copy(
                                 isLoadingDetail = false,
-                                selectedRoomDetail = fallback,
-                                isDetailOfflineFallback = !isForbidden,
-                                sheetError = null,
-                            )
-                        }
-                    } else {
-                        _uiState.update {
-                            it.copy(
-                                isLoadingDetail = false,
+                                isLoadingRoomExtras = false,
+                                selectedRoomDetail = detail,
+                                selectedRoomBlocks = blocks,
+                                selectedRoomHistory = history,
                                 isDetailOfflineFallback = false,
-                                sheetError = err.message,
                             )
                         }
                     }
-                }
+                    .onFailure { err ->
+                        val isForbidden = err is ApiException && err.statusCode == 403
+                        val isOffline = offlineOps?.isQueueableNetworkFailure(err)
+                            ?: (err !is ApiException || err.statusCode == null)
+                        val summaryRoom = if (isForbidden || isOffline) {
+                            _uiState.value.rooms.find { it.id == roomId }
+                        } else null
+                        if (summaryRoom != null) {
+                            val fallback = RoomDetailedStatusDto(
+                                id = summaryRoom.id,
+                                roomNumber = summaryRoom.roomNumber,
+                                roomType = summaryRoom.roomType,
+                                status = if (summaryRoom.isOccupied) "occupied" else (summaryRoom.status ?: "available"),
+                                available = summaryRoom.available,
+                                statusNotes = summaryRoom.statusNotes ?: summaryRoom.notes,
+                                floor = summaryRoom.floor,
+                                building = summaryRoom.building,
+                                wing = summaryRoom.wing,
+                                bedOverride = summaryRoom.bedOverride,
+                                isAccessible = summaryRoom.isAccessible,
+                                hasView = summaryRoom.hasView,
+                                viewType = summaryRoom.viewType,
+                                connectingRoomId = summaryRoom.connectingRoomId,
+                                isSmoking = summaryRoom.isSmoking,
+                            )
+                            _uiState.update {
+                                it.copy(
+                                    isLoadingDetail = false,
+                                    isLoadingRoomExtras = false,
+                                    selectedRoomDetail = fallback,
+                                    selectedRoomBlocks = blocks,
+                                    selectedRoomHistory = history,
+                                    isDetailOfflineFallback = !isForbidden,
+                                    sheetError = null,
+                                )
+                            }
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    isLoadingDetail = false,
+                                    isLoadingRoomExtras = false,
+                                    isDetailOfflineFallback = false,
+                                    sheetError = err.message,
+                                )
+                            }
+                        }
+                    }
+            }
         }
     }
 
@@ -190,10 +229,120 @@ class RoomsViewModel(
         _uiState.update {
             it.copy(
                 selectedRoomDetail = null,
+                selectedRoomBlocks = emptyList(),
+                selectedRoomHistory = emptyList(),
                 isDetailOfflineFallback = false,
                 sheetError = null,
                 isLoadingDetail = false,
+                isLoadingRoomExtras = false,
             )
+        }
+    }
+
+    fun clearSheetError() {
+        _uiState.update { it.copy(sheetError = null) }
+    }
+
+    fun createRoomBlock(
+        roomId: Long,
+        blockType: String,
+        startDate: String,
+        endDate: String,
+        reason: String,
+        onSuccess: () -> Unit = {},
+    ) {
+        if (_uiState.value.isMutating) return
+        val cleanReason = reason.trim()
+        if (cleanReason.isEmpty()) {
+            _uiState.update { it.copy(sheetError = "Block reason is required.") }
+            return
+        }
+        val parsedStart = runCatching { LocalDate.parse(startDate.trim()) }.getOrNull()
+        val parsedEnd = runCatching { LocalDate.parse(endDate.trim()) }.getOrNull()
+        if (parsedStart == null || parsedEnd == null) {
+            _uiState.update { it.copy(sheetError = "Enter valid dates in YYYY-MM-DD format.") }
+            return
+        }
+        if (parsedEnd.isBefore(parsedStart)) {
+            _uiState.update { it.copy(sheetError = "End date must be on or after start date.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true, sheetError = null) }
+            repository.createRoomBlock(
+                CreateRoomBlockInputDto(
+                    roomId = roomId,
+                    blockType = blockType,
+                    startDate = parsedStart.toString(),
+                    endDate = parsedEnd.toString(),
+                    reason = cleanReason,
+                ),
+            ).onSuccess {
+                val msg = "Room block created."
+                _uiState.update { it.copy(isMutating = false, actionNotice = msg) }
+                _effects.trySend(RoomsEffect.ShowMessage(msg))
+                onSuccess()
+                refresh(silent = true)
+                openRoomDetail(roomId)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isMutating = false, sheetError = err.message ?: "Unable to create room block.") }
+            }
+        }
+    }
+
+    fun releaseRoomBlock(roomId: Long, blockId: Long) {
+        if (_uiState.value.isMutating) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true, sheetError = null) }
+            repository.releaseRoomBlock(blockId)
+                .onSuccess {
+                    val msg = "Room block released."
+                    _uiState.update { it.copy(isMutating = false, actionNotice = msg) }
+                    _effects.trySend(RoomsEffect.ShowMessage(msg))
+                    refresh(silent = true)
+                    openRoomDetail(roomId)
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isMutating = false, sheetError = err.message ?: "Unable to release room block.") }
+                }
+        }
+    }
+
+    fun createRoomEvent(
+        roomId: Long,
+        eventType: String,
+        priority: String,
+        scheduledDate: String?,
+        notes: String?,
+        onSuccess: () -> Unit = {},
+    ) {
+        if (_uiState.value.isMutating) return
+        val cleanDate = scheduledDate?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanDate != null && runCatching { LocalDate.parse(cleanDate) }.isFailure) {
+            _uiState.update { it.copy(sheetError = "Scheduled date must use YYYY-MM-DD format.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutating = true, sheetError = null) }
+            repository.createRoomEvent(
+                roomId = roomId,
+                input = RoomEventInputDto(
+                    eventType = eventType,
+                    status = "pending",
+                    notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+                    scheduledDate = cleanDate,
+                    priority = priority,
+                ),
+            ).onSuccess {
+                val msg = "Room event logged."
+                _uiState.update { it.copy(isMutating = false, actionNotice = msg) }
+                _effects.trySend(RoomsEffect.ShowMessage(msg))
+                onSuccess()
+                refresh(silent = true)
+                openRoomDetail(roomId)
+            }.onFailure { err ->
+                _uiState.update { it.copy(isMutating = false, sheetError = err.message ?: "Unable to log room event.") }
+            }
         }
     }
 

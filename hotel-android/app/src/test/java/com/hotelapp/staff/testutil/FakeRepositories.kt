@@ -26,12 +26,15 @@ import com.hotelapp.staff.data.dto.CreateHandoverRequestDto
 import com.hotelapp.staff.data.dto.CreateHousekeepingTaskRequestDto
 import com.hotelapp.staff.data.dto.CreateLostAndFoundRequestDto
 import com.hotelapp.staff.data.dto.CreateMaintenanceTicketRequestDto
+import com.hotelapp.staff.data.dto.CreateRoomBlockInputDto
 import com.hotelapp.staff.data.dto.EkycAdminListResponseDto
 import com.hotelapp.staff.data.dto.EkycApplicationDetailDto
 import com.hotelapp.staff.data.dto.EkycDashboardMetricsDto
 import com.hotelapp.staff.data.dto.EkycReasonCodeDto
 import com.hotelapp.staff.data.dto.EkycReviewActionRequestDto
 import com.hotelapp.staff.data.dto.EkycSensitiveRevealResponseDto
+import com.hotelapp.staff.data.dto.EventTaskDto
+import com.hotelapp.staff.data.dto.EventsSummaryDto
 import com.hotelapp.staff.data.dto.ForfeitDepositRequestDto
 import com.hotelapp.staff.data.dto.GlobalSearchResponseDto
 import com.hotelapp.staff.data.dto.GroupActionResultDto
@@ -44,6 +47,7 @@ import com.hotelapp.staff.data.dto.GuestProfileDto
 import com.hotelapp.staff.data.dto.GuestRelationsOverviewDto
 import com.hotelapp.staff.data.dto.GuestServiceRequestDto
 import com.hotelapp.staff.data.dto.GuestSummaryDto
+import com.hotelapp.staff.data.dto.HotelEventDto
 import com.hotelapp.staff.data.dto.HousekeepingBoardResponseDto
 import com.hotelapp.staff.data.dto.HousekeepingTaskDto
 import com.hotelapp.staff.data.dto.HousekeepingTaskListResponseDto
@@ -66,8 +70,13 @@ import com.hotelapp.staff.data.dto.PaymentActionResponseDto
 import com.hotelapp.staff.data.dto.PaymentReceiptFile
 import com.hotelapp.staff.data.dto.PendingPaymentPageDto
 import com.hotelapp.staff.data.dto.RecordPaymentRequestDto
+import com.hotelapp.staff.data.dto.RecordUtilityReadingRequestDto
 import com.hotelapp.staff.data.dto.RefundDepositRequestDto
+import com.hotelapp.staff.data.dto.RoomBlockWithDetailsDto
 import com.hotelapp.staff.data.dto.RoomDetailedStatusDto
+import com.hotelapp.staff.data.dto.RoomEventDto
+import com.hotelapp.staff.data.dto.RoomEventInputDto
+import com.hotelapp.staff.data.dto.RoomHistoryEntryDto
 import com.hotelapp.staff.data.dto.RoomWithOccupancyDto
 import com.hotelapp.staff.data.dto.RunNightAuditRequestDto
 import com.hotelapp.staff.data.dto.ServiceCatalogItemDto
@@ -86,6 +95,7 @@ import com.hotelapp.staff.data.dto.SupportConversationSummaryDto
 import com.hotelapp.staff.data.dto.SupportMessageDto
 import com.hotelapp.staff.data.dto.SupportMessageRequestDto
 import com.hotelapp.staff.data.dto.SupportQueueMetricsDto
+import com.hotelapp.staff.data.dto.UpdateEventTaskRequestDto
 import com.hotelapp.staff.data.dto.UpdateGuestTrustRequestDto
 import com.hotelapp.staff.data.dto.UpdateHousekeepingTaskRequestDto
 import com.hotelapp.staff.data.dto.UpdateMaintenanceTicketRequestDto
@@ -93,12 +103,17 @@ import com.hotelapp.staff.data.dto.UpdateServiceRequestInputDto
 import com.hotelapp.staff.data.dto.UpdateWakeupCallInputDto
 import com.hotelapp.staff.data.dto.UserSessionInfoDto
 import com.hotelapp.staff.data.dto.UserSummaryDto
+import com.hotelapp.staff.data.dto.UtilityAnalyticsResponseDto
+import com.hotelapp.staff.data.dto.UtilityBillDto
+import com.hotelapp.staff.data.dto.UtilityMeterDto
+import com.hotelapp.staff.data.dto.UtilityMeterReadingDto
 import com.hotelapp.staff.data.dto.WakeupCallDto
 import com.hotelapp.staff.data.dto.WakeupCallListResponseDto
 import com.hotelapp.staff.data.repository.AuthRepository
 import com.hotelapp.staff.data.repository.BookingsRepository
 import com.hotelapp.staff.data.repository.ConciergeRepository
 import com.hotelapp.staff.data.repository.EkycRepository
+import com.hotelapp.staff.data.repository.EventsRepository
 import com.hotelapp.staff.data.repository.GuestsRepository
 import com.hotelapp.staff.data.repository.HousekeepingRepository
 import com.hotelapp.staff.data.repository.LostAndFoundRepository
@@ -110,6 +125,7 @@ import com.hotelapp.staff.data.repository.RoomsRepository
 import com.hotelapp.staff.data.repository.SearchRepository
 import com.hotelapp.staff.data.repository.ShiftsRepository
 import com.hotelapp.staff.data.repository.SupportRepository
+import com.hotelapp.staff.data.repository.UtilitiesRepository
 import okhttp3.OkHttpClient
 import java.math.BigDecimal
 
@@ -381,6 +397,11 @@ class FakeRoomsRepository : RoomsRepository {
     var endCleaningResult: Result<Unit> = Result.success(Unit)
     var endMaintenanceCalls = mutableListOf<Long>()
     var endMaintenanceResult: Result<Unit> = Result.success(Unit)
+    var blocksResult: Result<List<RoomBlockWithDetailsDto>> = Result.success(emptyList())
+    var historyResult: Result<List<RoomHistoryEntryDto>> = Result.success(emptyList())
+    val createdBlocks = mutableListOf<CreateRoomBlockInputDto>()
+    val releasedBlockIds = mutableListOf<Long>()
+    val createdEvents = mutableListOf<Pair<Long, RoomEventInputDto>>()
 
     override suspend fun occupancySummary() = throw UnsupportedOperationException()
     override suspend fun roomsWithOccupancy(): Result<List<RoomWithOccupancyDto>> = roomsResult
@@ -396,6 +417,65 @@ class FakeRoomsRepository : RoomsRepository {
     override suspend fun endMaintenance(id: Long): Result<Unit> {
         endMaintenanceCalls.add(id)
         return endMaintenanceResult
+    }
+    override suspend fun listRoomBlocks(
+        roomId: Long?,
+        status: String?,
+        blockType: String?,
+        fromDate: String?,
+        toDate: String?,
+    ): Result<List<RoomBlockWithDetailsDto>> = blocksResult
+
+    override suspend fun createRoomBlock(input: CreateRoomBlockInputDto): Result<RoomBlockWithDetailsDto> {
+        createdBlocks.add(input)
+        return Result.success(
+            RoomBlockWithDetailsDto(
+                id = 50L,
+                roomId = input.roomId,
+                roomNumber = "101",
+                roomType = "Standard",
+                blockType = input.blockType,
+                startDate = input.startDate,
+                endDate = input.endDate,
+                reason = input.reason,
+                status = "active",
+            ),
+        )
+    }
+
+    override suspend fun releaseRoomBlock(blockId: Long): Result<RoomBlockWithDetailsDto> {
+        releasedBlockIds.add(blockId)
+        return Result.success(
+            RoomBlockWithDetailsDto(
+                id = blockId,
+                roomId = 1L,
+                roomNumber = "101",
+                roomType = "Standard",
+                blockType = "out_of_order",
+                startDate = "2026-12-16",
+                endDate = "2026-12-18",
+                reason = "Released",
+                status = "released",
+            ),
+        )
+    }
+
+    override suspend fun roomHistory(roomId: Long): Result<List<RoomHistoryEntryDto>> = historyResult
+
+    override suspend fun createRoomEvent(roomId: Long, input: RoomEventInputDto): Result<RoomEventDto> {
+        createdEvents.add(roomId to input)
+        return Result.success(
+            RoomEventDto(
+                id = 91L,
+                roomId = roomId,
+                eventType = input.eventType,
+                status = input.status,
+                priority = input.priority,
+                notes = input.notes,
+                scheduledDate = input.scheduledDate,
+                createdAt = "2026-12-16T08:00:00Z",
+            ),
+        )
     }
 }
 
@@ -932,5 +1012,190 @@ class FakeConciergeRepository : ConciergeRepository {
     override suspend fun updateWakeupCall(id: Long, request: UpdateWakeupCallInputDto): Result<WakeupCallDto> {
         updatedWakeups.add(id to request)
         return Result.success(sampleWakeup.copy(id = id, status = request.status ?: sampleWakeup.status))
+    }
+}
+
+class FakeUtilitiesRepository : UtilitiesRepository {
+    val sampleMeter = UtilityMeterDto(
+        id = 10L,
+        meterNumber = "EL-MAIN-01",
+        name = "Main Electricity Meter",
+        utilityType = "electricity",
+        unit = "kWh",
+        scope = "property",
+        latestReadingValue = BigDecimal("14200.50"),
+        latestReadingAt = "2026-12-15T08:00:00Z",
+    )
+    val sampleAnomaly = UtilityMeterReadingDto(
+        id = 200L,
+        meterId = 10L,
+        meterNumber = "EL-MAIN-01",
+        meterName = "Main Electricity Meter",
+        utilityType = "electricity",
+        unit = "kWh",
+        scope = "property",
+        readingAt = "2026-12-16T06:00:00Z",
+        readingValue = BigDecimal("15500.00"),
+        previousReading = BigDecimal("14200.50"),
+        consumption = BigDecimal("1299.50"),
+        estimatedCost = BigDecimal("649.75"),
+        isAnomaly = true,
+        anomalyReason = "spike_vs_avg",
+    )
+    val sampleBill = UtilityBillDto(
+        id = 300L,
+        billCode = "BILL-2026-01",
+        utilityType = "electricity",
+        providerName = "TNB Power",
+        periodStart = "2026-11-01",
+        periodEnd = "2026-11-30",
+        totalAmount = BigDecimal("1250.00"),
+        dueDate = "2026-12-10",
+        status = "overdue",
+    )
+    val sampleAnalytics = UtilityAnalyticsResponseDto(
+        months = 3,
+        activeMeters = 1L,
+        unacknowledgedAnomalies = 1L,
+        overdueBillsCount = 1L,
+        overdueBillsTotal = BigDecimal("1250.00"),
+        totalCost = BigDecimal("4200.00"),
+        totalOccupiedNights = 200L,
+        cpor = BigDecimal("21.00"),
+    )
+
+    var metersResult: Result<List<UtilityMeterDto>> = Result.success(listOf(sampleMeter))
+    var readingsResult: Result<List<UtilityMeterReadingDto>> = Result.success(listOf(sampleAnomaly))
+    var billsResult: Result<List<UtilityBillDto>> = Result.success(listOf(sampleBill))
+    var analyticsResult: Result<UtilityAnalyticsResponseDto> = Result.success(sampleAnalytics)
+    var recordReadingResult: Result<UtilityMeterReadingDto>? = null
+    var acknowledgeResult: Result<UtilityMeterReadingDto>? = null
+
+    val recordedReadings = mutableListOf<Triple<Long, RecordUtilityReadingRequestDto, String?>>()
+    val acknowledgedIds = mutableListOf<Pair<Long, String?>>()
+
+    override suspend fun listMeters(
+        utilityType: String?,
+        scope: String?,
+        isActive: Boolean?,
+        search: String?,
+    ): Result<List<UtilityMeterDto>> = metersResult
+
+    override suspend fun listReadings(
+        meterId: Long?,
+        utilityType: String?,
+        anomaliesOnly: Boolean?,
+        unacknowledgedOnly: Boolean?,
+        limit: Int?,
+    ): Result<List<UtilityMeterReadingDto>> = readingsResult
+
+    override suspend fun recordReading(
+        meterId: Long,
+        request: RecordUtilityReadingRequestDto,
+        idempotencyKey: String?,
+    ): Result<UtilityMeterReadingDto> {
+        recordedReadings.add(Triple(meterId, request, idempotencyKey))
+        return recordReadingResult ?: Result.success(
+            sampleAnomaly.copy(
+                id = 201L,
+                meterId = meterId,
+                readingAt = request.readingAt ?: "2026-12-16T08:00:00Z",
+                readingValue = request.readingValue,
+                isAnomaly = false,
+                anomalyReason = null,
+                idempotencyKey = idempotencyKey ?: request.idempotencyKey,
+            ),
+        )
+    }
+
+    override suspend fun acknowledgeReading(readingId: Long, notes: String?): Result<UtilityMeterReadingDto> {
+        acknowledgedIds.add(readingId to notes)
+        val res = acknowledgeResult ?: Result.success(
+            sampleAnomaly.copy(
+                id = readingId,
+                anomalyAcknowledgedBy = 1L,
+                anomalyAcknowledgedAt = "2026-12-16T09:00:00Z",
+            ),
+        )
+        if (res.isSuccess) {
+            readingsResult.getOrNull()?.let { cur ->
+                readingsResult = Result.success(cur.filterNot { it.id == readingId })
+            }
+        }
+        return res
+    }
+
+    override suspend fun listBills(status: String?, utilityType: String?): Result<List<UtilityBillDto>> = billsResult
+
+    override suspend fun analytics(months: Int): Result<UtilityAnalyticsResponseDto> = analyticsResult
+}
+
+class FakeEventsRepository : EventsRepository {
+    val todayEvent = HotelEventDto(
+        id = 1L,
+        eventCode = "EVT-20261216-AA01",
+        title = "Annual Tech Gala",
+        eventType = "banquet",
+        venueId = 5L,
+        venueCode = "BALL-1",
+        venueName = "Grand Ballroom",
+        venueLocation = "Level 2",
+        startAt = "2026-12-16T10:00:00Z",
+        endAt = "2026-12-16T15:00:00Z",
+        setupMinutes = 60,
+        teardownMinutes = 45,
+        expectedAttendees = 180,
+        guaranteedAttendees = 160,
+        setupStyle = "banquet",
+        status = "confirmed",
+        organizerName = "Farah Tan",
+    )
+    val upcomingEvent = HotelEventDto(
+        id = 2L,
+        eventCode = "EVT-20261218-BB02",
+        title = "Leadership Summit",
+        eventType = "conference",
+        venueId = 6L,
+        venueCode = "CONF-A",
+        venueName = "Conference Hall A",
+        startAt = "2026-12-18T09:00:00Z",
+        endAt = "2026-12-18T17:00:00Z",
+        setupMinutes = 30,
+        teardownMinutes = 30,
+        expectedAttendees = 80,
+        setupStyle = "theater",
+        status = "tentative",
+    )
+    val sampleTask = EventTaskDto(
+        id = 501L,
+        eventId = 1L,
+        title = "Stage AV soundcheck",
+        department = "av",
+        dueAt = "2026-12-16T09:00:00Z",
+        assignedToName = "Hakim",
+        status = "pending",
+    )
+
+    var eventsResult: Result<List<HotelEventDto>> = Result.success(listOf(todayEvent, upcomingEvent))
+    var summaryResult: Result<EventsSummaryDto> = Result.success(
+        EventsSummaryDto(totalEvents = 2L, confirmedEvents = 1L, upcomingEvents = 2L, totalVenues = 3L, activeVenues = 3L),
+    )
+    var tasksResult: Result<List<EventTaskDto>> = Result.success(listOf(sampleTask))
+    var updateTaskResult: Result<EventTaskDto>? = null
+    val updatedTasks = mutableListOf<Triple<Long, Long, UpdateEventTaskRequestDto>>()
+
+    override suspend fun listEvents(status: String?, search: String?): Result<List<HotelEventDto>> = eventsResult
+    override suspend fun summary(): Result<EventsSummaryDto> = summaryResult
+    override suspend fun getEvent(id: Long): Result<HotelEventDto> = Result.success(todayEvent.copy(id = id))
+    override suspend fun listTasks(eventId: Long): Result<List<EventTaskDto>> = tasksResult
+    override suspend fun updateTask(
+        eventId: Long,
+        taskId: Long,
+        request: UpdateEventTaskRequestDto,
+    ): Result<EventTaskDto> {
+        updatedTasks.add(Triple(eventId, taskId, request))
+        return updateTaskResult ?: Result.success(
+            sampleTask.copy(id = taskId, eventId = eventId, status = request.status ?: sampleTask.status),
+        )
     }
 }
