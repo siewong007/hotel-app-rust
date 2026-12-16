@@ -19,6 +19,7 @@ import msDashboard from './ms/dashboard.json';
 import msDataTransfer from './ms/dataTransfer.json';
 import msEkyc from './ms/ekyc.json';
 import msErrors from './ms/errors.json';
+import msEvents from './ms/events.json';
 import msFinance from './ms/finance.json';
 import msGuestPortal from './ms/guestPortal.json';
 import msGuests from './ms/guests.json';
@@ -39,6 +40,7 @@ import msRooms from './ms/rooms.json';
 import msSegments from './ms/segments.json';
 import msStatus from './ms/status.json';
 import msSupport from './ms/support.json';
+import msUtilities from './ms/utilities.json';
 import msValidation from './ms/validation.json';
 
 export const msResources = {
@@ -52,6 +54,7 @@ export const msResources = {
   dataTransfer: msDataTransfer as TranslationBundle,
   ekyc: msEkyc as TranslationBundle,
   errors: msErrors as TranslationBundle,
+  events: msEvents as TranslationBundle,
   finance: msFinance as TranslationBundle,
   guestPortal: msGuestPortal as TranslationBundle,
   guests: msGuests as TranslationBundle,
@@ -72,6 +75,7 @@ export const msResources = {
   segments: msSegments as TranslationBundle,
   status: msStatus as TranslationBundle,
   support: msSupport as TranslationBundle,
+  utilities: msUtilities as TranslationBundle,
   validation: msValidation as TranslationBundle,
 };
 

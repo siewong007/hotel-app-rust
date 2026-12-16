@@ -149,6 +149,8 @@ export type ApiDomain =
   | 'support'
   | 'ekyc'
   | 'maintenance'
+  | 'utilities'
+  | 'events'
   | 'settings';
 
 /**
@@ -195,6 +197,10 @@ export function domainForApiPath(path: string): ApiDomain | null {
       return 'ekyc';
     case 'maintenance':
       return 'maintenance';
+    case 'utilities':
+      return 'utilities';
+    case 'events':
+      return 'events';
     case 'settings':
     case 'codes':
     case 'number-sequences':
@@ -240,6 +246,14 @@ export function invalidateDomain(queryClient: QueryClient, domain: ApiDomain) {
       invalidate(queryClient, queryKeys.maintenance.all);
       invalidate(queryClient, queryKeys.housekeeping.all);
       invalidate(queryClient, queryKeys.system.staffNotifications());
+      return;
+    case 'utilities':
+      invalidate(queryClient, queryKeys.utilities.all);
+      invalidate(queryClient, queryKeys.system.staffNotifications());
+      return;
+    case 'events':
+      invalidate(queryClient, queryKeys.events.all);
+      invalidate(queryClient, queryKeys.ledgers.all);
       return;
     case 'settings':
       invalidate(queryClient, queryKeys.settings.all);

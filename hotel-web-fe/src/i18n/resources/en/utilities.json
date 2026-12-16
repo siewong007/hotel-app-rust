@@ -1,0 +1,239 @@
+{
+  "kicker": "Property Engineering",
+  "title": "Utility Management",
+  "subtitle": "Monitor meters, readings, anomaly alerts, utility bills, progressive tariffs, and cost per occupied night (CPOR).",
+  "tabs": {
+    "overview": "Overview & CPOR",
+    "meters": "Meters",
+    "readings": "Readings & Anomalies",
+    "bills": "Bills",
+    "tariffs": "Tariffs"
+  },
+  "monthsWindow": {
+    "label": "Window",
+    "3": "Last 3 months",
+    "6": "Last 6 months",
+    "12": "Last 12 months"
+  },
+  "kpi": {
+    "activeMeters": "Active Meters",
+    "activeMetersHint": "Monitored across property",
+    "unacknowledgedAnomalies": "Unacknowledged Anomalies",
+    "unacknowledgedAnomaliesHint": "Require verification",
+    "overdueBills": "Overdue Bills",
+    "overdueBillsHint": "Total overdue: {{amount}}",
+    "monthlyCost": "Monthly Utility Cost",
+    "monthlyCostHint": "Period total: {{amount}}",
+    "cpor": "Cost / Occupied Night (CPOR)",
+    "cporHint": "{{nights}} occupied nights"
+  },
+  "charts": {
+    "monthlyCostByType": "Monthly Utility Cost by Type",
+    "cporTrend": "CPOR Trend (Cost per Occupied Night)",
+    "consumptionSummary": "Consumption & Cost Breakdown by Utility Type",
+    "totalKwh": "Total Electricity (kWh)",
+    "totalM3": "Total Water & Gas (m3)",
+    "occupiedNights": "Occupied Nights",
+    "kwhPerNight": "{{value}} kWh / night",
+    "m3PerNight": "{{value}} m3 / night",
+    "noData": "No utility data recorded for this period yet.",
+    "cporLabel": "CPOR",
+    "costLabel": "Cost"
+  },
+  "types": {
+    "electricity": "Electricity",
+    "water": "Water",
+    "gas": "Gas",
+    "internet": "Internet",
+    "chilled_water": "Chilled Water",
+    "solar": "Solar",
+    "solar_offset": "Solar Offset",
+    "waste": "Waste"
+  },
+  "units": {
+    "kWh": "kWh",
+    "m3": "m3",
+    "L": "L",
+    "GB": "GB"
+  },
+  "scopes": {
+    "property": "Property",
+    "zone": "Zone",
+    "floor": "Floor",
+    "room": "Room"
+  },
+  "billStatuses": {
+    "pending": "Pending",
+    "approved": "Approved",
+    "paid": "Paid",
+    "overdue": "Overdue",
+    "cancelled": "Cancelled"
+  },
+  "anomalies": {
+    "negative_jump": "Negative Jump",
+    "vacant_room_usage": "Vacant Room Usage",
+    "above_daily_max": "Above Daily Max",
+    "spike_vs_avg": "Spike vs Average",
+    "normal": "Normal",
+    "acknowledged": "Acknowledged",
+    "unacknowledged": "Unacknowledged",
+    "acknowledge": "Acknowledge",
+    "acknowledgeTitle": "Acknowledge Anomaly",
+    "acknowledgeNotes": "Resolution Notes"
+  },
+  "meters": {
+    "add": "Add Meter",
+    "edit": "Edit Meter",
+    "empty": "No utility meters found",
+    "searchPlaceholder": "Search meter number, name, or provider…",
+    "allTypes": "All utility types",
+    "allScopes": "All scopes",
+    "recordReading": "+ Record Reading",
+    "active": "Active",
+    "inactive": "Inactive",
+    "cols": {
+      "meterNumber": "Meter #",
+      "name": "Meter Name",
+      "type": "Type / Unit",
+      "scopeLocation": "Scope & Location",
+      "tariff": "Tariff",
+      "latestReading": "Latest Reading",
+      "limits": "Thresholds",
+      "status": "Status"
+    },
+    "fields": {
+      "meterNumber": "Meter Number / Serial",
+      "name": "Meter Name",
+      "utilityType": "Utility Type",
+      "unit": "Unit",
+      "scope": "Scope",
+      "room": "Room",
+      "floor": "Floor",
+      "location": "Location",
+      "providerName": "Provider Name",
+      "providerAccount": "Provider Account",
+      "tariff": "Tariff",
+      "maxDailyUsage": "Baseline Daily Max",
+      "vacantThreshold": "Vacant Room Threshold",
+      "isActive": "Active meter",
+      "notes": "Notes"
+    }
+  },
+  "readings": {
+    "recordTitle": "Record Meter Reading",
+    "empty": "No meter readings recorded",
+    "meterFilter": "Meter",
+    "allMeters": "All meters",
+    "anomaliesOnly": "Anomalies only",
+    "unacknowledgedOnly": "Unacknowledged only",
+    "from": "From date",
+    "to": "To date",
+    "cols": {
+      "recordedAt": "Reading Time",
+      "meter": "Meter",
+      "readingValue": "Reading",
+      "previousReading": "Previous",
+      "consumption": "Consumption",
+      "estimatedCost": "Est. Cost",
+      "anomaly": "Anomaly",
+      "notes": "Notes"
+    },
+    "fields": {
+      "meter": "Meter",
+      "readingAt": "Reading Timestamp",
+      "readingValue": "Reading Value",
+      "photoUrl": "Photo URL",
+      "notes": "Notes",
+      "idempotencyKey": "Idempotency Key"
+    }
+  },
+  "bills": {
+    "add": "Add Bill",
+    "edit": "Edit Bill",
+    "empty": "No utility bills found",
+    "searchPlaceholder": "Search bill code, provider, or invoice…",
+    "allStatuses": "All statuses",
+    "approve": "Approve",
+    "pay": "Mark Paid",
+    "payTitle": "Record Bill Payment",
+    "paymentReference": "Payment Reference",
+    "paidAt": "Paid At",
+    "confirmApprove": "Approve Utility Bill",
+    "confirmApproveBody": "Approve {{code}} for {{amount}}?",
+    "linkedMetersCount": "{{count}} linked meter(s)",
+    "cols": {
+      "billCode": "Bill / Invoice",
+      "provider": "Provider & Type",
+      "period": "Billing Period",
+      "consumption": "Consumption",
+      "amounts": "Total Amount",
+      "dueDate": "Due Date",
+      "status": "Status"
+    },
+    "fields": {
+      "billCode": "Bill Code",
+      "utilityType": "Utility Type",
+      "providerName": "Provider Name",
+      "invoiceNumber": "Invoice Number",
+      "periodStart": "Period Start",
+      "periodEnd": "Period End",
+      "billedConsumption": "Billed Consumption",
+      "unit": "Unit",
+      "subtotalAmount": "Subtotal Amount",
+      "taxAmount": "Tax Amount",
+      "totalPreview": "Calculated Total",
+      "currency": "Currency",
+      "dueDate": "Due Date",
+      "linkedMeters": "Linked Meters",
+      "notes": "Notes",
+      "status": "Status"
+    }
+  },
+  "tariffs": {
+    "add": "Add Tariff",
+    "edit": "Edit Tariff",
+    "empty": "No utility tariffs configured",
+    "flatRate": "Flat rate",
+    "tieredSlabs": "Progressive Slabs",
+    "addTier": "Add Slab",
+    "removeTier": "Remove slab",
+    "tierUpTo": "Up To (Units, blank = ∞)",
+    "tierUnboundedHint": "Leave blank for final unbounded tier",
+    "tierRate": "Rate / Unit",
+    "slabCount": "{{count}} slab(s)",
+    "cols": {
+      "code": "Code",
+      "name": "Tariff Name",
+      "utilityType": "Type / Unit",
+      "rate": "Base Rate",
+      "fixedAndTax": "Fixed / Tax",
+      "effectiveWindow": "Effective Window",
+      "tiers": "Tier Structure",
+      "status": "Status"
+    },
+    "fields": {
+      "code": "Tariff Code",
+      "name": "Tariff Name",
+      "utilityType": "Utility Type",
+      "unit": "Unit",
+      "ratePerUnit": "Base Rate / Unit",
+      "fixedMonthlyCharge": "Fixed Monthly Charge",
+      "taxRate": "Tax Rate (0 to 1)",
+      "currency": "Currency",
+      "effectiveFrom": "Effective From",
+      "effectiveTo": "Effective To",
+      "isActive": "Active tariff",
+      "notes": "Notes"
+    }
+  },
+  "errors": {
+    "loadFailed": "Failed to load utility records",
+    "saveFailed": "Failed to save utility record",
+    "deleteFailed": "Failed to delete utility record",
+    "actionFailed": "Failed to complete utility action",
+    "requiredFields": "Please fill in all required fields with valid values.",
+    "roomRequired": "Select a room when meter scope is Room.",
+    "invalidPeriod": "End date must be on or after start date.",
+    "invalidTiers": "Slab upper bounds must increase strictly and only the last slab may be unbounded."
+  }
+}

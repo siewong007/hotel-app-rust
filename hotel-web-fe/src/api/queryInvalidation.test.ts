@@ -30,6 +30,10 @@ describe('domainForApiPath', () => {
     expect(domainForApiPath('/api/housekeeping/tasks/1')).toBe('housekeeping');
     expect(domainForApiPath('/api/lost-and-found/1')).toBe('housekeeping');
     expect(domainForApiPath('/api/maintenance/tickets/1')).toBe('maintenance');
+    expect(domainForApiPath('/api/utilities/meters/1/readings')).toBe('utilities');
+    expect(domainForApiPath('/api/utilities/bills')).toBe('utilities');
+    expect(domainForApiPath('/api/events/4/line-items')).toBe('events');
+    expect(domainForApiPath('/api/events/venues')).toBe('events');
     expect(domainForApiPath('/api/night-audit/run')).toBe('night-audit');
   });
 
@@ -64,6 +68,24 @@ describe('invalidateDomain', () => {
     expect(invalidated).toContain(queryKeys.companies.all[0]);
     expect(invalidated).toContain(queryKeys.bookings.all[0]);
     expect(invalidated).not.toContain(queryKeys.guests.all[0]);
+  });
+
+  it('invalidates utilities and staff notifications for the utilities domain', () => {
+    const queryClient = new QueryClient();
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    invalidateDomain(queryClient, 'utilities');
+    const invalidated = spy.mock.calls.map((call) => call[0]?.queryKey?.[0]);
+    expect(invalidated).toContain(queryKeys.utilities.all[0]);
+    expect(invalidated).toContain(queryKeys.system.staffNotifications()[0]);
+  });
+
+  it('invalidates events and ledgers for the events domain', () => {
+    const queryClient = new QueryClient();
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    invalidateDomain(queryClient, 'events');
+    const invalidated = spy.mock.calls.map((call) => call[0]?.queryKey?.[0]);
+    expect(invalidated).toContain(queryKeys.events.all[0]);
+    expect(invalidated).toContain(queryKeys.ledgers.all[0]);
   });
 
   it('deduplicates synchronous burst invalidations per QueryClient while keeping clients isolated and allowing subsequent microtasks', async () => {

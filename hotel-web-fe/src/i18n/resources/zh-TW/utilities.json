@@ -1,0 +1,239 @@
+{
+  "kicker": "工程與能源管理",
+  "title": "能源與水電管理",
+  "subtitle": "監控錶計、抄錶讀數、異常預警、水電帳單、階梯費率與單間夜能耗成本 (CPOR)。",
+  "tabs": {
+    "overview": "總覽與 CPOR",
+    "meters": "錶計管理",
+    "readings": "抄錶與異常",
+    "bills": "帳單管理",
+    "tariffs": "費率方案"
+  },
+  "monthsWindow": {
+    "label": "統計週期",
+    "3": "最近 3 個月",
+    "6": "最近 6 個月",
+    "12": "最近 12 個月"
+  },
+  "kpi": {
+    "activeMeters": "啟用錶計",
+    "activeMetersHint": "全館監控中",
+    "unacknowledgedAnomalies": "未確認異常",
+    "unacknowledgedAnomaliesHint": "需要核查",
+    "overdueBills": "逾期帳單",
+    "overdueBillsHint": "逾期總額：{{amount}}",
+    "monthlyCost": "本月水電成本",
+    "monthlyCostHint": "週期累計：{{amount}}",
+    "cpor": "單間夜成本 (CPOR)",
+    "cporHint": "{{nights}} 個已售房晚"
+  },
+  "charts": {
+    "monthlyCostByType": "依能源類型劃分的月度費用",
+    "cporTrend": "CPOR 趨勢（每間夜能耗成本）",
+    "consumptionSummary": "各能源類型用量與費用明細",
+    "totalKwh": "總用電量 (kWh)",
+    "totalM3": "總用水用氣 (m3)",
+    "occupiedNights": "已售房晚數",
+    "kwhPerNight": "{{value}} kWh / 晚",
+    "m3PerNight": "{{value}} m3 / 晚",
+    "noData": "此週期暫無能源資料紀錄。",
+    "cporLabel": "CPOR",
+    "costLabel": "費用"
+  },
+  "types": {
+    "electricity": "電力",
+    "water": "自來水",
+    "gas": "燃氣",
+    "internet": "網路寬頻",
+    "chilled_water": "冰水",
+    "solar": "太陽能",
+    "solar_offset": "太陽能抵扣",
+    "waste": "廢棄物處理"
+  },
+  "units": {
+    "kWh": "kWh",
+    "m3": "m3",
+    "L": "L",
+    "GB": "GB"
+  },
+  "scopes": {
+    "property": "全飯店",
+    "zone": "區域",
+    "floor": "樓層",
+    "room": "客房"
+  },
+  "billStatuses": {
+    "pending": "待審核",
+    "approved": "已核准",
+    "paid": "已付款",
+    "overdue": "已逾期",
+    "cancelled": "已取消"
+  },
+  "anomalies": {
+    "negative_jump": "讀數倒走",
+    "vacant_room_usage": "空房異常用量",
+    "above_daily_max": "超出日上限",
+    "spike_vs_avg": "較均值激增",
+    "normal": "正常",
+    "acknowledged": "已確認",
+    "unacknowledged": "未確認",
+    "acknowledge": "確認異常",
+    "acknowledgeTitle": "確認能耗異常",
+    "acknowledgeNotes": "處理備註"
+  },
+  "meters": {
+    "add": "新增錶計",
+    "edit": "編輯錶計",
+    "empty": "暫無水電錶計",
+    "searchPlaceholder": "搜尋錶號、名稱或供應商…",
+    "allTypes": "全部類型",
+    "allScopes": "全部範圍",
+    "recordReading": "+ 登錄讀數",
+    "active": "啟用",
+    "inactive": "停用",
+    "cols": {
+      "meterNumber": "錶號",
+      "name": "錶計名稱",
+      "type": "類型 / 單位",
+      "scopeLocation": "範圍與位置",
+      "tariff": "適用費率",
+      "latestReading": "最新讀數",
+      "limits": "閾值",
+      "status": "狀態"
+    },
+    "fields": {
+      "meterNumber": "錶號 / 序號",
+      "name": "錶計名稱",
+      "utilityType": "能源類型",
+      "unit": "計量單位",
+      "scope": "計量範圍",
+      "room": "關聯客房",
+      "floor": "樓層",
+      "location": "安裝位置",
+      "providerName": "供應商名稱",
+      "providerAccount": "供應商帳號",
+      "tariff": "費率方案",
+      "maxDailyUsage": "基線日上限",
+      "vacantThreshold": "空房告警閾值",
+      "isActive": "啟用錶計",
+      "notes": "備註"
+    }
+  },
+  "readings": {
+    "recordTitle": "登錄錶計讀數",
+    "empty": "暫無抄錶紀錄",
+    "meterFilter": "錶計",
+    "allMeters": "全部錶計",
+    "anomaliesOnly": "僅異常",
+    "unacknowledgedOnly": "僅未確認",
+    "from": "開始日期",
+    "to": "結束日期",
+    "cols": {
+      "recordedAt": "抄錶時間",
+      "meter": "錶計",
+      "readingValue": "本次讀數",
+      "previousReading": "上次讀數",
+      "consumption": "本期用量",
+      "estimatedCost": "預估費用",
+      "anomaly": "異常狀態",
+      "notes": "備註"
+    },
+    "fields": {
+      "meter": "錶計",
+      "readingAt": "抄錶時間",
+      "readingValue": "讀數值",
+      "photoUrl": "照片連結",
+      "notes": "備註",
+      "idempotencyKey": "冪等鍵"
+    }
+  },
+  "bills": {
+    "add": "新增帳單",
+    "edit": "編輯帳單",
+    "empty": "暫無水電帳單",
+    "searchPlaceholder": "搜尋帳單號、供應商或發票號…",
+    "allStatuses": "全部狀態",
+    "approve": "核准",
+    "pay": "標記付款",
+    "payTitle": "紀錄帳單付款",
+    "paymentReference": "付款參考號",
+    "paidAt": "付款時間",
+    "confirmApprove": "核准水電帳單",
+    "confirmApproveBody": "確認核准帳單 {{code}}（金額 {{amount}}）？",
+    "linkedMetersCount": "已關聯 {{count}} 個錶計",
+    "cols": {
+      "billCode": "帳單 / 發票",
+      "provider": "供應商與類型",
+      "period": "帳單週期",
+      "consumption": "計費總量",
+      "amounts": "總金額",
+      "dueDate": "到期日",
+      "status": "狀態"
+    },
+    "fields": {
+      "billCode": "帳單編號",
+      "utilityType": "能源類型",
+      "providerName": "供應商名稱",
+      "invoiceNumber": "發票編號",
+      "periodStart": "週期開始",
+      "periodEnd": "週期結束",
+      "billedConsumption": "計費總量",
+      "unit": "單位",
+      "subtotalAmount": "小計金額",
+      "taxAmount": "稅額",
+      "totalPreview": "合計預覽",
+      "currency": "幣別",
+      "dueDate": "到期日",
+      "linkedMeters": "關聯錶計",
+      "notes": "備註",
+      "status": "狀態"
+    }
+  },
+  "tariffs": {
+    "add": "新增費率",
+    "edit": "編輯費率",
+    "empty": "暫未設定費率方案",
+    "flatRate": "單一費率",
+    "tieredSlabs": "階梯費率",
+    "addTier": "新增階梯",
+    "removeTier": "刪除階梯",
+    "tierUpTo": "上限用量（留空為 ∞）",
+    "tierUnboundedHint": "最後一級留空表示無上限",
+    "tierRate": "單價",
+    "slabCount": "{{count}} 個階梯",
+    "cols": {
+      "code": "編碼",
+      "name": "方案名稱",
+      "utilityType": "類型 / 單位",
+      "rate": "基礎單價",
+      "fixedAndTax": "月固定費 / 稅率",
+      "effectiveWindow": "生效週期",
+      "tiers": "階梯結構",
+      "status": "狀態"
+    },
+    "fields": {
+      "code": "費率編碼",
+      "name": "費率名稱",
+      "utilityType": "能源類型",
+      "unit": "計量單位",
+      "ratePerUnit": "基礎單價",
+      "fixedMonthlyCharge": "月固定費用",
+      "taxRate": "稅率 (0 至 1)",
+      "currency": "幣別",
+      "effectiveFrom": "生效日期",
+      "effectiveTo": "失效日期",
+      "isActive": "啟用方案",
+      "notes": "備註"
+    }
+  },
+  "errors": {
+    "loadFailed": "載入能源與水電資料失敗",
+    "saveFailed": "儲存能源與水電紀錄失敗",
+    "deleteFailed": "刪除能源與水電紀錄失敗",
+    "actionFailed": "執行能源操作失敗",
+    "requiredFields": "請填寫所有必填欄位並確保數值有效。",
+    "roomRequired": "當錶計範圍為客房時，請選擇客房。",
+    "invalidPeriod": "結束日期必須晚於或等於開始日期。",
+    "invalidTiers": "階梯上限必須嚴格遞增，且僅最後一級可留空。"
+  }
+}

@@ -17,6 +17,7 @@ import zhTwDashboard from './zh-TW/dashboard.json';
 import zhTwDataTransfer from './zh-TW/dataTransfer.json';
 import zhTwEkyc from './zh-TW/ekyc.json';
 import zhTwErrors from './zh-TW/errors.json';
+import zhTwEvents from './zh-TW/events.json';
 import zhTwFinance from './zh-TW/finance.json';
 import zhTwGuestPortal from './zh-TW/guestPortal.json';
 import zhTwGuests from './zh-TW/guests.json';
@@ -37,6 +38,7 @@ import zhTwRooms from './zh-TW/rooms.json';
 import zhTwSegments from './zh-TW/segments.json';
 import zhTwStatus from './zh-TW/status.json';
 import zhTwSupport from './zh-TW/support.json';
+import zhTwUtilities from './zh-TW/utilities.json';
 import zhTwValidation from './zh-TW/validation.json';
 
 export const zhTwResources = {
@@ -50,6 +52,7 @@ export const zhTwResources = {
   dataTransfer: zhTwDataTransfer as TranslationBundle,
   ekyc: zhTwEkyc as TranslationBundle,
   errors: zhTwErrors as TranslationBundle,
+  events: zhTwEvents as TranslationBundle,
   finance: zhTwFinance as TranslationBundle,
   guestPortal: zhTwGuestPortal as TranslationBundle,
   guests: zhTwGuests as TranslationBundle,
@@ -70,6 +73,7 @@ export const zhTwResources = {
   segments: zhTwSegments as TranslationBundle,
   status: zhTwStatus as TranslationBundle,
   support: zhTwSupport as TranslationBundle,
+  utilities: zhTwUtilities as TranslationBundle,
   validation: zhTwValidation as TranslationBundle,
 };
 

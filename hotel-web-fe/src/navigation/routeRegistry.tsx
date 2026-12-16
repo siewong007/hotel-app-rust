@@ -4,10 +4,12 @@ import AssessmentIcon from '@mui/icons-material/Assessment';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import CampaignIcon from '@mui/icons-material/Campaign';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
+import CelebrationIcon from '@mui/icons-material/Celebration';
 import CableIcon from '@mui/icons-material/Cable';
 import CleaningServicesIcon from '@mui/icons-material/CleaningServices';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import DomainOutlinedIcon from '@mui/icons-material/DomainOutlined';
+import ElectricBoltIcon from '@mui/icons-material/ElectricBolt';
 import EventNoteIcon from '@mui/icons-material/EventNote';
 import GroupsIcon from '@mui/icons-material/Groups';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutlined';
@@ -134,6 +136,8 @@ const LostAndFoundPage = lazyRoute(() => import('../features/lost-and-found/page
 const ConciergePage = lazyRoute(() => import('../features/concierge/pages/ConciergePage'));
 const WaitlistPage = lazyRoute(() => import('../features/waitlist/pages/WaitlistPage'));
 const AllotmentsPage = lazyRoute(() => import('../features/allotments/pages/AllotmentsPage'));
+const UtilitiesPage = lazyRoute(() => import('../features/utilities/pages/UtilitiesPage'));
+const EventsPage = lazyRoute(() => import('../features/events/pages/EventsPage'));
 const LegalTermsPage = lazyRoute(() => import('../features/legal/pages/TermsPage'));
 const LegalPrivacyPage = lazyRoute(() => import('../features/legal/pages/PrivacyPage'));
 const LegalCookieUsagePage = lazyRoute(() => import('../features/legal/pages/CookieUsagePage'));
@@ -286,6 +290,23 @@ const routeDefinitions: AppRouteDefinition[] = [
     accessControlled: true,
     fallbackRule: {
       required_permissions: ['bookings:read', 'bookings:create', 'bookings:update'],
+      required_roles: [],
+      excluded_roles: ['guest'],
+    },
+  },
+  {
+    id: 'events',
+    path: '/events',
+    component: EventsPage,
+    animationType: 'slide',
+    visibility: 'auth',
+    icon: CelebrationIcon,
+    breadcrumbLabel: 'Events & Banquets',
+    navLabel: 'Events',
+    navGroup: 'front_office',
+    accessControlled: true,
+    fallbackRule: {
+      required_permissions: ['bookings:read'],
       required_roles: [],
       excluded_roles: ['guest'],
     },
@@ -620,6 +641,23 @@ const routeDefinitions: AppRouteDefinition[] = [
     navLabel: 'Jobs',
     navGroup: 'administration',
     accessControlled: true,
+  },
+  {
+    id: 'utilities',
+    path: '/utilities',
+    component: UtilitiesPage,
+    animationType: 'slide',
+    visibility: 'auth',
+    icon: ElectricBoltIcon,
+    breadcrumbLabel: 'Utility Management',
+    navLabel: 'Utilities',
+    navGroup: 'administration',
+    accessControlled: true,
+    fallbackRule: {
+      required_permissions: ['maintenance:read'],
+      required_roles: [],
+      excluded_roles: ['guest'],
+    },
   },
   // ── utility ─────────────────────────────────────────────────────────────
   {

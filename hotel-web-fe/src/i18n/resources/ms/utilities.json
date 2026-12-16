@@ -1,0 +1,239 @@
+{
+  "kicker": "Kejuruteraan Hartanah",
+  "title": "Pengurusan Utiliti",
+  "subtitle": "Pantau meter, bacaan, amaran anomali, bil utiliti, tarif progresif dan kos setiap malam diduduki (CPOR).",
+  "tabs": {
+    "overview": "Ringkasan & CPOR",
+    "meters": "Meter",
+    "readings": "Bacaan & Anomali",
+    "bills": "Bil",
+    "tariffs": "Tarif"
+  },
+  "monthsWindow": {
+    "label": "Tempoh",
+    "3": "3 bulan lepas",
+    "6": "6 bulan lepas",
+    "12": "12 bulan lepas"
+  },
+  "kpi": {
+    "activeMeters": "Meter Aktif",
+    "activeMetersHint": "Dipantau seluruh hartanah",
+    "unacknowledgedAnomalies": "Anomali Belum Diakui",
+    "unacknowledgedAnomaliesHint": "Perlu pengesahan",
+    "overdueBills": "Bil Tertunggak",
+    "overdueBillsHint": "Jumlah tertunggak: {{amount}}",
+    "monthlyCost": "Kos Utiliti Bulanan",
+    "monthlyCostHint": "Jumlah tempoh: {{amount}}",
+    "cpor": "Kos / Malam Diduduki (CPOR)",
+    "cporHint": "{{nights}} malam diduduki"
+  },
+  "charts": {
+    "monthlyCostByType": "Kos Utiliti Bulanan Mengikut Jenis",
+    "cporTrend": "Trend CPOR (Kos Setiap Malam Diduduki)",
+    "consumptionSummary": "Pecahan Penggunaan & Kos Mengikut Jenis Utiliti",
+    "totalKwh": "Jumlah Elektrik (kWh)",
+    "totalM3": "Jumlah Air & Gas (m3)",
+    "occupiedNights": "Malam Diduduki",
+    "kwhPerNight": "{{value}} kWh / malam",
+    "m3PerNight": "{{value}} m3 / malam",
+    "noData": "Tiada data utiliti direkodkan untuk tempoh ini.",
+    "cporLabel": "CPOR",
+    "costLabel": "Kos"
+  },
+  "types": {
+    "electricity": "Elektrik",
+    "water": "Air",
+    "gas": "Gas",
+    "internet": "Internet",
+    "chilled_water": "Air Sejuk",
+    "solar": "Solar",
+    "solar_offset": "Imbangan Solar",
+    "waste": "Sisa"
+  },
+  "units": {
+    "kWh": "kWh",
+    "m3": "m3",
+    "L": "L",
+    "GB": "GB"
+  },
+  "scopes": {
+    "property": "Hartanah",
+    "zone": "Zon",
+    "floor": "Aras",
+    "room": "Bilik"
+  },
+  "billStatuses": {
+    "pending": "Menunggu",
+    "approved": "Diluluskan",
+    "paid": "Dibayar",
+    "overdue": "Tertunggak",
+    "cancelled": "Dibatalkan"
+  },
+  "anomalies": {
+    "negative_jump": "Lompatan Negatif",
+    "vacant_room_usage": "Penggunaan Bilik Kosong",
+    "above_daily_max": "Melebihi Had Harian",
+    "spike_vs_avg": "Lonjakan Berbanding Purata",
+    "normal": "Normal",
+    "acknowledged": "Diakui",
+    "unacknowledged": "Belum Diakui",
+    "acknowledge": "Akui",
+    "acknowledgeTitle": "Akui Anomali",
+    "acknowledgeNotes": "Nota Penyelesaian"
+  },
+  "meters": {
+    "add": "Tambah Meter",
+    "edit": "Sunting Meter",
+    "empty": "Tiada meter utiliti ditemui",
+    "searchPlaceholder": "Cari nombor meter, nama atau pembekal…",
+    "allTypes": "Semua jenis utiliti",
+    "allScopes": "Semua skop",
+    "recordReading": "+ Rekod Bacaan",
+    "active": "Aktif",
+    "inactive": "Tidak Aktif",
+    "cols": {
+      "meterNumber": "No. Meter",
+      "name": "Nama Meter",
+      "type": "Jenis / Unit",
+      "scopeLocation": "Skop & Lokasi",
+      "tariff": "Tarif",
+      "latestReading": "Bacaan Terkini",
+      "limits": "Had Ambang",
+      "status": "Status"
+    },
+    "fields": {
+      "meterNumber": "Nombor / Siri Meter",
+      "name": "Nama Meter",
+      "utilityType": "Jenis Utiliti",
+      "unit": "Unit",
+      "scope": "Skop",
+      "room": "Bilik",
+      "floor": "Aras",
+      "location": "Lokasi",
+      "providerName": "Nama Pembekal",
+      "providerAccount": "Akaun Pembekal",
+      "tariff": "Tarif",
+      "maxDailyUsage": "Had Maksimum Harian",
+      "vacantThreshold": "Ambang Bilik Kosong",
+      "isActive": "Meter aktif",
+      "notes": "Nota"
+    }
+  },
+  "readings": {
+    "recordTitle": "Rekod Bacaan Meter",
+    "empty": "Tiada bacaan meter direkodkan",
+    "meterFilter": "Meter",
+    "allMeters": "Semua meter",
+    "anomaliesOnly": "Anomali sahaja",
+    "unacknowledgedOnly": "Belum diakui sahaja",
+    "from": "Dari tarikh",
+    "to": "Hingga tarikh",
+    "cols": {
+      "recordedAt": "Masa Bacaan",
+      "meter": "Meter",
+      "readingValue": "Bacaan",
+      "previousReading": "Sebelumnya",
+      "consumption": "Penggunaan",
+      "estimatedCost": "Anggaran Kos",
+      "anomaly": "Anomali",
+      "notes": "Nota"
+    },
+    "fields": {
+      "meter": "Meter",
+      "readingAt": "Cap Masa Bacaan",
+      "readingValue": "Nilai Bacaan",
+      "photoUrl": "URL Foto",
+      "notes": "Nota",
+      "idempotencyKey": "Kunci Idempotensi"
+    }
+  },
+  "bills": {
+    "add": "Tambah Bil",
+    "edit": "Sunting Bil",
+    "empty": "Tiada bil utiliti ditemui",
+    "searchPlaceholder": "Cari kod bil, pembekal atau invois…",
+    "allStatuses": "Semua status",
+    "approve": "Luluskan",
+    "pay": "Tanda Dibayar",
+    "payTitle": "Rekod Bayaran Bil",
+    "paymentReference": "Rujukan Bayaran",
+    "paidAt": "Tarikh Bayar",
+    "confirmApprove": "Luluskan Bil Utiliti",
+    "confirmApproveBody": "Luluskan {{code}} berjumlah {{amount}}?",
+    "linkedMetersCount": "{{count}} meter dipautkan",
+    "cols": {
+      "billCode": "Bil / Invois",
+      "provider": "Pembekal & Jenis",
+      "period": "Tempoh Bil",
+      "consumption": "Penggunaan",
+      "amounts": "Jumlah Bil",
+      "dueDate": "Tarikh Akhir",
+      "status": "Status"
+    },
+    "fields": {
+      "billCode": "Kod Bil",
+      "utilityType": "Jenis Utiliti",
+      "providerName": "Nama Pembekal",
+      "invoiceNumber": "Nombor Invois",
+      "periodStart": "Mula Tempoh",
+      "periodEnd": "Tamat Tempoh",
+      "billedConsumption": "Penggunaan Dibilkan",
+      "unit": "Unit",
+      "subtotalAmount": "Subjumlah",
+      "taxAmount": "Jumlah Cukai",
+      "totalPreview": "Jumlah Dikira",
+      "currency": "Mata Wang",
+      "dueDate": "Tarikh Akhir",
+      "linkedMeters": "Meter Dipautkan",
+      "notes": "Nota",
+      "status": "Status"
+    }
+  },
+  "tariffs": {
+    "add": "Tambah Tarif",
+    "edit": "Sunting Tarif",
+    "empty": "Tiada tarif utiliti dikonfigurasikan",
+    "flatRate": "Kadar rata",
+    "tieredSlabs": "Lapisan Progresif",
+    "addTier": "Tambah Lapisan",
+    "removeTier": "Buang lapisan",
+    "tierUpTo": "Sehingga (Unit, kosong = ∞)",
+    "tierUnboundedHint": "Biarkan kosong untuk lapisan terakhir tanpa had",
+    "tierRate": "Kadar / Unit",
+    "slabCount": "{{count}} lapisan",
+    "cols": {
+      "code": "Kod",
+      "name": "Nama Tarif",
+      "utilityType": "Jenis / Unit",
+      "rate": "Kadar Asas",
+      "fixedAndTax": "Tetap / Cukai",
+      "effectiveWindow": "Tempoh Kuat Kuasa",
+      "tiers": "Struktur Lapisan",
+      "status": "Status"
+    },
+    "fields": {
+      "code": "Kod Tarif",
+      "name": "Nama Tarif",
+      "utilityType": "Jenis Utiliti",
+      "unit": "Unit",
+      "ratePerUnit": "Kadar Asas / Unit",
+      "fixedMonthlyCharge": "Caj Tetap Bulanan",
+      "taxRate": "Kadar Cukai (0 hingga 1)",
+      "currency": "Mata Wang",
+      "effectiveFrom": "Berkuat Kuasa Dari",
+      "effectiveTo": "Berkuat Kuasa Hingga",
+      "isActive": "Tarif aktif",
+      "notes": "Nota"
+    }
+  },
+  "errors": {
+    "loadFailed": "Gagal memuatkan rekod utiliti",
+    "saveFailed": "Gagal menyimpan rekod utiliti",
+    "deleteFailed": "Gagal memadam rekod utiliti",
+    "actionFailed": "Gagal menyelesaikan tindakan utiliti",
+    "requiredFields": "Sila isi semua medan wajib dengan nilai yang sah.",
+    "roomRequired": "Pilih bilik apabila skop meter ialah Bilik.",
+    "invalidPeriod": "Tarikh tamat mestilah pada atau selepas tarikh mula.",
+    "invalidTiers": "Had atas lapisan mesti meningkat secara ketat dan hanya lapisan terakhir boleh tanpa had."
+  }
+}

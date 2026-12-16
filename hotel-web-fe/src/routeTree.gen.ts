@@ -29,6 +29,7 @@ import { Route as DataTransferRouteImport } from './routes/data-transfer'
 import { Route as EkycRouteImport } from './routes/ekyc'
 import { Route as EkycAdminRouteImport } from './routes/ekyc-admin'
 import { Route as EnrollTwoFactorRouteImport } from './routes/enroll-two-factor'
+import { Route as EventsRouteImport } from './routes/events'
 import { Route as GuestConfigRouteImport } from './routes/guest-config'
 import { Route as GuestPortalRouteImport } from './routes/guest-portal'
 import { Route as HelpRouteImport } from './routes/help'
@@ -60,6 +61,7 @@ import { Route as ShiftsRouteImport } from './routes/shifts'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as SystemHealthRouteImport } from './routes/system-health'
 import { Route as TimelineRouteImport } from './routes/timeline'
+import { Route as UtilitiesRouteImport } from './routes/utilities'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as WaitlistRouteImport } from './routes/waitlist'
 import { Route as BookingsBookingIdRouteImport } from './routes/bookings.$bookingId'
@@ -181,6 +183,11 @@ const EkycAdminRoute = EkycAdminRouteImport.update({
 const EnrollTwoFactorRoute = EnrollTwoFactorRouteImport.update({
   id: '/enroll-two-factor',
   path: '/enroll-two-factor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EventsRoute = EventsRouteImport.update({
+  id: '/events',
+  path: '/events',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GuestConfigRoute = GuestConfigRouteImport.update({
@@ -338,6 +345,11 @@ const TimelineRoute = TimelineRouteImport.update({
   path: '/timeline',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UtilitiesRoute = UtilitiesRouteImport.update({
+  id: '/utilities',
+  path: '/utilities',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VerifyEmailRoute = VerifyEmailRouteImport.update({
   id: '/verify-email',
   path: '/verify-email',
@@ -474,6 +486,7 @@ export interface FileRoutesByFullPath {
   '/ekyc': typeof EkycRoute
   '/ekyc-admin': typeof EkycAdminRoute
   '/enroll-two-factor': typeof EnrollTwoFactorRoute
+  '/events': typeof EventsRoute
   '/guest-config': typeof GuestConfigRoute
   '/guest-portal': typeof GuestPortalRoute
   '/help': typeof HelpRouteWithChildren
@@ -505,6 +518,7 @@ export interface FileRoutesByFullPath {
   '/support': typeof SupportRoute
   '/system-health': typeof SystemHealthRoute
   '/timeline': typeof TimelineRoute
+  '/utilities': typeof UtilitiesRoute
   '/verify-email': typeof VerifyEmailRoute
   '/waitlist': typeof WaitlistRoute
   '/bookings/$bookingId': typeof BookingsBookingIdRoute
@@ -549,6 +563,7 @@ export interface FileRoutesByTo {
   '/ekyc': typeof EkycRoute
   '/ekyc-admin': typeof EkycAdminRoute
   '/enroll-two-factor': typeof EnrollTwoFactorRoute
+  '/events': typeof EventsRoute
   '/guest-config': typeof GuestConfigRoute
   '/guest-portal': typeof GuestPortalRoute
   '/help': typeof HelpRouteWithChildren
@@ -580,6 +595,7 @@ export interface FileRoutesByTo {
   '/support': typeof SupportRoute
   '/system-health': typeof SystemHealthRoute
   '/timeline': typeof TimelineRoute
+  '/utilities': typeof UtilitiesRoute
   '/verify-email': typeof VerifyEmailRoute
   '/waitlist': typeof WaitlistRoute
   '/bookings/$bookingId': typeof BookingsBookingIdRoute
@@ -625,6 +641,7 @@ export interface FileRoutesById {
   '/ekyc': typeof EkycRoute
   '/ekyc-admin': typeof EkycAdminRoute
   '/enroll-two-factor': typeof EnrollTwoFactorRoute
+  '/events': typeof EventsRoute
   '/guest-config': typeof GuestConfigRoute
   '/guest-portal': typeof GuestPortalRoute
   '/help': typeof HelpRouteWithChildren
@@ -656,6 +673,7 @@ export interface FileRoutesById {
   '/support': typeof SupportRoute
   '/system-health': typeof SystemHealthRoute
   '/timeline': typeof TimelineRoute
+  '/utilities': typeof UtilitiesRoute
   '/verify-email': typeof VerifyEmailRoute
   '/waitlist': typeof WaitlistRoute
   '/bookings/$bookingId': typeof BookingsBookingIdRoute
@@ -702,6 +720,7 @@ export interface FileRouteTypes {
     | '/ekyc'
     | '/ekyc-admin'
     | '/enroll-two-factor'
+    | '/events'
     | '/guest-config'
     | '/guest-portal'
     | '/help'
@@ -733,6 +752,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/system-health'
     | '/timeline'
+    | '/utilities'
     | '/verify-email'
     | '/waitlist'
     | '/bookings/$bookingId'
@@ -777,6 +797,7 @@ export interface FileRouteTypes {
     | '/ekyc'
     | '/ekyc-admin'
     | '/enroll-two-factor'
+    | '/events'
     | '/guest-config'
     | '/guest-portal'
     | '/help'
@@ -808,6 +829,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/system-health'
     | '/timeline'
+    | '/utilities'
     | '/verify-email'
     | '/waitlist'
     | '/bookings/$bookingId'
@@ -852,6 +874,7 @@ export interface FileRouteTypes {
     | '/ekyc'
     | '/ekyc-admin'
     | '/enroll-two-factor'
+    | '/events'
     | '/guest-config'
     | '/guest-portal'
     | '/help'
@@ -883,6 +906,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/system-health'
     | '/timeline'
+    | '/utilities'
     | '/verify-email'
     | '/waitlist'
     | '/bookings/$bookingId'
@@ -928,6 +952,7 @@ export interface RootRouteChildren {
   EkycRoute: typeof EkycRoute
   EkycAdminRoute: typeof EkycAdminRoute
   EnrollTwoFactorRoute: typeof EnrollTwoFactorRoute
+  EventsRoute: typeof EventsRoute
   GuestConfigRoute: typeof GuestConfigRoute
   GuestPortalRoute: typeof GuestPortalRoute
   HelpRoute: typeof HelpRouteWithChildren
@@ -959,6 +984,7 @@ export interface RootRouteChildren {
   SupportRoute: typeof SupportRoute
   SystemHealthRoute: typeof SystemHealthRoute
   TimelineRoute: typeof TimelineRoute
+  UtilitiesRoute: typeof UtilitiesRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
   WaitlistRoute: typeof WaitlistRoute
   GuestCheckinConfirmRoute: typeof GuestCheckinConfirmRoute
@@ -1120,6 +1146,13 @@ declare module '@tanstack/react-router' {
       path: '/enroll-two-factor'
       fullPath: '/enroll-two-factor'
       preLoaderRoute: typeof EnrollTwoFactorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/events': {
+      id: '/events'
+      path: '/events'
+      fullPath: '/events'
+      preLoaderRoute: typeof EventsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/guest-config': {
@@ -1339,6 +1372,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TimelineRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/utilities': {
+      id: '/utilities'
+      path: '/utilities'
+      fullPath: '/utilities'
+      preLoaderRoute: typeof UtilitiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/verify-email': {
       id: '/verify-email'
       path: '/verify-email'
@@ -1551,6 +1591,7 @@ const rootRouteChildren: RootRouteChildren = {
   EkycRoute: EkycRoute,
   EkycAdminRoute: EkycAdminRoute,
   EnrollTwoFactorRoute: EnrollTwoFactorRoute,
+  EventsRoute: EventsRoute,
   GuestConfigRoute: GuestConfigRoute,
   GuestPortalRoute: GuestPortalRoute,
   HelpRoute: HelpRouteWithChildren,
@@ -1582,6 +1623,7 @@ const rootRouteChildren: RootRouteChildren = {
   SupportRoute: SupportRoute,
   SystemHealthRoute: SystemHealthRoute,
   TimelineRoute: TimelineRoute,
+  UtilitiesRoute: UtilitiesRoute,
   VerifyEmailRoute: VerifyEmailRoute,
   WaitlistRoute: WaitlistRoute,
   GuestCheckinConfirmRoute: GuestCheckinConfirmRoute,

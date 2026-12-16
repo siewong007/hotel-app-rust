@@ -181,6 +181,14 @@
     "allotments": {
       "label": "Allotments",
       "breadcrumb": "Room Allotments"
+    },
+    "events": {
+      "label": "Events",
+      "breadcrumb": "Events & Banquets"
+    },
+    "utilities": {
+      "label": "Utilities",
+      "breadcrumb": "Utility Management"
     }
   },
   "userMenu": {

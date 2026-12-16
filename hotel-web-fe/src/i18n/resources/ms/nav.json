@@ -181,6 +181,14 @@
     "allotments": {
       "label": "Peruntukan",
       "breadcrumb": "Peruntukan Bilik"
+    },
+    "events": {
+      "label": "Acara & Jamuan",
+      "breadcrumb": "Acara & Jamuan"
+    },
+    "utilities": {
+      "label": "Utiliti",
+      "breadcrumb": "Pengurusan Utiliti"
     }
   },
   "userMenu": {

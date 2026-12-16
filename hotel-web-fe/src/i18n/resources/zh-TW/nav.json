@@ -181,6 +181,14 @@
     "allotments": {
       "label": "配額管理",
       "breadcrumb": "團體與合約留房"
+    },
+    "events": {
+      "label": "宴會與活動",
+      "breadcrumb": "宴會與活動管理"
+    },
+    "utilities": {
+      "label": "能源與水電",
+      "breadcrumb": "能源與水電管理"
     }
   },
   "userMenu": {

@@ -19,6 +19,7 @@ import enDashboard from './en/dashboard.json';
 import enDataTransfer from './en/dataTransfer.json';
 import enEkyc from './en/ekyc.json';
 import enErrors from './en/errors.json';
+import enEvents from './en/events.json';
 import enFinance from './en/finance.json';
 import enGuestPortal from './en/guestPortal.json';
 import enGuests from './en/guests.json';
@@ -39,6 +40,7 @@ import enRooms from './en/rooms.json';
 import enSegments from './en/segments.json';
 import enStatus from './en/status.json';
 import enSupport from './en/support.json';
+import enUtilities from './en/utilities.json';
 import enValidation from './en/validation.json';
 
 export const enResources = {
@@ -52,6 +54,7 @@ export const enResources = {
   dataTransfer: enDataTransfer as TranslationBundle,
   ekyc: enEkyc as TranslationBundle,
   errors: enErrors as TranslationBundle,
+  events: enEvents as TranslationBundle,
   finance: enFinance as TranslationBundle,
   guestPortal: enGuestPortal as TranslationBundle,
   guests: enGuests as TranslationBundle,
@@ -72,6 +75,7 @@ export const enResources = {
   segments: enSegments as TranslationBundle,
   status: enStatus as TranslationBundle,
   support: enSupport as TranslationBundle,
+  utilities: enUtilities as TranslationBundle,
   validation: enValidation as TranslationBundle,
 };
 

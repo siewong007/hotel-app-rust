@@ -1,0 +1,269 @@
+{
+  "kicker": "前厅与宴会统筹",
+  "title": "宴会与活动管理",
+  "subtitle": "统筹宴会场地、冲突检测预订、宴会活动单 (BEO)、执行任务及台账入账。",
+  "tabs": {
+    "events": "活动与日程",
+    "venues": "场地管理"
+  },
+  "views": {
+    "table": "列表视图",
+    "schedule": "日程视图"
+  },
+  "kpi": {
+    "totalEvents": "活动总数",
+    "upcomingEvents": "即将举办",
+    "confirmedInProgress": "已确认及进行中",
+    "totalRevenue": "活动总收入",
+    "totalPaid": "已收款总额",
+    "activeVenues": "可用场地"
+  },
+  "eventTypes": {
+    "conference": "会议",
+    "wedding": "婚礼",
+    "banquet": "宴会",
+    "meeting": "商务洽谈",
+    "seminar": "研讨会",
+    "private_party": "私人派对",
+    "hotel_hosted": "酒店自办",
+    "other": "其他"
+  },
+  "setupStyles": {
+    "theater": "剧院式",
+    "banquet": "宴会式",
+    "classroom": "课桌式",
+    "boardroom": "董事会式",
+    "cocktail": "鸡尾酒会式",
+    "custom": "自定义"
+  },
+  "statuses": {
+    "inquiry": "咨询中",
+    "tentative": "暂定",
+    "confirmed": "已确认",
+    "in_progress": "进行中",
+    "completed": "已完成",
+    "cancelled": "已取消"
+  },
+  "venueTypes": {
+    "ballroom": "大宴会厅",
+    "conference_room": "会议厅",
+    "meeting_room": "小型会议室",
+    "boardroom": "董事会议室",
+    "banquet_hall": "宴会厅",
+    "rooftop": "屋顶露台",
+    "outdoor": "户外场地",
+    "other": "其他"
+  },
+  "venueStatuses": {
+    "active": "启用",
+    "maintenance": "维护中",
+    "inactive": "停用"
+  },
+  "lineItemCategories": {
+    "venue": "场地费",
+    "catering": "餐饮",
+    "av_equipment": "音视频设备",
+    "decor": "布置装饰",
+    "staffing": "人员服务",
+    "other": "其他"
+  },
+  "taskDepartments": {
+    "banquet": "宴会部",
+    "av": "音视频组",
+    "housekeeping": "客房部",
+    "front_desk": "前厅部",
+    "kitchen": "厨房",
+    "security": "安保部"
+  },
+  "taskStatuses": {
+    "pending": "待处理",
+    "in_progress": "进行中",
+    "completed": "已完成",
+    "cancelled": "已取消"
+  },
+  "folioTypes": {
+    "city_ledger": "挂账台账 (City Ledger)",
+    "master_folio": "主账单 (Master Folio)"
+  },
+  "events": {
+    "add": "新建活动",
+    "edit": "编辑活动",
+    "empty": "暂无活动记录",
+    "searchPlaceholder": "搜索活动编号、名称或主办方…",
+    "allStatuses": "全部状态",
+    "allTypes": "全部类型",
+    "allVenues": "全部场地",
+    "conflictTitle": "场地档期冲突 (409)",
+    "setupTeardown": "布场 {{setup}}分钟 · 撤场 {{teardown}}分钟",
+    "attendeesLabel": "预计 {{expected}} 人",
+    "guaranteedLabel": "保证 {{guaranteed}} 人",
+    "publicEventBadge": "宾客门户展示",
+    "postedToLedger": "已入账至台账 #{{id}}",
+    "postToLedger": "过账至台账",
+    "postToLedgerTitle": "将活动过账至台账",
+    "alreadyPosted": "已关联台账 #{{id}}",
+    "printBeo": "打印 BEO 单",
+    "scheduleEmpty": "当前筛选条件下暂无活动日程。",
+    "cols": {
+      "codeTitle": "活动 / 编号",
+      "venue": "场地",
+      "schedule": "时间安排",
+      "attendees": "人数与台型",
+      "total": "总额 / 已付",
+      "status": "状态"
+    },
+    "fields": {
+      "eventCode": "活动编号",
+      "title": "活动名称",
+      "eventType": "活动类型",
+      "venue": "活动场地",
+      "startAt": "开始时间",
+      "endAt": "结束时间",
+      "setupMinutes": "布场缓冲 (分钟)",
+      "teardownMinutes": "撤场缓冲 (分钟)",
+      "expectedAttendees": "预计人数",
+      "guaranteedAttendees": "保证人数",
+      "setupStyle": "摆台方式",
+      "status": "状态",
+      "organizerName": "主办方联系人",
+      "organizerEmail": "联系人邮箱",
+      "organizerPhone": "联系电话",
+      "company": "关联公司",
+      "guest": "关联客人",
+      "allotment": "关联留房配额",
+      "venueFee": "场地费用",
+      "depositAmount": "定金金额",
+      "paidAmount": "已付金额",
+      "currency": "币种",
+      "isPublicGuestEvent": "在宾客门户公开展示",
+      "publicDescription": "公开活动简介",
+      "avNotes": "音视频与技术要求",
+      "dietaryNotes": "餐饮与忌口备注",
+      "internalNotes": "内部执行备注"
+    }
+  },
+  "detail": {
+    "overview": "基本信息",
+    "lineItems": "费用明细",
+    "tasks": "执行任务单",
+    "beo": "BEO 预览",
+    "venueFee": "场地费",
+    "packagesTotal": "套餐明细",
+    "taxAmount": "税费",
+    "totalAmount": "合计金额",
+    "depositAmount": "定金",
+    "paidAmount": "已付",
+    "balanceDue": "待结余额",
+    "quickStatus": "更新状态",
+    "folioType": "台账类型",
+    "dueDate": "到期日",
+    "postingNotes": "入账备注",
+    "ledgerNumber": "台账 #{{id}}"
+  },
+  "lineItems": {
+    "add": "新增费用项",
+    "edit": "编辑费用项",
+    "empty": "暂无费用明细",
+    "subtotal": "小计",
+    "tax": "税额",
+    "total": "总计",
+    "liveTotal": "实时合计预览：{{amount}}",
+    "cols": {
+      "category": "类别",
+      "description": "项目说明",
+      "qty": "数量",
+      "unitPrice": "单价",
+      "tax": "税额",
+      "total": "总价"
+    },
+    "fields": {
+      "category": "类别",
+      "description": "项目说明",
+      "quantity": "数量",
+      "unitPrice": "单价",
+      "taxAmount": "税额",
+      "totalPrice": "总价（可选覆盖）",
+      "notes": "备注"
+    }
+  },
+  "tasks": {
+    "add": "新增任务",
+    "edit": "编辑任务",
+    "empty": "暂无执行任务",
+    "markComplete": "标记完成",
+    "reopen": "重新打开",
+    "cols": {
+      "title": "任务内容",
+      "department": "负责部门",
+      "dueAt": "截止时间",
+      "assignee": "负责人",
+      "status": "状态"
+    },
+    "fields": {
+      "title": "任务标题",
+      "department": "负责部门",
+      "dueAt": "截止时间",
+      "assignedTo": "指派员工",
+      "status": "状态",
+      "notes": "备注"
+    }
+  },
+  "beo": {
+    "title": "宴会活动通知单 (BEO)",
+    "eventCode": "活动编号",
+    "venueDetails": "场地与摆台信息",
+    "organizerDetails": "主办方及联系方式",
+    "linkedRecords": "关联账户与团队留房",
+    "lineItemsSummary": "费用与套餐分类明细",
+    "financialSummary": "财务汇总",
+    "runSheet": "各部门执行流程表",
+    "operationalNotes": "操作注意事项",
+    "noNotes": "暂无特殊操作备注。",
+    "preparedBy": "宴会及会议统筹部",
+    "printedAt": "生成时间 {{date}}",
+    "setupWindow": "提前 {{setup}} 分钟布场 · 延后 {{teardown}} 分钟撤场",
+    "guaranteedCount": "保证人数：{{count}}",
+    "expectedCount": "预计人数：{{count}}",
+    "vip": "VIP"
+  },
+  "venues": {
+    "add": "新增场地",
+    "edit": "编辑场地",
+    "empty": "暂无配置宴会场地",
+    "searchPlaceholder": "搜索场地编码、名称或位置…",
+    "allTypes": "全部场地类型",
+    "allStatuses": "全部状态",
+    "capacities": "各摆台方式容纳人数",
+    "amenitiesPlaceholder": "舞台、投影仪、音响系统、Wi-Fi",
+    "cols": {
+      "codeName": "场地 / 编码",
+      "typeLocation": "类型与位置",
+      "area": "面积",
+      "rates": "价格（小时 / 半天 / 全天）",
+      "capacities": "容纳人数",
+      "status": "状态"
+    },
+    "fields": {
+      "code": "场地编码",
+      "name": "场地名称",
+      "venueType": "场地类型",
+      "floor": "楼层",
+      "location": "位置",
+      "areaSqm": "面积 (平方米)",
+      "hourlyRate": "小时价",
+      "halfDayRate": "半天价",
+      "fullDayRate": "全天价",
+      "amenities": "设施配置（逗号分隔）",
+      "status": "状态",
+      "notes": "备注"
+    }
+  },
+  "errors": {
+    "loadFailed": "加载宴会与活动数据失败",
+    "saveFailed": "保存活动记录失败",
+    "deleteFailed": "删除活动记录失败",
+    "actionFailed": "执行活动操作失败",
+    "requiredFields": "请填写所有必填字段并确保数值有效。",
+    "endBeforeStart": "结束时间必须晚于开始时间。"
+  }
+}

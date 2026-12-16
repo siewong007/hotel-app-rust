@@ -17,6 +17,7 @@ import zhDashboard from './zh/dashboard.json';
 import zhDataTransfer from './zh/dataTransfer.json';
 import zhEkyc from './zh/ekyc.json';
 import zhErrors from './zh/errors.json';
+import zhEvents from './zh/events.json';
 import zhFinance from './zh/finance.json';
 import zhGuestPortal from './zh/guestPortal.json';
 import zhGuests from './zh/guests.json';
@@ -37,6 +38,7 @@ import zhRooms from './zh/rooms.json';
 import zhSegments from './zh/segments.json';
 import zhStatus from './zh/status.json';
 import zhSupport from './zh/support.json';
+import zhUtilities from './zh/utilities.json';
 import zhValidation from './zh/validation.json';
 
 export const zhResources = {
@@ -50,6 +52,7 @@ export const zhResources = {
   dataTransfer: zhDataTransfer as TranslationBundle,
   ekyc: zhEkyc as TranslationBundle,
   errors: zhErrors as TranslationBundle,
+  events: zhEvents as TranslationBundle,
   finance: zhFinance as TranslationBundle,
   guestPortal: zhGuestPortal as TranslationBundle,
   guests: zhGuests as TranslationBundle,
@@ -70,6 +73,7 @@ export const zhResources = {
   segments: zhSegments as TranslationBundle,
   status: zhStatus as TranslationBundle,
   support: zhSupport as TranslationBundle,
+  utilities: zhUtilities as TranslationBundle,
   validation: zhValidation as TranslationBundle,
 };
 

@@ -41,6 +41,8 @@ const lostAndFound = ['lost-and-found'] as const;
 const concierge = ['concierge'] as const;
 const waitlist = ['waitlist'] as const;
 const allotments = ['allotments'] as const;
+const utilities = ['utilities'] as const;
+const events = ['events'] as const;
 
 const paramsOrEmpty = <T extends KeyParams | AuditLogQuery | undefined>(params: T) => params ?? {};
 
@@ -327,5 +329,27 @@ export const queryKeys = {
     list: (params?: KeyParams) => [...allotments, 'list', paramsOrEmpty(params)] as const,
     summary: () => [...allotments, 'summary'] as const,
     detail: (id: string | number) => [...allotments, 'detail', String(id)] as const,
+  },
+  utilities: {
+    all: utilities,
+    analytics: (months = 6) => [...utilities, 'analytics', months] as const,
+    tariffs: (params?: KeyParams) => [...utilities, 'tariffs', paramsOrEmpty(params)] as const,
+    meters: (params?: KeyParams) => [...utilities, 'meters', paramsOrEmpty(params)] as const,
+    meterDetail: (id: string | number) => [...utilities, 'meters', 'detail', String(id)] as const,
+    readings: (params?: KeyParams) => [...utilities, 'readings', paramsOrEmpty(params)] as const,
+    meterReadings: (meterId: string | number, params?: KeyParams) =>
+      [...utilities, 'meters', String(meterId), 'readings', paramsOrEmpty(params)] as const,
+    bills: (params?: KeyParams) => [...utilities, 'bills', paramsOrEmpty(params)] as const,
+    billDetail: (id: string | number) => [...utilities, 'bills', 'detail', String(id)] as const,
+  },
+  events: {
+    all: events,
+    summary: () => [...events, 'summary'] as const,
+    list: (params?: KeyParams) => [...events, 'list', paramsOrEmpty(params)] as const,
+    detail: (id: string | number) => [...events, 'detail', String(id)] as const,
+    lineItems: (id: string | number) => [...events, 'line-items', String(id)] as const,
+    tasks: (id: string | number) => [...events, 'tasks', String(id)] as const,
+    beo: (id: string | number) => [...events, 'beo', String(id)] as const,
+    venues: (params?: KeyParams) => [...events, 'venues', paramsOrEmpty(params)] as const,
   },
 } as const;

@@ -48,4 +48,32 @@ describe('navigation registry integrity', () => {
       expect(check(id, emptyAccess)).toBe(false);
     }
   });
+
+  it('places utilities in administration (maintenance:read) and events in front_office (bookings:read)', () => {
+    const utilitiesRoute = navigationRouteDefinitions.find((r) => r.id === 'utilities');
+    const eventsRoute = navigationRouteDefinitions.find((r) => r.id === 'events');
+    expect(utilitiesRoute?.navGroup).toBe('administration');
+    expect(eventsRoute?.navGroup).toBe('front_office');
+
+    const check = (route: typeof utilitiesRoute, acc: ReturnType<typeof accessFor>) =>
+      canAccessNavigationRoute(route!, {
+        ...acc,
+        getRoutePolicy: () => undefined,
+      });
+
+    const maintenanceRead = accessFor(['maintenance:read'], ['staff']);
+    const bookingsRead = accessFor(['bookings:read'], ['receptionist']);
+    const guestAccess = accessFor(['maintenance:read', 'bookings:read'], ['guest']);
+    const emptyAccess = accessFor([], ['staff']);
+
+    expect(check(utilitiesRoute, maintenanceRead)).toBe(true);
+    expect(check(utilitiesRoute, bookingsRead)).toBe(false);
+    expect(check(utilitiesRoute, guestAccess)).toBe(false);
+    expect(check(utilitiesRoute, emptyAccess)).toBe(false);
+
+    expect(check(eventsRoute, bookingsRead)).toBe(true);
+    expect(check(eventsRoute, maintenanceRead)).toBe(false);
+    expect(check(eventsRoute, guestAccess)).toBe(false);
+    expect(check(eventsRoute, emptyAccess)).toBe(false);
+  });
 });
