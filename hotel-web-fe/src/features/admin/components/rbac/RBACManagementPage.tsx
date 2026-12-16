@@ -16,6 +16,8 @@ import {
   DialogActions,
   MenuItem,
   Select,
+  ToggleButton,
+  ToggleButtonGroup,
 } from '@mui/material';
 import {
   Security as SecurityIcon,
@@ -33,13 +35,17 @@ import {
   Groups as GroupsIcon,
   ViewModule as ModulesIcon,
   WebAsset as PagesIcon,
+  TableChart as MatrixIcon,
+  AutoFixHigh as PresetIcon,
 } from '@mui/icons-material';
 import { LogoLoader } from '../../../../components';
 import { useAuth } from '../../../../auth/AuthContext';
 import { useIsPhone } from '../../../../hooks/useIsPhone';
 import type { Permission, Role, User } from '../../../../types';
+import type { RoleExtended, RoleInputExtended } from '../../../../api/admin.service';
 import { useRBACData } from './hooks/useRBACData';
 import {
+  useCloneRole,
   useCreateRole,
   useDeletePermission,
   useDeleteRole,
@@ -48,6 +54,7 @@ import {
   useUpdateRole,
 } from './hooks/useRBACQueries';
 import CustomPermissionDialog from './CustomPermissionDialog';
+import RolesMatrixView, { ROLE_PRESETS, type RolePresetDefinition } from './RolesMatrixView';
 import { UsersTab } from './UsersTab';
 import { TeamsTab } from './TeamsTab';
 import { PageAccessTab } from './PageAccessTab';
@@ -127,7 +134,7 @@ const PAGE_TAB_ICONS: Record<PageTab, typeof SecurityIcon> = {
 };
 
 const BUILTIN = /(super\s*admin|administrator|^admin$|manager|receptionist|front desk|housekeeping|guest|staff)/i;
-const isBuiltin = (r: Role) => BUILTIN.test(r.name.trim());
+const isBuiltin = (r: RoleExtended) => r.is_system_role ?? BUILTIN.test(r.name.trim());
 
 const VERB_STYLE: Record<string, { bg: string; fg: string }> = {
   read: { bg: T.blueSoft, fg: T.blueDeep },
@@ -192,6 +199,7 @@ const RBACManagementPage: React.FC = () => {
   } = useRBACData();
 
   const [tab, setTab] = useState<PageTab>('roles');
+  const [rolesView, setRolesView] = useState<'editor' | 'matrix'>('editor');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [roleSearch, setRoleSearch] = useState('');
 
@@ -208,7 +216,12 @@ const RBACManagementPage: React.FC = () => {
 
   // Role dialogs
   const [roleDialog, setRoleDialog] = useState<null | 'create' | 'rename'>(null);
-  const [roleForm, setRoleForm] = useState({ name: '', description: '' });
+  const [roleForm, setRoleForm] = useState({
+    name: '',
+    display_name: '',
+    description: '',
+    priority: '',
+  });
   const [deleteTarget, setDeleteTarget] = useState<Role | null>(null);
 
   const showSnackbar = (message: string, severity: 'success' | 'error' = 'success') =>
@@ -226,6 +239,7 @@ const RBACManagementPage: React.FC = () => {
   );
 
   const createRoleMutation = useCreateRole();
+  const cloneRoleMutation = useCloneRole?.() ?? { mutateAsync: async () => null, isPending: false };
   const updateRoleMutation = useUpdateRole();
   const deleteRoleMutation = useDeleteRole();
   const replaceRolePermissionsMutation = useReplaceRolePermissions();
@@ -379,24 +393,45 @@ const RBACManagementPage: React.FC = () => {
     }
   };
 
+  const applyPreset = (preset: RolePresetDefinition) => {
+    if (selectedId == null || locked) return;
+    const matchedIds = permissions.filter((p) => preset.matchPermission(p)).map((p) => p.id);
+    setDraftFor((s) => {
+      s.clear();
+      matchedIds.forEach((id) => s.add(id));
+    });
+    showSnackbar(t('rbac.presets.applied', { preset: t(preset.labelKey), count: matchedIds.length }));
+  };
+
   // Role CRUD
   const openCreate = () => {
-    setRoleForm({ name: '', description: '' });
+    setRoleForm({ name: '', display_name: '', description: '', priority: '' });
     setRoleDialog('create');
   };
   const openRename = () => {
     if (!selectedRole) return;
-    setRoleForm({ name: selectedRole.name, description: selectedRole.description || '' });
+    const ext = selectedRole as RoleExtended;
+    setRoleForm({
+      name: selectedRole.name,
+      display_name: ext.display_name || '',
+      description: selectedRole.description || '',
+      priority: ext.priority != null ? String(ext.priority) : '',
+    });
     setRoleDialog('rename');
   };
   const submitRole = async () => {
     if (!roleForm.name.trim()) return;
+    const payload: RoleInputExtended = {
+      name: roleForm.name.trim(),
+      description: roleForm.description || undefined,
+      ...(roleForm.display_name.trim() ? { display_name: roleForm.display_name.trim() } : {}),
+      ...(roleForm.priority.trim() !== '' && Number.isFinite(Number(roleForm.priority))
+        ? { priority: Number(roleForm.priority) }
+        : {}),
+    };
     try {
       if (roleDialog === 'create') {
-        const created = await createRoleMutation.mutateAsync({
-          name: roleForm.name.trim(),
-          description: roleForm.description || undefined,
-        });
+        const created = await createRoleMutation.mutateAsync(payload);
         setRoles((prev) => [...prev, created]);
         updateRolePermissions(created.id, []);
         setSelectedId(created.id);
@@ -404,10 +439,7 @@ const RBACManagementPage: React.FC = () => {
       } else if (roleDialog === 'rename' && selectedRole) {
         const updated = await updateRoleMutation.mutateAsync({
           roleId: String(selectedRole.id),
-          input: {
-            name: roleForm.name.trim(),
-            description: roleForm.description || undefined,
-          },
+          input: payload,
         });
         setRoles((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
         showSnackbar(t('rbac.toast.roleUpdated', { name: updated.name }));
@@ -420,22 +452,14 @@ const RBACManagementPage: React.FC = () => {
   const duplicateRole = async () => {
     if (!selectedRole) return;
     try {
-      const created = await createRoleMutation.mutateAsync({
-        name: t('rbac.copyName', { name: selectedRole.name }),
-        description: selectedRole.description || undefined,
-      });
-      const perms = [...(rolePermissionMap[selectedRole.id] || [])];
-      await replaceRolePermissionsMutation.mutateAsync({
-        roleId: String(created.id),
-        input: { permission_ids: perms },
-      });
-      setRoles((prev) => [...prev, created]);
-      updateRolePermissions(
-        created.id,
-        permissions.filter((p) => perms.includes(p.id))
-      );
-      setSelectedId(created.id);
-      showSnackbar(t('rbac.toast.roleDuplicated', { name: created.name }));
+      const cloned = await cloneRoleMutation.mutateAsync({ roleId: selectedRole.id });
+      if (cloned) {
+        const { permissions: clonedPerms, ...clonedRole } = cloned;
+        setRoles((prev) => [...prev, clonedRole]);
+        updateRolePermissions(clonedRole.id, clonedPerms);
+        setSelectedId(clonedRole.id);
+        showSnackbar(t('rbac.toast.roleDuplicated', { name: clonedRole.name }));
+      }
     } catch (e) {
       showSnackbar(errorMessage(e, t('rbac.errors.duplicateRole')), 'error');
     }
@@ -546,32 +570,59 @@ const RBACManagementPage: React.FC = () => {
           </span>
         </Tooltip>
       </Box>
-      {/* Page tabs */}
-      {/* The two labels plus their counts need ~350px; on a 320px viewport the
-          pill overflowed the page. Scroll inside the pill instead — same
-          pattern as the filter chip rows elsewhere. */}
-      <Box sx={{
-        display: 'inline-flex',
-        maxWidth: '100%',
-        overflowX: 'auto',
-        scrollbarWidth: 'none',
-        '&::-webkit-scrollbar': { display: 'none' },
-        '& > *': { flexShrink: 0 },
-        bgcolor: T.surface,
-        border: `1px solid ${T.border}`,
-        borderRadius: '11px',
-        p: '4px',
-        mb: 2,
-      }}>
-        <PtabBtn id="roles" on={tab === 'roles'} onSelect={setTab} label={t('rbac.title')} count={`${roles.length} / ${totalPerms}`} />
-        <PtabBtn id="users" on={tab === 'users'} onSelect={setTab} label={t('rbac.usersTab')} count={`${users.length}`} />
-        <PtabBtn id="teams" on={tab === 'teams'} onSelect={setTab} label={t('rbac.teams.tab')} count={`${teamsQuery.data?.length ?? 0}`} />
-        <PtabBtn id="pages" on={tab === 'pages'} onSelect={setTab} label={t('rbac.pageAccess.tab')} count={`${pageAccessCount}`} />
+      {/* Page tabs + Roles sub-view toggle */}
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
+        <Box sx={{
+          display: 'inline-flex',
+          maxWidth: '100%',
+          overflowX: 'auto',
+          scrollbarWidth: 'none',
+          '&::-webkit-scrollbar': { display: 'none' },
+          '& > *': { flexShrink: 0 },
+          bgcolor: T.surface,
+          border: `1px solid ${T.border}`,
+          borderRadius: '11px',
+          p: '4px',
+        }}>
+          <PtabBtn id="roles" on={tab === 'roles'} onSelect={setTab} label={t('rbac.title')} count={`${roles.length} / ${totalPerms}`} />
+          <PtabBtn id="users" on={tab === 'users'} onSelect={setTab} label={t('rbac.usersTab')} count={`${users.length}`} />
+          <PtabBtn id="teams" on={tab === 'teams'} onSelect={setTab} label={t('rbac.teams.tab')} count={`${teamsQuery.data?.length ?? 0}`} />
+          <PtabBtn id="pages" on={tab === 'pages'} onSelect={setTab} label={t('rbac.pageAccess.tab')} count={`${pageAccessCount}`} />
+        </Box>
+        {!loading && tab === 'roles' && (
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={rolesView}
+            onChange={(_e, v) => v && setRolesView(v)}
+            sx={{ bgcolor: T.surface }}
+          >
+            <ToggleButton value="editor" sx={{ textTransform: 'none', fontWeight: 600, gap: 0.75 }}>
+              <SecurityIcon sx={{ fontSize: 16 }} />
+              {t('rbac.views.editor')}
+            </ToggleButton>
+            <ToggleButton value="matrix" sx={{ textTransform: 'none', fontWeight: 600, gap: 0.75 }}>
+              <MatrixIcon sx={{ fontSize: 16 }} />
+              {t('rbac.views.matrix')}
+            </ToggleButton>
+          </ToggleButtonGroup>
+        )}
       </Box>
       {loading && (
         <LogoLoader variant="page" />
       )}
-      {!loading && tab === 'roles' && (
+      {!loading && tab === 'roles' && rolesView === 'matrix' && (
+        <RolesMatrixView
+          roles={roles as RoleExtended[]}
+          permissions={permissions}
+          rolePermissionMap={rolePermissionMap}
+          onSelectRole={(id) => {
+            setSelectedId(id);
+            setRolesView('editor');
+          }}
+        />
+      )}
+      {!loading && tab === 'roles' && rolesView === 'editor' && (
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '300px 1fr' }, gap: 2, alignItems: 'start' }}>
           {/* Sidebar — compact role switcher + New Role button on phone */}
           {isPhone ? (
@@ -629,9 +680,12 @@ const RBACManagementPage: React.FC = () => {
                       {initials(r.name)}
                     </Box>
                     <Box sx={{ minWidth: 0 }}>
-                      <Box sx={{ fontSize: 13.5, fontWeight: 700, color: T.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</Box>
+                      <Box sx={{ fontSize: 13.5, fontWeight: 700, color: T.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {(r as RoleExtended).display_name || r.name}
+                      </Box>
                       <Box sx={{ fontSize: 11, color: T.ink3, fontWeight: 500, mt: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {t('rbac.roleCardMeta', { users: uCount, cnt, total: totalPerms })}
+                        {(r as RoleExtended).priority != null ? ` · P${(r as RoleExtended).priority}` : ''}
                       </Box>
                     </Box>
                     <Box sx={{ width: 28, height: 4, borderRadius: 4, bgcolor: T.surface3, overflow: 'hidden' }}>
@@ -669,14 +723,24 @@ const RBACManagementPage: React.FC = () => {
                         <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, bgcolor: acc.soft, color: acc.deep, px: 1, py: '2px', borderRadius: 999, textTransform: 'none', fontWeight: 700, fontSize: 11, border: `1px solid color-mix(in srgb, ${acc.deep} 14%, transparent)` }}>
                           {isBuiltin(selectedRole) ? <><LockIcon sx={{ fontSize: 12 }} /> {t('rbac.builtin')}</> : t('rbac.custom')}
                         </Box>
+                        {(selectedRole as RoleExtended).priority != null && (
+                          <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', bgcolor: T.surface3, color: T.ink2, px: 1, py: '2px', borderRadius: 999, textTransform: 'none', fontWeight: 700, fontSize: 11, border: `1px solid ${T.border}` }}>
+                            {t('rbac.priorityBadge', { priority: (selectedRole as RoleExtended).priority })}
+                          </Box>
+                        )}
                         {locked && (
                           <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, bgcolor: T.roseSoft, color: T.roseDeep, px: 1, py: '2px', borderRadius: 999, textTransform: 'none', fontWeight: 700, fontSize: 11, border: `1px solid color-mix(in srgb, ${T.rose} 22%, transparent)` }}>
                             <BoltIcon sx={{ fontSize: 12 }} /> {t('rbac.fullAccess')}
                           </Box>
                         )}
                       </Box>
-                      <Typography component="h2" sx={{ m: '4px 0 0', fontSize: 24, fontWeight: 800, letterSpacing: '-0.5px', display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                        {selectedRole.name}
+                      <Typography component="h2" sx={{ m: '4px 0 0', fontSize: 24, fontWeight: 800, letterSpacing: '-0.5px', display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                        {(selectedRole as RoleExtended).display_name || selectedRole.name}
+                        {(selectedRole as RoleExtended).display_name && (selectedRole as RoleExtended).display_name !== selectedRole.name && (
+                          <Box component="span" sx={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12, fontWeight: 600, color: T.ink2, bgcolor: T.surface2, px: 1, py: '3px', borderRadius: '7px', border: `1px solid ${T.border}` }}>
+                            {selectedRole.name}
+                          </Box>
+                        )}
                         <Box component="span" sx={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12, fontWeight: 700, color: T.ink3, bgcolor: T.surface3, px: 1, py: '4px', borderRadius: '7px', border: `1px solid ${T.border}` }}>
                           #{selectedRole.id}
                         </Box>
@@ -762,6 +826,22 @@ const RBACManagementPage: React.FC = () => {
                 </Button>
                 <Button size="small" onClick={() => setOpenCats(new Set(permissionCategories.map((c) => c.name)))} sx={{ textTransform: 'none', color: T.ink3 }}>{t('rbac.expandAll')}</Button>
                 <Button size="small" onClick={() => setOpenCats(new Set())} sx={{ textTransform: 'none', color: T.ink3 }}>{t('rbac.collapseAll')}</Button>
+                {!locked && (
+                  <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }}>
+                    <PresetIcon sx={{ fontSize: 15, color: T.ink3 }} />
+                    {ROLE_PRESETS.map((preset) => (
+                      <Button
+                        key={preset.id}
+                        size="small"
+                        variant="text"
+                        onClick={() => applyPreset(preset)}
+                        sx={{ textTransform: 'none', fontSize: 12, minWidth: 0, px: 1 }}
+                      >
+                        {t(preset.labelKey)}
+                      </Button>
+                    ))}
+                  </Box>
+                )}
                 {isSuperAdmin && (
                   <Tooltip title={dirty ? t('rbac.customPermission.saveFirst') : ''}>
                     <span style={{ marginLeft: 'auto' }}>
@@ -1010,11 +1090,13 @@ const RBACManagementPage: React.FC = () => {
           <UsersTab
             users={users}
             roles={roles}
+            permissions={permissions}
             loading={loading}
             onUserCreated={handleUserCreated}
             onUserUpdated={handleUserUpdated}
             onUserDeleted={handleUserDeleted}
             onRolesAssigned={handleRolesAssigned}
+            onRefresh={reload}
           />
         </Box>
       )}
@@ -1029,6 +1111,7 @@ const RBACManagementPage: React.FC = () => {
             routePolicies={routePolicies}
             roles={roles}
             permissions={permissions}
+            users={users}
             rolePermissionMap={rolePermissionMap}
             onPolicySaved={updateRoutePolicy}
           />
@@ -1041,6 +1124,10 @@ const RBACManagementPage: React.FC = () => {
           <Box sx={{ display: 'grid', gap: 2, mt: 1 }}>
             <TextField autoFocus label={t('rbac.roleName')} required value={roleForm.name}
               onChange={(e) => setRoleForm((f) => ({ ...f, name: e.target.value }))} />
+            <TextField label={t('rbac.roleDisplayName')} value={roleForm.display_name}
+              onChange={(e) => setRoleForm((f) => ({ ...f, display_name: e.target.value }))} />
+            <TextField label={t('rbac.rolePriority')} type="number" value={roleForm.priority}
+              onChange={(e) => setRoleForm((f) => ({ ...f, priority: e.target.value }))} />
             <TextField label={t('common:field.description')} multiline rows={2} value={roleForm.description}
               onChange={(e) => setRoleForm((f) => ({ ...f, description: e.target.value }))} />
           </Box>

@@ -49,6 +49,7 @@ import { errorMessage } from '../../../../../utils/errorMessage';
 import { emitApiNotification } from '../../../../../utils/apiNotifications';
 import {
   useAddTeamMember,
+  useBulkTeamMembers,
   useCreateTeam,
   useDeleteTeam,
   useRemoveTeamMember,
@@ -94,6 +95,9 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({ users, roles }) => {
   const [memberUserId, setMemberUserId] = useState<string>('');
   const [memberIsLead, setMemberIsLead] = useState(false);
   const [memberExpiresAt, setMemberExpiresAt] = useState('');
+  const [bulkAddMode, setBulkAddMode] = useState(false);
+  const [bulkAddUserIds, setBulkAddUserIds] = useState<number[]>([]);
+  const [selectedMemberIds, setSelectedMemberIds] = useState<Set<number>>(new Set());
   const [draftRoleIds, setDraftRoleIds] = useState<number[] | null>(null);
   const [drawerError, setDrawerError] = useState<string | null>(null);
 
@@ -103,6 +107,10 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({ users, roles }) => {
   const updateTeamMutation = useUpdateTeam();
   const deleteTeamMutation = useDeleteTeam();
   const addMemberMutation = useAddTeamMember();
+  const bulkMembersMutation = useBulkTeamMembers?.() ?? {
+    mutateAsync: async () => ({ action: 'add', succeeded: [], failed: [] }),
+    isPending: false,
+  };
   const removeMemberMutation = useRemoveTeamMember();
   const replaceRolesMutation = useReplaceTeamRoles();
 
@@ -237,7 +245,65 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({ users, roles }) => {
         teamId: selectedTeamId,
         memberUserId: memberUserIdToRemove,
       });
+      setSelectedMemberIds((prev) => {
+        const next = new Set(prev);
+        next.delete(memberUserIdToRemove);
+        return next;
+      });
       emitApiNotification({ message: t('rbac.teams.memberRemoved'), severity: 'success' });
+    } catch (err) {
+      setDrawerError(errorMessage(err, t('rbac.teams.memberRemoveFailed')));
+    }
+  };
+
+  const handleBulkAddMembers = async () => {
+    if (selectedTeamId == null || bulkAddUserIds.length === 0) return;
+    setDrawerError(null);
+    try {
+      const res = await bulkMembersMutation.mutateAsync({
+        teamId: selectedTeamId,
+        input: {
+          action: 'add',
+          user_ids: bulkAddUserIds,
+          is_lead: memberIsLead,
+          expires_at: memberExpiresAt ? new Date(memberExpiresAt).toISOString() : null,
+        },
+      });
+      setBulkAddUserIds([]);
+      setBulkAddMode(false);
+      setMemberIsLead(false);
+      setMemberExpiresAt('');
+      emitApiNotification({
+        message: t('rbac.teams.bulkAdded', {
+          succeeded: res.succeeded.length,
+          failed: res.failed.length,
+        }),
+        severity: res.failed.length > 0 ? 'warning' : 'success',
+      });
+    } catch (err) {
+      setDrawerError(errorMessage(err, t('rbac.teams.memberAddFailed')));
+    }
+  };
+
+  const handleBulkRemoveMembers = async () => {
+    if (selectedTeamId == null || selectedMemberIds.size === 0) return;
+    setDrawerError(null);
+    try {
+      const res = await bulkMembersMutation.mutateAsync({
+        teamId: selectedTeamId,
+        input: {
+          action: 'remove',
+          user_ids: Array.from(selectedMemberIds),
+        },
+      });
+      setSelectedMemberIds(new Set());
+      emitApiNotification({
+        message: t('rbac.teams.bulkRemoved', {
+          succeeded: res.succeeded.length,
+          failed: res.failed.length,
+        }),
+        severity: res.failed.length > 0 ? 'warning' : 'success',
+      });
     } catch (err) {
       setDrawerError(errorMessage(err, t('rbac.teams.memberRemoveFailed')));
     }
@@ -440,27 +506,70 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({ users, roles }) => {
 
           {/* Members */}
           <Box>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
-              <GroupsIcon fontSize="small" color="primary" />
-              {t('rbac.teams.membersSection', { count: detail.members.length })}
-            </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, gap: 1, flexWrap: 'wrap' }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}>
+                <GroupsIcon fontSize="small" color="primary" />
+                {t('rbac.teams.membersSection', { count: detail.members.length })}
+              </Typography>
+              <Button
+                size="small"
+                variant={bulkAddMode ? 'contained' : 'outlined'}
+                onClick={() => {
+                  setBulkAddMode((v) => !v);
+                  setBulkAddUserIds([]);
+                }}
+              >
+                {bulkAddMode ? t('rbac.teams.singleAddMode') : t('rbac.teams.bulkAddMode')}
+              </Button>
+            </Box>
 
             <Stack spacing={1.5} sx={{ mb: 2, p: 1.5, borderRadius: 2, border: '1px solid var(--hotel-border)', bgcolor: 'var(--hotel-surface-raised)' }}>
-              <FormControl fullWidth size="small">
-                <InputLabel id="team-add-member-label">{t('rbac.teams.selectStaff')}</InputLabel>
-                <Select
-                  labelId="team-add-member-label"
-                  value={memberUserId}
-                  onChange={(e) => setMemberUserId(String(e.target.value))}
-                  label={t('rbac.teams.selectStaff')}
-                >
-                  {availableUsers.map((u) => (
-                    <MenuItem key={u.id} value={String(u.id)}>
-                      {u.full_name ? `${u.full_name} (@${u.username})` : u.username}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+              {bulkAddMode ? (
+                <FormControl fullWidth size="small">
+                  <InputLabel id="team-bulk-add-member-label">{t('rbac.teams.selectMultipleStaff')}</InputLabel>
+                  <Select
+                    labelId="team-bulk-add-member-label"
+                    multiple
+                    value={bulkAddUserIds}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setBulkAddUserIds(Array.isArray(val) ? val.map(Number) : []);
+                    }}
+                    input={<OutlinedInput label={t('rbac.teams.selectMultipleStaff')} />}
+                    renderValue={(selected) =>
+                      availableUsers
+                        .filter((u) => selected.includes(Number(u.id)))
+                        .map((u) => u.full_name || u.username)
+                        .join(', ')
+                    }
+                  >
+                    {availableUsers.map((u) => (
+                      <MenuItem key={u.id} value={Number(u.id)}>
+                        <Checkbox checked={bulkAddUserIds.includes(Number(u.id))} />
+                        <ListItemText
+                          primary={u.full_name ? `${u.full_name} (@${u.username})` : u.username}
+                        />
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              ) : (
+                <FormControl fullWidth size="small">
+                  <InputLabel id="team-add-member-label">{t('rbac.teams.selectStaff')}</InputLabel>
+                  <Select
+                    labelId="team-add-member-label"
+                    value={memberUserId}
+                    onChange={(e) => setMemberUserId(String(e.target.value))}
+                    label={t('rbac.teams.selectStaff')}
+                  >
+                    {availableUsers.map((u) => (
+                      <MenuItem key={u.id} value={String(u.id)}>
+                        {u.full_name ? `${u.full_name} (@${u.username})` : u.username}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              )}
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' } }}>
                 <FormControlLabel
                   control={
@@ -482,16 +591,57 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({ users, roles }) => {
                   sx={{ flex: 1 }}
                 />
               </Stack>
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={addMemberMutation.isPending ? <CircularProgress size={16} /> : <PersonAddIcon />}
-                onClick={handleAddMember}
-                disabled={!memberUserId || addMemberMutation.isPending}
-              >
-                {t('rbac.teams.addMember')}
-              </Button>
+              {bulkAddMode ? (
+                <Button
+                  variant="contained"
+                  size="small"
+                  startIcon={bulkMembersMutation.isPending ? <CircularProgress size={16} /> : <PersonAddIcon />}
+                  onClick={handleBulkAddMembers}
+                  disabled={bulkAddUserIds.length === 0 || bulkMembersMutation.isPending}
+                >
+                  {t('rbac.teams.bulkAddSubmit', { count: bulkAddUserIds.length })}
+                </Button>
+              ) : (
+                <Button
+                  variant="outlined"
+                  size="small"
+                  startIcon={addMemberMutation.isPending ? <CircularProgress size={16} /> : <PersonAddIcon />}
+                  onClick={handleAddMember}
+                  disabled={!memberUserId || addMemberMutation.isPending}
+                >
+                  {t('rbac.teams.addMember')}
+                </Button>
+              )}
             </Stack>
+
+            {detail.members.length > 0 && selectedMemberIds.size > 0 && (
+              <Box
+                sx={{
+                  mb: 1.5,
+                  p: 1,
+                  borderRadius: 1.5,
+                  border: '1px solid var(--hotel-danger)',
+                  bgcolor: 'var(--hotel-danger-bg)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 1,
+                }}
+              >
+                <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                  {t('rbac.teams.bulkSelectedCount', { count: selectedMemberIds.size })}
+                </Typography>
+                <Button
+                  size="small"
+                  color="error"
+                  variant="contained"
+                  disabled={bulkMembersMutation.isPending}
+                  onClick={handleBulkRemoveMembers}
+                >
+                  {t('rbac.teams.bulkRemoveSubmit', { count: selectedMemberIds.size })}
+                </Button>
+              </Box>
+            )}
 
             {detail.members.length === 0 ? (
               <Typography variant="body2" sx={{ color: 'text.secondary', py: 2, textAlign: 'center' }}>
@@ -518,6 +668,20 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({ users, roles }) => {
                       </Tooltip>
                     }
                   >
+                    <Checkbox
+                      size="small"
+                      checked={selectedMemberIds.has(m.user_id)}
+                      onChange={() => {
+                        setSelectedMemberIds((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(m.user_id)) next.delete(m.user_id);
+                          else next.add(m.user_id);
+                          return next;
+                        });
+                      }}
+                      slotProps={{ input: { 'aria-label': t('rbac.teams.selectMemberNamed', { name: m.username }) } }}
+                      sx={{ mr: 0.5 }}
+                    />
                     <ListItemText
                       primary={
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>

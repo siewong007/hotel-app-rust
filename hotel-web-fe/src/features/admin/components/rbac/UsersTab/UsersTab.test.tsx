@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   revokeSession: vi.fn(),
   revokeAllSessions: vi.fn(),
   sessions: [] as UserSessionInfo[],
+  bulkRoles: vi.fn(),
+  bulkStatus: vi.fn(),
 }));
 
 vi.mock('../../../../../hooks/useIsPhone', () => ({
@@ -35,6 +37,17 @@ vi.mock('../hooks/useRBACQueries', () => ({
   useUserSessions: () => ({ data: mocks.sessions, isLoading: false, isError: false }),
   useRevokeUserSession: () => ({ mutateAsync: mocks.revokeSession, isPending: false }),
   useRevokeAllUserSessions: () => ({ mutateAsync: mocks.revokeAllSessions, isPending: false }),
+  useBulkUserRoles: () => ({ mutateAsync: mocks.bulkRoles ?? vi.fn(), isPending: false }),
+  useBulkUserStatus: () => ({ mutateAsync: mocks.bulkStatus ?? vi.fn(), isPending: false }),
+  useTeams: () => ({ data: [], isLoading: false }),
+  useTeamDetailsMap: () => ({ teamDetailsById: new Map(), isLoading: false }),
+  useUserAccessBreakdown: () => ({ data: undefined, isLoading: false, isError: false, error: null, refetch: vi.fn() }),
+  useUserPermissions: () => ({ data: [], isLoading: false }),
+  useReplaceUserPermissions: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAssignRoleToUser: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useRemoveRoleFromUser: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useResetUserMfa: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useForcePasswordReset: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 import { UsersTab } from './UsersTab';
@@ -199,5 +212,53 @@ describe('UsersTab', () => {
       />,
     );
     await expectNoCriticalAxeViolations(container);
+  });
+
+  it('preserves user.phone on edit and runs bulk suspend on selected users', async () => {
+    const usersWithPhone = [
+      { ...USERS[0], phone: '+60198887777', two_factor_enabled: true, passkey_count: 2 },
+      USERS[1],
+    ];
+    mocks.updateUser.mockResolvedValue({ ...usersWithPhone[0], full_name: 'Alice Edited' });
+    mocks.bulkStatus.mockResolvedValue({ succeeded: [10], failed: [] });
+
+    render(
+      <UsersTab
+        users={usersWithPhone}
+        roles={ROLES}
+        loading={false}
+        onUserCreated={vi.fn()}
+        onUserUpdated={vi.fn()}
+        onUserDeleted={vi.fn()}
+        onRolesAssigned={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    // Security posture chips are visible
+    expect(screen.getByText('MFA On')).toBeTruthy();
+    expect(screen.getByText('2 passkeys')).toBeTruthy();
+
+    // Edit preserves existing phone
+    fireEvent.click(screen.getByText('alice'));
+    const dialog = await screen.findByRole('dialog');
+    const phoneInput = within(dialog).getByDisplayValue('+60198887777');
+    expect(phoneInput).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update' }));
+    await waitFor(() =>
+      expect(mocks.updateUser).toHaveBeenCalledWith({
+        userId: '10',
+        input: expect.objectContaining({ phone: '+60198887777' }),
+      }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // Row selection + Bulk Suspend
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select alice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Suspend' }));
+    await waitFor(() =>
+      expect(mocks.bulkStatus).toHaveBeenCalledWith({ user_ids: [10], action: 'suspend' }),
+    );
   });
 });

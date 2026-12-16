@@ -61,12 +61,23 @@ export function useRoomManagementFilters({
     nodaily: false,
   });
   const [floorFilter, setFloorFilter] = useState<number | 'all'>('all');
+  const [wingFilter, setWingFilter] = useState<string>('all');
   const [roomSearch, setRoomSearch] = useState('');
   const [prioritySort, setPrioritySort] = useState(false);
 
   const floors = useMemo(() => (
     Array.from(new Set(rooms.map((r) => r.floor).filter((f): f is number => f != null)))
       .sort((a, b) => a - b)
+  ), [rooms]);
+
+  const wings = useMemo(() => (
+    Array.from(
+      new Set(
+        rooms
+          .map((r) => (r as Room & { wing?: string | null }).wing?.trim() ?? '')
+          .filter((w) => w.length > 0),
+      ),
+    ).sort((a, b) => a.localeCompare(b))
   ), [rooms]);
 
   // Derive every room's status info once per data change. This also hoists the
@@ -177,6 +188,12 @@ export function useRoomManagementFilters({
       if (floorFilter !== 'all' && room.floor !== floorFilter) {
         continue;
       }
+      if (
+        wingFilter !== 'all' &&
+        ((room as Room & { wing?: string | null }).wing?.trim() ?? '') !== wingFilter
+      ) {
+        continue;
+      }
       if (search) {
         const haystack = [
           room.room_number,
@@ -218,7 +235,7 @@ export function useRoomManagementFilters({
       noCleaningCount: noCleaning,
       filteredRooms: filtered,
     };
-  }, [attrFilters, floorFilter, prioritySort, roomSearch, roomStatusFilter, rooms, statusInfoByRoom]);
+  }, [attrFilters, floorFilter, prioritySort, roomSearch, roomStatusFilter, rooms, statusInfoByRoom, wingFilter]);
 
   const filterOptions = useMemo<RoomFilterOption[]>(() => ([
     { value: 'all' as const, label: t('filters.all'), count: rooms.length, color: 'transparent' },
@@ -241,6 +258,9 @@ export function useRoomManagementFilters({
     toggleAttrFilter,
     floorFilter,
     setFloorFilter,
+    wings,
+    wingFilter,
+    setWingFilter,
     roomSearch,
     setRoomSearch,
     prioritySort,

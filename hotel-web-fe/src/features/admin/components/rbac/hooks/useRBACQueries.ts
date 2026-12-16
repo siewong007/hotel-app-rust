@@ -1,29 +1,45 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AdminService } from '../../../../../api/admin.service';
-import { TeamsService } from '../../../../../api/teams.service';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AdminService,
+  type CloneRoleInput,
+  type RoleInputExtended,
+} from '../../../../../api/admin.service';
+import {
+  TeamsService,
+  type BulkTeamMembersInput,
+} from '../../../../../api/teams.service';
 import {
   UsersService,
+  type AssignRoleWithExpiryInput,
+  type BulkUserRolesInput,
+  type BulkUserStatusInput,
   type CreateRbacUserInput,
   type InviteUserInput,
   type UpdateRbacUserInput,
+  type UserPermissionItemInput,
+  type UserRoleIdsWithExpiryInput,
 } from '../../../../../api/users.service';
 import { queryStaleTime } from '../../../../../api/queryConfig';
 import { queryKeys } from '../../../../../api/queryKeys';
 import type {
   PermissionInput,
-  RoleInput,
   RolePermissionIdsInput,
   RouteAccessPolicyInput,
   TeamCreateInput,
+  TeamDetail,
   TeamMemberInput,
   TeamRoleIdsInput,
   TeamUpdateInput,
-  UserRoleIdsInput,
 } from '../../../../../types';
 
 const RBAC_STALE_TIME_MS = queryStaleTime.long;
 
 export const rbacQueryKeys = queryKeys.rbac;
+
+export const rbacLocalQueryKeys = {
+  accessBreakdown: (userId: string | number) => ['rbac', 'access-breakdown', String(userId)] as const,
+  userPermissions: (userId: string | number) => ['rbac', 'user-permissions', String(userId)] as const,
+};
 
 function invalidateRbacQueries(queryClient: ReturnType<typeof useQueryClient>) {
   void queryClient.invalidateQueries({ queryKey: rbacQueryKeys.all });
@@ -92,7 +108,17 @@ export function useCreateRole() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: RoleInput) => AdminService.createRole(input),
+    mutationFn: (input: RoleInputExtended) => AdminService.createRole(input),
+    onSuccess: () => invalidateRbacQueries(queryClient),
+  });
+}
+
+export function useCloneRole() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ roleId, input }: { roleId: string | number; input?: CloneRoleInput }) =>
+      AdminService.cloneRole(roleId, input),
     onSuccess: () => invalidateRbacQueries(queryClient),
   });
 }
@@ -101,7 +127,7 @@ export function useUpdateRole() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ roleId, input }: { roleId: string; input: RoleInput }) =>
+    mutationFn: ({ roleId, input }: { roleId: string; input: RoleInputExtended }) =>
       AdminService.updateRole(roleId, input),
     onSuccess: () => invalidateRbacQueries(queryClient),
   });
@@ -192,10 +218,117 @@ export function useReplaceUserRoles() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ userId, input }: { userId: string; input: UserRoleIdsInput }) =>
+    mutationFn: ({ userId, input }: { userId: string; input: UserRoleIdsWithExpiryInput }) =>
       UsersService.replaceUserRoles(userId, input),
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: rbacQueryKeys.user(variables.userId) });
+      void queryClient.invalidateQueries({ queryKey: rbacLocalQueryKeys.accessBreakdown(variables.userId) });
+      invalidateRbacQueries(queryClient);
+    },
+  });
+}
+
+export function useAssignRoleToUser() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: AssignRoleWithExpiryInput) => UsersService.assignRoleToUser(input),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: rbacQueryKeys.user(String(variables.user_id)) });
+      void queryClient.invalidateQueries({ queryKey: rbacLocalQueryKeys.accessBreakdown(variables.user_id) });
+      invalidateRbacQueries(queryClient);
+    },
+  });
+}
+
+export function useRemoveRoleFromUser() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ userId, roleId }: { userId: string | number; roleId: string | number }) =>
+      UsersService.removeRoleFromUser(userId, roleId),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: rbacQueryKeys.user(String(variables.userId)) });
+      void queryClient.invalidateQueries({ queryKey: rbacLocalQueryKeys.accessBreakdown(variables.userId) });
+      invalidateRbacQueries(queryClient);
+    },
+  });
+}
+
+export function useUserAccessBreakdown(userId?: string | number | null) {
+  return useQuery({
+    queryKey: rbacLocalQueryKeys.accessBreakdown(userId ?? 'unknown'),
+    queryFn: () => UsersService.getUserAccessBreakdown(userId!),
+    enabled: userId != null && userId !== '',
+  });
+}
+
+export function useUserPermissions(userId?: string | number | null) {
+  return useQuery({
+    queryKey: rbacLocalQueryKeys.userPermissions(userId ?? 'unknown'),
+    queryFn: () => UsersService.getUserPermissions(userId!),
+    enabled: userId != null && userId !== '',
+  });
+}
+
+export function useReplaceUserPermissions() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ userId, permissions }: { userId: string | number; permissions: UserPermissionItemInput[] }) =>
+      UsersService.replaceUserPermissions(userId, permissions),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: rbacLocalQueryKeys.userPermissions(variables.userId) });
+      void queryClient.invalidateQueries({ queryKey: rbacLocalQueryKeys.accessBreakdown(variables.userId) });
+      void queryClient.invalidateQueries({ queryKey: rbacQueryKeys.user(String(variables.userId)) });
+      invalidateRbacQueries(queryClient);
+    },
+  });
+}
+
+export function useResetUserMfa() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (userId: string | number) => UsersService.resetMfa(userId),
+    onSuccess: (_data, userId) => {
+      void queryClient.invalidateQueries({ queryKey: rbacLocalQueryKeys.accessBreakdown(userId) });
+      void queryClient.invalidateQueries({ queryKey: rbacQueryKeys.user(String(userId)) });
+      invalidateRbacQueries(queryClient);
+    },
+  });
+}
+
+export function useForcePasswordReset() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (userId: string | number) => UsersService.forcePasswordReset(userId),
+    onSuccess: (_data, userId) => {
+      void queryClient.invalidateQueries({ queryKey: rbacLocalQueryKeys.accessBreakdown(userId) });
+      void queryClient.invalidateQueries({ queryKey: rbacQueryKeys.user(String(userId)) });
+      invalidateRbacQueries(queryClient);
+    },
+  });
+}
+
+export function useBulkUserRoles() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: BulkUserRolesInput) => UsersService.bulkRoles(input),
+    onSuccess: () => {
+      invalidateRbacQueries(queryClient);
+    },
+  });
+}
+
+export function useBulkUserStatus() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: BulkUserStatusInput) => UsersService.bulkStatus(input),
+    onSuccess: () => {
       invalidateRbacQueries(queryClient);
     },
   });
@@ -360,6 +493,39 @@ export function useRemoveTeamMember() {
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.teams.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.teams.detail(variables.teamId) });
+    },
+  });
+}
+
+export function useTeamDetailsMap(teamIds: number[]): Record<number, TeamDetail> {
+  const queries = useQueries({
+    queries: teamIds.map((teamId) => ({
+      queryKey: queryKeys.teams.detail(teamId),
+      queryFn: () => TeamsService.getTeam(teamId),
+      staleTime: RBAC_STALE_TIME_MS,
+    })),
+  });
+
+  const result: Record<number, TeamDetail> = {};
+  teamIds.forEach((teamId, idx) => {
+    const data = queries[idx]?.data;
+    if (data) {
+      result[teamId] = data;
+    }
+  });
+  return result;
+}
+
+export function useBulkTeamMembers() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ teamId, input }: { teamId: number; input: BulkTeamMembersInput }) =>
+      TeamsService.bulkMembers(teamId, input),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.teams.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.teams.detail(variables.teamId) });
+      invalidateRbacQueries(queryClient);
     },
   });
 }

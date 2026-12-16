@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   addMember: vi.fn(),
   removeMember: vi.fn(),
   replaceRoles: vi.fn(),
+  bulkMembers: vi.fn(),
 }));
 
 vi.mock('../../../../../hooks/useIsPhone', () => ({
@@ -32,6 +33,7 @@ vi.mock('../hooks/useRBACQueries', () => ({
   useAddTeamMember: () => ({ mutateAsync: mocks.addMember, isPending: false }),
   useRemoveTeamMember: () => ({ mutateAsync: mocks.removeMember, isPending: false }),
   useReplaceTeamRoles: () => ({ mutateAsync: mocks.replaceRoles, isPending: false }),
+  useBulkTeamMembers: () => ({ mutateAsync: mocks.bulkMembers, isPending: false }),
 }));
 
 import { TeamsTab } from './TeamsTab';
@@ -216,5 +218,22 @@ describe('TeamsTab', () => {
   it('reports no critical axe violations', async () => {
     const { container } = render(<TeamsTab users={USERS} roles={ROLES} />);
     await expectNoCriticalAxeViolations(container);
+  });
+
+  it('supports bulk member remove via useBulkTeamMembers', async () => {
+    mocks.bulkMembers.mockResolvedValue({ action: 'remove', succeeded: [10], failed: [] });
+    render(<TeamsTab users={USERS} roles={ROLES} />);
+
+    fireEvent.click(screen.getByText('Front Desk'));
+    const checkbox = await screen.findByRole('checkbox', { name: 'Select alice' });
+    fireEvent.click(checkbox);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 1 selected' }));
+    await waitFor(() =>
+      expect(mocks.bulkMembers).toHaveBeenCalledWith({
+        teamId: 1,
+        input: { action: 'remove', user_ids: [10] },
+      }),
+    );
   });
 });

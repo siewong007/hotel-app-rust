@@ -11,6 +11,25 @@ import type {
   TeamUpdateInput,
 } from '../types';
 
+export interface BulkTeamMembersInput {
+  action: 'add' | 'remove';
+  members?: TeamMemberInput[];
+  user_ids?: number[];
+  is_lead?: boolean;
+  expires_at?: string | null;
+}
+
+export interface BulkTeamMemberFailure {
+  user_id: number;
+  error: string;
+}
+
+export interface BulkTeamMembersResult {
+  action: string;
+  succeeded: number[];
+  failed: BulkTeamMemberFailure[];
+}
+
 export class TeamsService {
   static async listTeams(includeInactive = false): Promise<TeamSummary[]> {
     try {
@@ -62,6 +81,19 @@ export class TeamsService {
   static async addMember(teamId: number, input: TeamMemberInput): Promise<{ success: boolean }> {
     try {
       return await api.post(`teams/${teamId}/members`, { json: input }).json<{ success: boolean }>();
+    } catch (error) {
+      throw await toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
+  static async bulkMembers(
+    teamId: number,
+    input: BulkTeamMembersInput,
+  ): Promise<BulkTeamMembersResult> {
+    try {
+      return await api
+        .post(`teams/${teamId}/members/bulk`, { json: input })
+        .json<BulkTeamMembersResult>();
     } catch (error) {
       throw await toApiError(error, t('generic', undefined, 'errors'));
     }

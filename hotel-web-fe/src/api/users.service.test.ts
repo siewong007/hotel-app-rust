@@ -239,4 +239,98 @@ describe('UsersService', () => {
       expect(del).toHaveBeenCalledWith('users/9/sessions');
     });
   });
+
+  describe('Wave B user permissions, access breakdown & bulk ops', () => {
+    it('gets and replaces user direct permissions', async () => {
+      const perms = [
+        {
+          id: 1,
+          permission_id: 5,
+          name: 'bookings:void',
+          resource: 'bookings',
+          action: 'void',
+          description: null,
+          effect: 'deny',
+          expires_at: null,
+          granted_at: 'x',
+        },
+      ];
+      get.mockReturnValue(mockJsonResponse(perms));
+      put.mockReturnValue(mockJsonResponse(perms));
+
+      const fetched = await UsersService.getUserPermissions('9');
+      expect(get).toHaveBeenCalledWith('users/9/permissions');
+      expect(fetched).toEqual(perms);
+
+      const replaced = await UsersService.replaceUserPermissions('9', [
+        { permission_id: 5, effect: 'deny', expires_at: null },
+      ]);
+      expect(put).toHaveBeenCalledWith('users/9/permissions', {
+        json: { permissions: [{ permission_id: 5, effect: 'deny', expires_at: null }] },
+      });
+      expect(replaced).toEqual(perms);
+    });
+
+    it('fetches user access breakdown', async () => {
+      const breakdown = {
+        user_id: 9,
+        username: 'alice',
+        is_super_admin: false,
+        direct_roles: [],
+        teams: [],
+        user_permissions: [],
+        effective_permissions: [],
+        denied_permissions: [],
+        security_posture: {
+          is_active: true,
+          is_locked: false,
+          locked_until: null,
+          failed_login_attempts: 0,
+          two_factor_enabled: true,
+          passkey_count: 1,
+          must_change_password: false,
+          last_login_at: null,
+          active_session_count: 2,
+        },
+      };
+      get.mockReturnValue(mockJsonResponse(breakdown));
+
+      const result = await UsersService.getUserAccessBreakdown('9');
+
+      expect(get).toHaveBeenCalledWith('users/9/access-breakdown');
+      expect(result).toEqual(breakdown);
+    });
+
+    it('resets MFA, forces password reset, and runs bulk role/status ops', async () => {
+      post.mockReturnValue(mockJsonResponse({ success: true, message: 'ok' }));
+
+      await UsersService.resetMfa('9');
+      expect(post).toHaveBeenCalledWith('users/9/reset-mfa');
+
+      await UsersService.forcePasswordReset('9');
+      expect(post).toHaveBeenCalledWith('users/9/force-password-reset');
+
+      const bulkResp = { succeeded: [9], failed: [] };
+      post.mockReturnValue(mockJsonResponse(bulkResp));
+
+      const rolesRes = await UsersService.bulkRoles({
+        user_ids: [9],
+        role_ids: [2],
+        mode: 'add',
+      });
+      expect(post).toHaveBeenCalledWith('users/bulk-roles', {
+        json: { user_ids: [9], role_ids: [2], mode: 'add' },
+      });
+      expect(rolesRes).toEqual(bulkResp);
+
+      const statusRes = await UsersService.bulkStatus({
+        user_ids: [9],
+        action: 'suspend',
+      });
+      expect(post).toHaveBeenCalledWith('users/bulk-status', {
+        json: { user_ids: [9], action: 'suspend' },
+      });
+      expect(statusRes).toEqual(bulkResp);
+    });
+  });
 });

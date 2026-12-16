@@ -11,6 +11,9 @@ import {
   AutoAwesome as SparkleIcon,
   Search as SearchIcon,
   Sort as SortIcon,
+  GridView as GridViewIcon,
+  TableChart as RackViewIcon,
+  CheckBox as BulkSelectIcon,
 } from '@mui/icons-material';
 import type { Room } from '../../../../../types';
 import { formatHotelDate } from '../../../../../utils/date';
@@ -49,6 +52,13 @@ interface RoomManagementHeaderProps {
   floors: number[];
   floorFilter: number | 'all';
   onFloorFilterChange: (value: number | 'all') => void;
+  wings?: string[];
+  wingFilter?: string;
+  onWingFilterChange?: (value: string) => void;
+  viewMode?: 'grid' | 'rack';
+  onViewModeChange?: (mode: 'grid' | 'rack') => void;
+  selectionMode?: boolean;
+  onToggleSelectionMode?: () => void;
   roomSearch: string;
   onRoomSearchChange: (value: string) => void;
   prioritySort: boolean;
@@ -74,6 +84,13 @@ const RoomManagementHeader: React.FC<RoomManagementHeaderProps> = ({
   floors,
   floorFilter,
   onFloorFilterChange,
+  wings = [],
+  wingFilter = 'all',
+  onWingFilterChange,
+  viewMode = 'grid',
+  onViewModeChange,
+  selectionMode = false,
+  onToggleSelectionMode,
   roomSearch,
   onRoomSearchChange,
   prioritySort,
@@ -112,6 +129,7 @@ const RoomManagementHeader: React.FC<RoomManagementHeaderProps> = ({
     (attrFilters.daily ? 1 : 0) +
     (attrFilters.nodaily ? 1 : 0) +
     (floorFilter !== 'all' ? 1 : 0) +
+    (wingFilter !== 'all' ? 1 : 0) +
     (prioritySort ? 1 : 0);
 
   const handleResetFilters = () => {
@@ -120,6 +138,7 @@ const RoomManagementHeader: React.FC<RoomManagementHeaderProps> = ({
     if (attrFilters.daily) onToggleAttr('daily');
     if (attrFilters.nodaily) onToggleAttr('nodaily');
     onFloorFilterChange('all');
+    onWingFilterChange?.('all');
     onRoomSearchChange('');
     if (prioritySort) onTogglePrioritySort();
   };
@@ -246,6 +265,89 @@ const RoomManagementHeader: React.FC<RoomManagementHeaderProps> = ({
       </Box>
     );
   });
+
+  const wingChips = wings.length > 0 && onWingFilterChange
+    ? (['all', ...wings] as string[]).map((wing) => {
+        const selected = wingFilter === wing;
+        return (
+          <Box
+            key={`wing-${wing}`}
+            component="button"
+            onClick={() => onWingFilterChange(wing)}
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              px: 1.25,
+              py: 0.5,
+              cursor: 'pointer',
+              border: '1px solid',
+              borderColor: selected ? tint('var(--hotel-primary)', 55) : 'divider',
+              borderRadius: '999px',
+              color: 'text.primary',
+              bgcolor: selected ? 'var(--hotel-primary-subtle)' : 'background.paper',
+              font: 'inherit',
+              '&:hover': { bgcolor: selected ? tint('var(--hotel-primary)', 18) : 'action.hover' },
+            }}
+          >
+            <Typography variant="caption" sx={{ fontWeight: 700 }}>
+              {wing === 'all' ? t('header.allWings') : t('header.wingN', { wing })}
+            </Typography>
+          </Box>
+        );
+      })
+    : null;
+
+  const viewAndBulkControls = (onViewModeChange || onToggleSelectionMode) ? (
+    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+      {onViewModeChange && (
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          value={viewMode}
+          onChange={(_e, next) => {
+            if (next) onViewModeChange(next);
+          }}
+        >
+          <ToggleButton value="grid" aria-label={t('header.viewGrid')} sx={{ py: 0.35, px: 1, fontSize: '0.72rem', textTransform: 'none', gap: 0.5 }}>
+            <GridViewIcon sx={{ fontSize: 15 }} />
+            {t('header.viewGrid')}
+          </ToggleButton>
+          <ToggleButton value="rack" aria-label={t('header.viewRack')} sx={{ py: 0.35, px: 1, fontSize: '0.72rem', textTransform: 'none', gap: 0.5 }}>
+            <RackViewIcon sx={{ fontSize: 15 }} />
+            {t('header.viewRack')}
+          </ToggleButton>
+        </ToggleButtonGroup>
+      )}
+      {onToggleSelectionMode && (
+        <Box
+          component="button"
+          type="button"
+          onClick={onToggleSelectionMode}
+          aria-pressed={selectionMode}
+          sx={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 0.5,
+            px: 1.25,
+            py: 0.5,
+            cursor: 'pointer',
+            border: '1px solid',
+            borderColor: selectionMode ? tint('var(--hotel-primary)', 55) : 'divider',
+            borderRadius: '999px',
+            color: selectionMode ? 'var(--hotel-primary-text)' : 'text.primary',
+            bgcolor: selectionMode ? 'var(--hotel-primary-subtle)' : 'background.paper',
+            font: 'inherit',
+            '&:hover': { bgcolor: 'action.hover' },
+          }}
+        >
+          <BulkSelectIcon sx={{ fontSize: 15 }} />
+          <Typography variant="caption" sx={{ fontWeight: 700 }}>
+            {t('header.bulkSelect')}
+          </Typography>
+        </Box>
+      )}
+    </Box>
+  ) : null;
 
   const searchField = (
     <TextField
@@ -524,10 +626,23 @@ const RoomManagementHeader: React.FC<RoomManagementHeaderProps> = ({
               </Box>
             </Box>
           )}
+          {wingChips && (
+            <Box>
+              {sheetSectionLabel(t('header.sectionWing'))}
+              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                {wingChips}
+              </Box>
+            </Box>
+          )}
           <Box>
             {sheetSectionLabel(t('header.sectionSort'))}
             {attentionFirstToggle}
           </Box>
+          {viewAndBulkControls && (
+            <Box>
+              {viewAndBulkControls}
+            </Box>
+          )}
         </SearchAndFilters>
       ) : (
         /* Status Filters */
@@ -551,10 +666,18 @@ const RoomManagementHeader: React.FC<RoomManagementHeaderProps> = ({
             </>
           )}
 
-          {/* Room-number search + attention-first sort + reset, pushed to the row end */}
-          <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1 }}>
+          {wingChips && (
+            <>
+              <Box sx={{ width: '1px', height: 26, bgcolor: 'divider', mx: 0.5 }} />
+              {wingChips}
+            </>
+          )}
+
+          {/* Room-number search + attention-first sort + view/bulk + reset */}
+          <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
             {searchField}
             {attentionFirstToggle}
+            {viewAndBulkControls}
             {(activeFilterCount > 0 || Boolean(roomSearch.trim())) && (
               <Button
                 size="small"

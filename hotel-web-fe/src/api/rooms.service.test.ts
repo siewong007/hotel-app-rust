@@ -744,3 +744,78 @@ describe('RoomsService.getRoomsWithOccupancy', () => {
     expect(result).toEqual(payload);
   });
 });
+
+describe('RoomsService Wave B bulk status, change history & amenities', () => {
+  beforeEach(resetMocks);
+
+  it('POSTs rooms/bulk-status and returns succeeded/failed', async () => {
+    const resp = { status: 'available', succeeded: [1, 2], failed: [] };
+    post.mockReturnValue(mockJsonResponse(resp));
+
+    const result = await RoomsService.bulkRoomStatus({
+      room_ids: [1, 2],
+      status: 'available',
+      notes: 'Cleaned batch',
+    });
+
+    expect(post).toHaveBeenCalledWith('rooms/bulk-status', {
+      json: { room_ids: [1, 2], status: 'available', notes: 'Cleaned batch' },
+    });
+    expect(result).toEqual(resp);
+  });
+
+  it('GETs rooms/change-history with searchParams', async () => {
+    const entries = [{ id: 10, booking_id: 99, booking_number: 'BK-99' }];
+    get.mockReturnValue(mockJsonResponse(entries));
+
+    const result = await RoomsService.getRoomChangeHistory({ room_id: 101 });
+
+    expect(get).toHaveBeenCalledWith('rooms/change-history', { searchParams: { room_id: 101 } });
+    expect(result).toEqual(entries);
+  });
+
+  it('lists, creates, updates, and deletes amenities', async () => {
+    const amenity = { id: 3, name: 'Espresso Machine', category: 'in_room', icon: null, description: null, is_paid: false, price: null, is_active: true, created_at: 'x', updated_at: 'x' };
+    get.mockReturnValue(mockJsonResponse([amenity]));
+    post.mockReturnValue(mockJsonResponse(amenity));
+    patch.mockReturnValue(mockJsonResponse(amenity));
+    del.mockReturnValue(mockJsonResponse({ success: true }));
+
+    expect(await RoomsService.listAmenities({ include_inactive: true, category: 'in_room' })).toEqual([amenity]);
+    expect(get).toHaveBeenCalledWith('amenities', { searchParams: { include_inactive: true, category: 'in_room' } });
+
+    expect(await RoomsService.createAmenity({ name: 'Espresso Machine', category: 'in_room' })).toEqual(amenity);
+    expect(post).toHaveBeenCalledWith('amenities', { json: { name: 'Espresso Machine', category: 'in_room' } });
+
+    expect(await RoomsService.updateAmenity(3, { is_paid: true, price: 15 })).toEqual(amenity);
+    expect(patch).toHaveBeenCalledWith('amenities/3', { json: { is_paid: true, price: 15 } });
+
+    await RoomsService.deleteAmenity(3);
+    expect(del).toHaveBeenCalledWith('amenities/3');
+  });
+
+  it('gets and replaces room-type and room amenities', async () => {
+    get.mockReturnValue(mockJsonResponse([]));
+    put.mockReturnValue(mockJsonResponse([]));
+
+    await RoomsService.getRoomTypeAmenities(2);
+    expect(get).toHaveBeenCalledWith('room-types/2/amenities');
+
+    await RoomsService.replaceRoomTypeAmenities(2, [{ amenity_id: 3, is_complimentary: true }]);
+    expect(put).toHaveBeenCalledWith('room-types/2/amenities', {
+      json: { amenities: [{ amenity_id: 3, is_complimentary: true }] },
+    });
+
+    const roomAmenities = { room_id: 101, room_type_id: 2, base_amenities: [], room_overrides: [], effective_amenities: [] };
+    get.mockReturnValue(mockJsonResponse(roomAmenities));
+    put.mockReturnValue(mockJsonResponse(roomAmenities));
+
+    expect(await RoomsService.getRoomAmenities(101)).toEqual(roomAmenities);
+    expect(get).toHaveBeenCalledWith('rooms/101/amenities');
+
+    await RoomsService.replaceRoomAmenities(101, [{ amenity_id: 3, is_complimentary: false, notes: 'VIP only' }]);
+    expect(put).toHaveBeenCalledWith('rooms/101/amenities', {
+      json: { amenities: [{ amenity_id: 3, is_complimentary: false, notes: 'VIP only' }] },
+    });
+  });
+});

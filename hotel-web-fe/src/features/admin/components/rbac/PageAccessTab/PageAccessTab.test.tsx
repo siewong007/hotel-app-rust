@@ -23,6 +23,7 @@ vi.mock('../../../../../auth/AuthContext', () => ({
 
 vi.mock('../hooks/useRBACQueries', () => ({
   useUpdateRouteAccessPolicy: () => mutation,
+  useUserAccessBreakdown: () => ({ data: undefined, isLoading: false, isError: false, error: null }),
 }));
 
 vi.mock('../../../../../hooks/useIsPhone', () => ({

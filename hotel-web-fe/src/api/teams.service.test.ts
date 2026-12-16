@@ -125,4 +125,20 @@ describe('TeamsService', () => {
     expect(put).toHaveBeenCalledWith('teams/1/roles', { json: { role_ids: [3] } });
     expect(result).toEqual({ success: true, role_count: 1 });
   });
+
+  it('performs bulk member add/remove via POST teams/<id>/members/bulk', async () => {
+    const bulkResult = { action: 'add', succeeded: [7, 8], failed: [] };
+    post.mockReturnValue(mockJsonResponse(bulkResult));
+
+    const result = await TeamsService.bulkMembers(1, {
+      action: 'add',
+      user_ids: [7, 8],
+      is_lead: false,
+    });
+
+    expect(post).toHaveBeenCalledWith('teams/1/members/bulk', {
+      json: { action: 'add', user_ids: [7, 8], is_lead: false },
+    });
+    expect(result).toEqual(bulkResult);
+  });
 });

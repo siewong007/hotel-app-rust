@@ -155,6 +155,7 @@ vi.mock('./hooks/useRBACQueries', () => ({
   useTeams: () => ({ data: [], isLoading: false }),
   useCreateRole: () => mocks.mutations.createRole,
   useUpdateRole: () => mocks.mutations.updateRole,
+  useCloneRole: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteRole: () => mocks.mutations.deleteRole,
   useDeletePermission: () => mocks.mutations.deletePermission,
   useReplaceRolePermissions: () => mocks.mutations.replaceRolePermissions,

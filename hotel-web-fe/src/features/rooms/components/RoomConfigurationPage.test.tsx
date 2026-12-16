@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -26,6 +26,14 @@ vi.mock('../hooks/useRoomQueries', () => ({
   useUpdateRoomType: () => emptyMutation,
   useDeleteRoomType: () => emptyMutation,
   useUploadRoomTypeImage: () => emptyMutation,
+  useAmenities: () => ({ data: [], isLoading: false, isPending: false, isError: false, error: null }),
+  useCreateAmenity: () => emptyMutation,
+  useUpdateAmenity: () => emptyMutation,
+  useDeleteAmenity: () => emptyMutation,
+  useRoomTypeAmenities: () => ({ data: [], isLoading: false, isPending: false }),
+  useReplaceRoomTypeAmenities: () => emptyMutation,
+  useRoomAmenities: () => ({ data: undefined, isLoading: false, isPending: false }),
+  useReplaceRoomAmenities: () => emptyMutation,
 }));
 
 import RoomConfigurationPage from './RoomConfigurationPage';
@@ -58,6 +66,37 @@ describe('RoomConfigurationPage', () => {
     expect(screen.getByTestId('photos-low-1').textContent).toBe('1/3 PHOTOS');
     expect(screen.queryByTestId('photos-low-2')).toBeNull();
     expect(screen.queryByTestId('photos-low-3')).toBeNull();
+  });
+
+  it('groups unassigned-floor rooms under Unassigned Floor (never F0) and filters by floor/wing', () => {
+    const rtBase = { base_price: 100, max_occupancy: 2, allows_extra_bed: false, max_extra_beds: 0, extra_bed_charge: 0, sort_order: 0, is_active: true, created_at: '', updated_at: '' };
+    mocks.roomTypes = {
+      data: [{ ...rtBase, id: 1, name: 'Deluxe', code: 'DLX', images: ['/a.jpg', '/b.jpg', '/c.jpg'] }],
+      isLoading: false,
+      isPending: false,
+      error: null,
+    };
+    mocks.rooms = {
+      data: [
+        { id: 1, room_number: '101', room_type: 'Deluxe', room_type_id: 1, price_per_night: 100, available: true, max_occupancy: 2, status: 'available', floor: 1, wing: 'North' },
+        { id: 2, room_number: '999', room_type: 'Deluxe', room_type_id: 1, price_per_night: 100, available: true, max_occupancy: 2, status: 'available', floor: null, wing: 'South' },
+      ],
+      isLoading: false,
+      isPending: false,
+      error: null,
+    };
+
+    render(<RoomConfigurationPage />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Rooms' }));
+    fireEvent.click(screen.getByRole('button', { name: 'By floor' }));
+
+    expect(screen.getAllByText('Unassigned Floor').length).toBeGreaterThan(0);
+    expect(screen.queryByText('F0')).toBeNull();
+
+    // Filter by Wing South
+    fireEvent.click(screen.getByText('South'));
+    expect(screen.getByText('999')).toBeTruthy();
+    expect(screen.queryByText('101')).toBeNull();
   });
 
   it('reports no critical axe violations', async () => {

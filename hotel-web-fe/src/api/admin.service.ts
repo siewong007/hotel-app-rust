@@ -16,6 +16,28 @@ import {
   User,
   UserWithRolesAndPermissions,
 } from '../types';
+
+export interface RoleExtended extends Role {
+  display_name?: string;
+  is_system_role?: boolean;
+  priority?: number;
+}
+
+export interface RoleInputExtended extends RoleInput {
+  display_name?: string;
+  priority?: number;
+}
+
+export interface CloneRoleInput {
+  name?: string;
+  display_name?: string;
+  description?: string;
+  priority?: number;
+}
+
+export interface ClonedRoleResponse extends RoleExtended {
+  permissions: Permission[];
+}
 import { withRetry } from '../utils/retry';
 
 export interface SystemSetting {
@@ -91,19 +113,23 @@ export class AdminService {
     return await api.put(`rbac/route-policies/${routeId}`, { json: input }).json<RouteAccessPolicy>();
   }
 
-  static async getAllRoles(): Promise<Role[]> {
+  static async getAllRoles(): Promise<RoleExtended[]> {
     return await withRetry(
-      () => api.get('rbac/roles').json<Role[]>(),
+      () => api.get('rbac/roles').json<RoleExtended[]>(),
       { maxAttempts: 3, initialDelay: 1000 }
     );
   }
 
-  static async createRole(roleData: RoleInput): Promise<Role> {
-    return await api.post('rbac/roles', { json: roleData }).json<Role>();
+  static async createRole(roleData: RoleInputExtended): Promise<RoleExtended> {
+    return await api.post('rbac/roles', { json: roleData }).json<RoleExtended>();
   }
 
-  static async updateRole(roleId: string, roleData: RoleInput): Promise<Role> {
-    return await api.put(`rbac/roles/${roleId}`, { json: roleData }).json<Role>();
+  static async cloneRole(roleId: string | number, input?: CloneRoleInput): Promise<ClonedRoleResponse> {
+    return await api.post(`rbac/roles/${roleId}/clone`, { json: input ?? {} }).json<ClonedRoleResponse>();
+  }
+
+  static async updateRole(roleId: string, roleData: RoleInputExtended): Promise<RoleExtended> {
+    return await api.put(`rbac/roles/${roleId}`, { json: roleData }).json<RoleExtended>();
   }
 
   static async deleteRole(roleId: string): Promise<void> {

@@ -1,16 +1,37 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RoomsService } from '../../../api';
+import type {
+  AmenityCreateInput,
+  AmenityUpdateInput,
+  BulkRoomStatusInput,
+  ListRoomBlocksQuery,
+  RoomAmenityItemInput,
+  RoomCreateInput,
+  RoomTypeAmenityItemInput,
+  RoomTypeCreateExtendedInput,
+  RoomTypeUpdateExtendedInput,
+  RoomUpdateInput,
+} from '../../../api/rooms.service';
 import { queryStaleTime } from '../../../api/queryConfig';
 import { invalidateRoomDependencies } from '../../../api/queryInvalidation';
 import { queryKeys } from '../../../api/queryKeys';
 import type {
   Room,
   RoomStatusUpdateInput,
-  RoomTypeCreateInput,
-  RoomTypeUpdateInput,
 } from '../../../types';
 
-type CreateRoomInput = Parameters<typeof RoomsService.createRoom>[0];
+export const roomLocalQueryKeys = {
+  amenities: (includeInactive?: boolean, category?: string) =>
+    ['rooms', 'amenities', includeInactive ?? true, category ?? 'all'] as const,
+  amenitiesAll: ['rooms', 'amenities'] as const,
+  roomTypeAmenities: (roomTypeId: number) => ['rooms', 'room-type-amenities', roomTypeId] as const,
+  roomAmenities: (roomId: string | number) => ['rooms', 'room-amenities', String(roomId)] as const,
+  roomBlocks: (query?: ListRoomBlocksQuery) => ['room-blocks', query ?? {}] as const,
+  roomBlocksAll: ['room-blocks'] as const,
+  roomChangeHistory: (roomId: string | number) => ['rooms', 'change-history', String(roomId)] as const,
+};
+
+type CreateRoomInput = RoomCreateInput;
 
 type RoomMutationContext = {
   previousRooms?: Room[];
@@ -137,14 +158,14 @@ export function useCreateRoom() {
 export function useUpdateRoom() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ roomId, data }: { roomId: string | number; data: Partial<Room> }) =>
+    mutationFn: ({ roomId, data }: { roomId: string | number; data: RoomUpdateInput }) =>
       RoomsService.updateRoom(roomId, data),
     onMutate: async (variables) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.rooms.all });
       await queryClient.cancelQueries({ queryKey: queryKeys.rooms.detail(variables.roomId) });
       const previousRooms = queryClient.getQueryData<Room[]>(queryKeys.rooms.all);
       const previousDetail = queryClient.getQueryData<Room>(queryKeys.rooms.detail(variables.roomId));
-      patchRoomInCache(queryClient, variables.roomId, variables.data);
+      patchRoomInCache(queryClient, variables.roomId, variables.data as Partial<Room>);
       return { previousRooms, previousDetail };
     },
     onError: (_error, variables, context) => {
@@ -228,7 +249,7 @@ export function useDeleteRoom() {
 export function useCreateRoomType() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: RoomTypeCreateInput) => RoomsService.createRoomType(data),
+    mutationFn: (data: RoomTypeCreateExtendedInput) => RoomsService.createRoomType(data),
     onSuccess: () => invalidateRoomDependencies(queryClient),
   });
 }
@@ -236,7 +257,7 @@ export function useCreateRoomType() {
 export function useUpdateRoomType() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ roomTypeId, data }: { roomTypeId: number; data: RoomTypeUpdateInput }) =>
+    mutationFn: ({ roomTypeId, data }: { roomTypeId: number; data: RoomTypeUpdateExtendedInput }) =>
       RoomsService.updateRoomType(roomTypeId, data),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.roomTypes.detail(variables.roomTypeId) });
@@ -264,6 +285,140 @@ export function useDeleteRoomType() {
     onSuccess: (_, roomTypeId) => {
       queryClient.removeQueries({ queryKey: queryKeys.roomTypes.detail(roomTypeId) });
       invalidateRoomDependencies(queryClient);
+    },
+  });
+}
+
+export function useBulkRoomStatus() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: BulkRoomStatusInput) => RoomsService.bulkRoomStatus(input),
+    onSuccess: () => {
+      invalidateRoomDependencies(queryClient);
+    },
+  });
+}
+
+export function useRoomChangeHistory(roomId?: string | number | null, enabled = true) {
+  return useQuery({
+    queryKey: roomLocalQueryKeys.roomChangeHistory(roomId ?? ''),
+    queryFn: () => RoomsService.getRoomChangeHistory({ room_id: roomId as string | number }),
+    enabled: enabled && roomId != null && roomId !== '',
+    staleTime: queryStaleTime.short,
+    retry: false,
+  });
+}
+
+export function useRoomBlocks(query?: ListRoomBlocksQuery, enabled = true) {
+  return useQuery({
+    queryKey: roomLocalQueryKeys.roomBlocks(query),
+    queryFn: () => RoomsService.listRoomBlocks(query),
+    enabled,
+    staleTime: queryStaleTime.short,
+  });
+}
+
+export function useReleaseRoomBlock() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (blockId: number) => RoomsService.releaseRoomBlock(blockId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: roomLocalQueryKeys.roomBlocksAll });
+      invalidateRoomDependencies(queryClient);
+    },
+  });
+}
+
+export function useAmenities(includeInactive = true, category?: string, enabled = true) {
+  return useQuery({
+    queryKey: roomLocalQueryKeys.amenities(includeInactive, category),
+    queryFn: () => RoomsService.listAmenities({ include_inactive: includeInactive, category }),
+    enabled,
+    staleTime: queryStaleTime.long,
+  });
+}
+
+export function useCreateAmenity() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AmenityCreateInput) => RoomsService.createAmenity(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: roomLocalQueryKeys.amenitiesAll });
+    },
+  });
+}
+
+export function useUpdateAmenity() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: number; input: AmenityUpdateInput }) =>
+      RoomsService.updateAmenity(id, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: roomLocalQueryKeys.amenitiesAll });
+    },
+  });
+}
+
+export function useDeleteAmenity() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => RoomsService.deleteAmenity(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: roomLocalQueryKeys.amenitiesAll });
+    },
+  });
+}
+
+export function useRoomTypeAmenities(roomTypeId?: number | null, enabled = true) {
+  return useQuery({
+    queryKey: roomLocalQueryKeys.roomTypeAmenities(roomTypeId ?? 0),
+    queryFn: () => RoomsService.getRoomTypeAmenities(roomTypeId!),
+    enabled: enabled && roomTypeId != null && roomTypeId > 0,
+    staleTime: queryStaleTime.standard,
+  });
+}
+
+export function useReplaceRoomTypeAmenities() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      roomTypeId,
+      amenities,
+    }: {
+      roomTypeId: number;
+      amenities: RoomTypeAmenityItemInput[];
+    }) => RoomsService.replaceRoomTypeAmenities(roomTypeId, amenities),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: roomLocalQueryKeys.roomTypeAmenities(variables.roomTypeId),
+      });
+    },
+  });
+}
+
+export function useRoomAmenities(roomId?: string | number | null, enabled = true) {
+  return useQuery({
+    queryKey: roomLocalQueryKeys.roomAmenities(roomId ?? ''),
+    queryFn: () => RoomsService.getRoomAmenities(roomId as string | number),
+    enabled: enabled && roomId != null && roomId !== '',
+    staleTime: queryStaleTime.standard,
+  });
+}
+
+export function useReplaceRoomAmenities() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      roomId,
+      amenities,
+    }: {
+      roomId: string | number;
+      amenities: RoomAmenityItemInput[];
+    }) => RoomsService.replaceRoomAmenities(roomId, amenities),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: roomLocalQueryKeys.roomAmenities(variables.roomId),
+      });
     },
   });
 }
