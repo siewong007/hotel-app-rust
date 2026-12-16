@@ -40,14 +40,21 @@ fn status_check_blocks(sql: &str) -> Vec<String> {
     blocks
 }
 
-fn is_communications_lifecycle_status(block: &str) -> bool {
-    // Campaigns and individual deliveries can be deliberately stopped —
-    // promotions share that lifecycle since the campaigns work added a
-    // terminal `cancelled` transition. Their `cancelled` states are not the
-    // legacy reservation/payment values this guard is designed to remove.
+fn is_non_reservation_lifecycle_status(block: &str) -> bool {
+    // Campaigns, promotions, and operational sub-domain workflows (waitlist,
+    // allotments, guest service requests, wakeup calls, events, utility bills)
+    // expose deliberate `cancelled` terminal states. Their `cancelled` states
+    // are not the legacy reservation/payment values this guard removes.
     block.contains("email_campaigns_status_check")
         || block.contains("email_deliveries_status_check")
         || block.contains("promotions_status_check")
+        || block.contains("booking_waitlist_status_check")
+        || block.contains("guest_service_requests_status_check")
+        || block.contains("room_allotments_status_check")
+        || block.contains("wakeup_calls_status_check")
+        || block.contains("hotel_events_status_check")
+        || block.contains("event_tasks_status_check")
+        || block.contains("utility_bills_status_check")
 }
 
 #[test]
@@ -60,7 +67,7 @@ fn active_postgres_status_constraints_do_not_accept_cancelled() {
 
     for block in blocks {
         assert!(
-            is_communications_lifecycle_status(&block)
+            is_non_reservation_lifecycle_status(&block)
                 || (!block.contains("cancelled") && !block.contains("comp_cancelled")),
             "active status constraint still accepts legacy cancelled status:\n{block}"
         );
