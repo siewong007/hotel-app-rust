@@ -33,7 +33,7 @@ test.describe.serial('Admin, RBAC, Settings, eKYC, Audit Log, Data Transfer, Hea
     await expect(page.getByRole('heading', { level: 1, name: 'Roles & Permissions' })).toBeVisible();
     await expect(page.getByPlaceholder('Search roles…')).toBeVisible();
 
-    await page.getByRole('button', { name: /^Users\b/i }).click();
+    await page.getByRole('button', { name: /^Users\s+\d+$/i }).click();
     await page.getByPlaceholder(/Search users/i).fill('frontdesk_amy');
     await expect(page.getByText('frontdesk_amy').first()).toBeVisible();
 

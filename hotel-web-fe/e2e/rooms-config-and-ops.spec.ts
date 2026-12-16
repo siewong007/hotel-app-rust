@@ -70,6 +70,7 @@ test.describe.serial('Room management, room config bulk preview, housekeeping & 
     await navigateStaffSpa(page, '/room-config');
     await expect(page.getByRole('button', { name: 'Bulk update prices' })).toBeVisible();
 
+    await page.getByRole('tab', { name: 'Rooms', exact: true }).click();
     await page.getByRole('button', { name: 'By floor' }).click();
     await page.getByRole('button', { name: 'By type' }).click();
 
