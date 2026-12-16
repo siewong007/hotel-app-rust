@@ -140,6 +140,9 @@
       "GET": {},
       "POST": {}
     },
+    "/api/admin/promotions/simulate": {
+      "POST": {}
+    },
     "/api/admin/promotions/targeting-options": {
       "GET": {}
     },
@@ -151,6 +154,9 @@
       "POST": {}
     },
     "/api/admin/promotions/{id}/cancel": {
+      "POST": {}
+    },
+    "/api/admin/promotions/{id}/clone": {
       "POST": {}
     },
     "/api/admin/promotions/{id}/pause": {
@@ -184,11 +190,39 @@
       "GET": {},
       "POST": {}
     },
+    "/api/admin/vouchers/batches": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/admin/vouchers/bulk-extend": {
+      "POST": {}
+    },
+    "/api/admin/vouchers/bulk-revoke": {
+      "POST": {}
+    },
+    "/api/admin/vouchers/export": {
+      "GET": {}
+    },
+    "/api/admin/vouchers/redeem-booking": {
+      "POST": {}
+    },
     "/api/admin/vouchers/summary": {
       "GET": {}
     },
+    "/api/admin/vouchers/validate": {
+      "POST": {}
+    },
     "/api/admin/vouchers/{id}": {
       "GET": {}
+    },
+    "/api/admin/vouchers/{id}/expiry": {
+      "PATCH": {}
+    },
+    "/api/admin/vouchers/{id}/redemptions": {
+      "GET": {}
+    },
+    "/api/admin/vouchers/{id}/reveal": {
+      "POST": {}
     },
     "/api/admin/vouchers/{id}/revoke": {
       "POST": {}
@@ -210,6 +244,14 @@
     },
     "/api/allotments/{id}/release": {
       "POST": {}
+    },
+    "/api/amenities": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/amenities/{id}": {
+      "DELETE": {},
+      "PATCH": {}
     },
     "/api/analytics/benchmark": {
       "GET": {}
@@ -638,6 +680,49 @@
     "/api/ekyc/verifications/{id}/documents/{kind}": {
       "GET": {}
     },
+    "/api/events": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/events/summary": {
+      "GET": {}
+    },
+    "/api/events/venues": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/events/venues/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
+    "/api/events/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
+    "/api/events/{id}/beo": {
+      "GET": {}
+    },
+    "/api/events/{id}/line-items": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/events/{id}/line-items/{item_id}": {
+      "DELETE": {},
+      "PATCH": {}
+    },
+    "/api/events/{id}/post-to-ledger": {
+      "POST": {}
+    },
+    "/api/events/{id}/tasks": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/events/{id}/tasks/{task_id}": {
+      "DELETE": {},
+      "PATCH": {}
+    },
     "/api/guest-portal/auto-checkin": {
       "POST": {}
     },
@@ -685,6 +770,9 @@
     },
     "/api/guest-portal/claim-account": {
       "POST": {}
+    },
+    "/api/guest-portal/events": {
+      "GET": {}
     },
     "/api/guest-portal/logout": {
       "POST": {}
@@ -1216,6 +1304,9 @@
       "DELETE": {},
       "PUT": {}
     },
+    "/api/rbac/roles/{role_id}/clone": {
+      "POST": {}
+    },
     "/api/rbac/roles/{role_id}/permissions": {
       "GET": {},
       "PUT": {}
@@ -1292,6 +1383,10 @@
       "GET": {},
       "PATCH": {}
     },
+    "/api/room-types/{id}/amenities": {
+      "GET": {},
+      "PUT": {}
+    },
     "/api/room-types/{id}/images": {
       "POST": {}
     },
@@ -1310,6 +1405,9 @@
       "DELETE": {}
     },
     "/api/rooms/blocks/{id}/release": {
+      "POST": {}
+    },
+    "/api/rooms/bulk-status": {
       "POST": {}
     },
     "/api/rooms/change-history": {
@@ -1333,6 +1431,10 @@
     "/api/rooms/{id}": {
       "DELETE": {},
       "PATCH": {}
+    },
+    "/api/rooms/{id}/amenities": {
+      "GET": {},
+      "PUT": {}
     },
     "/api/rooms/{id}/detailed": {
       "GET": {}
@@ -1493,6 +1595,9 @@
     "/api/teams/{team_id}/members": {
       "POST": {}
     },
+    "/api/teams/{team_id}/members/bulk": {
+      "POST": {}
+    },
     "/api/teams/{team_id}/members/{member_user_id}": {
       "DELETE": {}
     },
@@ -1504,6 +1609,12 @@
     },
     "/api/users": {
       "GET": {},
+      "POST": {}
+    },
+    "/api/users/bulk-roles": {
+      "POST": {}
+    },
+    "/api/users/bulk-status": {
       "POST": {}
     },
     "/api/users/directory": {
@@ -1520,10 +1631,23 @@
       "GET": {},
       "PATCH": {}
     },
+    "/api/users/{user_id}/access-breakdown": {
+      "GET": {}
+    },
+    "/api/users/{user_id}/force-password-reset": {
+      "POST": {}
+    },
+    "/api/users/{user_id}/permissions": {
+      "GET": {},
+      "PUT": {}
+    },
     "/api/users/{user_id}/reactivate": {
       "POST": {}
     },
     "/api/users/{user_id}/resend-invite": {
+      "POST": {}
+    },
+    "/api/users/{user_id}/reset-mfa": {
       "POST": {}
     },
     "/api/users/{user_id}/roles": {
@@ -1544,6 +1668,51 @@
     },
     "/api/users/{user_id}/unlock": {
       "POST": {}
+    },
+    "/api/utilities/analytics": {
+      "GET": {}
+    },
+    "/api/utilities/bills": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/utilities/bills/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
+    "/api/utilities/bills/{id}/approve": {
+      "POST": {}
+    },
+    "/api/utilities/bills/{id}/pay": {
+      "POST": {}
+    },
+    "/api/utilities/meters": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/utilities/meters/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
+    "/api/utilities/meters/{id}/readings": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/utilities/readings": {
+      "GET": {}
+    },
+    "/api/utilities/readings/{id}/acknowledge": {
+      "POST": {}
+    },
+    "/api/utilities/tariffs": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/utilities/tariffs/{id}": {
+      "DELETE": {},
+      "PATCH": {}
     },
     "/api/waitlist": {
       "GET": {},
@@ -1588,6 +1757,9 @@
     },
     {
       "name": "allotments"
+    },
+    {
+      "name": "amenities"
     },
     {
       "name": "analytics"
@@ -1645,6 +1817,9 @@
     },
     {
       "name": "ekyc"
+    },
+    {
+      "name": "events"
     },
     {
       "name": "guest-portal"
@@ -1762,6 +1937,9 @@
     },
     {
       "name": "users"
+    },
+    {
+      "name": "utilities"
     },
     {
       "name": "waitlist"
