@@ -24,6 +24,10 @@ vi.mock('../../../../../hooks/useIsPhone', () => ({
   useIsPhone: () => mocks.isPhone,
 }));
 
+vi.mock('../../../../../router', () => ({
+  useSearchParams: () => [new URLSearchParams(), vi.fn()],
+}));
+
 vi.mock('../hooks/useRBACQueries', () => ({
   useCreateUser: () => ({ mutateAsync: mocks.createUser, isPending: false }),
   useUpdateUser: () => ({ mutateAsync: mocks.updateUser, isPending: false }),

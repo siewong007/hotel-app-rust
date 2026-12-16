@@ -472,6 +472,7 @@ impl BookingService for BookingGrpc {
             view: req.view,
             sort_by: req.sort_by,
             sort_order: req.sort_order,
+            sort: None,
         };
         let Json(res) =
             booking_handlers::get_bookings_handler(State(self.pool.clone()), Query(params))

@@ -78,6 +78,15 @@ impl PaymentBusinessDays {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PaymentDateAdjustmentMeta {
+    pub previous_day: chrono::NaiveDate,
+    pub target_day: chrono::NaiveDate,
+    pub moved_from_closed_audit_day: bool,
+    pub moved_to_closed_audit_day: bool,
+    pub last_closed_audit_date: Option<chrono::NaiveDate>,
+}
+
 #[derive(sqlx::FromRow)]
 struct GeneratedInvoiceBookingDetailsRow {
     booking_id: i64,
@@ -885,7 +894,11 @@ impl PaymentRepository {
                    COALESCE(NULLIF(TRIM(u.full_name), ''), u.username) AS voided_by_name,
                    p.void_reversal_date,
                    COALESCE(NULLIF(TRIM(approver.full_name), ''), approver.username) AS approved_by_name,
-                   approval.created_at AS approved_at
+                   approval.created_at AS approved_at,
+                   date_adj.previous_date AS date_adjusted_from,
+                   COALESCE(NULLIF(TRIM(date_adjuster.full_name), ''), date_adjuster.username) AS date_adjusted_by_name,
+                   date_adj.created_at AS date_adjusted_at,
+                   date_adj.notes AS date_adjusted_notes
             FROM payments p
             LEFT JOIN users u ON u.id = p.voided_by
             -- Who approved a guest payment claim: the in-transaction
@@ -901,6 +914,19 @@ impl PaymentRepository {
                 LIMIT 1
             ) approval ON true
             LEFT JOIN users approver ON approver.id = approval.user_id
+            LEFT JOIN LATERAL (
+                SELECT al.user_id,
+                       al.created_at,
+                       al.details->>'previous_date' AS previous_date,
+                       al.details->>'notes' AS notes
+                FROM audit_logs al
+                WHERE al.resource_type = 'payment'
+                  AND al.resource_id = p.id
+                  AND al.action = 'payment_date_adjusted'
+                ORDER BY al.id DESC
+                LIMIT 1
+            ) date_adj ON true
+            LEFT JOIN users date_adjuster ON date_adjuster.id = date_adj.user_id
             WHERE p.booking_id = $1
             ORDER BY p.created_at ASC
             "#;
@@ -2870,6 +2896,128 @@ impl PaymentRepository {
             .map_err(ApiError::from)?;
 
         Ok((existing, row))
+    }
+
+    /// Resolve the display name of an acting staff user inside an open tx.
+    pub(crate) async fn actor_display_name_tx(
+        tx: &mut DbTransaction<'_>,
+        user_id: i64,
+    ) -> Result<Option<String>, ApiError> {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT COALESCE(NULLIF(TRIM(full_name), ''), username) FROM users WHERE id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map(|opt| opt.flatten())
+        .map_err(ApiError::from)
+    }
+
+    /// Adjust the business date (`created_at`) of a completed bill payment,
+    /// including on checked-out bookings and into/out of closed Night Audit
+    /// days. Callers must have already verified `payments:manage`, credentials,
+    /// and mandatory audit notes.
+    pub(crate) async fn adjust_payment_date_tx(
+        tx: &mut DbTransaction<'_>,
+        booking_id: i64,
+        payment_id: i64,
+        target_date: chrono::NaiveDate,
+    ) -> Result<(PaymentEntryRow, PaymentEntryRow, PaymentDateAdjustmentMeta), ApiError> {
+        let existing = sqlx::query_as::<_, PaymentEntryRow>(
+            "SELECT id, booking_id, amount::text AS total_amount, refund_amount::text AS refund_amount, \
+                    payment_method, payment_type, status AS payment_status, \
+                    transaction_id AS transaction_reference, notes, \
+                    created_at::date::text AS payment_date, created_at, idempotency_fingerprint \
+             FROM payments WHERE id = $1 AND booking_id = $2 FOR UPDATE",
+        )
+        .bind(payment_id)
+        .bind(booking_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(ApiError::from)?
+        .ok_or_else(|| ApiError::NotFound("Payment not found".to_string()))?;
+
+        let existing_status = existing.payment_status.as_deref().unwrap_or_default();
+        let existing_type = existing.payment_type.as_deref().unwrap_or("booking");
+        if existing_status != "completed"
+            || !matches!(existing_type, "booking" | "service" | "damage")
+        {
+            return Err(ApiError::BadRequest(
+                "Only completed bill payment dates can be adjusted".to_string(),
+            ));
+        }
+
+        let booking_status = Self::booking_status_for_payment_tx(tx, booking_id).await?;
+        if matches!(booking_status.as_str(), "voided" | "comp_void") {
+            return Err(ApiError::BadRequest(format!(
+                "Cannot change a payment date on a booking in '{booking_status}' status"
+            )));
+        }
+
+        let days = Self::payment_business_days_tx(tx, payment_id).await?;
+        if target_date > days.today {
+            return Err(ApiError::BadRequest(
+                "Payment date cannot be in the future".to_string(),
+            ));
+        }
+        if target_date == days.payment_day {
+            return Err(ApiError::BadRequest(
+                "New payment date must be different from the current payment date".to_string(),
+            ));
+        }
+
+        let meta = PaymentDateAdjustmentMeta {
+            previous_day: days.payment_day,
+            target_day: target_date,
+            moved_from_closed_audit_day: days.is_closed(days.payment_day),
+            moved_to_closed_audit_day: days.is_closed(target_date),
+            last_closed_audit_date: days.last_closed,
+        };
+
+        let existing_amount = existing
+            .total_amount
+            .parse::<Decimal>()
+            .map_err(|_| ApiError::Database("Stored payment amount is invalid".to_string()))?;
+        let target_date_str = target_date.format("%Y-%m-%d").to_string();
+        let fingerprint = Self::canonical_payment_fingerprint(
+            booking_id,
+            Some(existing_amount),
+            &existing.payment_method,
+            existing_type,
+            existing.transaction_reference.as_deref(),
+            existing.notes.as_deref(),
+            Some(target_date_str.as_str()),
+        );
+
+        let updated = sqlx::query_as::<_, PaymentEntryRow>(
+            r#"
+            WITH tz AS (
+                SELECT COALESCE(
+                    NULLIF(TRIM((SELECT value FROM system_settings WHERE key = 'timezone')), ''),
+                    'UTC'
+                ) AS zone
+            )
+            UPDATE payments p
+            SET created_at = (($2::date + TIME '12:00:00') AT TIME ZONE tz.zone),
+                idempotency_fingerprint = $3
+            FROM tz
+            WHERE p.id = $1
+            RETURNING p.id, p.booking_id, p.amount::text AS total_amount,
+                      p.refund_amount::text AS refund_amount, p.payment_method,
+                      p.payment_type, p.status AS payment_status,
+                      p.transaction_id AS transaction_reference, p.notes,
+                      (p.created_at AT TIME ZONE tz.zone)::date::text AS payment_date,
+                      p.created_at, p.idempotency_fingerprint
+            "#,
+        )
+        .bind(payment_id)
+        .bind(target_date)
+        .bind(&fingerprint)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(ApiError::from)?;
+
+        Ok((existing, updated, meta))
     }
 
     /// Void a payment instead of deleting it.

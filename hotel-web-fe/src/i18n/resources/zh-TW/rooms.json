@@ -1015,5 +1015,23 @@
   "rack": {
     "unassignedFloor": "未分配樓層",
     "unassignedWing": "通用 / 未分配側翼"
+  },
+  "sort": {
+    "fields": {
+      "attention": "需優先處理",
+      "roomNumber": "房號",
+      "floor": "樓層",
+      "status": "狀態",
+      "roomType": "房型",
+      "rate": "房價",
+      "wing": "側翼"
+    },
+    "presets": {
+      "roomNumber": "房號（預設）",
+      "attentionFirst": "優先關注",
+      "statusRoom": "狀態 → 房號",
+      "highestRate": "房價（高 → 低）",
+      "floorRoom": "樓層 → 房號"
+    }
   }
 }

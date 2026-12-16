@@ -530,14 +530,16 @@ pub async fn list_admin_applications(
     let page = params.page.unwrap_or(1).clamp(1, 100_000);
     let page_size = params.page_size.unwrap_or(25).clamp(1, 100);
     let offset = (page - 1).saturating_mul(page_size);
-    let sort_column = validation::sort_column(params.sort_by.as_deref());
-    let sort_direction = validation::sort_direction(params.sort_order.as_deref());
+    let resolved_sort = validation::resolve_admin_sort(
+        params.sort.as_deref(),
+        params.sort_by.as_deref(),
+        params.sort_order.as_deref(),
+    );
 
-    let (total, rows) = EkycRepository::list_admin(
+    let (total, rows) = EkycRepository::list_admin_ordered(
         pool,
         &params,
-        sort_column,
-        sort_direction,
+        &resolved_sort.order_by,
         page_size,
         offset,
         can_reveal_sensitive,
@@ -618,6 +620,7 @@ pub async fn list_ekyc(pool: &DbPool) -> Result<Vec<EkycApplicationSummary>, Api
         search: None,
         sort_by: None,
         sort_order: None,
+        sort: None,
         page: Some(1),
         page_size: Some(100),
     };
@@ -1045,11 +1048,15 @@ pub async fn export_admin_applications_csv(
         AuthService::check_permission(pool, actor_id, "ekyc:reveal_sensitive")
             .await
             .unwrap_or(false);
-    let (_total, rows) = EkycRepository::list_admin(
+    let resolved_sort = validation::resolve_admin_sort(
+        params.sort.as_deref(),
+        params.sort_by.as_deref(),
+        params.sort_order.as_deref(),
+    );
+    let (_total, rows) = EkycRepository::list_admin_ordered(
         pool,
         &params,
-        "e.submitted_at",
-        "DESC",
+        &resolved_sort.order_by,
         10_000,
         0,
         can_reveal_sensitive,
@@ -1121,11 +1128,15 @@ pub async fn export_admin_applications_csv_stream(
         AuthService::check_permission(pool, actor_id, "ekyc:reveal_sensitive")
             .await
             .unwrap_or(false);
-    let (_total, rows) = EkycRepository::list_admin(
+    let resolved_sort = validation::resolve_admin_sort(
+        params.sort.as_deref(),
+        params.sort_by.as_deref(),
+        params.sort_order.as_deref(),
+    );
+    let (_total, rows) = EkycRepository::list_admin_ordered(
         pool,
         &params,
-        "e.submitted_at",
-        "DESC",
+        &resolved_sort.order_by,
         10_000,
         0,
         can_reveal_sensitive,

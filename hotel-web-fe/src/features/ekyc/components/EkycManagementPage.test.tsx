@@ -40,6 +40,10 @@ vi.mock('../../../hooks/useIsPhone', () => ({
   useIsPhone: () => false,
 }));
 
+vi.mock('../../../router', () => ({
+  useSearchParams: () => [new URLSearchParams(), vi.fn()],
+}));
+
 vi.mock('../hooks/useEkycQueries', () => ({
   useAllEkycVerifications: () => mocks.list,
   useEkycDashboard: () => ({ data: undefined, isLoading: false, refetch: vi.fn() }),

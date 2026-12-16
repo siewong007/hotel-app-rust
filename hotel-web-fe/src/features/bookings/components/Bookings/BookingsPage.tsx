@@ -64,7 +64,8 @@ const BookingsPage: React.FC = () => {
     setError,
     totalBookings,
     statsData,
-    sortField,
+    sorting,
+    setSorting,
     searchQuery,
     setSearchQuery,
     roomNumberFilter,
@@ -88,7 +89,6 @@ const BookingsPage: React.FC = () => {
     currentPage,
     setCurrentPage,
     reload: loadData,
-    handleSort,
     clearFilters,
   } = useBookings();
 
@@ -491,8 +491,8 @@ const BookingsPage: React.FC = () => {
               totalBookings={totalBookings}
               bookingView={bookingView}
               onOpenBooking={(booking) => setDrawerBookingId(String(booking.id))}
-              sortField={sortField}
-              onToggleSort={() => handleSort(sortField === 'check_in_date' ? 'guest_name' : 'check_in_date')}
+              sorting={sorting}
+              onSortingChange={setSorting}
               pagination={bookingPagination}
               onPageChange={setCurrentPage}
               onCheckIn={bookingActionCallbacks.onCheckIn}

@@ -9,6 +9,7 @@ import {
   TableSortLabel,
   Paper,
   Box,
+  Tooltip,
   Typography,
   Skeleton,
 } from '@mui/material';
@@ -26,10 +27,19 @@ import {
   type ColumnDef as TanStackColumnDef,
   type SortingState,
   type ColumnFiltersState,
+  type OnChangeFn,
   type RowData,
 } from '@tanstack/react-table';
 import { useTranslation } from '../../i18n';
 import { useIsPhone } from '../../hooks/useIsPhone';
+import {
+  MAX_MULTI_SORT_LEVELS,
+  compareNatural,
+  getDefaultDescForKind,
+  type SortFieldOption,
+  type SortPreset,
+} from '../../utils/sorting';
+import { SortControl } from './SortControl';
 
 /**
  * Feature sets stitched into the shared table. Both register
@@ -86,6 +96,29 @@ export interface DataTableProps<TData extends RowData> {
   globalFilter?: string;
   onRowClick?: (row: TData) => void;
   initialSorting?: SortingState;
+  /** Controlled sorting state (e.g. URL-synced or server-sorted tables). */
+  sorting?: SortingState;
+  /** Callback when sorting changes in controlled mode. */
+  onSortingChange?: OnChangeFn<SortingState>;
+  /** Set true when rows are already sorted by the server. */
+  manualSorting?: boolean;
+  /** Enable multi-column sorting via Shift+click and SortControl (default true). */
+  enableMultiSort?: boolean;
+  /** Maximum stacked sort columns (default 5). */
+  maxMultiSortColCount?: number;
+  /** Default sorting state restored when clicking Reset inside SortControl. */
+  defaultSorting?: SortingState;
+  /** Optional 1-click multi-sort presets rendered inside SortControl. */
+  sortPresets?: SortPreset[];
+  /**
+   * Controls when the inline `SortControl` bar renders above the table:
+   * - `'auto'` (default): renders on mobile card lists and whenever ≥1 sort is active
+   * - `'always'`: always renders when ≥1 sortable column exists
+   * - `'never'`: hides the sort bar (column headers still sort)
+   */
+  showSortBar?: 'auto' | 'always' | 'never';
+  /** Optional left-side slot inside the sort bar (e.g. count or summary). */
+  sortBarStart?: React.ReactNode;
   initialColumnFilters?: ColumnFiltersState;
   pageSize?: number;
   enablePagination?: boolean;
@@ -116,6 +149,15 @@ export function DataTable<TData extends RowData>({
   globalFilter,
   onRowClick,
   initialSorting,
+  sorting: controlledSorting,
+  onSortingChange: controlledOnSortingChange,
+  manualSorting = false,
+  enableMultiSort = true,
+  maxMultiSortColCount = MAX_MULTI_SORT_LEVELS,
+  defaultSorting,
+  sortPresets,
+  showSortBar = 'auto',
+  sortBarStart,
   initialColumnFilters,
   pageSize,
   enablePagination = false,
@@ -129,21 +171,61 @@ export function DataTable<TData extends RowData>({
   getRowId,
 }: DataTableProps<TData>) {
   const { t } = useTranslation('common');
-  const [sorting, setSorting] = React.useState<SortingState>(initialSorting ?? []);
+  const [internalSorting, setInternalSorting] = React.useState<SortingState>(
+    initialSorting ?? defaultSorting ?? [],
+  );
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(initialColumnFilters ?? []);
   const resolvedEmptyMessage = emptyMessage ?? t('table.empty');
+
+  const isControlledSorting = controlledSorting !== undefined;
+  const effectiveSorting = isControlledSorting ? controlledSorting : internalSorting;
+
+  const handleSortingChange: OnChangeFn<SortingState> = React.useCallback(
+    (updaterOrValue) => {
+      if (isControlledSorting) {
+        controlledOnSortingChange?.(updaterOrValue);
+      } else {
+        setInternalSorting(updaterOrValue);
+      }
+    },
+    [controlledOnSortingChange, isControlledSorting],
+  );
+
+  const normalizedColumns = React.useMemo(
+    () =>
+      columns.map((col) => {
+        const kind = col.meta?.sortKind;
+        const needsNaturalSortFn = kind === 'alphanumeric' && col.sortFn === undefined;
+        const needsDefaultDesc = kind !== undefined && col.sortDescFirst === undefined;
+        if (!needsNaturalSortFn && !needsDefaultDesc) return col;
+        return {
+          ...col,
+          ...(needsDefaultDesc ? { sortDescFirst: getDefaultDescForKind(kind) } : {}),
+          ...(needsNaturalSortFn
+            ? {
+                sortFn: (rowA: { getValue: (id: string) => unknown }, rowB: { getValue: (id: string) => unknown }, columnId: string) =>
+                  compareNatural(rowA.getValue(columnId), rowB.getValue(columnId)),
+              }
+            : {}),
+        };
+      }),
+    [columns],
+  );
 
   const table = useTable<DataTableFeatures, TData>({
     features: enablePagination ? paginatedTableFeatures : baseTableFeatures,
     data,
-    columns: columns as TanStackColumnDef<DataTableFeatures, TData>[],
+    columns: normalizedColumns as TanStackColumnDef<DataTableFeatures, TData>[],
     state: {
-      sorting,
+      sorting: effectiveSorting,
       columnFilters,
       globalFilter,
     },
-    onSortingChange: setSorting,
+    onSortingChange: handleSortingChange,
     onColumnFiltersChange: setColumnFilters,
+    manualSorting,
+    enableMultiSort,
+    maxMultiSortColCount,
     initialState: enablePagination && pageSize ? { pagination: { pageSize, pageIndex: 0 } } : undefined,
     getRowId,
   });
@@ -152,6 +234,41 @@ export function DataTable<TData extends RowData>({
   const isPhone = useIsPhone();
   const isMobileList = (isMobile ?? isPhone) && Boolean(renderMobileCard);
   const colSpan = table.getAllLeafColumns().length || columns.length;
+
+  const sortableFields = React.useMemo<SortFieldOption[]>(() => {
+    const out: SortFieldOption[] = [];
+    const visit = (cols: ColumnDef<TData, any>[]) => {
+      for (const col of cols) {
+        if ('columns' in col && Array.isArray(col.columns)) {
+          visit(col.columns as ColumnDef<TData, any>[]);
+          continue;
+        }
+        const accessorKey = 'accessorKey' in col ? col.accessorKey : undefined;
+        const accessorFn = 'accessorFn' in col ? col.accessorFn : undefined;
+        const hasAccessor = accessorKey !== undefined || accessorFn !== undefined;
+        const canSort = col.enableSorting !== false && hasAccessor;
+        if (!canSort) continue;
+        const id = col.id ?? (typeof accessorKey === 'string' ? accessorKey : '');
+        if (!id) continue;
+        const label =
+          col.meta?.sortLabel ??
+          (typeof col.header === 'string' && col.header.trim() ? col.header : id);
+        out.push({
+          id,
+          label,
+          kind: col.meta?.sortKind,
+          defaultDesc: col.sortDescFirst,
+        });
+      }
+    };
+    visit(normalizedColumns);
+    return out;
+  }, [normalizedColumns]);
+
+  const shouldShowSortBar =
+    showSortBar !== 'never' &&
+    sortableFields.length > 0 &&
+    (showSortBar === 'always' || isMobileList || effectiveSorting.length > 0);
 
   const emptyState = (
     <Box sx={{ py: 4, textAlign: 'center' }}>
@@ -165,6 +282,36 @@ export function DataTable<TData extends RowData>({
 
   return (
     <TableContainer component={Paper} sx={{ borderRadius: 2 }} {...containerProps}>
+      {shouldShowSortBar ? (
+        <Box
+          sx={{
+            px: 2,
+            py: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: sortBarStart ? 'space-between' : 'flex-end',
+            flexWrap: 'wrap',
+            gap: 1,
+            borderBottom: '1px solid',
+            borderColor: 'divider',
+            bgcolor: 'var(--hotel-surface-raised)',
+          }}
+        >
+          {sortBarStart ? (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>{sortBarStart}</Box>
+          ) : null}
+          <SortControl
+            fields={sortableFields}
+            sorting={effectiveSorting}
+            onChange={(next) => handleSortingChange(next)}
+            defaultSorting={defaultSorting}
+            presets={sortPresets}
+            maxLevels={maxMultiSortColCount}
+            showChips={effectiveSorting.length > 0 ? 'auto' : 'never'}
+          />
+        </Box>
+      ) : null}
+
       {isMobileList ? (
         <Box aria-busy={loading || undefined} {...mobileListProps}>
           {loading ? (
@@ -212,20 +359,54 @@ export function DataTable<TData extends RowData>({
               {headerGroup.headers.map((header) => {
                 const canSort = header.column.getCanSort();
                 const sortDir = header.column.getIsSorted();
+                const sortIndex = header.column.getSortIndex();
+                const sortLabelContent = (
+                  <TableSortLabel
+                    active={Boolean(sortDir)}
+                    direction={sortDir === 'desc' ? 'desc' : 'asc'}
+                    onClick={header.column.getToggleSortingHandler()}
+                  >
+                    {flexRender(header.column.columnDef.header, header.getContext())}
+                    {effectiveSorting.length > 1 && sortIndex >= 0 ? (
+                      <Box
+                        component="span"
+                        aria-hidden="true"
+                        sx={{
+                          ml: 0.5,
+                          width: 16,
+                          height: 16,
+                          borderRadius: '50%',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '0.68rem',
+                          fontWeight: 700,
+                          lineHeight: 1,
+                          bgcolor: 'color-mix(in srgb, var(--hotel-primary) 18%, transparent)',
+                          color: 'var(--hotel-primary-text)',
+                        }}
+                      >
+                        {sortIndex + 1}
+                      </Box>
+                    ) : null}
+                  </TableSortLabel>
+                );
+
                 return (
                   <TableCell
                     key={header.id}
                     align={header.column.columnDef.meta?.align ?? 'left'}
+                    sortDirection={sortDir === 'asc' ? 'asc' : sortDir === 'desc' ? 'desc' : false}
                     sx={{ fontWeight: 600 }}
                   >
                     {header.isPlaceholder ? null : canSort ? (
-                      <TableSortLabel
-                        active={Boolean(sortDir)}
-                        direction={sortDir === 'desc' ? 'desc' : 'asc'}
-                        onClick={header.column.getToggleSortingHandler()}
-                      >
-                        {flexRender(header.column.columnDef.header, header.getContext())}
-                      </TableSortLabel>
+                      enableMultiSort && sortableFields.length > 1 ? (
+                        <Tooltip title={t('sort.headerHint')} describeChild enterDelay={500}>
+                          {sortLabelContent}
+                        </Tooltip>
+                      ) : (
+                        sortLabelContent
+                      )
                     ) : (
                       flexRender(header.column.columnDef.header, header.getContext())
                     )}

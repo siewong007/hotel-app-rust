@@ -257,5 +257,33 @@
     "checking": "正在检查……",
     "upToDate": "当前已是最新网站版本（{{version}}）。",
     "checkFailed": "无法检查网站更新。"
+  },
+  "sort": {
+    "button": "排序",
+    "buttonCount": "排序 ({{count}})",
+    "title": "排序方式",
+    "presets": "快捷预设",
+    "addLevel": "添加排序",
+    "clear": "清除",
+    "reset": "重置",
+    "empty": "默认顺序",
+    "field": "字段",
+    "direction": "方向",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "remove": "移除排序",
+    "priority": "优先级 {{rank}}",
+    "headerHint": "点击排序 · 按住 Shift 点击可多列排序",
+    "flipDirection": "切换排序方向",
+    "sortBy": "排序依据",
+    "thenBy": "次要排序",
+    "dir": {
+      "text": { "asc": "A → Z", "desc": "Z → A" },
+      "date": { "asc": "从早到晚", "desc": "从晚到早" },
+      "number": { "asc": "从低到高", "desc": "从高到低" },
+      "alphanumeric": { "asc": "A → Z / 1 → 9", "desc": "Z → A / 9 → 1" },
+      "status": { "asc": "升序", "desc": "降序" },
+      "default": { "asc": "升序", "desc": "降序" }
+    }
   }
 }

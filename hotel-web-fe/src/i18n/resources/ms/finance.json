@@ -121,6 +121,27 @@
     "tourismTaxDay": "Cukai Pelancongan — {{date}}",
     "saveRates": "Simpan Kadar",
     "approvedBy": "Diluluskan oleh {{name}} · {{at}}",
+    "dateAdjustedBy": "Tarikh ditukar daripada {{from}} oleh {{name}} · {{notes}}",
+    "adjustDate": {
+      "action": "Tukar tarikh bayaran",
+      "title": "Tukar Tarikh Bayaran",
+      "subtitle": "Masukkan semula kata laluan anda dan berikan nota untuk menukar tarikh perakaunan bayaran ini.",
+      "currentDate": "Tarikh semasa",
+      "newDate": "Tarikh bayaran baharu",
+      "futureDateError": "Tarikh bayaran tidak boleh pada masa hadapan.",
+      "sameDateError": "Pilih tarikh yang berbeza daripada tarikh bayaran semasa.",
+      "notesLabel": "Nota / Sebab",
+      "notesHelper": "Diperlukan. Direkodkan dalam log audit dan dipaparkan kepada kakitangan pada invois ini (tidak dicetak pada resit tetamu).",
+      "passwordLabel": "Kata laluan anda",
+      "totpLabel": "Kod dua faktor (jika diaktifkan)",
+      "totpHelper": "Hanya diperlukan jika 2FA diaktifkan untuk akaun anda.",
+      "closedWarningFrom": "Audit malam untuk {{fromDate}} telah ditutup. Memindahkan bayaran ini keluar akan mengubah jurnal bayaran yang dilaporkan bagi hari tersebut.",
+      "closedWarningTo": "Audit malam untuk {{toDate}} telah ditutup. Memindahkan bayaran ini ke {{toDate}} akan mengubah jurnal bayaran yang dilaporkan bagi hari tersebut.",
+      "closedWarningBoth": "Audit malam telah ditutup untuk kedua-dua {{fromDate}} dan {{toDate}}. Perubahan ini akan mengemas kini jurnal bayaran yang dilaporkan bagi kedua-dua hari tertutup tersebut.",
+      "submit": "Sahkan Perubahan Tarikh",
+      "submitting": "Menyimpan…",
+      "errorFallback": "Gagal menukar tarikh bayaran"
+    },
     "complimentaryDeduction": "Potongan Percuma",
     "discountDeduction": "Diskaun",
     "voidPayment": "Batalkan bayaran",
@@ -688,5 +709,26 @@
     "grandTotal": "Jumlah keseluruhan",
     "print": "Cetak resit kumpulan",
     "loadFailed": "Resit kumpulan tidak dapat dimuatkan."
+  },
+  "ledgerSort": {
+    "fields": {
+      "createdAt": "Dicipta",
+      "postingDate": "Tarikh penginapan / lejar",
+      "dueDate": "Tarikh akhir",
+      "description": "Penerangan",
+      "invoiceNumber": "No. Invois",
+      "roomNumber": "No. Bilik",
+      "status": "Status",
+      "amount": "Amaun",
+      "paidAmount": "Dibayar",
+      "balanceDue": "Baki tertunggak",
+      "companyName": "Syarikat"
+    },
+    "presets": {
+      "newest": "Rekod terkini",
+      "largestBalance": "Baki tertunggak terbesar",
+      "dueSoonest": "Tamat tempoh terdekat",
+      "statusAmount": "Status → Amaun"
+    }
   }
 }

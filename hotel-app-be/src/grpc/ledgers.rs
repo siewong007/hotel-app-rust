@@ -257,6 +257,7 @@ impl LedgerService for LedgerGrpc {
             search: req.search,
             sort_by: req.sort_by,
             sort_order: req.sort_order,
+            sort: None,
         };
         let res = svc::list_customer_ledgers(&self.pool, query)
             .await

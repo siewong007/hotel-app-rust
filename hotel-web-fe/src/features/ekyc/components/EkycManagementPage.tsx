@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { SortingState } from '@tanstack/react-table';
 import {
   Alert,
   Box,
@@ -89,7 +90,9 @@ import { useTranslation, statusLabel } from '../../../i18n';
 import type { UseTranslationResult } from '../../../i18n/useTranslation';
 import { formatHotelDateTime } from '../../../utils/date';
 import { useResetOnChange } from '../../../hooks/useResetOnChange';
+import { useUrlSort } from '../../../hooks/useUrlSort';
 import { useBrowserSearchParams } from '../../../router/compat';
+import { toApiSortParams, type SortPreset } from '../../../utils/sorting';
 
 const STATUS_OPTIONS = [
   'submitted',
@@ -111,9 +114,21 @@ const RISK_OPTIONS = ['low', 'medium', 'high', 'critical'];
 const DEFAULT_FILTERS: EkycListParams = {
   page: 1,
   page_size: 10,
-  sort_by: 'submitted_at',
-  sort_order: 'desc',
 };
+
+const EKYC_SORT_ALLOWED = [
+  'submitted_at',
+  'next_arrival',
+  'risk_score',
+  'risk_level',
+  'status',
+  'full_name',
+  'assigned_reviewer',
+  'updated_at',
+  'application_id',
+] as const;
+
+const DEFAULT_EKYC_SORT: SortingState = [{ id: 'submitted_at', desc: true }];
 
 const ACTION_KEY_PREFIX = 'actions.';
 
@@ -329,6 +344,23 @@ const EkycManagementPage: React.FC = () => {
       ? { ...base, status: routedStatus, page: 1 }
       : base;
   });
+  const resetPageOnSort = useCallback(() => {
+    setFilters((current) => ({ ...current, page: 1 }));
+  }, []);
+  const {
+    sorting,
+    setSorting,
+    resetSorting,
+    isDefault: isDefaultSort,
+  } = useUrlSort({
+    allowed: EKYC_SORT_ALLOWED,
+    defaultSort: DEFAULT_EKYC_SORT,
+    onSortChange: resetPageOnSort,
+  });
+  const effectiveFilters = useMemo(
+    () => ({ ...filters, ...toApiSortParams(sorting) }),
+    [filters, sorting],
+  );
   const [selectedId, setSelectedId] = useState<number | undefined>(() =>
     routedApplicationId && /^\d+$/.test(routedApplicationId)
       ? Number(routedApplicationId)
@@ -356,7 +388,7 @@ const EkycManagementPage: React.FC = () => {
   const canReview = hasPermission('ekyc:review');
   const canErase = hasPermission('ekyc:manage');
 
-  const listQuery = useAllEkycVerifications(filters);
+  const listQuery = useAllEkycVerifications(effectiveFilters);
   const dashboardQuery = useEkycDashboard();
   const detailQuery = useEkycApplication(selectedId);
   const reasonCodesQuery = useEkycReasonCodes(canReview);
@@ -405,6 +437,7 @@ const EkycManagementPage: React.FC = () => {
 
   const resetFilters = () => {
     setFilters(DEFAULT_FILTERS);
+    resetSorting();
   };
 
   const openAction = (action: string) => {
@@ -494,7 +527,7 @@ const EkycManagementPage: React.FC = () => {
 
   const exportCsv = async () => {
     try {
-      const blob = await EkycService.exportEkycApplications(filters);
+      const blob = await EkycService.exportEkycApplications(effectiveFilters);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -521,12 +554,33 @@ const EkycManagementPage: React.FC = () => {
       value: metrics?.average_processing_minutes != null ? Math.round(metrics.average_processing_minutes) : <Skeleton width={42} />,
     },
   ];
+  const ekycSortPresets = useMemo<SortPreset[]>(
+    () => [
+      { id: 'newest', label: t('sort.presets.newest'), sorting: DEFAULT_EKYC_SORT },
+      {
+        id: 'arrival',
+        label: t('sort.presets.arrival'),
+        sorting: [{ id: 'next_arrival', desc: false }],
+      },
+      {
+        id: 'risk-arrival',
+        label: t('sort.presets.riskAndArrival'),
+        sorting: [
+          { id: 'risk_score', desc: true },
+          { id: 'next_arrival', desc: false },
+        ],
+      },
+    ],
+    [t],
+  );
+
   const ekycColumns = useMemo<ColumnDef<EkycApplicationSummary, unknown>[]>(
     () => [
       {
         id: 'application_id',
         header: t('list.colApplication'),
         accessorFn: (row) => row.application_id,
+        meta: { sortKind: 'alphanumeric' },
         cell: (info) => {
           const application = info.row.original;
           return (
@@ -543,9 +597,10 @@ const EkycManagementPage: React.FC = () => {
         },
       },
       {
-        id: 'customer',
+        id: 'full_name',
         header: t('list.colCustomer'),
         accessorFn: (row) => row.full_name ?? '',
+        meta: { sortKind: 'text' },
         cell: (info) => {
           const application = info.row.original;
           return (
@@ -561,6 +616,7 @@ const EkycManagementPage: React.FC = () => {
       {
         id: 'document',
         header: t('list.colDocument'),
+        enableSorting: false,
         accessorFn: (row) => idTypeLabel(t, tOr, row.id_type),
         cell: (info) => {
           const application = info.row.original;
@@ -578,6 +634,7 @@ const EkycManagementPage: React.FC = () => {
         id: 'status',
         header: t('list.colStatus'),
         accessorFn: (row) => row.status,
+        meta: { sortKind: 'status' },
         cell: (info) => (
           <Chip
             size="small"
@@ -587,9 +644,10 @@ const EkycManagementPage: React.FC = () => {
         ),
       },
       {
-        id: 'risk',
+        id: 'risk_score',
         header: t('list.colRisk'),
         accessorFn: (row) => row.risk_score,
+        meta: { sortKind: 'number' },
         cell: (info) => {
           const application = info.row.original;
           return (
@@ -605,9 +663,10 @@ const EkycManagementPage: React.FC = () => {
         },
       },
       {
-        id: 'reviewer',
+        id: 'assigned_reviewer',
         header: t('list.colReviewer'),
         accessorFn: (row) => row.assigned_reviewer_name ?? row.assigned_reviewer_id ?? '',
+        meta: { sortKind: 'text' },
         cell: (info) =>
           info.row.original.assigned_reviewer_name ?? info.row.original.assigned_reviewer_id ?? '-',
       },
@@ -615,12 +674,15 @@ const EkycManagementPage: React.FC = () => {
         id: 'submitted_at',
         header: t('list.colSubmitted'),
         accessorFn: (row) => row.submitted_at ?? '',
+        meta: { sortKind: 'date' },
         cell: (info) => formatDate(info.row.original.submitted_at),
       },
       {
-        id: 'next_arrival_date',
+        id: 'next_arrival',
         header: t('list.colArrives'),
         accessorFn: (row) => row.next_arrival_date ?? '',
+        sortDescFirst: false,
+        meta: { sortKind: 'date' },
         cell: (info) => {
           const application = info.row.original;
           return (
@@ -658,7 +720,7 @@ const EkycManagementPage: React.FC = () => {
   );
   const activeFilterCount =
     (filters.status && filters.status !== 'all' ? 1 : 0) +
-    (filters.sort_by && filters.sort_by !== 'submitted_at' ? 1 : 0) +
+    (!isDefaultSort ? 1 : 0) +
     (filters.risk_level && filters.risk_level !== 'all' ? 1 : 0) +
     (filters.country ? 1 : 0) +
     (filters.document_type ? 1 : 0);
@@ -753,30 +815,6 @@ const EkycManagementPage: React.FC = () => {
               </Select>
             </FormControl>
             <FormControl fullWidth size="small">
-              <InputLabel id="ekyc-filter-order-by-label">{t('filters.orderBy')}</InputLabel>
-              <Select
-                labelId="ekyc-filter-order-by-label"
-                label={t('filters.orderBy')}
-                value={filters.sort_by ?? 'submitted_at'}
-                onChange={(event) => {
-                  const sortBy = event.target.value;
-                  // Arrival order is ascending — soonest first — where every
-                  // other key reads newest-first. Sorting arrivals descending
-                  // would bury the guest landing tomorrow behind next month's.
-                  setFilters(current => ({
-                    ...current,
-                    page: 1,
-                    sort_by: sortBy,
-                    sort_order: sortBy === 'next_arrival' ? 'asc' : 'desc',
-                  }));
-                }}
-              >
-                <MenuItem value="submitted_at">{t('filters.sortNewest')}</MenuItem>
-                <MenuItem value="next_arrival">{t('filters.sortArrival')}</MenuItem>
-                <MenuItem value="risk_score">{t('filters.sortRisk')}</MenuItem>
-              </Select>
-            </FormControl>
-            <FormControl fullWidth size="small">
               <InputLabel id="ekyc-filter-risk-label">{t('filters.risk')}</InputLabel>
               <Select labelId="ekyc-filter-risk-label" label={t('filters.risk')} value={filters.risk_level ?? 'all'} onChange={(event) => setFilter('risk_level', event.target.value)}>
                 <MenuItem value="all">{t('common:filters.all')}</MenuItem>
@@ -810,6 +848,12 @@ const EkycManagementPage: React.FC = () => {
           <DataTable<EkycApplicationSummary>
             data={listData?.data ?? []}
             columns={ekycColumns}
+            manualSorting
+            sorting={sorting}
+            onSortingChange={setSorting}
+            defaultSorting={DEFAULT_EKYC_SORT}
+            sortPresets={ekycSortPresets}
+            showSortBar="always"
             loading={listQuery.isLoading}
             loadingRowCount={5}
             emptyMessage={t('list.empty')}

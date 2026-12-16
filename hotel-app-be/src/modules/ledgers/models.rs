@@ -281,7 +281,7 @@ pub struct LedgerVoidRequest {
 }
 
 /// Query parameters for listing ledgers.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct LedgerListQuery {
     pub status: Option<String>,
     pub company_name: Option<String>,
@@ -303,6 +303,8 @@ pub struct LedgerListQuery {
     pub sort_by: Option<String>,
     /// Sort direction: "asc" or "desc".
     pub sort_order: Option<String>,
+    /// Multi-column sort clauses: `field:dir,field2:dir`. Overrides `sort_by`/`sort_order` when non-empty.
+    pub sort: Option<String>,
 }
 
 /// Paginated ledger list response.

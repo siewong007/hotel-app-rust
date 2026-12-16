@@ -261,5 +261,33 @@
     "checking": "Checking…",
     "upToDate": "You're on the latest website version ({{version}}).",
     "checkFailed": "Could not check for website updates."
+  },
+  "sort": {
+    "button": "Sort",
+    "buttonCount": "Sort ({{count}})",
+    "title": "Sort order",
+    "presets": "Quick presets",
+    "addLevel": "Add sort",
+    "clear": "Clear",
+    "reset": "Reset",
+    "empty": "Default order",
+    "field": "Field",
+    "direction": "Direction",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "remove": "Remove sort",
+    "priority": "Priority {{rank}}",
+    "headerHint": "Click to sort · Shift+click to multi-sort",
+    "flipDirection": "Flip sort direction",
+    "sortBy": "Sort by",
+    "thenBy": "Then by",
+    "dir": {
+      "text": { "asc": "A → Z", "desc": "Z → A" },
+      "date": { "asc": "Oldest first", "desc": "Newest first" },
+      "number": { "asc": "Low → High", "desc": "High → Low" },
+      "alphanumeric": { "asc": "A → Z / 1 → 9", "desc": "Z → A / 9 → 1" },
+      "status": { "asc": "Ascending", "desc": "Descending" },
+      "default": { "asc": "Ascending", "desc": "Descending" }
+    }
   }
 }

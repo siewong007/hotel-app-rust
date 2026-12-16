@@ -540,6 +540,7 @@ mod postgres_tests {
                 page_size: None,
                 sort_by: Some("id".to_string()),
                 sort_order: Some("asc".to_string()),
+                sort: None,
             },
         )
         .await

@@ -425,9 +425,10 @@ export class BookingsService {
     view?: BookingBoardView;
     sort_by?: string;
     sort_order?: string;
+    sort?: string;
   } = {}): Promise<{ data: BookingWithDetails[]; total: number; page: number; page_size: number }> {
     try {
-      if (grpcEnabled('bookings')) {
+      if (grpcEnabled('bookings') && !params.sort?.includes(',')) {
         return await grpcBookings.getBookingsPage(params);
       }
       const searchParams: Record<string, any> = {
@@ -448,6 +449,7 @@ export class BookingsService {
       if (params.view && params.view !== 'all') searchParams.view = params.view;
       if (params.sort_by) searchParams.sort_by = params.sort_by;
       if (params.sort_order) searchParams.sort_order = params.sort_order;
+      if (params.sort) searchParams.sort = params.sort;
 
       type BookingsPageResponse = { data?: BookingWithDetails[]; total?: number; page?: number; page_size?: number };
       const resp = await withRetry(

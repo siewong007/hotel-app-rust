@@ -1030,5 +1030,23 @@
   "rack": {
     "unassignedFloor": "Unassigned Floor",
     "unassignedWing": "General / Unassigned Wing"
+  },
+  "sort": {
+    "fields": {
+      "attention": "Attention priority",
+      "roomNumber": "Room #",
+      "floor": "Floor",
+      "status": "Status",
+      "roomType": "Room type",
+      "rate": "Rate",
+      "wing": "Wing"
+    },
+    "presets": {
+      "roomNumber": "Room # (Default)",
+      "attentionFirst": "Attention first",
+      "statusRoom": "Status → Room #",
+      "highestRate": "Rate (High → Low)",
+      "floorRoom": "Floor → Room #"
+    }
   }
 }

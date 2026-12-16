@@ -45,10 +45,13 @@ import {
 import { getActionLabel, getResourceLabel } from '../../../types/audit.types';
 import { formatStatusLabel } from '../../../utils/formatters';
 import { emitApiNotification } from '../../../utils/apiNotifications';
-import { DataTable, LogoLoader, type ColumnDef } from '../../../components';
+import { DataTable, LogoLoader, SortControl, type ColumnDef, type SortFieldOption, type SortPreset } from '../../../components';
 import EmptyState from '../../../components/common/EmptyState';
 import { diffLinesFast } from '../../../wasm/erpToolsClient';
 import { FilterSheet } from '../../../components/common/FilterSheet';
+import type { SortingState } from '@tanstack/react-table';
+import { useUrlSort } from '../../../hooks/useUrlSort';
+import { toApiSortParams } from '../../../utils/sorting';
 import {
   useAuditActions,
   useAuditCategoryCounts,
@@ -369,6 +372,9 @@ function analyzeDetails(details: DetailRecord | null, changedMarker = 'changed')
 
 
 
+const AUDIT_SORT_ALLOWED = ['created_at', 'action', 'resource_type', 'username', 'id'] as const;
+const DEFAULT_AUDIT_SORT: SortingState = [{ id: 'created_at', desc: true }];
+
 const AuditLogPage: React.FC = () => {
   const { t, tOr } = useTranslation('admin');
   const { hasPermission } = useAuth();
@@ -378,6 +384,11 @@ const AuditLogPage: React.FC = () => {
   const [auditTab, setAuditTab] = useState<'events' | 'db-statements'>('events');
   const [dbStatementsLimit, setDbStatementsLimit] = useState(20);
   const [searchParams, setSearchParams] = useSearchParams();
+  const { sorting, setSorting } = useUrlSort({
+    allowed: AUDIT_SORT_ALLOWED,
+    defaultSort: DEFAULT_AUDIT_SORT,
+    resetParams: ['page'],
+  });
   const [searchInput, setSearchInput] = useState(searchParams.get('q') || '');
   const [openIds, setOpenIds] = useState<Record<number, boolean>>({});
   const [dateAnchor, setDateAnchor] = useState<null | HTMLElement>(null);
@@ -407,8 +418,7 @@ const AuditLogPage: React.FC = () => {
     return {
       page: Number.isFinite(page) && page > 0 ? page : 1,
       page_size: [25, 50, 100].includes(pageSize) ? pageSize : 25,
-      sort_by: 'created_at',
-      sort_order: 'desc',
+      ...toApiSortParams(sorting),
       search: searchParams.get('q') || undefined,
       action: searchParams.get('action') || undefined,
       user_id: userId ? Number(userId) : undefined,
@@ -418,7 +428,7 @@ const AuditLogPage: React.FC = () => {
       end_date: searchParams.get('to') || undefined,
       category: activeCat === 'all' ? undefined : activeCat,
     };
-  }, [searchParams, activeCat]);
+  }, [searchParams, activeCat, sorting]);
 
   const logQuery = useMemo(
     () => ({ ...query, category: activeCat }),
@@ -466,14 +476,58 @@ const AuditLogPage: React.FC = () => {
 
   const pageRows = logs;
 
+  const isTimePrimarySort = (sorting[0]?.id ?? 'created_at') === 'created_at';
+  const timeSortAsc = sorting[0]?.id === 'created_at' && sorting[0]?.desc === false;
+
   const grouped = useMemo(() => {
     const byDay: Record<string, AuditLogEntry[]> = {};
     pageRows.forEach((e) => {
       const k = toHotelDateString(e.created_at) || e.created_at.slice(0, 10);
       (byDay[k] ||= []).push(e);
     });
-    return Object.entries(byDay).sort((a, b) => b[0].localeCompare(a[0]));
-  }, [pageRows]);
+    return Object.entries(byDay).sort((a, b) =>
+      timeSortAsc ? a[0].localeCompare(b[0]) : b[0].localeCompare(a[0]),
+    );
+  }, [pageRows, timeSortAsc]);
+
+  const auditSortFields = useMemo<SortFieldOption[]>(
+    () => [
+      { id: 'created_at', label: t('auditSort.fields.createdAt'), kind: 'date' },
+      { id: 'action', label: t('auditSort.fields.action'), kind: 'text' },
+      { id: 'resource_type', label: t('auditSort.fields.resourceType'), kind: 'text' },
+      { id: 'username', label: t('auditSort.fields.username'), kind: 'text' },
+      { id: 'id', label: t('auditSort.fields.id'), kind: 'number' },
+    ],
+    [t],
+  );
+
+  const auditSortPresets = useMemo<SortPreset[]>(
+    () => [
+      { id: 'newest', label: t('auditSort.presets.newest'), sorting: DEFAULT_AUDIT_SORT },
+      {
+        id: 'oldest',
+        label: t('auditSort.presets.oldest'),
+        sorting: [{ id: 'created_at', desc: false }],
+      },
+      {
+        id: 'action-time',
+        label: t('auditSort.presets.actionTime'),
+        sorting: [
+          { id: 'action', desc: false },
+          { id: 'created_at', desc: true },
+        ],
+      },
+      {
+        id: 'user-time',
+        label: t('auditSort.presets.userTime'),
+        sorting: [
+          { id: 'username', desc: false },
+          { id: 'created_at', desc: true },
+        ],
+      },
+    ],
+    [t],
+  );
 
   const fmtDayLabel = (key: string): string => {
     const hotelToday = toHotelDateString(new Date());
@@ -1021,16 +1075,37 @@ const AuditLogPage: React.FC = () => {
       </Box>
       {/* Log panel */}
       <Box sx={{ bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '14px', overflow: 'hidden' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75, p: '14px 18px', borderBottom: `1px solid ${T.border}`, background: `linear-gradient(180deg, ${T.surface} 0%, ${T.surface2} 100%)` }}>
-          <Box sx={{ width: 38, height: 38, borderRadius: '10px', bgcolor: activeDef.accSoft, color: activeDef.accDeep, display: 'grid', placeItems: 'center', border: `1px solid color-mix(in srgb, ${activeDef.acc} 18%, transparent)` }}>
-            <activeDef.Icon sx={{ fontSize: 20 }} />
-          </Box>
-          <Box>
-            <Box sx={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.2px' }}>{t(activeDef.nameKey)}</Box>
-            <Box sx={{ fontSize: 11.5, color: T.ink3, mt: '2px', fontWeight: 500 }}>
-              {t('audit.showingLine', { shown: pageRows.length, total })}
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 1.5,
+            p: '14px 18px',
+            borderBottom: `1px solid ${T.border}`,
+            background: `linear-gradient(180deg, ${T.surface} 0%, ${T.surface2} 100%)`,
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75 }}>
+            <Box sx={{ width: 38, height: 38, borderRadius: '10px', bgcolor: activeDef.accSoft, color: activeDef.accDeep, display: 'grid', placeItems: 'center', border: `1px solid color-mix(in srgb, ${activeDef.acc} 18%, transparent)` }}>
+              <activeDef.Icon sx={{ fontSize: 20 }} />
+            </Box>
+            <Box>
+              <Box sx={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.2px' }}>{t(activeDef.nameKey)}</Box>
+              <Box sx={{ fontSize: 11.5, color: T.ink3, mt: '2px', fontWeight: 500 }}>
+                {t('audit.showingLine', { shown: pageRows.length, total })}
+              </Box>
             </Box>
           </Box>
+          <SortControl
+            fields={auditSortFields}
+            sorting={sorting}
+            onChange={setSorting}
+            defaultSorting={DEFAULT_AUDIT_SORT}
+            presets={auditSortPresets}
+            showChips="always"
+          />
         </Box>
 
         {fetching && !loading && <LinearProgress sx={{ height: 2 }} />}
@@ -1043,217 +1118,223 @@ const AuditLogPage: React.FC = () => {
             description={errorMessage(auditLogsQuery.error, t('audit.loadErrorHint'))}
             action={<Button onClick={() => auditLogsQuery.refetch()}>{t('common:actions.retry')}</Button>}
           />
-        ) : grouped.length === 0 ? (
+        ) : pageRows.length === 0 ? (
           <EmptyState
             icon={<InboxIcon />}
             title={hasFilters ? t('audit.emptyTitle') : t('audit.emptyTitleNone')}
             description={hasFilters ? t('audit.emptyDescription') : t('audit.emptyDescriptionNone')}
           />
-        ) : (
-          grouped.map(([day, rows]) => (
+        ) : (() => {
+          const renderAuditRow = (r: AuditLogEntry) => {
+            const verb = deriveVerb(r.action);
+            const vs = VERB_STYLE[verb];
+            const open = !!openIds[r.id];
+            const isSys = !r.username;
+            const actionMeta = getActionLabel(r.action);
+            const actionLabel = actionMeta.labelKey ? t(actionMeta.labelKey) : actionMeta.label;
+            const resMeta = getResourceLabel(r.resource_type);
+            const resLabel = resMeta.labelKey ? t(resMeta.labelKey) : resMeta.label;
+            const detailAnalysis = analyzeDetails(r.details, t('audit.changedMarker'));
+            const hasFieldChanges = r.has_changes ?? detailAnalysis.changes.length > 0;
+            const changeSummary = hasFieldChanges
+              ? detailAnalysis.changes.length > 0
+                ? t('audit.fieldChanges', { count: detailAnalysis.changes.length })
+                : t('audit.kind.changes')
+              : t('audit.kind.action');
+            return (
+              <Box key={r.id}>
+                <Box
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={open}
+                  aria-label={open ? t('audit.collapseEvent') : t('audit.expandEvent')}
+                  onClick={() => setOpenIds((s) => ({ ...s, [r.id]: !s[r.id] }))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setOpenIds((s) => ({ ...s, [r.id]: !s[r.id] }));
+                    }
+                  }}
+                  sx={{
+                    display: 'grid',
+                    // xs previously read '16px 90px 1fr 110px': 216px of fixed
+                    // track plus three 14px gaps against ~236px of usable row
+                    // on a 320px viewport, which collapsed the 1fr column to
+                    // 0px and pushed the action text off-page. The IP column
+                    // is dropped on phones — it is still in the expanded row
+                    // below (IP / Source) — and the flexible track is
+                    // minmax(0, 1fr) so it can shrink rather than overflow.
+                    gridTemplateColumns: {
+                      xs: '16px minmax(0, 1fr)',
+                      md: '16px 140px 168px minmax(0, 1fr) 200px 120px',
+                    },
+                    alignItems: 'flex-start',
+                    gap: { xs: 1, md: 1.75 },
+                    p: { xs: '12px', md: '12px 18px' },
+                    borderBottom: `1px solid ${T.border}`, cursor: 'pointer',
+                    bgcolor: open ? T.surface2 : 'transparent',
+                    '&:hover': { bgcolor: T.surface2 },
+                  }}
+                >
+                  <ChevronRightIcon sx={{ fontSize: 16, color: T.ink3, mt: '3px', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 180ms' }} />
+                  <Box sx={{ display: { xs: 'none', md: 'block' }, fontFamily: 'JetBrains Mono, monospace', fontSize: 12, color: T.ink2, fontWeight: 600 }}>
+                    {formatHotelDateTime(r.created_at)}
+                  </Box>
+                  <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 1, minWidth: 0 }}>
+                    <Box sx={{ width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0, fontSize: 10.5, fontWeight: 700, ...(isSys ? { bgcolor: T.slateSoft, color: T.ink2 } : { background: 'var(--hotel-success-bg)', color: 'var(--hotel-success)' }) }}>
+                      {isSys ? <CronIcon sx={{ fontSize: 14 }} /> : initials(r.username || 'NA')}
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Box sx={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.username || t('audit.system')}</Box>
+                      <Box sx={{ fontSize: 10.5, color: T.ink3, fontWeight: 500 }}>{isSys ? t('audit.automated') : t('audit.userRef', { id: r.user_id })}</Box>
+                    </Box>
+                  </Box>
+                  <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25, minWidth: 0 }}>
+                    <Box sx={{ display: 'inline-flex', alignItems: 'center', fontSize: 11.5, fontWeight: 700, px: 1, py: '3px', borderRadius: '6px', whiteSpace: 'nowrap', flexShrink: 0, bgcolor: vs.bg, color: vs.fg }}>
+                      {t(VERB_LABEL_KEYS[verb])}
+                    </Box>
+                    {/* `overflowWrap: anywhere` so a long resource label or
+                        the inline #id pill breaks instead of running past
+                        the row on a 320px viewport. */}
+                    <Box sx={{ fontSize: 13, color: T.ink, lineHeight: 1.5, minWidth: 0, overflowWrap: 'anywhere' }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, flexWrap: 'wrap' }}>
+                        <Box component="span" sx={{ fontWeight: 600 }}>{actionLabel}</Box>
+                        {!hasFieldChanges && (
+                          <Tooltip title={t('audit.actionOnlyTooltip')}>
+                            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.35, fontSize: 10.5, fontWeight: 700, color: 'var(--hotel-warning)', bgcolor: 'var(--hotel-warning-bg)', border: '1px solid var(--hotel-warning-border)', px: 0.65, py: '1px', borderRadius: '999px', lineHeight: 1.4 }}>
+                              <ActionOnlyIcon sx={{ fontSize: 12 }} />
+                              {t('audit.kind.action')}
+                            </Box>
+                          </Tooltip>
+                        )}
+                      </Box>
+                      <br />
+                      <Box component="span" sx={{ color: T.ink2 }}>{resLabel}</Box>
+                      {(r.display_ref || r.resource_id != null) && (() => {
+                        const href = resourceHref(r.resource_type, r.resource_id, r.details);
+                        const label = r.display_ref || `#${r.resource_id}`;
+                        const chipSx = { display: 'inline-block', fontFamily: 'JetBrains Mono, monospace', fontSize: 11, fontWeight: 700, bgcolor: T.surface3, color: T.ink2, px: 0.75, py: '1px', borderRadius: '5px', ml: 0.5, textDecoration: 'none' } as const;
+                        return href ? (
+                          <Box component={Link} to={href} onClick={(e: React.MouseEvent) => e.stopPropagation()} sx={chipSx} aria-label={t('audit.openResource', { ref: label })}>
+                            {label}
+                          </Box>
+                        ) : (
+                          <Box component="span" sx={chipSx}>{label}</Box>
+                        );
+                      })()}
+                      <Box sx={{ display: { xs: 'block', md: 'none' }, fontSize: 11.5, color: T.ink3, mt: 0.5 }}>
+                        {r.username || t('audit.system')} · {formatHotelDateTime(r.created_at)}
+                      </Box>
+                    </Box>
+                  </Box>
+                  <Box sx={{ display: { xs: 'none', md: 'block' }, fontSize: 12, color: T.ink3, fontWeight: 500 }}>
+                    {changeSummary}
+                  </Box>
+                  <Box sx={{ display: { xs: 'none', md: 'block' }, fontFamily: 'JetBrains Mono, monospace', fontSize: 11.5, color: T.ink2, fontWeight: 600, textAlign: { md: 'right' } }}>
+                    {r.ip_address || '—'}
+                    <Tooltip title={r.user_agent || ''}>
+                      <Box sx={{ color: T.ink3, fontSize: 10, fontWeight: 500, mt: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {r.user_agent ? r.user_agent.slice(0, 22) : t('audit.server')}
+                      </Box>
+                    </Tooltip>
+                  </Box>
+                </Box>
+                <Collapse in={open} unmountOnExit>
+                  <Box sx={{ p: { xs: 1.5, md: '14px 18px 16px 48px' }, bgcolor: T.surface, borderBottom: `1px solid ${T.border}`, borderTop: `1px dashed ${T.border}`, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: { xs: 2, md: 3 } }}>
+                    <Box>
+                      <Box sx={{ fontSize: 10.5, color: T.ink3, fontWeight: 700, letterSpacing: '0.6px', textTransform: 'uppercase', mb: 1 }}>{t('audit.eventDetails')}</Box>
+                      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '110px 1fr' }, gap: { xs: '2px 0', sm: '6px 12px' }, fontSize: 12.5 }}>
+                        <Box sx={{ color: T.ink3 }}>{t('audit.eventId')}</Box><Box sx={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}>#{r.id}</Box>
+                        <Box sx={{ color: T.ink3 }}>{t('audit.timestamp')}</Box><Box sx={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}>{formatHotelDateTime(r.created_at)} ({hotelZone})</Box>
+                        <Box sx={{ color: T.ink3 }}>{t('audit.actor')}</Box><Box sx={{ fontWeight: 600 }}>{r.username || t('audit.system')} <Box component="span" sx={{ color: T.ink3, fontWeight: 500 }}>{r.user_id != null ? t('audit.userIdParen', { id: r.user_id }) : t('audit.automatedParen')}</Box></Box>
+                        <Box sx={{ color: T.ink3 }}>{t('audit.stream')}</Box><Box sx={{ fontWeight: 600, textTransform: 'capitalize' }}>{r.category || activeCat}</Box>
+                        <Box sx={{ color: T.ink3 }}>{t('audit.ip')}</Box><Box sx={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}>{r.ip_address || '—'}</Box>
+                        <Box sx={{ color: T.ink3 }}>{t('audit.source')}</Box><Box sx={{ fontWeight: 600, wordBreak: 'break-word' }}>{r.user_agent || t('audit.server')}</Box>
+                        <Box sx={{ color: T.ink3 }}>{t('audit.resourceLabel')}</Box><Box sx={{ fontWeight: 600 }}>{resLabel}{r.display_ref ? ` ${r.display_ref}` : r.resource_id != null ? ` #${r.resource_id}` : ''}</Box>
+                      </Box>
+                    </Box>
+                    <Box>
+                      <Box sx={{ fontSize: 10.5, color: T.ink3, fontWeight: 700, letterSpacing: '0.6px', textTransform: 'uppercase', mb: 1 }}>{t('audit.fieldChangesTitle')}</Box>
+                      {detailAnalysis.changes.length > 0 ? (
+                        <Box sx={{ bgcolor: T.surface2, border: `1px solid ${T.border}`, borderRadius: '9px', overflow: 'hidden', fontFamily: 'JetBrains Mono, monospace', fontSize: 11.5 }}>
+                          {detailAnalysis.changes.map((d, i) => (
+                            <Box key={i} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '110px 1fr 1fr' }, gap: { xs: 0.5, sm: 1.25 }, p: '8px 10px', borderBottom: i < detailAnalysis.changes.length - 1 ? `1px solid ${T.border}` : 'none' }}>
+                              <Box sx={{ color: T.ink3, fontWeight: 600 }}>{fieldLabel(d.k)}</Box>
+                              <Box sx={{ color: T.rose, textDecoration: 'line-through', textDecorationColor: 'var(--hotel-danger-border)', wordBreak: 'break-word' }}>{d.from}</Box>
+                              <Box sx={{ color: 'var(--hotel-success)', fontWeight: 700, wordBreak: 'break-word' }}><Box component="span" sx={{ color: T.ink4, pr: 0.5, pl: { xs: 0, sm: 0.5 } }}>→</Box>{d.to}</Box>
+                            </Box>
+                          ))}
+                          {(() => {
+                            const det = isRecord(r.details) ? r.details : null;
+                            const oldRec = det && (isRecord(det.old_values) ? det.old_values : isRecord(det.before) ? det.before : null);
+                            const newRec = det && (isRecord(det.new_values) ? det.new_values : isRecord(det.after) ? det.after : null);
+                            if (!oldRec || !newRec) return null;
+                            const lineDiff = diffLinesFast(
+                              JSON.stringify(oldRec, null, 2),
+                              JSON.stringify(newRec, null, 2),
+                            );
+                            const changedLines = lineDiff.lines.filter((l) => l.kind !== 'equal');
+                            if (changedLines.length === 0) return null;
+                            return (
+                              <Box sx={{ borderTop: `1px dashed ${T.border}`, p: '6px 10px', bgcolor: T.surface }}>
+                                {changedLines.slice(0, 12).map((line, idx) => (
+                                  <Box
+                                    key={idx}
+                                    sx={{
+                                      color: line.kind === 'add' ? 'var(--hotel-success)' : T.rose,
+                                      whiteSpace: 'pre-wrap',
+                                      wordBreak: 'break-word',
+                                    }}
+                                  >
+                                    {line.kind === 'add' ? '+ ' : '- '}
+                                    {line.text}
+                                  </Box>
+                                ))}
+                              </Box>
+                            );
+                          })()}
+                        </Box>
+                      ) : (
+                        <Box sx={{ fontSize: 12, color: T.ink3, p: '10px 12px', bgcolor: T.surface2, border: `1px solid ${T.border}`, borderRadius: '9px', display: 'flex', gap: 0.75, alignItems: 'center' }}>
+                          <ActionOnlyIcon sx={{ fontSize: 16, color: 'var(--hotel-warning)' }} />
+                          {t('audit.actionOnlyNote')}
+                        </Box>
+                      )}
+                      {detailAnalysis.metadata.length > 0 && (
+                        <Box sx={{ mt: 1.5 }}>
+                          <Box sx={{ fontSize: 10.5, color: T.ink3, fontWeight: 700, letterSpacing: '0.6px', textTransform: 'uppercase', mb: 1 }}>{t('audit.metadataTitle')}</Box>
+                          <Box sx={{ bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '9px', overflow: 'hidden', fontFamily: 'JetBrains Mono, monospace', fontSize: 11.5 }}>
+                            {detailAnalysis.metadata.map((d, i) => (
+                              <Box key={d.k} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '110px 1fr' }, gap: { xs: 0.25, sm: 1.25 }, p: '6px 10px', borderBottom: i < detailAnalysis.metadata.length - 1 ? `1px solid ${T.border}` : 'none' }}>
+                                <Box sx={{ color: T.ink3, fontWeight: 600 }}>{fieldLabel(d.k)}</Box>
+                                <Box sx={{ color: T.ink2, fontWeight: 600, wordBreak: 'break-word' }}>{d.v}</Box>
+                              </Box>
+                            ))}
+                          </Box>
+                        </Box>
+                      )}
+                    </Box>
+                  </Box>
+                </Collapse>
+              </Box>
+            );
+          };
+
+          if (!isTimePrimarySort) {
+            return pageRows.map(renderAuditRow);
+          }
+
+          return grouped.map(([day, rows]) => (
             <React.Fragment key={day}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, p: '10px 18px', bgcolor: T.surface2, borderBottom: `1px solid ${T.border}`, fontSize: 11, fontWeight: 700, color: T.ink3, letterSpacing: '0.6px', textTransform: 'uppercase' }}>
                 <Box sx={{ width: 5, height: 5, borderRadius: '50%', bgcolor: T.ink4 }} />
                 <span>{fmtDayLabel(day)}</span>
                 <Box sx={{ ml: 'auto', color: T.ink3, fontWeight: 600 }}>{t('audit.eventCount', { count: rows.length })}</Box>
               </Box>
-              {rows.map((r) => {
-                const verb = deriveVerb(r.action);
-                const vs = VERB_STYLE[verb];
-                const open = !!openIds[r.id];
-                const isSys = !r.username;
-                const actionMeta = getActionLabel(r.action);
-                const actionLabel = actionMeta.labelKey ? t(actionMeta.labelKey) : actionMeta.label;
-                const resMeta = getResourceLabel(r.resource_type);
-                const resLabel = resMeta.labelKey ? t(resMeta.labelKey) : resMeta.label;
-                const detailAnalysis = analyzeDetails(r.details, t('audit.changedMarker'));
-                const hasFieldChanges = r.has_changes ?? detailAnalysis.changes.length > 0;
-                const changeSummary = hasFieldChanges
-                  ? detailAnalysis.changes.length > 0
-                    ? t('audit.fieldChanges', { count: detailAnalysis.changes.length })
-                    : t('audit.kind.changes')
-                  : t('audit.kind.action');
-                return (
-                  <Box key={r.id}>
-                    <Box
-                      role="button"
-                      tabIndex={0}
-                      aria-expanded={open}
-                      aria-label={open ? t('audit.collapseEvent') : t('audit.expandEvent')}
-                      onClick={() => setOpenIds((s) => ({ ...s, [r.id]: !s[r.id] }))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setOpenIds((s) => ({ ...s, [r.id]: !s[r.id] }));
-                        }
-                      }}
-                      sx={{
-                        display: 'grid',
-                        // xs previously read '16px 90px 1fr 110px': 216px of fixed
-                        // track plus three 14px gaps against ~236px of usable row
-                        // on a 320px viewport, which collapsed the 1fr column to
-                        // 0px and pushed the action text off-page. The IP column
-                        // is dropped on phones — it is still in the expanded row
-                        // below (IP / Source) — and the flexible track is
-                        // minmax(0, 1fr) so it can shrink rather than overflow.
-                        gridTemplateColumns: {
-                          xs: '16px minmax(0, 1fr)',
-                          md: '16px 92px 168px minmax(0, 1fr) 200px 120px',
-                        },
-                        alignItems: 'flex-start',
-                        gap: { xs: 1, md: 1.75 },
-                        p: { xs: '12px', md: '12px 18px' },
-                        borderBottom: `1px solid ${T.border}`, cursor: 'pointer',
-                        bgcolor: open ? T.surface2 : 'transparent',
-                        '&:hover': { bgcolor: T.surface2 },
-                      }}
-                    >
-                      <ChevronRightIcon sx={{ fontSize: 16, color: T.ink3, mt: '3px', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 180ms' }} />
-                      <Box sx={{ display: { xs: 'none', md: 'block' }, fontFamily: 'JetBrains Mono, monospace', fontSize: 12, color: T.ink2, fontWeight: 600 }}>
-                        {formatHotelDateTime(r.created_at)}
-                      </Box>
-                      <Box sx={{ display: { xs: 'none', md: 'flex' }, alignItems: 'center', gap: 1, minWidth: 0 }}>
-                        <Box sx={{ width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0, fontSize: 10.5, fontWeight: 700, ...(isSys ? { bgcolor: T.slateSoft, color: T.ink2 } : { background: 'var(--hotel-success-bg)', color: 'var(--hotel-success)' }) }}>
-                          {isSys ? <CronIcon sx={{ fontSize: 14 }} /> : initials(r.username || 'NA')}
-                        </Box>
-                        <Box sx={{ minWidth: 0 }}>
-                          <Box sx={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.username || t('audit.system')}</Box>
-                          <Box sx={{ fontSize: 10.5, color: T.ink3, fontWeight: 500 }}>{isSys ? t('audit.automated') : t('audit.userRef', { id: r.user_id })}</Box>
-                        </Box>
-                      </Box>
-                      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25, minWidth: 0 }}>
-                        <Box sx={{ display: 'inline-flex', alignItems: 'center', fontSize: 11.5, fontWeight: 700, px: 1, py: '3px', borderRadius: '6px', whiteSpace: 'nowrap', flexShrink: 0, bgcolor: vs.bg, color: vs.fg }}>
-                          {t(VERB_LABEL_KEYS[verb])}
-                        </Box>
-                        {/* `overflowWrap: anywhere` so a long resource label or
-                            the inline #id pill breaks instead of running past
-                            the row on a 320px viewport. */}
-                        <Box sx={{ fontSize: 13, color: T.ink, lineHeight: 1.5, minWidth: 0, overflowWrap: 'anywhere' }}>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, flexWrap: 'wrap' }}>
-                            <Box component="span" sx={{ fontWeight: 600 }}>{actionLabel}</Box>
-                            {!hasFieldChanges && (
-                              <Tooltip title={t('audit.actionOnlyTooltip')}>
-                                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.35, fontSize: 10.5, fontWeight: 700, color: 'var(--hotel-warning)', bgcolor: 'var(--hotel-warning-bg)', border: '1px solid var(--hotel-warning-border)', px: 0.65, py: '1px', borderRadius: '999px', lineHeight: 1.4 }}>
-                                  <ActionOnlyIcon sx={{ fontSize: 12 }} />
-                                  {t('audit.kind.action')}
-                                </Box>
-                              </Tooltip>
-                            )}
-                          </Box>
-                          <br />
-                          <Box component="span" sx={{ color: T.ink2 }}>{resLabel}</Box>
-                          {(r.display_ref || r.resource_id != null) && (() => {
-                            const href = resourceHref(r.resource_type, r.resource_id, r.details);
-                            const label = r.display_ref || `#${r.resource_id}`;
-                            const chipSx = { display: 'inline-block', fontFamily: 'JetBrains Mono, monospace', fontSize: 11, fontWeight: 700, bgcolor: T.surface3, color: T.ink2, px: 0.75, py: '1px', borderRadius: '5px', ml: 0.5, textDecoration: 'none' } as const;
-                            return href ? (
-                              <Box component={Link} to={href} onClick={(e: React.MouseEvent) => e.stopPropagation()} sx={chipSx} aria-label={t('audit.openResource', { ref: label })}>
-                                {label}
-                              </Box>
-                            ) : (
-                              <Box component="span" sx={chipSx}>{label}</Box>
-                            );
-                          })()}
-                          <Box sx={{ display: { xs: 'block', md: 'none' }, fontSize: 11.5, color: T.ink3, mt: 0.5 }}>
-                            {r.username || t('audit.system')} · {formatHotelDateTime(r.created_at)}
-                          </Box>
-                        </Box>
-                      </Box>
-                      <Box sx={{ display: { xs: 'none', md: 'block' }, fontSize: 12, color: T.ink3, fontWeight: 500 }}>
-                        {changeSummary}
-                      </Box>
-                      <Box sx={{ display: { xs: 'none', md: 'block' }, fontFamily: 'JetBrains Mono, monospace', fontSize: 11.5, color: T.ink2, fontWeight: 600, textAlign: { md: 'right' } }}>
-                        {r.ip_address || '—'}
-                        <Tooltip title={r.user_agent || ''}>
-                          <Box sx={{ color: T.ink3, fontSize: 10, fontWeight: 500, mt: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {r.user_agent ? r.user_agent.slice(0, 22) : t('audit.server')}
-                          </Box>
-                        </Tooltip>
-                      </Box>
-                    </Box>
-                    <Collapse in={open} unmountOnExit>
-                      <Box sx={{ p: { xs: 1.5, md: '14px 18px 16px 48px' }, bgcolor: T.surface, borderBottom: `1px solid ${T.border}`, borderTop: `1px dashed ${T.border}`, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: { xs: 2, md: 3 } }}>
-                        <Box>
-                          <Box sx={{ fontSize: 10.5, color: T.ink3, fontWeight: 700, letterSpacing: '0.6px', textTransform: 'uppercase', mb: 1 }}>{t('audit.eventDetails')}</Box>
-                          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '110px 1fr' }, gap: { xs: '2px 0', sm: '6px 12px' }, fontSize: 12.5 }}>
-                            <Box sx={{ color: T.ink3 }}>{t('audit.eventId')}</Box><Box sx={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}>#{r.id}</Box>
-                            <Box sx={{ color: T.ink3 }}>{t('audit.timestamp')}</Box><Box sx={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}>{formatHotelDateTime(r.created_at)} ({hotelZone})</Box>
-                            <Box sx={{ color: T.ink3 }}>{t('audit.actor')}</Box><Box sx={{ fontWeight: 600 }}>{r.username || t('audit.system')} <Box component="span" sx={{ color: T.ink3, fontWeight: 500 }}>{r.user_id != null ? t('audit.userIdParen', { id: r.user_id }) : t('audit.automatedParen')}</Box></Box>
-                            <Box sx={{ color: T.ink3 }}>{t('audit.stream')}</Box><Box sx={{ fontWeight: 600, textTransform: 'capitalize' }}>{r.category || activeCat}</Box>
-                            <Box sx={{ color: T.ink3 }}>{t('audit.ip')}</Box><Box sx={{ fontFamily: 'JetBrains Mono, monospace', fontWeight: 600 }}>{r.ip_address || '—'}</Box>
-                            <Box sx={{ color: T.ink3 }}>{t('audit.source')}</Box><Box sx={{ fontWeight: 600, wordBreak: 'break-word' }}>{r.user_agent || t('audit.server')}</Box>
-                            <Box sx={{ color: T.ink3 }}>{t('audit.resourceLabel')}</Box><Box sx={{ fontWeight: 600 }}>{resLabel}{r.display_ref ? ` ${r.display_ref}` : r.resource_id != null ? ` #${r.resource_id}` : ''}</Box>
-                          </Box>
-                        </Box>
-                        <Box>
-                          <Box sx={{ fontSize: 10.5, color: T.ink3, fontWeight: 700, letterSpacing: '0.6px', textTransform: 'uppercase', mb: 1 }}>{t('audit.fieldChangesTitle')}</Box>
-                          {detailAnalysis.changes.length > 0 ? (
-                            <Box sx={{ bgcolor: T.surface2, border: `1px solid ${T.border}`, borderRadius: '9px', overflow: 'hidden', fontFamily: 'JetBrains Mono, monospace', fontSize: 11.5 }}>
-                              {detailAnalysis.changes.map((d, i) => (
-                                <Box key={i} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '110px 1fr 1fr' }, gap: { xs: 0.5, sm: 1.25 }, p: '8px 10px', borderBottom: i < detailAnalysis.changes.length - 1 ? `1px solid ${T.border}` : 'none' }}>
-                                  <Box sx={{ color: T.ink3, fontWeight: 600 }}>{fieldLabel(d.k)}</Box>
-                                  <Box sx={{ color: T.rose, textDecoration: 'line-through', textDecorationColor: 'var(--hotel-danger-border)', wordBreak: 'break-word' }}>{d.from}</Box>
-                                  <Box sx={{ color: 'var(--hotel-success)', fontWeight: 700, wordBreak: 'break-word' }}><Box component="span" sx={{ color: T.ink4, pr: 0.5, pl: { xs: 0, sm: 0.5 } }}>→</Box>{d.to}</Box>
-                                </Box>
-                              ))}
-                              {(() => {
-                                const det = isRecord(r.details) ? r.details : null;
-                                const oldRec = det && (isRecord(det.old_values) ? det.old_values : isRecord(det.before) ? det.before : null);
-                                const newRec = det && (isRecord(det.new_values) ? det.new_values : isRecord(det.after) ? det.after : null);
-                                if (!oldRec || !newRec) return null;
-                                const lineDiff = diffLinesFast(
-                                  JSON.stringify(oldRec, null, 2),
-                                  JSON.stringify(newRec, null, 2),
-                                );
-                                const changedLines = lineDiff.lines.filter((l) => l.kind !== 'equal');
-                                if (changedLines.length === 0) return null;
-                                return (
-                                  <Box sx={{ borderTop: `1px dashed ${T.border}`, p: '6px 10px', bgcolor: T.surface }}>
-                                    {changedLines.slice(0, 12).map((line, idx) => (
-                                      <Box
-                                        key={idx}
-                                        sx={{
-                                          color: line.kind === 'add' ? 'var(--hotel-success)' : T.rose,
-                                          whiteSpace: 'pre-wrap',
-                                          wordBreak: 'break-word',
-                                        }}
-                                      >
-                                        {line.kind === 'add' ? '+ ' : '- '}
-                                        {line.text}
-                                      </Box>
-                                    ))}
-                                  </Box>
-                                );
-                              })()}
-                            </Box>
-                          ) : (
-                            <Box sx={{ fontSize: 12, color: T.ink3, p: '10px 12px', bgcolor: T.surface2, border: `1px solid ${T.border}`, borderRadius: '9px', display: 'flex', gap: 0.75, alignItems: 'center' }}>
-                              <ActionOnlyIcon sx={{ fontSize: 16, color: 'var(--hotel-warning)' }} />
-                              {t('audit.actionOnlyNote')}
-                            </Box>
-                          )}
-                          {detailAnalysis.metadata.length > 0 && (
-                            <Box sx={{ mt: 1.5 }}>
-                              <Box sx={{ fontSize: 10.5, color: T.ink3, fontWeight: 700, letterSpacing: '0.6px', textTransform: 'uppercase', mb: 1 }}>{t('audit.metadataTitle')}</Box>
-                              <Box sx={{ bgcolor: T.surface, border: `1px solid ${T.border}`, borderRadius: '9px', overflow: 'hidden', fontFamily: 'JetBrains Mono, monospace', fontSize: 11.5 }}>
-                                {detailAnalysis.metadata.map((d, i) => (
-                                  <Box key={d.k} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '110px 1fr' }, gap: { xs: 0.25, sm: 1.25 }, p: '6px 10px', borderBottom: i < detailAnalysis.metadata.length - 1 ? `1px solid ${T.border}` : 'none' }}>
-                                    <Box sx={{ color: T.ink3, fontWeight: 600 }}>{fieldLabel(d.k)}</Box>
-                                    <Box sx={{ color: T.ink2, fontWeight: 600, wordBreak: 'break-word' }}>{d.v}</Box>
-                                  </Box>
-                                ))}
-                              </Box>
-                            </Box>
-                          )}
-                        </Box>
-                      </Box>
-                    </Collapse>
-                  </Box>
-                );
-              })}
+              {rows.map(renderAuditRow)}
             </React.Fragment>
-          ))
-        )}
+          ));
+        })()}
 
         {/* Footer / pagination */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, p: '12px 18px', bgcolor: T.surface2, borderTop: `1px solid ${T.border}`, fontSize: 12, color: T.ink3, fontWeight: 500, flexWrap: 'wrap' }}>

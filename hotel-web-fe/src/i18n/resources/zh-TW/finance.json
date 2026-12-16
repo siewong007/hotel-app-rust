@@ -121,6 +121,27 @@
     "tourismTaxDay": "旅遊稅 — {{date}}",
     "saveRates": "儲存房價",
     "approvedBy": "由 {{name}} 核准 · {{at}}",
+    "dateAdjustedBy": "由 {{name}} 自 {{from}} 修改日期 · {{notes}}",
+    "adjustDate": {
+      "action": "修改付款日期",
+      "title": "修改付款日期",
+      "subtitle": "請重新輸入您的密碼並填寫備註，以變更此付款的入帳日期。",
+      "currentDate": "目前日期",
+      "newDate": "新付款日期",
+      "futureDateError": "付款日期不能為未來日期。",
+      "sameDateError": "請選擇與目前付款日期不同的日期。",
+      "notesLabel": "備註 / 原因",
+      "notesHelper": "必填。將記錄在稽核紀錄中並於此發票上僅向員工顯示（不會列印在賓客收據上）。",
+      "passwordLabel": "您的密碼",
+      "totpLabel": "兩步驟驗證碼（如已啟用）",
+      "totpHelper": "僅當您的帳戶已開啟 2FA 時需要填寫。",
+      "closedWarningFrom": "{{fromDate}} 的夜審已結帳。將此付款移出將會變更當天已報告的付款明細。",
+      "closedWarningTo": "{{toDate}} 的夜審已結帳。將此付款移入 {{toDate}} 將會變更當天已報告的付款明細。",
+      "closedWarningBoth": "{{fromDate}} 與 {{toDate}} 的夜審均已結帳。此變更將更新這兩個已結帳日期的付款明細。",
+      "submit": "確認修改日期",
+      "submitting": "儲存中…",
+      "errorFallback": "修改付款日期失敗"
+    },
     "complimentaryDeduction": "免費贈房折抵",
     "discountDeduction": "折扣",
     "voidPayment": "作廢付款",
@@ -688,5 +709,26 @@
     "grandTotal": "總計",
     "print": "列印團體收據",
     "loadFailed": "無法載入團體收據。"
+  },
+  "ledgerSort": {
+    "fields": {
+      "createdAt": "建立時間",
+      "postingDate": "住宿/帳單日期",
+      "dueDate": "到期日",
+      "description": "說明",
+      "invoiceNumber": "發票號",
+      "roomNumber": "房號",
+      "status": "狀態",
+      "amount": "金額",
+      "paidAmount": "已付",
+      "balanceDue": "待付餘額",
+      "companyName": "公司"
+    },
+    "presets": {
+      "newest": "最新記錄",
+      "largestBalance": "待付最高",
+      "dueSoonest": "最快到期",
+      "statusAmount": "狀態 → 金額"
+    }
   }
 }

@@ -32,6 +32,7 @@ import {
   Add as AddIcon,
   Close as CloseIcon,
   Edit as EditIcon,
+  EditCalendar as EditCalendarIcon,
   Delete as DeleteIcon,
   Block as VoidIcon,
   PictureAsPdf as PictureAsPdfIcon,
@@ -64,6 +65,7 @@ import { fetchBookingGroup, payBookingGroup } from '../../bookings/api';
 import { defaultGroupPayMethod, getGroupPayMethods } from '../../bookings/utils/groupPayMethods';
 import RoomPaymentMethodSelect, { getRoomMethodContext } from '../../bookings/components/payment/RoomPaymentMethodSelect';
 import ReasonDialog from './ReasonDialog';
+import AdjustPaymentDateDialog from './AdjustPaymentDateDialog';
 import type { DepositForfeitInput, DepositRefundInput } from './DepositSection';
 import { formatHotelDate, formatHotelDateTime, formatLocalDate, parseLocalDate, addLocalDays, toHotelDateString } from '../../../utils/date';
 import { compareMoney, divideMoney, isGreaterMoney, isPositiveMoney, subtractMoney, sumMoney, toMoneyNumber } from '../../../utils/money';
@@ -247,6 +249,7 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
   const [editAmountReason, setEditAmountReason] = useState('');
   const [updatingPayment, setUpdatingPayment] = useState(false);
   const [deletingPaymentId, setDeletingPaymentId] = useState<number | null>(null);
+  const [dateAdjustPayment, setDateAdjustPayment] = useState<CheckoutPaymentRecord | null>(null);
 
   // Reason-gated actions: voiding a payment, reverting a deposit refund and
   // restoring a cancelled deposit all require a staff reason (the backend
@@ -506,6 +509,10 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
     }
     return hasPermission('payments:delete');
   };
+  const canAdjustPaymentDate =
+    hasPermission('payments:manage')
+    && !isLedgerView
+    && !['voided', 'comp_void'].includes(booking?.status ?? '');
 
   const handleRecordPayment = async () => {
     if (!booking || editingRates || savingRates || paymentsLoadError) return;
@@ -1932,6 +1939,19 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                                 })}
                               </Typography>
                             )}
+                            {(p.date_adjusted_from || p.date_adjusted_notes) && (
+                              <Typography
+                                variant="caption"
+                                data-testid="payment-date-adjusted"
+                                sx={{ color: "text.secondary", display: 'block' }}
+                              >
+                                {t('checkout.dateAdjustedBy', {
+                                  from: p.date_adjusted_from ? formatHotelDate(p.date_adjusted_from) : '—',
+                                  name: p.date_adjusted_by_name || '—',
+                                  notes: p.date_adjusted_notes || '',
+                                })}
+                              </Typography>
+                            )}
                           </Grid>
                           <Grid sx={{ textAlign: 'right', order: { xs: 2, sm: 3 } }} size={{ xs: 5, sm: 3 }}>
                             <Typography variant="body2" sx={{ fontWeight: 600, color: 'var(--hotel-success)' }}>
@@ -1946,17 +1966,31 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                             </Typography>
                           </Grid>
                           <Grid sx={{ textAlign: 'right', order: { xs: 4, sm: 4 } }} size={{ xs: 4, sm: 2 }}>
-                            {!readOnly && (<Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
-                              <Button
-                                size="small"
-                                sx={{ minWidth: 'auto', p: 0.5 }}
-                                onClick={() => handleStartEdit(p)}
-                                disabled={deletingPaymentId === p.id || (!!editingPayment && editingPayment.id !== p.id)}
-                                aria-label={t('checkout.editPayment')}
-                              >
-                                <EditIcon fontSize="small" />
-                              </Button>
-                              {canVoidPayment(p) && (
+                            {(!readOnly || canAdjustPaymentDate) && (<Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
+                              {canAdjustPaymentDate && (
+                                <Button
+                                  size="small"
+                                  sx={{ minWidth: 'auto', p: 0.5 }}
+                                  onClick={() => setDateAdjustPayment(p)}
+                                  disabled={deletingPaymentId === p.id || (!!editingPayment && editingPayment.id !== p.id)}
+                                  aria-label={t('checkout.adjustDate.action')}
+                                  title={t('checkout.adjustDate.action')}
+                                >
+                                  <EditCalendarIcon fontSize="small" />
+                                </Button>
+                              )}
+                              {!readOnly && (
+                                <Button
+                                  size="small"
+                                  sx={{ minWidth: 'auto', p: 0.5 }}
+                                  onClick={() => handleStartEdit(p)}
+                                  disabled={deletingPaymentId === p.id || (!!editingPayment && editingPayment.id !== p.id)}
+                                  aria-label={t('checkout.editPayment')}
+                                >
+                                  <EditIcon fontSize="small" />
+                                </Button>
+                              )}
+                              {!readOnly && canVoidPayment(p) && (
                                 <Button
                                   size="small"
                                   color="error"
@@ -2809,6 +2843,24 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
         severity={reasonPrompt?.kind === 'void' ? 'error' : 'warning'}
         onConfirm={handleReasonConfirm}
         onCancel={() => setReasonPrompt(null)}
+      />
+      <AdjustPaymentDateDialog
+        open={dateAdjustPayment !== null}
+        payment={dateAdjustPayment}
+        onClose={() => setDateAdjustPayment(null)}
+        onSuccess={async (updated) => {
+          setPayments((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+          await reloadPayments();
+          await Promise.all([
+            invalidateInvoiceState(),
+            queryClient.invalidateQueries({ queryKey: queryKeys.nightAudit.all }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.analytics.all }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.reports.all }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.audit.all }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.shifts.all }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
+          ]);
+        }}
       />
     </Dialog>
   );

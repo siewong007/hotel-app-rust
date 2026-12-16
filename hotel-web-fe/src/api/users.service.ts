@@ -53,6 +53,7 @@ export interface StaffDirectoryQuery {
   page_size?: number;
   sort_by?: string;
   sort_order?: 'asc' | 'desc';
+  sort?: string;
 }
 
 export interface UserExtended extends User {
@@ -377,6 +378,7 @@ export class UsersService {
       if (params?.page_size) searchParams.page_size = params.page_size;
       if (params?.sort_by) searchParams.sort_by = params.sort_by;
       if (params?.sort_order) searchParams.sort_order = params.sort_order;
+      if (params?.sort) searchParams.sort = params.sort;
       return await withRetry(
         () => api.get('users/directory', { searchParams }).json<StaffDirectoryResponse>(),
         { maxAttempts: 3, initialDelay: 1000 },

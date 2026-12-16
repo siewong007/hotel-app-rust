@@ -197,6 +197,19 @@ pub async fn void_preview_handler(
     Ok(Json(service::void_preview(&pool, payment_id).await?))
 }
 
+/// Adjust the business date of a completed bill payment (Manager/Admin).
+pub async fn adjust_payment_date_handler(
+    State(pool): State<DbPool>,
+    claims: crate::core::auth::Claims,
+    Path(payment_id): Path<i64>,
+    Json(request): Json<AdjustPaymentDateRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let user_id = crate::core::middleware::extract_user_id(&claims)?;
+    Ok(Json(
+        service::adjust_payment_date(&pool, user_id, &claims.username, payment_id, request).await?,
+    ))
+}
+
 /// Void a payment record (never a hard delete; reason required)
 pub async fn delete_payment_handler(
     State(pool): State<DbPool>,

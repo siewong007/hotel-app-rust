@@ -1207,6 +1207,9 @@
       "DELETE": {},
       "PATCH": {}
     },
+    "/api/payments/{payment_id}/adjust-date": {
+      "POST": {}
+    },
     "/api/payments/{payment_id}/void": {
       "POST": {}
     },

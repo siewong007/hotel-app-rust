@@ -257,5 +257,33 @@
     "checking": "正在檢查……",
     "upToDate": "目前已是最新網站版本（{{version}}）。",
     "checkFailed": "無法檢查網站更新。"
+  },
+  "sort": {
+    "button": "排序",
+    "buttonCount": "排序 ({{count}})",
+    "title": "排序方式",
+    "presets": "快速預設",
+    "addLevel": "新增排序",
+    "clear": "清除",
+    "reset": "重設",
+    "empty": "預設順序",
+    "field": "欄位",
+    "direction": "方向",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "remove": "移除排序",
+    "priority": "優先順序 {{rank}}",
+    "headerHint": "點擊排序 · 按住 Shift 點擊可多欄排序",
+    "flipDirection": "切換排序方向",
+    "sortBy": "排序依據",
+    "thenBy": "次要排序",
+    "dir": {
+      "text": { "asc": "A → Z", "desc": "Z → A" },
+      "date": { "asc": "從舊到新", "desc": "從新到舊" },
+      "number": { "asc": "從低到高", "desc": "從高到低" },
+      "alphanumeric": { "asc": "A → Z / 1 → 9", "desc": "Z → A / 9 → 1" },
+      "status": { "asc": "升冪", "desc": "降冪" },
+      "default": { "asc": "升冪", "desc": "降冪" }
+    }
   }
 }

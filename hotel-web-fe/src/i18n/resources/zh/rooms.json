@@ -1015,5 +1015,23 @@
   "rack": {
     "unassignedFloor": "未分配楼层",
     "unassignedWing": "通用 / 未分配侧翼"
+  },
+  "sort": {
+    "fields": {
+      "attention": "需优先处理",
+      "roomNumber": "房号",
+      "floor": "楼层",
+      "status": "状态",
+      "roomType": "房型",
+      "rate": "房价",
+      "wing": "侧翼"
+    },
+    "presets": {
+      "roomNumber": "房号（默认）",
+      "attentionFirst": "优先关注",
+      "statusRoom": "状态 → 房号",
+      "highestRate": "房价（高 → 低）",
+      "floorRoom": "楼层 → 房号"
+    }
   }
 }

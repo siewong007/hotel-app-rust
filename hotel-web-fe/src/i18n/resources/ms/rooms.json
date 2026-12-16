@@ -1028,5 +1028,23 @@
   "rack": {
     "unassignedFloor": "Tingkat Tidak Ditetapkan",
     "unassignedWing": "Umum / Sayap Tidak Ditetapkan"
+  },
+  "sort": {
+    "fields": {
+      "attention": "Keutamaan perhatian",
+      "roomNumber": "No. Bilik",
+      "floor": "Tingkat",
+      "status": "Status",
+      "roomType": "Jenis bilik",
+      "rate": "Kadar",
+      "wing": "Sayap"
+    },
+    "presets": {
+      "roomNumber": "No. Bilik (Lalai)",
+      "attentionFirst": "Perhatian dahulu",
+      "statusRoom": "Status → No. Bilik",
+      "highestRate": "Kadar (Tinggi → Rendah)",
+      "floorRoom": "Tingkat → No. Bilik"
+    }
   }
 }

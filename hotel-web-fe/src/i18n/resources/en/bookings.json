@@ -725,5 +725,26 @@
     "overridePlaceholder": "Explain why this booking/check-in is authorized...",
     "overrideHelper": "Required for bookings:manage override (recorded in audit log)",
     "managerRequired": "Override requires a manager with bookings:manage permission."
+  },
+  "sort": {
+    "fields": {
+      "checkIn": "Check-in date",
+      "checkOut": "Check-out date",
+      "room": "Room #",
+      "guest": "Guest name",
+      "status": "Status",
+      "createdAt": "Created time",
+      "totalAmount": "Total amount",
+      "balanceDue": "Balance due",
+      "folioNumber": "Booking / Folio #",
+      "invoiceNumber": "Invoice #"
+    },
+    "presets": {
+      "latestCheckIn": "Latest check-in",
+      "arrivingSoonest": "Arriving soonest",
+      "byRoom": "Room #",
+      "highestBalance": "Highest balance due",
+      "recentlyCreated": "Recently created"
+    }
   }
 }

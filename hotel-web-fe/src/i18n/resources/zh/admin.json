@@ -718,6 +718,8 @@
       "payment_created": "已创建付款",
       "payment_pending_approval": "付款待批准",
       "payment_recorded": "已记录付款",
+      "payment_date_adjusted": "已调整付款日期",
+      "payment_date_adjust_denied": "付款日期调整被拒绝",
       "payment_voided": "已作废付款",
       "payment_refunded": "已退款",
       "customer_ledger_voided": "已作废账单",
@@ -1582,5 +1584,27 @@
     "confirmApprove": "确认收款并批准",
     "minimise": "最小化",
     "minimiseHint": "在所有申请处理完毕前，红色提示栏会一直显示。"
+  },
+  "auditSort": {
+    "fields": {
+      "createdAt": "时间",
+      "action": "操作",
+      "resourceType": "资源类型",
+      "username": "员工账号",
+      "id": "记录编号"
+    },
+    "presets": {
+      "newest": "最新优先",
+      "oldest": "最早优先",
+      "actionTime": "操作 → 时间",
+      "userTime": "用户 → 时间"
+    }
+  },
+  "usersSort": {
+    "presets": {
+      "nameAz": "用户名 A → Z",
+      "recentLogin": "最近登录",
+      "statusName": "状态 → 用户名"
+    }
   }
 }

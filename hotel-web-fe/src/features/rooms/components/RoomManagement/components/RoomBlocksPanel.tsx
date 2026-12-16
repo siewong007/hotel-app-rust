@@ -112,6 +112,7 @@ const RoomBlocksPanel: React.FC<RoomBlocksPanelProps> = ({
       id: 'room',
       header: t('blocks.colRoom'),
       accessorFn: (row) => row.room_number,
+      meta: { sortKind: 'alphanumeric' },
       cell: ({ row }) => (
         <Box>
           <Typography variant="body2" sx={{ fontWeight: 700 }}>
@@ -143,6 +144,7 @@ const RoomBlocksPanel: React.FC<RoomBlocksPanelProps> = ({
       id: 'dates',
       header: t('blocks.colDates'),
       accessorFn: (row) => row.start_date,
+      meta: { sortKind: 'date' },
       cell: ({ row }) => (
         <Typography variant="body2">
           {formatHotelDate(row.original.start_date)} – {formatHotelDate(row.original.end_date)}
@@ -163,6 +165,7 @@ const RoomBlocksPanel: React.FC<RoomBlocksPanelProps> = ({
       id: 'status',
       header: t('blocks.colStatus'),
       accessorKey: 'status',
+      meta: { sortKind: 'status' },
       cell: ({ row }) => (
         <Chip
           size="small"

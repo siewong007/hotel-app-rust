@@ -291,6 +291,16 @@ pub struct PaymentEntryRow {
     pub approved_by_name: Option<String>,
     #[sqlx(default)]
     pub approved_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Latest manager/admin date adjustment metadata from `audit_logs`
+    /// (`action = 'payment_date_adjusted'`). Staff-only; omitted from guest PDFs.
+    #[sqlx(default)]
+    pub date_adjusted_from: Option<String>,
+    #[sqlx(default)]
+    pub date_adjusted_by_name: Option<String>,
+    #[sqlx(default)]
+    pub date_adjusted_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[sqlx(default)]
+    pub date_adjusted_notes: Option<String>,
 }
 
 impl PaymentEntryRow {
@@ -313,6 +323,10 @@ impl PaymentEntryRow {
             "void_reversal_date": self.void_reversal_date,
             "approved_by_name": self.approved_by_name,
             "approved_at": self.approved_at,
+            "date_adjusted_from": self.date_adjusted_from,
+            "date_adjusted_by_name": self.date_adjusted_by_name,
+            "date_adjusted_at": self.date_adjusted_at,
+            "date_adjusted_notes": self.date_adjusted_notes,
         })
     }
 }
@@ -436,6 +450,22 @@ pub struct UpdatePaymentRequest {
     /// amounts — not written onto the payment's own notes.
     #[serde(default)]
     pub amount_change_reason: Option<String>,
+}
+
+/// Manager/Admin request to adjust a completed bill payment's business date.
+/// Requires credential re-verification and mandatory audit notes.
+#[derive(Debug, Deserialize)]
+pub struct AdjustPaymentDateRequest {
+    /// Target business date (`YYYY-MM-DD`) in the hotel timezone.
+    pub payment_date: String,
+    /// Mandatory reason / notes (sanitized, 3..=500 chars).
+    pub notes: String,
+    /// Caller's account password (required for password-authenticated accounts).
+    #[serde(default)]
+    pub password: String,
+    /// Single-use TOTP code (required when the caller has 2FA enabled).
+    #[serde(default)]
+    pub totp_code: Option<String>,
 }
 
 // This manual `FromRow` is currently unreachable (no `query_as::<_, Payment>`

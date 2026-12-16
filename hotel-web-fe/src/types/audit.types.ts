@@ -56,6 +56,7 @@ export interface AuditLogQuery {
   page_size?: number;
   sort_by?: string;
   sort_order?: 'asc' | 'desc';
+  sort?: string;
 }
 
 export interface AuditUser {

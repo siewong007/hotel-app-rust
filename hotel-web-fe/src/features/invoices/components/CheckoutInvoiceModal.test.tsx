@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   updatePayment: vi.fn(),
   voidPayment: vi.fn(),
   getVoidPreview: vi.fn(),
+  adjustPaymentDate: vi.fn(),
   revertDepositRefund: vi.fn(),
   revertDepositVoid: vi.fn(),
   hasPermission: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock('../../../api/invoices.service', () => ({
     updatePayment: (...args: unknown[]) => mocks.updatePayment(...args),
     voidPayment: (...args: unknown[]) => mocks.voidPayment(...args),
     getVoidPreview: (...args: unknown[]) => mocks.getVoidPreview(...args),
+    adjustPaymentDate: (...args: unknown[]) => mocks.adjustPaymentDate(...args),
     refundDeposit: (...args: unknown[]) => mocks.refundDeposit(...args),
     forfeitDeposit: (...args: unknown[]) => mocks.forfeitDeposit(...args),
     revertDepositRefund: (...args: unknown[]) => mocks.revertDepositRefund(...args),
@@ -2467,5 +2469,122 @@ describe('CheckoutInvoiceModal OTA upgrade remainder', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Record Payment' }));
     await waitFor(() => expect(mocks.recordPayment).toHaveBeenCalledTimes(1));
     expect(mocks.recordPayment.mock.calls[0][0]).toMatchObject({ payment_method: 'Cash', amount: 40 });
+  });
+});
+
+describe('CheckoutInvoiceModal payment date adjustment', () => {
+  const completedBillPayment: CheckoutPaymentRecord = {
+    id: 51,
+    payment_status: 'completed',
+    payment_type: 'booking',
+    payment_method: 'Master Card',
+    total_amount: '105.00',
+    payment_date: '2026-12-16',
+    created_at: '2026-12-16T04:00:00Z',
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-16T10:00:00Z'));
+    mocks.payments = [completedBillPayment];
+    mocks.paymentsLoadError = false;
+    mocks.editableDailyRates = {};
+    mocks.paymentMethods = ['Cash', 'Master Card'];
+    mocks.getBookingById.mockReset().mockResolvedValue(null);
+    mocks.getVoidPreview.mockReset().mockResolvedValue({
+      payment_id: 51,
+      original_business_date: '2026-12-16',
+      day_closed: false,
+      last_closed_audit_date: '2026-12-15',
+      reversal_date: null,
+    });
+    mocks.adjustPaymentDate.mockReset();
+    mocks.reloadPayments.mockReset().mockResolvedValue(undefined);
+    mocks.setPayments.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    cleanup();
+  });
+
+  it('shows Change payment date on readOnly checked-out invoices only for payments:manage and updates the row', async () => {
+    mocks.hasPermission.mockImplementation((p: string) => p === 'payments:manage');
+    const updatedRow: CheckoutPaymentRecord = {
+      ...completedBillPayment,
+      payment_date: '2026-12-15',
+      created_at: '2026-12-15T04:00:00Z',
+      date_adjusted_from: '2026-12-16',
+      date_adjusted_by_name: 'Manager User',
+      date_adjusted_at: '2026-12-16T10:00:00Z',
+      date_adjusted_notes: 'Settled on Dec 15 terminal batch',
+    };
+    mocks.adjustPaymentDate.mockResolvedValue(updatedRow);
+    mocks.reloadPayments.mockImplementation(async () => {
+      mocks.payments = [updatedRow];
+    });
+
+    const { rerenderModal } = renderModal(false, { status: 'checked_out' }, { readOnly: true });
+    const dialog = await screen.findByRole('dialog');
+
+    const changeDateBtn = await within(dialog).findByRole('button', { name: 'Change payment date' });
+    // Read-only receipt still hides regular Edit and Void buttons.
+    expect(within(dialog).queryByRole('button', { name: 'Edit payment' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Void payment' })).toBeNull();
+
+    fireEvent.click(changeDateBtn);
+    const adjustDialog = await screen.findByRole('dialog', { name: 'Change Payment Date' });
+    fireEvent.change(within(adjustDialog).getByTestId('adjust-date-input'), {
+      target: { value: '2026-12-15' },
+    });
+    fireEvent.change(within(adjustDialog).getByTestId('adjust-date-notes'), {
+      target: { value: 'Settled on Dec 15 terminal batch' },
+    });
+    fireEvent.change(within(adjustDialog).getByTestId('adjust-date-password'), {
+      target: { value: 'mgr-pass' },
+    });
+    fireEvent.click(within(adjustDialog).getByRole('button', { name: 'Confirm Date Change' }));
+
+    await waitFor(() => expect(mocks.adjustPaymentDate).toHaveBeenCalledTimes(1));
+    expect(mocks.adjustPaymentDate).toHaveBeenCalledWith(51, {
+      payment_date: '2026-12-15',
+      notes: 'Settled on Dec 15 terminal batch',
+      password: 'mgr-pass',
+    });
+    await waitFor(() => expect(mocks.reloadPayments).toHaveBeenCalled());
+
+    rerenderModal({ status: 'checked_out' });
+    const stamp = await within(dialog).findByTestId('payment-date-adjusted');
+    expect(stamp.textContent).toContain('Manager User');
+    expect(stamp.textContent).toContain('Settled on Dec 15 terminal batch');
+  });
+
+  it('hides Change payment date for front-desk users without payments:manage and on deposit/voided rows and ledger view', async () => {
+    const receptionist = new Set(['payments:create', 'payments:read', 'payments:update', 'payments:delete']);
+    mocks.hasPermission.mockImplementation((p: string) => receptionist.has(p));
+
+    renderModal(false, { status: 'checked_out' }, { readOnly: true });
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('Master Card');
+    expect(within(dialog).queryByRole('button', { name: 'Change payment date' })).toBeNull();
+    cleanup();
+
+    // Even with payments:manage: deposit, voided, and ledger views do not offer Change payment date.
+    mocks.hasPermission.mockImplementation((p: string) => p === 'payments:manage');
+    mocks.payments = [
+      { id: 52, payment_status: 'completed', payment_type: 'deposit', total_amount: 50, payment_method: 'Cash' },
+      { id: 53, payment_status: 'void', payment_type: 'booking', total_amount: 105, payment_method: 'Cash' },
+    ];
+    renderModal(false, { status: 'checked_out' }, { readOnly: true });
+    const d2 = await screen.findByRole('dialog');
+    await within(d2).findByText('Deposit held');
+    expect(within(d2).queryByRole('button', { name: 'Change payment date' })).toBeNull();
+    cleanup();
+
+    mocks.payments = [completedBillPayment];
+    renderModal(true, { status: 'checked_out' }, { readOnly: true });
+    const d3 = await screen.findByRole('dialog');
+    await within(d3).findByText('Master Card');
+    expect(within(d3).queryByRole('button', { name: 'Change payment date' })).toBeNull();
   });
 });

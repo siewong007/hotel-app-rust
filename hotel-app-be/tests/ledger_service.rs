@@ -755,6 +755,7 @@ mod postgres_tests {
                 search: None,
                 sort_by: None,
                 sort_order: None,
+                ..Default::default()
             },
         )
         .await

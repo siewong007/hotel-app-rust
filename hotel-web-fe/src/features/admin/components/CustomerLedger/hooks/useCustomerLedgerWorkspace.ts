@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import type { SortingState } from '@tanstack/react-table';
 import { LedgerService } from '../../../../../api';
 import type { BookingWithDetails, Company, CustomerLedger } from '../../../../../types';
 import { useLedgersPage } from '../../../hooks/useLedgers';
@@ -6,6 +7,7 @@ import { getLedgerUiStatus, isLedgerVoided } from '../helpers';
 import type { EntryStatusFilter } from '../types';
 import { isPositiveMoney, sumMoney, toMoneyNumber } from '../../../../../utils/money';
 import { toHotelDateString } from '../../../../../utils/date';
+import { toApiSortParams } from '../../../../../utils/sorting';
 import { preloadErpWasm } from '../../../../../wasm/erpWasmRuntime';
 import { useErpWasmReady } from '../../../../../hooks/useErpWasmReady';
 import { aggregateCustomerLedgersWasm } from '../../../../../wasm/pricingClient';
@@ -43,6 +45,7 @@ interface UseCustomerLedgerWorkspaceParams {
   entriesStatusFilter: EntryStatusFilter;
   entriesPage: number;
   entriesPageSize: number;
+  entriesSorting: SortingState;
   setEntriesPage: (value: number) => void;
   /**
    * `false` on the phone master→detail layout: "clear the selection" is how
@@ -74,6 +77,7 @@ export function useCustomerLedgerWorkspace({
   entriesStatusFilter,
   entriesPage,
   entriesPageSize,
+  entriesSorting,
   setEntriesPage,
   autoSelect = true,
 }: UseCustomerLedgerWorkspaceParams) {
@@ -262,8 +266,7 @@ export function useCustomerLedgerWorkspace({
       company_name: activeCompany.company_name,
       page: entriesPage + 1,
       page_size: entriesPageSize,
-      sort_by: 'created_at',
-      sort_order: 'desc',
+      ...toApiSortParams(entriesSorting),
     };
     const q = entriesSearch.trim();
     if (q) params.search = q;
@@ -274,7 +277,7 @@ export function useCustomerLedgerWorkspace({
     else if (entriesStatusFilter !== 'all') params.ui_status = entriesStatusFilter;
 
     return params;
-  }, [activeCompany, entriesPage, entriesPageSize, entriesSearch, entriesStatusFilter]);
+  }, [activeCompany, entriesPage, entriesPageSize, entriesSearch, entriesSorting, entriesStatusFilter]);
 
   const activeLedgerPageQuery = useLedgersPage(activeLedgerPageParams, Boolean(activeCompany));
 

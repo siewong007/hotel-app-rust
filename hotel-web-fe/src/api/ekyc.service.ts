@@ -48,6 +48,7 @@ export interface EkycListParams {
   search?: string;
   sort_by?: string;
   sort_order?: 'asc' | 'desc';
+  sort?: string;
   page?: number;
   page_size?: number;
 }

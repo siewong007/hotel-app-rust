@@ -6150,6 +6150,7 @@ mod round2_regressions {
             search: Some(secret_id.clone()),
             sort_by: None,
             sort_order: None,
+            sort: None,
             page: Some(1),
             page_size: Some(25),
         };

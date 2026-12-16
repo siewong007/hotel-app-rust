@@ -5,16 +5,20 @@
 use super::handlers;
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
-use crate::core::middleware::require_permission_helper;
+use crate::core::middleware::{
+    check_permission, extract_claims, extract_user_id, require_permission_helper,
+};
+use crate::core::rate_limiter::RateLimiters;
 use crate::models;
 use axum::{
     Router,
     body::Bytes,
-    extract::{Extension, Path, Query, State},
+    extract::{ConnectInfo, Extension, Path, Query, State},
     http::HeaderMap,
     response::Json,
     routing::{delete, get, patch, post, put},
 };
+use std::net::SocketAddr;
 
 const PAYMENTS_READ: &str = "payments:read";
 const PAYMENTS_CREATE: &str = "payments:create";
@@ -63,6 +67,10 @@ pub fn routes() -> Router<DbPool> {
         .route("/payments/{payment_id}", delete(delete_payment))
         .route("/payments/{payment_id}/void", post(void_payment))
         .route("/payments/{payment_id}/void-preview", get(get_void_preview))
+        .route(
+            "/payments/{payment_id}/adjust-date",
+            post(adjust_payment_date),
+        )
         .route("/payments", post(create_payment))
         // Guest-payment claim review queue (staff)
         .route("/admin/payments/pending", get(list_pending_payments))
@@ -312,6 +320,46 @@ async fn void_payment(
     let user_id = require_permission_helper(&pool, &headers, PAYMENTS_DELETE).await?;
     let body = reason_body(&body)?;
     handlers::delete_payment_handler(State(pool), Extension(user_id), path, body).await
+}
+
+async fn adjust_payment_date(
+    State(pool): State<DbPool>,
+    Extension(limiters): Extension<RateLimiters>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    path: Path<i64>,
+    Json(input): Json<models::AdjustPaymentDateRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let peer_addr = peer
+        .map(|Extension(ConnectInfo(addr))| addr)
+        .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 0)));
+    let ip = crate::routes::extract_client_ip(&headers, peer_addr);
+    let (allowed, retry_after) = limiters.sensitive.check_with_retry(ip).await;
+    if !allowed {
+        return Err(ApiError::TooManyRequestsRetryAfter(
+            format!("Too many attempts. Please try again in {retry_after} seconds."),
+            retry_after,
+        ));
+    }
+
+    let claims = extract_claims(&headers).await?;
+    let user_id = extract_user_id(&claims)?;
+    check_permission(&pool, user_id, PAYMENTS_MANAGE).await?;
+
+    let (user_allowed, user_retry_after) = limiters
+        .reauth_user
+        .check_with_retry(user_id.to_string())
+        .await;
+    if !user_allowed {
+        return Err(ApiError::TooManyRequestsRetryAfter(
+            format!(
+                "Too many re-authentication attempts. Please try again in {user_retry_after} seconds."
+            ),
+            user_retry_after,
+        ));
+    }
+
+    handlers::adjust_payment_date_handler(State(pool), claims, path, Json(input)).await
 }
 
 async fn list_pending_payments(

@@ -139,7 +139,7 @@ pub struct EkycStatusResponse {
     pub verification: Option<EkycVerification>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct EkycListQuery {
     pub status: Option<String>,
     pub submission_from: Option<NaiveDate>,
@@ -155,6 +155,8 @@ pub struct EkycListQuery {
     pub search: Option<String>,
     pub sort_by: Option<String>,
     pub sort_order: Option<String>,
+    /// Multi-column sort clauses: `field:dir,field2:dir`. Overrides `sort_by`/`sort_order` when non-empty.
+    pub sort: Option<String>,
     pub page: Option<i64>,
     pub page_size: Option<i64>,
 }

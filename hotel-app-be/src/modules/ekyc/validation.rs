@@ -6,6 +6,9 @@ use base64::{Engine as _, engine::general_purpose};
 use chrono::{NaiveDate, Utc};
 
 use crate::core::error::ApiError;
+use crate::core::sorting::{
+    DEFAULT_MAX_SORT_KEYS, ResolvedSort, SortColumn, SortDirection, SortExpr, resolve_sort,
+};
 use crate::modules::ekyc::models::{
     EkycFieldComparison, EkycReasonCode, EkycReviewActionRequest, EkycVerification,
 };
@@ -621,6 +624,73 @@ pub fn application_id(id: i64) -> String {
     format!("EKYC-{id:06}")
 }
 
+const EKYC_SORT_COLUMNS: &[SortColumn] = &[
+    SortColumn::new(
+        "submitted_at",
+        SortExpr::Column("e.submitted_at"),
+        SortDirection::Desc,
+    )
+    .with_nulls_last(),
+    SortColumn::new(
+        "next_arrival",
+        SortExpr::Column("next_arrival_date"),
+        SortDirection::Asc,
+    )
+    .with_aliases(&["next_arrival_date"])
+    .with_nulls_last(),
+    SortColumn::new(
+        "risk_score",
+        SortExpr::Column("e.risk_score"),
+        SortDirection::Desc,
+    ),
+    SortColumn::new(
+        "risk_level",
+        SortExpr::Column("e.risk_level"),
+        SortDirection::Desc,
+    ),
+    SortColumn::new("status", SortExpr::Column("e.status"), SortDirection::Asc),
+    SortColumn::new(
+        "full_name",
+        SortExpr::Column("e.full_name"),
+        SortDirection::Asc,
+    )
+    .with_nulls_last(),
+    SortColumn::new(
+        "assigned_reviewer",
+        SortExpr::Column("reviewer.full_name"),
+        SortDirection::Asc,
+    )
+    .with_aliases(&["assigned_reviewer_name"])
+    .with_nulls_last(),
+    SortColumn::new(
+        "updated_at",
+        SortExpr::Column("e.updated_at"),
+        SortDirection::Desc,
+    ),
+    SortColumn::new(
+        "application_id",
+        SortExpr::Column("e.id"),
+        SortDirection::Desc,
+    )
+    .with_aliases(&["id"]),
+];
+
+pub fn resolve_admin_sort(
+    sort: Option<&str>,
+    sort_by: Option<&str>,
+    sort_order: Option<&str>,
+) -> ResolvedSort {
+    resolve_sort(
+        sort,
+        sort_by,
+        sort_order,
+        EKYC_SORT_COLUMNS,
+        &[("submitted_at", SortDirection::Desc)],
+        "e.id DESC",
+        DEFAULT_MAX_SORT_KEYS,
+    )
+}
+
 pub fn sort_column(sort_by: Option<&str>) -> &'static str {
     match sort_by.unwrap_or("submitted_at") {
         "application_id" | "id" => "e.id",
@@ -947,6 +1017,16 @@ mod tests {
     fn sort_direction_case_insensitive() {
         assert_eq!(sort_direction(Some("asc")), "ASC");
         assert_eq!(sort_direction(Some("ASC")), "ASC");
+    }
+
+    #[test]
+    fn resolve_admin_sort_supports_multi_sort_and_aliases() {
+        let resolved =
+            resolve_admin_sort(Some("risk_score:desc,next_arrival_date:asc"), None, None);
+        assert_eq!(
+            resolved.order_by,
+            "e.risk_score DESC, next_arrival_date ASC NULLS LAST, e.id DESC"
+        );
     }
 
     #[test]

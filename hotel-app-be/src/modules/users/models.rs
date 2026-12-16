@@ -178,7 +178,7 @@ impl From<User> for UserResponse {
 /// Server-side filters for the staff directory (`GET /users/directory`).
 /// `status` is one of `active`, `suspended`, `locked`; `role` matches a role
 /// name. All filters are optional and combine with AND.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct StaffDirectoryQuery {
     pub search: Option<String>,
     pub status: Option<String>,
@@ -187,6 +187,8 @@ pub struct StaffDirectoryQuery {
     pub page_size: Option<i64>,
     pub sort_by: Option<String>,
     pub sort_order: Option<String>,
+    /// Multi-column sort clauses: `field:dir,field2:dir`. Overrides `sort_by`/`sort_order` when non-empty.
+    pub sort: Option<String>,
 }
 
 /// One staff directory row: account + status + assigned role names.

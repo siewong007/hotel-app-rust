@@ -123,6 +123,27 @@
     "tourismTaxDay": "Tourism Tax — {{date}}",
     "saveRates": "Save Rates",
     "approvedBy": "Approved by {{name}} · {{at}}",
+    "dateAdjustedBy": "Date changed from {{from}} by {{name}} · {{notes}}",
+    "adjustDate": {
+      "action": "Change payment date",
+      "title": "Change Payment Date",
+      "subtitle": "Re-enter your password and provide notes to change this payment's accounting date.",
+      "currentDate": "Current date",
+      "newDate": "New payment date",
+      "futureDateError": "Payment date cannot be in the future.",
+      "sameDateError": "Choose a different date from the current payment date.",
+      "notesLabel": "Notes / Reason",
+      "notesHelper": "Required. Recorded in the audit log and shown to staff on this invoice (not printed on guest receipts).",
+      "passwordLabel": "Your password",
+      "totpLabel": "Two-factor code (if enabled)",
+      "totpHelper": "Only required if 2FA is turned on for your account.",
+      "closedWarningFrom": "Night audit for {{fromDate}} is already closed. Moving this payment out will change that day's reported payment journal.",
+      "closedWarningTo": "Night audit for {{toDate}} is already closed. Moving this payment into {{toDate}} will change that day's reported payment journal.",
+      "closedWarningBoth": "Night audit is already closed for both {{fromDate}} and {{toDate}}. This change will update both closed days' reported payment journals.",
+      "submit": "Confirm Date Change",
+      "submitting": "Saving…",
+      "errorFallback": "Failed to change payment date"
+    },
     "complimentaryDeduction": "Complimentary Deduction",
     "discountDeduction": "Discount",
     "voidPayment": "Void payment",
@@ -698,5 +719,26 @@
     "grandTotal": "Grand total",
     "print": "Print group receipt",
     "loadFailed": "Could not load the group receipt."
+  },
+  "ledgerSort": {
+    "fields": {
+      "createdAt": "Created",
+      "postingDate": "Stay / Ledger date",
+      "dueDate": "Due date",
+      "description": "Description",
+      "invoiceNumber": "Invoice #",
+      "roomNumber": "Room #",
+      "status": "Status",
+      "amount": "Amount",
+      "paidAmount": "Paid",
+      "balanceDue": "Balance due",
+      "companyName": "Company"
+    },
+    "presets": {
+      "newest": "Newest entries",
+      "largestBalance": "Largest balance due",
+      "dueSoonest": "Due soonest",
+      "statusAmount": "Status → Amount"
+    }
   }
 }

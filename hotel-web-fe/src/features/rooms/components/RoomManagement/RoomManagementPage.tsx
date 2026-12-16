@@ -52,6 +52,7 @@ import {
   useRoomManagementFilters,
   useRoomNotes,
   useUpcomingBookingsDialog,
+  DEFAULT_ROOM_SORT,
 } from '../../hooks';
 import { getHotelSettings } from '../../../../utils/hotelSettings';
 import { formatLocalDate, parseLocalDate } from '../../../../utils/date';
@@ -196,6 +197,10 @@ const RoomManagementPage: React.FC = () => {
     setWingFilter,
     roomSearch,
     setRoomSearch,
+    sorting = DEFAULT_ROOM_SORT,
+    setSorting,
+    resetSorting,
+    isDefaultSort = true,
     prioritySort,
     togglePrioritySort,
     floors,
@@ -356,12 +361,15 @@ const RoomManagementPage: React.FC = () => {
       }
     }
 
+    const floorDesc = sorting[0]?.id === 'floor' && sorting[0]?.desc;
+    const wingDesc = sorting[0]?.id === 'wing' && sorting[0]?.desc;
+
     return Array.from(floorMap.values())
       .sort((a, b) => {
         if (a.floorValue == null && b.floorValue == null) return 0;
         if (a.floorValue == null) return 1;
         if (b.floorValue == null) return -1;
-        return a.floorValue - b.floorValue;
+        return floorDesc ? b.floorValue - a.floorValue : a.floorValue - b.floorValue;
       })
       .map((group) => {
         const wingMap = new Map<string, Room[]>();
@@ -379,13 +387,12 @@ const RoomManagementPage: React.FC = () => {
             if (!wa && !wb) return 0;
             if (!wa) return 1;
             if (!wb) return -1;
-            return wa.localeCompare(wb);
+            return wingDesc ? wb.localeCompare(wa) : wa.localeCompare(wb);
           })
           .map(([wingName, wingRooms]) => ({
             wingName,
-            rooms: [...wingRooms].sort((a, b) =>
-              a.room_number.localeCompare(b.room_number, undefined, { numeric: true }),
-            ),
+            // filteredRooms is already ordered by the active multi-sort stack
+            rooms: wingRooms,
           }));
 
         return {
@@ -393,7 +400,7 @@ const RoomManagementPage: React.FC = () => {
           wingColumns,
         };
       });
-  }, [filteredRooms]);
+  }, [filteredRooms, sorting]);
 
   const roomNumberById = useMemo(() => {
     const map = new Map<number, string>();
@@ -898,6 +905,10 @@ const RoomManagementPage: React.FC = () => {
         onToggleSelectionMode={canUpdateRooms ? handleToggleSelectionMode : undefined}
         roomSearch={roomSearch}
         onRoomSearchChange={setRoomSearch}
+        sorting={sorting}
+        onSortingChange={setSorting}
+        isDefaultSort={isDefaultSort}
+        onResetSort={resetSorting}
         prioritySort={prioritySort}
         onTogglePrioritySort={togglePrioritySort}
       />

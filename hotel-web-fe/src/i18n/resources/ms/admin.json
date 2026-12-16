@@ -718,6 +718,8 @@
       "payment_created": "Bayaran Dicipta",
       "payment_pending_approval": "Bayaran menunggu kelulusan",
       "payment_recorded": "Bayaran Direkod",
+      "payment_date_adjusted": "Tarikh Bayaran Diselaraskan",
+      "payment_date_adjust_denied": "Pelarasan Tarikh Bayaran Ditolak",
       "payment_voided": "Bayaran Dibatalkan",
       "payment_refunded": "Bayaran Dipulangkan",
       "customer_ledger_voided": "Folio Dibatalkan",
@@ -1582,5 +1584,27 @@
     "confirmApprove": "Sahkan penerimaan & luluskan",
     "minimise": "Kecilkan",
     "minimiseHint": "Bar merah kekal sehingga semua tuntutan diselesaikan."
+  },
+  "auditSort": {
+    "fields": {
+      "createdAt": "Masa",
+      "action": "Tindakan",
+      "resourceType": "Sumber",
+      "username": "Pengguna staf",
+      "id": "No. Rekod"
+    },
+    "presets": {
+      "newest": "Terkini dahulu",
+      "oldest": "Terlama dahulu",
+      "actionTime": "Tindakan → Masa",
+      "userTime": "Pengguna → Masa"
+    }
+  },
+  "usersSort": {
+    "presets": {
+      "nameAz": "Nama pengguna A → Z",
+      "recentLogin": "Log masuk terkini",
+      "statusName": "Status → Nama pengguna"
+    }
   }
 }

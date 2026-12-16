@@ -332,5 +332,23 @@
     },
     "glareWarning": "检测到照片存在强反光 — 您可以继续或避开强光重新拍摄。",
     "tooDarkWarning": "照片光线过暗 — 您可以继续或在更明亮的环境下重新拍摄。"
+  },
+  "sort": {
+    "fields": {
+      "submittedAt": "提交时间",
+      "nextArrival": "即将入住日期",
+      "riskScore": "风险评分",
+      "riskLevel": "风险等级",
+      "status": "状态",
+      "fullName": "客户姓名",
+      "assignedReviewer": "审核员",
+      "updatedAt": "更新时间",
+      "applicationId": "申请编号"
+    },
+    "presets": {
+      "newest": "最新提交",
+      "arrival": "最快入住",
+      "riskAndArrival": "最高风险 → 入住"
+    }
   }
 }

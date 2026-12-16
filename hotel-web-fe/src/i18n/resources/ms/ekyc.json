@@ -332,5 +332,23 @@
     },
     "glareWarning": "Silau kilat kuat dikesan pada foto ini — anda boleh teruskan atau ambil semula tanpa pantulan langsung.",
     "tooDarkWarning": "Foto ini kelihatan terlalu gelap — anda boleh teruskan atau ambil semula dalam pencahayaan lebih terang."
+  },
+  "sort": {
+    "fields": {
+      "submittedAt": "Dihantar",
+      "nextArrival": "Ketibaan seterusnya",
+      "riskScore": "Skor risiko",
+      "riskLevel": "Tahap risiko",
+      "status": "Status",
+      "fullName": "Nama pelanggan",
+      "assignedReviewer": "Penyemak",
+      "updatedAt": "Dikemas kini",
+      "applicationId": "ID Permohonan"
+    },
+    "presets": {
+      "newest": "Terbaharu dihantar",
+      "arrival": "Ketibaan terdekat",
+      "riskAndArrival": "Risiko tertinggi → Ketibaan"
+    }
   }
 }

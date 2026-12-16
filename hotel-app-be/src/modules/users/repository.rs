@@ -2,6 +2,9 @@
 
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
+use crate::core::sorting::{
+    DEFAULT_MAX_SORT_KEYS, SortColumn, SortDirection, SortExpr, resolve_sort,
+};
 use crate::models::{
     StaffDirectoryEntry, StaffDirectoryQuery, User, UserCreateInput, UserProfile, UserUpdateInput,
 };
@@ -89,23 +92,47 @@ impl UserRepository {
             .map(str::trim)
             .filter(|value| !value.is_empty());
 
-        let sort_column = match query.sort_by.as_deref() {
-            Some("email") => "u.email",
-            Some("full_name") => "u.full_name",
-            Some("last_login_at") => "u.last_login_at",
-            Some("created_at") => "u.created_at",
-            Some("is_active") => "u.is_active",
-            _ => "u.username",
-        };
-        let sort_order = if query
-            .sort_order
-            .as_deref()
-            .is_some_and(|order| order.eq_ignore_ascii_case("desc"))
-        {
-            "DESC"
-        } else {
-            "ASC"
-        };
+        const USER_SORT_COLUMNS: &[SortColumn] = &[
+            SortColumn::new(
+                "username",
+                SortExpr::Column("u.username"),
+                SortDirection::Asc,
+            ),
+            SortColumn::new("email", SortExpr::Column("u.email"), SortDirection::Asc),
+            SortColumn::new(
+                "full_name",
+                SortExpr::Column("u.full_name"),
+                SortDirection::Asc,
+            )
+            .with_nulls_last(),
+            SortColumn::new(
+                "last_login_at",
+                SortExpr::Column("u.last_login_at"),
+                SortDirection::Desc,
+            )
+            .with_nulls_last(),
+            SortColumn::new(
+                "created_at",
+                SortExpr::Column("u.created_at"),
+                SortDirection::Desc,
+            ),
+            SortColumn::new(
+                "is_active",
+                SortExpr::Column("u.is_active"),
+                SortDirection::Desc,
+            )
+            .with_aliases(&["status"]),
+        ];
+
+        let resolved_sort = resolve_sort(
+            query.sort.as_deref(),
+            query.sort_by.as_deref(),
+            query.sort_order.as_deref(),
+            USER_SORT_COLUMNS,
+            &[("username", SortDirection::Asc)],
+            "u.id ASC",
+            DEFAULT_MAX_SORT_KEYS,
+        );
 
         let role_filter_sql = "($3::text IS NULL OR EXISTS ( \
                 SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id \
@@ -136,8 +163,9 @@ impl UserRepository {
                     ($2 = 'suspended' AND NOT u.is_active) OR \
                     ($2 = 'locked' AND u.is_locked))) \
                AND {role_filter_sql} \
-             ORDER BY {sort_column} {sort_order}, u.id \
-             LIMIT $4 OFFSET $5"
+             ORDER BY {} \
+             LIMIT $4 OFFSET $5",
+            resolved_sort.order_by
         );
 
         let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
@@ -189,7 +217,8 @@ impl UserRepository {
                     ), ARRAY[]::text[]) AS roles \
              FROM users u \
              WHERE u.id IN ({ids_sql}) \
-             ORDER BY {sort_column} {sort_order}, u.id"
+             ORDER BY {}",
+            resolved_sort.order_by
         )))
         .bind(search.as_deref())
         .bind(status)

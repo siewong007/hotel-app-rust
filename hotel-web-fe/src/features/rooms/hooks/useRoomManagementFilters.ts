@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import type { SortingState } from '@tanstack/react-table';
 
 import type { BookingWithDetails, Room } from '../../../types';
 import type { RoomStatusType } from '../config';
@@ -6,6 +7,20 @@ import { getStatusAccentColor, getStatusPriority } from '../config';
 import { deriveRoomStatusInfo } from '../utils/roomManagementUtils';
 import { getHotelSetting } from '../../../utils/hotelSettings';
 import { useTranslation } from '../../../i18n/useTranslation';
+import { useUrlSort } from '../../../hooks/useUrlSort';
+import { applyClientMultiSort, compareNatural } from '../../../utils/sorting';
+
+export const ROOM_SORT_ALLOWED = [
+  'attention',
+  'room_number',
+  'floor',
+  'status',
+  'room_type',
+  'rate',
+  'wing',
+] as const;
+
+export const DEFAULT_ROOM_SORT: SortingState = [{ id: 'room_number', desc: false }];
 
 // Display status is DERIVED here, not stored: computedStatus fuses
 // room.status (the backend column) with today's bookings and the configured
@@ -63,7 +78,26 @@ export function useRoomManagementFilters({
   const [floorFilter, setFloorFilter] = useState<number | 'all'>('all');
   const [wingFilter, setWingFilter] = useState<string>('all');
   const [roomSearch, setRoomSearch] = useState('');
-  const [prioritySort, setPrioritySort] = useState(false);
+  const {
+    sorting,
+    setSorting,
+    resetSorting,
+    isDefault: isDefaultSort,
+  } = useUrlSort({
+    allowed: ROOM_SORT_ALLOWED,
+    defaultSort: DEFAULT_ROOM_SORT,
+  });
+  const prioritySort = sorting[0]?.id === 'attention';
+  const togglePrioritySort = useCallback(() => {
+    setSorting((prev) =>
+      prev[0]?.id === 'attention'
+        ? DEFAULT_ROOM_SORT
+        : [
+            { id: 'attention', desc: false },
+            { id: 'room_number', desc: false },
+          ],
+    );
+  }, [setSorting]);
 
   const floors = useMemo(() => (
     Array.from(new Set(rooms.map((r) => r.floor).filter((f): f is number => f != null)))
@@ -215,13 +249,37 @@ export function useRoomManagementFilters({
       filtered.push(room);
     }
 
-    if (prioritySort) {
-      filtered.sort((a, b) => {
-        const pa = getStatusPriority(statusInfoByRoom.get(a.id)?.computedStatus ?? 'available');
-        const pb = getStatusPriority(statusInfoByRoom.get(b.id)?.computedStatus ?? 'available');
-        return pa - pb || a.room_number.localeCompare(b.room_number, undefined, { numeric: true });
-      });
-    }
+    const sorted = applyClientMultiSort(
+      filtered,
+      sorting,
+      {
+        attention: (a, b) => {
+          const pa = getStatusPriority(statusInfoByRoom.get(a.id)?.computedStatus ?? 'available');
+          const pb = getStatusPriority(statusInfoByRoom.get(b.id)?.computedStatus ?? 'available');
+          return pa - pb;
+        },
+        room_number: (a, b) => compareNatural(a.room_number, b.room_number),
+        floor: (a, b) =>
+          (a.floor ?? Number.MAX_SAFE_INTEGER) - (b.floor ?? Number.MAX_SAFE_INTEGER),
+        status: (a, b) =>
+          compareNatural(
+            statusInfoByRoom.get(a.id)?.computedStatus ?? 'available',
+            statusInfoByRoom.get(b.id)?.computedStatus ?? 'available',
+          ),
+        room_type: (a, b) => compareNatural(a.room_type, b.room_type),
+        rate: (a, b) => {
+          const ra = Number((a as Room & { custom_price?: number | string }).custom_price ?? a.price_per_night ?? 0);
+          const rb = Number((b as Room & { custom_price?: number | string }).custom_price ?? b.price_per_night ?? 0);
+          return ra - rb;
+        },
+        wing: (a, b) =>
+          compareNatural(
+            (a as Room & { wing?: string | null }).wing ?? '',
+            (b as Room & { wing?: string | null }).wing ?? '',
+          ),
+      },
+      (a, b) => compareNatural(a.room_number, b.room_number),
+    );
 
     return {
       availableCount: available,
@@ -233,9 +291,9 @@ export function useRoomManagementFilters({
       smokingCount: smoking,
       dailyCleaningCount: dailyCleaning,
       noCleaningCount: noCleaning,
-      filteredRooms: filtered,
+      filteredRooms: sorted,
     };
-  }, [attrFilters, floorFilter, prioritySort, roomSearch, roomStatusFilter, rooms, statusInfoByRoom, wingFilter]);
+  }, [attrFilters, floorFilter, roomSearch, roomStatusFilter, rooms, sorting, statusInfoByRoom, wingFilter]);
 
   const filterOptions = useMemo<RoomFilterOption[]>(() => ([
     { value: 'all' as const, label: t('filters.all'), count: rooms.length, color: 'transparent' },
@@ -263,8 +321,12 @@ export function useRoomManagementFilters({
     setWingFilter,
     roomSearch,
     setRoomSearch,
+    sorting,
+    setSorting,
+    resetSorting,
+    isDefaultSort,
     prioritySort,
-    togglePrioritySort: () => setPrioritySort((v) => !v),
+    togglePrioritySort,
     floors,
     getRoomStatusInfo,
     availableCount,

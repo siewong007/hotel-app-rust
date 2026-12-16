@@ -257,5 +257,33 @@
     "checking": "Menyemak…",
     "upToDate": "Anda menggunakan versi laman web terkini ({{version}}).",
     "checkFailed": "Tidak dapat menyemak kemas kini laman web."
+  },
+  "sort": {
+    "button": "Susun",
+    "buttonCount": "Susun ({{count}})",
+    "title": "Susunan",
+    "presets": "Pratetap pantas",
+    "addLevel": "Tambah susunan",
+    "clear": "Padam",
+    "reset": "Set semula",
+    "empty": "Susunan lalai",
+    "field": "Medan",
+    "direction": "Arah",
+    "moveUp": "Naikkan",
+    "moveDown": "Turunkan",
+    "remove": "Buang susunan",
+    "priority": "Keutamaan {{rank}}",
+    "headerHint": "Klik untuk susun · Shift+klik untuk pelbagai susunan",
+    "flipDirection": "Tukar arah susunan",
+    "sortBy": "Susun ikut",
+    "thenBy": "Kemudian ikut",
+    "dir": {
+      "text": { "asc": "A → Z", "desc": "Z → A" },
+      "date": { "asc": "Terlama dahulu", "desc": "Terkini dahulu" },
+      "number": { "asc": "Rendah → Tinggi", "desc": "Tinggi → Rendah" },
+      "alphanumeric": { "asc": "A → Z / 1 → 9", "desc": "Z → A / 9 → 1" },
+      "status": { "asc": "Menaik", "desc": "Menurun" },
+      "default": { "asc": "Menaik", "desc": "Menurun" }
+    }
   }
 }

@@ -121,6 +121,27 @@
     "tourismTaxDay": "旅游税 — {{date}}",
     "saveRates": "保存房价",
     "approvedBy": "由 {{name}} 批准 · {{at}}",
+    "dateAdjustedBy": "由 {{name}} 从 {{from}} 修改日期 · {{notes}}",
+    "adjustDate": {
+      "action": "修改付款日期",
+      "title": "修改付款日期",
+      "subtitle": "请重新输入您的密码并填写备注，以更改此付款的入账日期。",
+      "currentDate": "当前日期",
+      "newDate": "新付款日期",
+      "futureDateError": "付款日期不能为未来日期。",
+      "sameDateError": "请选择与当前付款日期不同的日期。",
+      "notesLabel": "备注 / 原因",
+      "notesHelper": "必填。将记录在审计日志中并在本发票上仅向员工显示（不会打印在客人收据上）。",
+      "passwordLabel": "您的密码",
+      "totpLabel": "两步验证码（如已启用）",
+      "totpHelper": "仅当您的账户开启了 2FA 时需要填写。",
+      "closedWarningFrom": "{{fromDate}} 的夜审已结账。将该付款移出将会变更当天已报告的付款流水。",
+      "closedWarningTo": "{{toDate}} 的夜审已结账。将该付款移入 {{toDate}} 将会变更当天已报告的付款流水。",
+      "closedWarningBoth": "{{fromDate}} 和 {{toDate}} 的夜审均已结账。此更改将更新这两个已结账日期的付款流水。",
+      "submit": "确认修改日期",
+      "submitting": "正在保存…",
+      "errorFallback": "修改付款日期失败"
+    },
     "complimentaryDeduction": "免费赠房抵扣",
     "discountDeduction": "折扣",
     "voidPayment": "作废付款",
@@ -688,5 +709,26 @@
     "grandTotal": "总计",
     "print": "打印团体收据",
     "loadFailed": "无法加载团体收据。"
+  },
+  "ledgerSort": {
+    "fields": {
+      "createdAt": "创建时间",
+      "postingDate": "住宿/账单日期",
+      "dueDate": "到期日",
+      "description": "说明",
+      "invoiceNumber": "发票号",
+      "roomNumber": "房号",
+      "status": "状态",
+      "amount": "金额",
+      "paidAmount": "已付",
+      "balanceDue": "待付余额",
+      "companyName": "公司"
+    },
+    "presets": {
+      "newest": "最新记录",
+      "largestBalance": "待付最高",
+      "dueSoonest": "最快到期",
+      "statusAmount": "状态 → 金额"
+    }
   }
 }

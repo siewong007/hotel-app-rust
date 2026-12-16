@@ -51,7 +51,9 @@ import {
   Visibility as VisibilityIcon,
   VisibilityOff as VisibilityOffIcon,
 } from '@mui/icons-material';
-import { BottomSheet, DataTable, LogoLoader, type ColumnDef } from '../../../../../components';
+import type { SortingState } from '@tanstack/react-table';
+import { BottomSheet, DataTable, LogoLoader, type ColumnDef, type SortPreset } from '../../../../../components';
+import { useUrlSort } from '../../../../../hooks/useUrlSort';
 import type { Permission, Role, User } from '../../../../../types';
 import type {
   BulkUserOpResult,
@@ -98,6 +100,17 @@ interface UserFormData {
   role_ids: number[];
 }
 
+const USERS_SORT_ALLOWED = [
+  'username',
+  'full_name',
+  'email',
+  'last_login_at',
+  'created_at',
+  'status',
+] as const;
+
+const DEFAULT_USERS_SORT: SortingState = [{ id: 'username', desc: false }];
+
 const initialFormData: UserFormData = {
   username: '',
   email: '',
@@ -122,6 +135,10 @@ export const UsersTab: React.FC<UsersTabProps> = ({
 }) => {
   const { t, locale } = useTranslation('admin');
   const isPhone = useIsPhone();
+  const { sorting, setSorting } = useUrlSort({
+    allowed: USERS_SORT_ALLOWED,
+    defaultSort: DEFAULT_USERS_SORT,
+  });
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
@@ -662,6 +679,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({
         id: 'username',
         header: t('rbac.users.username'),
         accessorFn: (row) => row.username,
+        meta: { sortKind: 'text' },
         cell: (info) => {
           const user = info.row.original;
           return (
@@ -683,11 +701,13 @@ export const UsersTab: React.FC<UsersTabProps> = ({
         id: 'email',
         header: t('common:field.email'),
         accessorFn: (row) => row.email,
+        meta: { sortKind: 'text' },
       },
       {
         id: 'full_name',
         header: t('common:field.fullName'),
         accessorFn: (row) => row.full_name || '',
+        meta: { sortKind: 'text' },
         cell: (info) => (info.getValue() as string) || '-',
       },
       {
@@ -701,6 +721,7 @@ export const UsersTab: React.FC<UsersTabProps> = ({
         id: 'status',
         header: t('common:field.status'),
         accessorFn: (row) => (row.is_active ? t('status:generic.active') : t('status:generic.inactive')),
+        meta: { sortKind: 'status' },
         cell: (info) => {
           const user = info.row.original;
           return (
@@ -768,15 +789,17 @@ export const UsersTab: React.FC<UsersTabProps> = ({
         id: 'last_login_at',
         header: t('rbac.users.colLastLogin'),
         accessorFn: (row) => (row.last_login_at ? new Date(row.last_login_at).getTime() : 0),
+        meta: { sortKind: 'date' },
         cell: (info) => {
           const raw = info.row.original.last_login_at;
           return raw ? formatHotelDateTime(raw, '-', locale) : t('rbac.users.neverLoggedIn');
         },
       },
       {
-        id: 'created',
+        id: 'created_at',
         header: t('common:field.createdAt'),
         accessorFn: (row) => (row.created_at ? new Date(row.created_at).getTime() : 0),
+        meta: { sortKind: 'date' },
         cell: (info) => {
           const ts = info.getValue() as number;
           return ts ? formatHotelDate(new Date(ts)) : '-';
@@ -882,6 +905,29 @@ export const UsersTab: React.FC<UsersTabProps> = ({
       toggleSelectAll,
       toggleSelectOne,
     ],
+  );
+
+  const userSortPresets = useMemo<SortPreset[]>(
+    () => [
+      { id: 'name-az', label: t('usersSort.presets.nameAz'), sorting: DEFAULT_USERS_SORT },
+      {
+        id: 'recent-login',
+        label: t('usersSort.presets.recentLogin'),
+        sorting: [
+          { id: 'last_login_at', desc: true },
+          { id: 'username', desc: false },
+        ],
+      },
+      {
+        id: 'status-name',
+        label: t('usersSort.presets.statusName'),
+        sorting: [
+          { id: 'status', desc: false },
+          { id: 'username', desc: false },
+        ],
+      },
+    ],
+    [t],
   );
 
   return (
@@ -1075,6 +1121,11 @@ export const UsersTab: React.FC<UsersTabProps> = ({
       <DataTable<UserWithRoles>
         data={filteredUsers}
         columns={columns}
+        sorting={sorting}
+        onSortingChange={setSorting}
+        defaultSorting={DEFAULT_USERS_SORT}
+        sortPresets={userSortPresets}
+        showSortBar="always"
         loading={loading}
         globalFilter={searchQuery}
         emptyMessage={t('rbac.users.empty')}

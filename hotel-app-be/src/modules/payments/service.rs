@@ -5,10 +5,10 @@ use crate::core::error::ApiError;
 use crate::core::i18n;
 use crate::models::AuditEvent;
 use crate::models::{
-    Booking, GuestBankDetails, GuestPaymentConfig, Invoice, InvoicePreview, Payment,
-    PaymentActionResponse, PaymentRequest, PaymentSummary, PaymentWorkflowSummary,
-    PaypalCreateOrderResponse, PendingPaymentEntry, PendingPaymentPage, RecordPaymentRequest,
-    UpdatePaymentRequest,
+    AdjustPaymentDateRequest, Booking, GuestBankDetails, GuestPaymentConfig, Invoice,
+    InvoicePreview, Payment, PaymentActionResponse, PaymentRequest, PaymentSummary,
+    PaymentWorkflowSummary, PaypalCreateOrderResponse, PendingPaymentEntry, PendingPaymentPage,
+    RecordPaymentRequest, UpdatePaymentRequest,
 };
 use crate::modules::communications::email_layout::{self, Cta, GuestEmail};
 use crate::modules::communications::repository::{CommunicationsRepository, DeliveryValues};
@@ -1235,6 +1235,203 @@ pub async fn update_payment(
             err
         );
     }
+
+    Ok(row.into_response())
+}
+
+pub const PAYMENT_DATE_ADJUSTED_ACTION: &str = "payment_date_adjusted";
+pub const PAYMENT_DATE_ADJUST_DENIED_ACTION: &str = "payment_date_adjust_denied";
+
+/// Re-authenticate the signed-in Manager/Admin before adjusting a payment's
+/// business date. Mirrors `data_transfer::step_up::issue_step_up`: verifies
+/// account lockout state, checks password first, and consumes a single-use
+/// TOTP code only after the password factor clears (or on passwordless
+/// accounts). Failures increment failed login counters and record an audit event.
+async fn verify_sensitive_payment_reauth(
+    pool: &DbPool,
+    user_id: i64,
+    username: &str,
+    payment_id: i64,
+    password: &str,
+    totp_code: Option<&str>,
+) -> Result<(), ApiError> {
+    use crate::core::auth::AuthService;
+    use crate::modules::auth::repository::AuthRepository;
+
+    crate::modules::auth::service::ensure_not_locked(pool, user_id, username, None, None).await?;
+
+    let stored_hash = AuthRepository::password_hash(pool, user_id).await?;
+    let (totp_enabled, stored_secret) = AuthRepository::two_factor_state(pool, user_id).await?;
+    let totp_enabled = totp_enabled.unwrap_or(false);
+
+    if stored_hash.is_none() && !totp_enabled {
+        let _ = AuditLog::log_event(
+            pool,
+            AuditEvent {
+                user_id: Some(user_id),
+                action: PAYMENT_DATE_ADJUST_DENIED_ACTION,
+                resource_type: "payment",
+                resource_id: Some(payment_id),
+                details: Some(serde_json::json!({
+                    "reason": "account has no re-authentication credential",
+                })),
+                ..Default::default()
+            },
+        )
+        .await;
+        return Err(ApiError::BadRequest(
+            "Set a password or enable two-factor authentication before changing a payment date."
+                .to_string(),
+        ));
+    }
+
+    let password_ok = match stored_hash.as_deref() {
+        Some(hash) if !password.is_empty() => AuthService::verify_password(password, hash)
+            .await
+            .unwrap_or(false),
+        _ => false,
+    };
+
+    // Only verify and consume the single-use TOTP code when the password factor
+    // already cleared (or the account is passwordless), so a wrong password
+    // never burns a valid TOTP code.
+    let totp_ok = if totp_enabled && (stored_hash.is_none() || password_ok) {
+        match (
+            totp_code.map(str::trim).filter(|c| !c.is_empty()),
+            stored_secret.as_deref(),
+        ) {
+            (Some(code), Some(stored)) => match AuthService::decrypt_stored_totp_secret(stored) {
+                Ok(secret) => {
+                    AuthService::verify_and_consume_totp_code(pool, user_id, &secret, code)
+                        .await
+                        .unwrap_or(false)
+                }
+                Err(error) => {
+                    log::warn!(
+                        "adjust_payment_date: TOTP secret undecryptable for user {user_id}: {error}"
+                    );
+                    false
+                }
+            },
+            _ => false,
+        }
+    } else {
+        false
+    };
+
+    let passed = if stored_hash.is_some() {
+        password_ok && (!totp_enabled || totp_ok)
+    } else {
+        totp_enabled && totp_ok
+    };
+
+    if !passed {
+        let reason = match (stored_hash.is_some(), totp_enabled) {
+            (true, true) => "password or TOTP verification failed",
+            (true, false) => "password verification failed",
+            (false, true) => "TOTP verification failed",
+            (false, false) => "account has no re-authentication credential",
+        };
+        let _ = crate::modules::auth::service::record_failed_login(
+            pool, user_id, username, reason, None, None,
+        )
+        .await;
+        let _ = AuditLog::log_event(
+            pool,
+            AuditEvent {
+                user_id: Some(user_id),
+                action: PAYMENT_DATE_ADJUST_DENIED_ACTION,
+                resource_type: "payment",
+                resource_id: Some(payment_id),
+                details: Some(serde_json::json!({ "reason": reason })),
+                ..Default::default()
+            },
+        )
+        .await;
+        return Err(ApiError::Unauthorized(if totp_enabled {
+            "Re-authentication failed — check your password and two-factor code and try again."
+                .to_string()
+        } else {
+            "Re-authentication failed — check your password and try again.".to_string()
+        }));
+    }
+
+    let _ = AuthRepository::unlock_user(pool, user_id).await;
+    Ok(())
+}
+
+/// Adjust the business date (`created_at`) of a completed bill payment
+/// (`booking`, `service`, `damage`), including on checked-out invoices and
+/// into/out of closed Night Audit days. Requires `payments:manage`, credential
+/// re-verification, and mandatory audit notes.
+pub async fn adjust_payment_date(
+    pool: &DbPool,
+    user_id: i64,
+    username: &str,
+    payment_id: i64,
+    request: AdjustPaymentDateRequest,
+) -> Result<serde_json::Value, ApiError> {
+    // Validate cheap input syntax first so malformed requests never burn a
+    // single-use TOTP code or trigger a password check.
+    let notes = required_staff_reason(Some(request.notes.as_str()), "A date-change note")?;
+    let trimmed_date = request.payment_date.trim();
+    let target_date =
+        chrono::NaiveDate::parse_from_str(trimmed_date, "%Y-%m-%d").map_err(|_| {
+            ApiError::BadRequest(format!(
+                "Invalid payment_date '{trimmed_date}'. Expected YYYY-MM-DD"
+            ))
+        })?;
+
+    verify_sensitive_payment_reauth(
+        pool,
+        user_id,
+        username,
+        payment_id,
+        &request.password,
+        request.totp_code.as_deref(),
+    )
+    .await?;
+
+    let booking_id = PaymentRepository::payment_booking_id(pool, payment_id).await?;
+    let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    lock_group_of_booking_tx(&mut tx, booking_id).await?;
+    PaymentRepository::lock_booking_for_payment_tx(&mut tx, booking_id).await?;
+    let (before, mut row, meta) =
+        PaymentRepository::adjust_payment_date_tx(&mut tx, booking_id, payment_id, target_date)
+            .await?;
+    let actor_name = PaymentRepository::actor_display_name_tx(&mut tx, user_id).await?;
+
+    AuditLog::log_event_tx(
+        &mut tx,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: PAYMENT_DATE_ADJUSTED_ACTION,
+            resource_type: "payment",
+            resource_id: Some(payment_id),
+            details: Some(serde_json::json!({
+                "booking_id": booking_id,
+                "amount": row.total_amount,
+                "payment_method": row.payment_method,
+                "payment_type": row.payment_type,
+                "previous_date": meta.previous_day.to_string(),
+                "new_date": meta.target_day.to_string(),
+                "previous_created_at": before.created_at,
+                "new_created_at": row.created_at,
+                "notes": notes,
+                "moved_from_closed_audit_day": meta.moved_from_closed_audit_day,
+                "moved_to_closed_audit_day": meta.moved_to_closed_audit_day,
+                "last_closed_audit_date": meta.last_closed_audit_date,
+            })),
+            ..Default::default()
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(ApiError::from)?;
+
+    row.date_adjusted_from = Some(meta.previous_day.to_string());
+    row.date_adjusted_by_name = actor_name;
+    row.date_adjusted_at = Some(chrono::Utc::now());
+    row.date_adjusted_notes = Some(notes);
 
     Ok(row.into_response())
 }

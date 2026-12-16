@@ -722,5 +722,26 @@
     "overridePlaceholder": "Terangkan sebab tempahan/daftar masuk ini dibenarkan...",
     "overrideHelper": "Diperlukan untuk pengecualian bookings:manage (direkodkan dalam log audit)",
     "managerRequired": "Pengecualian memerlukan pengurus dengan kebenaran bookings:manage."
+  },
+  "sort": {
+    "fields": {
+      "checkIn": "Tarikh daftar masuk",
+      "checkOut": "Tarikh daftar keluar",
+      "room": "No. Bilik",
+      "guest": "Nama tetamu",
+      "status": "Status",
+      "createdAt": "Masa dicipta",
+      "totalAmount": "Jumlah keseluruhan",
+      "balanceDue": "Baki tertunggak",
+      "folioNumber": "No. Tempahan / Folio",
+      "invoiceNumber": "No. Invois"
+    },
+    "presets": {
+      "latestCheckIn": "Daftar masuk terkini",
+      "arrivingSoonest": "Tiba paling awal",
+      "byRoom": "No. Bilik",
+      "highestBalance": "Baki tertinggi",
+      "recentlyCreated": "Baru dicipta"
+    }
   }
 }

@@ -722,6 +722,8 @@
       "payment_created": "Payment Created",
       "payment_pending_approval": "Payment pending approval",
       "payment_recorded": "Payment Recorded",
+      "payment_date_adjusted": "Payment Date Adjusted",
+      "payment_date_adjust_denied": "Payment Date Adjustment Denied",
       "payment_voided": "Payment Voided",
       "payment_refunded": "Payment Refunded",
       "customer_ledger_voided": "Folio Voided",
@@ -1602,5 +1604,27 @@
     "confirmApprove": "Confirm receipt & approve",
     "minimise": "Minimise",
     "minimiseHint": "The red bar stays until all claims are resolved."
+  },
+  "auditSort": {
+    "fields": {
+      "createdAt": "Time",
+      "action": "Action",
+      "resourceType": "Resource",
+      "username": "Staff user",
+      "id": "Entry #"
+    },
+    "presets": {
+      "newest": "Newest first",
+      "oldest": "Oldest first",
+      "actionTime": "Action → Time",
+      "userTime": "User → Time"
+    }
+  },
+  "usersSort": {
+    "presets": {
+      "nameAz": "Username A → Z",
+      "recentLogin": "Recent login",
+      "statusName": "Status → Username"
+    }
   }
 }

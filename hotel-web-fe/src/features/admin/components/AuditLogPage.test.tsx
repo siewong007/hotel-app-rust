@@ -144,4 +144,20 @@ describe('AuditLogPage', () => {
       Object.defineProperty(window, 'matchMedia', { writable: true, value: origMatchMedia });
     }
   });
+
+  it('supports multi-sort presets and switches to flat list when primary sort is non-time', async () => {
+    renderIt();
+    await screen.findAllByText('All activity');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sort (1)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Action → Time' }));
+
+    await waitFor(() =>
+      expect(capturedQuery).toMatchObject({
+        sort: 'action:asc,created_at:desc',
+        sort_by: 'action',
+        sort_order: 'asc',
+      }),
+    );
+  });
 });

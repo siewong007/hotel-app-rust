@@ -854,6 +854,7 @@ async fn ekyc_search_gates_email_and_phone_on_reveal_permission() {
         search: Some(format!("secret-ekyc-{tag}")),
         sort_by: None,
         sort_order: None,
+        sort: None,
         page: Some(1),
         page_size: Some(20),
     };

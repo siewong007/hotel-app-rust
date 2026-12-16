@@ -722,5 +722,26 @@
     "overridePlaceholder": "请说明批准此预订/入住的原因...",
     "overrideHelper": "使用 bookings:manage 权限覆盖时必填（将记入审计日志）",
     "managerRequired": "覆盖此限制需要拥有 bookings:manage 权限的经理。"
+  },
+  "sort": {
+    "fields": {
+      "checkIn": "入住日期",
+      "checkOut": "退房日期",
+      "room": "房号",
+      "guest": "宾客姓名",
+      "status": "状态",
+      "createdAt": "创建时间",
+      "totalAmount": "总金额",
+      "balanceDue": "待付余额",
+      "folioNumber": "预订/账单号",
+      "invoiceNumber": "发票号"
+    },
+    "presets": {
+      "latestCheckIn": "最新入住",
+      "arrivingSoonest": "最快到店",
+      "byRoom": "按房号",
+      "highestBalance": "待付最高",
+      "recentlyCreated": "最新创建"
+    }
   }
 }

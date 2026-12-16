@@ -554,32 +554,42 @@ describe('BookingsPage', () => {
   });
 
   describe('sorting', () => {
-    it('toggles the sort field between check-in date and guest name, always landing on ascending order', async () => {
+    it('supports SortControl presets, multi-sort stacking, direction flip, and reset', async () => {
       renderPage();
 
       await waitFor(() => expect(mocks.lastBookingsPageParams).toMatchObject({
+        sort: 'check_in_date:desc',
         sort_by: 'check_in_date',
         sort_order: 'desc',
       }));
-      expect(screen.getByRole('button', { name: /Sort: Priority/ })).toBeDefined();
 
-      fireEvent.click(screen.getByRole('button', { name: /Sort: Priority/ }));
-      await waitFor(() => expect(mocks.lastBookingsPageParams).toMatchObject({
-        sort_by: 'guest_name',
-        sort_order: 'asc',
-        page: 1,
-      }));
-      expect(screen.getByRole('button', { name: /Sort: Guest/ })).toBeDefined();
+      // Open SortControl popover
+      fireEvent.click(screen.getByRole('button', { name: 'Sort (1)' }));
 
-      // Clicking again flips back to check_in_date but — because the button
-      // always passes a *different* field than the current one — the
-      // same-field "toggle direction" branch of useBookings' handleSort is
-      // never reached through this control, so order stays 'asc' (not 'desc').
-      fireEvent.click(screen.getByRole('button', { name: /Sort: Guest/ }));
+      // Apply multi-sort preset ("Arriving soonest" = check_in_date:asc,room_number:asc)
+      fireEvent.click(await screen.findByRole('button', { name: 'Arriving soonest' }));
       await waitFor(() => expect(mocks.lastBookingsPageParams).toMatchObject({
+        sort: 'check_in_date:asc,room_number:asc',
         sort_by: 'check_in_date',
         sort_order: 'asc',
         page: 1,
+      }));
+
+      // Flip primary chip direction (Check-in date ↑ -> ↓)
+      fireEvent.click(screen.getByRole('button', { name: /Check-in date: Oldest first/ }));
+      await waitFor(() => expect(mocks.lastBookingsPageParams).toMatchObject({
+        sort: 'check_in_date:desc,room_number:asc',
+        sort_by: 'check_in_date',
+        sort_order: 'desc',
+        page: 1,
+      }));
+
+      // Reset back to default
+      fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+      await waitFor(() => expect(mocks.lastBookingsPageParams).toMatchObject({
+        sort: 'check_in_date:desc',
+        sort_by: 'check_in_date',
+        sort_order: 'desc',
       }));
     });
   });

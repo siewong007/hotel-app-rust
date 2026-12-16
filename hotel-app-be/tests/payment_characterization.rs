@@ -32,7 +32,9 @@
 use axum::extract::{Extension, Path, State};
 use hotel_app_be::constants::PaymentMethod;
 use hotel_app_be::core::error::ApiError;
-use hotel_app_be::models::{PaymentRequest, RecordPaymentRequest, UpdatePaymentRequest};
+use hotel_app_be::models::{
+    AdjustPaymentDateRequest, PaymentRequest, RecordPaymentRequest, UpdatePaymentRequest,
+};
 use hotel_app_be::modules::bookings::get_booking_timeline_handler;
 use hotel_app_be::modules::bookings::repository::BookingRepository;
 use hotel_app_be::modules::payments::repository::PaymentRepository;
@@ -6636,4 +6638,462 @@ async fn group_desk_ref_edit_and_two_row_refund_repay_invoice_sync() {
         .execute(&pool)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn adjust_payment_date_validates_credentials_notes_eligibility_and_closed_audit_days() {
+    let Some((pool, _serial_guard)) = setup_pg_pool().await else {
+        return;
+    };
+
+    let (actor_id, room_type_id, room_id, guest_id, booking_id) =
+        (941_950, 941_951, 941_952, 941_953, 941_954);
+    seed_idempotency_booking(&pool, actor_id, room_type_id, room_id, guest_id, booking_id).await;
+    grant_role(&pool, actor_id, "manager").await;
+
+    let actor_username = format!("pay_test_actor_{actor_id}");
+    let password_plain = "MgrAdjust-Passw0rd!";
+    let password_hash = hotel_app_be::AuthService::hash_password(password_plain)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET password_hash = $2, is_locked = false WHERE id = $1")
+        .bind(actor_id)
+        .bind(&password_hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Record a bill payment and a deposit, then mark the booking checked_out.
+    let bill = payments::record_payment(
+        &pool,
+        actor_id,
+        payment_request(booking_id, 300.0, "pay-char-941954-bill"),
+    )
+    .await
+    .unwrap();
+    let bill_id = bill["id"].as_i64().unwrap();
+
+    let mut dep_req = payment_request(booking_id, 50.0, "pay-char-941954-deposit");
+    dep_req.payment_type = Some("deposit".to_string());
+    let deposit = payments::record_payment(&pool, actor_id, dep_req)
+        .await
+        .unwrap();
+    let deposit_id = deposit["id"].as_i64().unwrap();
+
+    sqlx::query("UPDATE bookings SET status = 'checked_out' WHERE id = $1")
+        .bind(booking_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    sqlx::query("UPDATE payments SET created_at = '2020-03-16 04:00:00+00' WHERE id = $1")
+        .bind(bill_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Short notes -> 400 BadRequest (validated before credentials).
+    let short_notes = payments::adjust_payment_date(
+        &pool,
+        actor_id,
+        &actor_username,
+        bill_id,
+        AdjustPaymentDateRequest {
+            payment_date: "2020-03-15".to_string(),
+            notes: "ab".to_string(),
+            password: "wrong".to_string(),
+            totp_code: None,
+        },
+    )
+    .await;
+    assert!(
+        matches!(short_notes, Err(ApiError::BadRequest(_))),
+        "expected BadRequest for short notes: {short_notes:?}"
+    );
+
+    // Wrong password -> 401 Unauthorized + payment_date_adjust_denied audit row.
+    let wrong_pw = payments::adjust_payment_date(
+        &pool,
+        actor_id,
+        &actor_username,
+        bill_id,
+        AdjustPaymentDateRequest {
+            payment_date: "2020-03-15".to_string(),
+            notes: "Wrong password check".to_string(),
+            password: "not-the-password".to_string(),
+            totp_code: None,
+        },
+    )
+    .await;
+    assert!(
+        matches!(wrong_pw, Err(ApiError::Unauthorized(_))),
+        "expected Unauthorized for wrong password: {wrong_pw:?}"
+    );
+    let denied_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_logs \
+         WHERE resource_type = 'payment' AND resource_id = $1 \
+           AND action = 'payment_date_adjust_denied'",
+    )
+    .bind(bill_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(denied_count, 1);
+
+    // Future date -> 400 BadRequest.
+    let future_date = (hotel_app_be::core::db::hotel_today(&pool).await.unwrap()
+        + chrono::Duration::days(1))
+    .format("%Y-%m-%d")
+    .to_string();
+    let future_res = payments::adjust_payment_date(
+        &pool,
+        actor_id,
+        &actor_username,
+        bill_id,
+        AdjustPaymentDateRequest {
+            payment_date: future_date,
+            notes: "Future date check".to_string(),
+            password: password_plain.to_string(),
+            totp_code: None,
+        },
+    )
+    .await;
+    assert!(
+        matches!(future_res, Err(ApiError::BadRequest(_))),
+        "expected BadRequest for future date: {future_res:?}"
+    );
+
+    // Same-day no-op -> 400 BadRequest.
+    let current_day: String = sqlx::query_scalar(
+        "WITH tz AS (SELECT COALESCE(NULLIF(TRIM((SELECT value FROM system_settings WHERE key = 'timezone')), ''), 'UTC') AS zone) \
+         SELECT (p.created_at AT TIME ZONE tz.zone)::date::text FROM payments p CROSS JOIN tz WHERE p.id = $1",
+    )
+    .bind(bill_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let noop_res = payments::adjust_payment_date(
+        &pool,
+        actor_id,
+        &actor_username,
+        bill_id,
+        AdjustPaymentDateRequest {
+            payment_date: current_day.clone(),
+            notes: "Same day no-op".to_string(),
+            password: password_plain.to_string(),
+            totp_code: None,
+        },
+    )
+    .await;
+    assert!(
+        matches!(noop_res, Err(ApiError::BadRequest(_))),
+        "expected BadRequest for same date: {noop_res:?}"
+    );
+
+    // Deposit row -> 400 BadRequest.
+    let deposit_res = payments::adjust_payment_date(
+        &pool,
+        actor_id,
+        &actor_username,
+        deposit_id,
+        AdjustPaymentDateRequest {
+            payment_date: "2020-03-15".to_string(),
+            notes: "Cannot adjust deposit".to_string(),
+            password: password_plain.to_string(),
+            totp_code: None,
+        },
+    )
+    .await;
+    assert!(
+        matches!(deposit_res, Err(ApiError::BadRequest(_))),
+        "expected BadRequest for deposit payment: {deposit_res:?}"
+    );
+
+    // Close Night Audit for 2020-03-15, then move 2020-03-16 -> 2020-03-15 (into closed day)
+    // on the checked-out booking.
+    let run_id = close_night_audit_day(&pool, "2020-03-15").await;
+    let moved_in = payments::adjust_payment_date(
+        &pool,
+        actor_id,
+        &actor_username,
+        bill_id,
+        AdjustPaymentDateRequest {
+            payment_date: "2020-03-15".to_string(),
+            notes: "Card batch settled on Mar 15".to_string(),
+            password: password_plain.to_string(),
+            totp_code: None,
+        },
+    )
+    .await
+    .expect("manager must be able to move checked-out payment into closed audit day");
+
+    assert_eq!(moved_in["payment_date"], "2020-03-15");
+    assert_eq!(moved_in["date_adjusted_from"], current_day);
+    assert_eq!(moved_in["date_adjusted_by_name"], "Payment Test Actor");
+    assert_eq!(
+        moved_in["date_adjusted_notes"],
+        "Card batch settled on Mar 15"
+    );
+
+    let entries = PaymentRepository::list_payment_entries(&pool, booking_id)
+        .await
+        .unwrap();
+    let adjusted_entry = entries.into_iter().find(|e| e.id == bill_id).unwrap();
+    assert_eq!(adjusted_entry.payment_date.as_deref(), Some("2020-03-15"));
+    assert_eq!(
+        adjusted_entry.date_adjusted_from.as_deref(),
+        Some(current_day.as_str())
+    );
+    assert_eq!(
+        adjusted_entry.date_adjusted_by_name.as_deref(),
+        Some("Payment Test Actor")
+    );
+    assert_eq!(
+        adjusted_entry.date_adjusted_notes.as_deref(),
+        Some("Card batch settled on Mar 15")
+    );
+
+    let audit_details: serde_json::Value = sqlx::query_scalar(
+        "SELECT details FROM audit_logs \
+         WHERE resource_type = 'payment' AND resource_id = $1 AND action = 'payment_date_adjusted' \
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(bill_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit_details["previous_date"], current_day);
+    assert_eq!(audit_details["new_date"], "2020-03-15");
+    assert_eq!(audit_details["notes"], "Card batch settled on Mar 15");
+    assert_eq!(audit_details["moved_to_closed_audit_day"], true);
+
+    // Move OUT of the closed Night Audit day (2020-03-15 -> 2020-03-16).
+    let moved_out = payments::adjust_payment_date(
+        &pool,
+        actor_id,
+        &actor_username,
+        bill_id,
+        AdjustPaymentDateRequest {
+            payment_date: "2020-03-16".to_string(),
+            notes: "Moved back out of closed day".to_string(),
+            password: password_plain.to_string(),
+            totp_code: None,
+        },
+    )
+    .await
+    .expect("manager must be able to move payment out of closed audit day");
+    assert_eq!(moved_out["payment_date"], "2020-03-16");
+    let moved_out_audit: serde_json::Value = sqlx::query_scalar(
+        "SELECT details FROM audit_logs \
+         WHERE resource_type = 'payment' AND resource_id = $1 AND action = 'payment_date_adjusted' \
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(bill_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(moved_out_audit["moved_from_closed_audit_day"], true);
+
+    // Voided payment -> 400 BadRequest.
+    payments::delete_payment(&pool, actor_id, bill_id, Some("Void for eligibility test"))
+        .await
+        .unwrap();
+    let voided_res = payments::adjust_payment_date(
+        &pool,
+        actor_id,
+        &actor_username,
+        bill_id,
+        AdjustPaymentDateRequest {
+            payment_date: "2020-03-15".to_string(),
+            notes: "Cannot adjust voided".to_string(),
+            password: password_plain.to_string(),
+            totp_code: None,
+        },
+    )
+    .await;
+    assert!(
+        matches!(voided_res, Err(ApiError::BadRequest(_))),
+        "expected BadRequest for voided payment: {voided_res:?}"
+    );
+
+    reopen_night_audit_day(&pool, run_id).await;
+    cleanup_idempotency_booking(&pool, actor_id, room_type_id, room_id, guest_id, booking_id).await;
+}
+
+#[tokio::test]
+async fn adjust_payment_date_route_enforces_payments_manage_rbac() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode, header};
+    use hotel_app_be::{AuthService, core, routes};
+    use tower::ServiceExt;
+
+    let Some((pool, _serial_guard)) = setup_pg_pool().await else {
+        return;
+    };
+
+    let jwt_secret = "hotel-app-be-pay-adjust-rbac-secret!!";
+    unsafe {
+        std::env::set_var("JWT_SECRET", jwt_secret);
+    }
+    core::config::init_from_env().expect("test config must initialize");
+    AuthService::init_jwt_secret(jwt_secret).expect("test JWT secret must initialize");
+
+    let (admin_id, receptionist_id, room_type_id, room_id, guest_id, booking_id) =
+        (941_960, 941_961, 941_962, 941_963, 941_964, 941_965);
+    cleanup(
+        &pool,
+        &[room_type_id],
+        &[room_id],
+        &[guest_id],
+        &[booking_id],
+        &[admin_id, receptionist_id],
+    )
+    .await;
+    ensure_admin_actor(&pool, admin_id).await;
+    ensure_admin_actor(&pool, receptionist_id).await;
+    grant_role(&pool, admin_id, "admin").await;
+    grant_role(&pool, receptionist_id, "receptionist").await;
+
+    let password_plain = "AdminRbac-Passw0rd!";
+    let password_hash = AuthService::hash_password(password_plain).await.unwrap();
+    for uid in [admin_id, receptionist_id] {
+        sqlx::query("UPDATE users SET password_hash = $2, is_locked = false WHERE id = $1")
+            .bind(uid)
+            .bind(&password_hash)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    seed_booking(
+        &pool,
+        &BookingFixture {
+            room_type_id,
+            room_id,
+            guest_id,
+            booking_id,
+            actor_id: admin_id,
+            status: "checked_out",
+            check_in: "2031-06-20",
+            check_out: "2031-06-21",
+            base_price: d("200.00"),
+            subtotal: d("200.00"),
+            total_amount: d("200.00"),
+        },
+    )
+    .await;
+    let p = payments::record_payment(
+        &pool,
+        admin_id,
+        payment_request(booking_id, 200.0, "pay-char-941965-rbac"),
+    )
+    .await
+    .unwrap();
+    let payment_id = p["id"].as_i64().unwrap();
+    sqlx::query("UPDATE payments SET created_at = '2020-04-10 04:00:00+00' WHERE id = $1")
+        .bind(payment_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let make_bearer = |uid: i64, role: &str| {
+        let pool = pool.clone();
+        let role = role.to_string();
+        async move {
+            let username = format!("pay_test_actor_{uid}");
+            let rt = AuthService::generate_refresh_token();
+            let sid = AuthService::store_refresh_token(
+                &pool,
+                uid,
+                &rt,
+                1,
+                Some("127.0.0.1"),
+                Some("payment-adjust-rbac-test"),
+                None,
+            )
+            .await
+            .unwrap();
+            let token = AuthService::generate_session_jwt(uid, username, vec![role], sid).unwrap();
+            format!("Bearer {token}")
+        }
+    };
+
+    let admin_auth = make_bearer(admin_id, "admin").await;
+    let receptionist_auth = make_bearer(receptionist_id, "receptionist").await;
+    let app = routes::create_router(pool.clone());
+    let uri = format!("/api/payments/{payment_id}/adjust-date");
+    let body_bytes = serde_json::to_vec(&serde_json::json!({
+        "payment_date": "2020-04-09",
+        "notes": "Admin RBAC verification",
+        "password": password_plain,
+    }))
+    .unwrap();
+
+    // 1. Unauthenticated -> 401
+    let unauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&uri)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body_bytes.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+    // 2. Receptionist (no payments:manage) -> 403
+    let recip = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&uri)
+                .header(header::AUTHORIZATION, &receptionist_auth)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body_bytes.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(recip.status(), StatusCode::FORBIDDEN);
+
+    // 3. Admin (has payments:manage) -> 200
+    let ok = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&uri)
+                .header(header::AUTHORIZATION, &admin_auth)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body_bytes))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), StatusCode::OK);
+    let ok_body = axum::body::to_bytes(ok.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&ok_body).unwrap();
+    assert_eq!(parsed["payment_date"], "2020-04-09");
+    assert_eq!(parsed["date_adjusted_notes"], "Admin RBAC verification");
+
+    sqlx::query("DELETE FROM refresh_tokens WHERE user_id IN ($1, $2)")
+        .bind(admin_id)
+        .bind(receptionist_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    cleanup(
+        &pool,
+        &[room_type_id],
+        &[room_id],
+        &[guest_id],
+        &[booking_id],
+        &[admin_id, receptionist_id],
+    )
+    .await;
 }
