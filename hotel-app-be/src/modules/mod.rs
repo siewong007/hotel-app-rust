@@ -47,5 +47,6 @@ pub mod tax_schedules;
 pub mod teams;
 pub mod two_factor;
 pub mod users;
+pub mod utilities;
 pub mod waitlist;
 pub mod webhooks;

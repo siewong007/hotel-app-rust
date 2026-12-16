@@ -48,9 +48,12 @@ async fn tick(pool: &DbPool) -> Result<serde_json::Value, crate::core::error::Ap
     }
     let support_sla_alerts =
         crate::modules::system::notifications::sweep_support_sla_notifications(pool).await?;
+    let utility_overdue_alerts =
+        crate::modules::utilities::service::sweep_utility_overdue_notifications(pool).await?;
     Ok(serde_json::json!({
         "rejected_receipts": rejected,
         "expired_paypal_attempts": expired_paypal,
         "support_sla_alerts": support_sla_alerts,
+        "utility_overdue_alerts": utility_overdue_alerts,
     }))
 }

@@ -659,6 +659,7 @@ pub fn create_router(pool: DbPool) -> Router {
         .merge(crate::modules::ical::routes::routes())
         .merge(crate::modules::waitlist::routes::routes())
         .merge(crate::modules::allotments::routes::routes())
+        .merge(crate::modules::utilities::routes::routes())
         .layer(axum::middleware::from_fn_with_state(
             data_change_hub.clone(),
             crate::modules::realtime::middleware::publish_data_changes,

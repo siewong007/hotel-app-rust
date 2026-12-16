@@ -193,6 +193,21 @@ pub async fn list_notifications(
                         WHERE m.ticket_number = n.subject
                           AND m.status NOT IN ('resolved', 'closed')
                     )
+                WHEN n.kind = 'utility_anomaly' AND n.subject IS NOT NULL THEN
+                    EXISTS (
+                        SELECT 1
+                        FROM utility_meter_readings umr
+                        WHERE umr.id = (CASE WHEN n.subject ~ '^[0-9]{1,18}$' THEN n.subject::bigint ELSE NULL END)
+                          AND umr.is_anomaly = true
+                          AND umr.anomaly_acknowledged_at IS NULL
+                    )
+                WHEN n.kind = 'utility_bill_overdue' AND n.subject IS NOT NULL THEN
+                    EXISTS (
+                        SELECT 1
+                        FROM utility_bills ub
+                        WHERE ub.bill_code = n.subject
+                          AND ub.status = 'overdue'
+                    )
                 ELSE (r.read_at IS NULL)
             END AS action_pending
         FROM candidate_notifications n
