@@ -66,8 +66,8 @@ src/modules/<domain>/
   mod.rs  routes.rs  handlers.rs  service.rs  repository.rs  queries.rs  models.rs  validation.rs
 ```
 
-Fifty-one directories live in `modules/<domain>/` — forty-eight are merged under
-`/api` in `routes/mod.rs`, `platform` exposes `/platform/*`, and `consent` and
+Fifty-three directories live in `modules/<domain>/` — fifty are merged under
+`/api` in `routes/mod.rs` (including `utilities` and `events`), `platform` exposes `/platform/*`, and `consent` and
 `booking_groups` are internal modules with no routes. Extra domain files are
 allowed when a domain needs them (e.g. `bookings/{lifecycle,credits,complimentary,
 checkin_advisory,queries,list,helpers,emails,auto_checkin,unpaid_hold_scheduler,
@@ -101,7 +101,7 @@ Android sources live in `hotel-android/app/src/main/java/com/hotelapp/staff/`:
 ```text
 core/{auth,config,design,format,network,notifications,print,storage,sync,ui}/
 data/{api,dto,repository}/
-feature/{auth,bookings,concierge,dashboard,ekyc,guests,housekeeping,lostfound,maintenance,more,nightaudit,notifications,payments,rooms,search,server,shifts,support}/
+feature/{auth,bookings,concierge,dashboard,ekyc,events,guests,housekeeping,lostfound,maintenance,more,nightaudit,notifications,payments,rooms,search,server,shifts,support,utilities}/
 navigation/  widget/  HotelStaffApp.kt  MainActivity.kt
 ```
 
@@ -147,7 +147,7 @@ The frontend runs Vitest with Testing Library (`bun run test`). `typecheck`, `li
 `test` are three independent gates — vitest transpiles without type information, so code
 using APIs newer than `lib: ES2024` passes tests and fails typecheck.
 
-Android runs `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --console=plain` (`LiveBackendE2eTest` skips without `HOTEL_E2E_BASE_URL` and counts 153 offline tests + 2 E2E when configured).
+Android runs `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --console=plain` (`LiveBackendE2eTest` skips without `HOTEL_E2E_BASE_URL` and counts 163 offline tests + 2 E2E when configured).
 
 ## Dependency rules
 

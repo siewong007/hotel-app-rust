@@ -6,7 +6,7 @@ Canonical architecture reference for the Hotel Property Management System (`2026
 
 Four deployment surfaces share one Rust + PostgreSQL backend:
 
-- **Staff web application (`hotel-web-fe/`)** — front-desk and back-office operations: bookings, rooms, housekeeping, night audit, invoicing, ledgers, payments, promotions, eKYC review, communications, loyalty, reports, and administration.
+- **Staff web application (`hotel-web-fe/`)** — front-desk and back-office operations: bookings, rooms, housekeeping, maintenance, utilities, events & banquets, night audit, invoicing, ledgers, payments, promotions/vouchers, eKYC review, communications, loyalty, reports, and administration.
 - **Guest portal & landing (`hotel-web-fe/`, `guest.html` & `salim-inn/`)** — public landing page, anonymous single/multi-room booking, pre-check-in, eKYC submission, payments, loyalty, support, and legal pages.
 - **Desktop application (`hotel-desktop/`)** — the same web frontend and backend packaged with Tauri 2 and an embedded PostgreSQL (`19beta2`), for on-premise/offline operation.
 - **Native Android staff application (`hotel-android/`)** — native Kotlin + Jetpack Compose Material 3 app for front-desk, housekeeping, maintenance, payment approval, eKYC review, guest CRM, night-audit preview, and offline-capable operations.
@@ -104,12 +104,12 @@ bin/               seed/ (deterministic demo dataset, `make db-seed`),
 database/postgres/ Baseline, seed, and the checksum-verified patch catalog
 ```
 
-Fifty-one domain directories live in `modules/<domain>/` — 48 are merged under `/api` in `routes/mod.rs::create_router`, `platform` exposes loopback-only `/platform/{manifest,health,summary}` endpoints, and `consent` and `booking_groups` are internal routeless modules.
+Fifty-three domain directories live in `modules/<domain>/` — 50 are merged under `/api` in `routes/mod.rs::create_router` (including `utilities` and `events`), `platform` exposes loopback-only `/platform/{manifest,health,summary}` endpoints, and `consent` and `booking_groups` are internal routeless modules.
 
 Cross-cutting machinery:
 
 - `core/auth.rs` — session-bound JWT issue/verify (`enforce_active_session` + `SESSION_CACHE_TTL_SECS=5` cache), bcrypt hashing (72-byte cap), TOTP secret encryption at rest (`TOTP_ENCRYPTION_KEY`, required in all non-development environments: `staging`/`production`), passkey support, and refresh-token rotation with `refresh_token_history` multi-rotation reuse revocation.
-- `core/middleware.rs` — `require_auth`, `check_permission`; `<resource>:manage` implies all actions on that resource.
+- `core/middleware.rs` & `core/rbac_cache.rs` — `require_auth`, `check_permission`; `<resource>:manage` implies all actions on that resource except when overridden by an active `user_permissions` `deny` row. `user_permissions` supports `effect` (`allow`/`deny`) and `expires_at` alongside `user_roles.expires_at` and `team_members.expires_at`, with `RbacCache` capping per-user TTL at the soonest grant expiry.
 - `core/db.rs` — pool creation (`DATABASE_MAX_CONNECTIONS >= 4`), per-connection hotel timezone from `system_settings.timezone`, `hotel_today()` business-day helper, decimal/UUID helpers.
 - `core/rate_limiter.rs` — shared fixed-window limiter over `rate_limit_buckets` (multi-replica safe; supersedes ADR 005).
 - `services/audit.rs` — append-only audit log called from mutating handlers.
@@ -124,16 +124,16 @@ Cross-cutting machinery:
 index.tsx           Entry: providers (QueryClient, Theme, Auth, i18n)
 App.tsx / routes/   TanStack Router file routes (routeTree.gen.ts generated)
 router/             RootLayout, route guards, registry→router rendering
-navigation/         routeRegistry.tsx — 59 lazy page definitions driving sidebar & routing
-features/<domain>/  32 feature modules: components/, hooks/, api.ts, utils, types
-api/                client.ts (ky), grpc/, gen/ Connect-ES stubs, 33 <domain>.service.ts
+navigation/         routeRegistry.tsx — 60 lazy page definitions driving sidebar & routing
+features/<domain>/  34 feature modules: components/, hooks/, api.ts, utils, types
+api/                client.ts (ky), grpc/, gen/ Connect-ES stubs, 35 <domain>.service.ts
 auth/               AuthContext (session state, permissions, in-memory token store)
 components/         Shared UI (data-table, dialogs, layout, common, charts)
 hooks/              Shared hooks (useApi, usePermissions, useOnlineStatus, sockets, …)
 guest/              Guest-facing app shell — separate `guest.html` Vite entry
 desktop/            Tauri runtime helpers (service gate, IPC bridge)
 theme/              MUI theme, semantic tokens & seasonal themes (see ../design-system.md)
-i18n/               In-house Intl-based i18n engine + JSON locale bundles (31 namespaces)
+i18n/               In-house Intl-based i18n engine + JSON locale bundles (33 namespaces)
 utils/              date.ts, errorMessage, errorReporter, pagination, sanitization, …
 ```
 
@@ -151,10 +151,10 @@ app/src/main/java/com/hotelapp/staff/
   MainActivity.kt     Single-activity Compose host, SplashScreen, BiometricPrompt lock, deep-link routing
   core/               auth, config (DataStore), design (M3 theme/tokens), format, network (OkHttp/Retrofit/WS),
                       notifications (NotificationManager), print (PrintManager), storage (SQLite), sync (WorkManager), ui
-  data/               api/ (17 Retrofit interfaces), dto/ (kotlinx.serialization), repository/ (16 repositories)
-  feature/            18 screens/flows: auth, bookings, concierge, dashboard, ekyc, guests, housekeeping,
-                      lostfound, maintenance, more, nightaudit, notifications, payments, rooms, search,
-                      server, shifts, support
+  data/               api/ (19 Retrofit interfaces), dto/ (kotlinx.serialization), repository/ (18 repositories)
+  feature/            20 screens/flows: auth, bookings, concierge, dashboard, ekyc, events, guests,
+                      housekeeping, lostfound, maintenance, more, nightaudit, notifications, payments,
+                      rooms, search, server, shifts, support, utilities
   navigation/         AppDestination routes, HotelNavHost (strict RBAC + deep-link validation)
   widget/             Glance home-screen operational summary widget + WidgetRefreshWorker
 ```
@@ -171,7 +171,7 @@ database/postgres/migrations/0001_v1_baseline.sql   (V1 baseline, fresh installs
       → database/postgres/patches/                   (manifest.tsv-ordered, sha256-verified)
 ```
 
-- Every additive schema change lands in **both** the baseline (fresh installs) and a new catalog patch (installed DBs). Only files registered in `patches/manifest.tsv` (generation 1; `0002–0038` folded on `2026-11-29` and `0002–0006` folded on `2026-12-05`; active post-fold patches `0002–0006` / `1.2–1.6`, head `0006_pms_operations_expansion.sql`) execute, and shipped versions/checksums are immutable; `deploy/deploy{,-staging}.sh` automatically converge and retire verified pre-fold `1.2..1.37/38` and `1.2..1.6` lineages before applying post-fold patches.
+- Every additive schema change lands in **both** the baseline (fresh installs) and a new catalog patch (installed DBs). Only files registered in `patches/manifest.tsv` (generation 1; `0002–0038` folded on `2026-11-29` and `0002–0006` folded on `2026-12-05`; active post-fold patches `0002–0007` / `1.2–1.7`, head `0007_six_domains_enhancement.sql`) execute, and shipped versions/checksums are immutable; `deploy/deploy{,-staging}.sh` automatically converge and retire verified pre-fold `1.2..1.37/38` and `1.2..1.6` lineages before applying post-fold patches.
 - Production and staging split database privileges (`deploy/db-least-privilege.sql`, ADR 017): `hotel_admin` owns the schema and runs baseline/patches/backups, while the backend runtime connects as least-privilege `hotel_app` using only two allowlisted `SECURITY DEFINER` runtime capabilities (`public.transfer_import_ddl` and `public.maintain_audit_partition`).
 - Each patch runs as `_begin.sql` + `<patch>.sql` + `_end.sql` in a single transaction under `pg_advisory_xact_lock`, verifying the recorded V1 baseline checksum (`unsupported V1 baseline checksum` aborts legacy layouts) and skipping already-applied revisions via `\if`.
 - Backend startup validates `manifest.tsv` via `core/schema_catalog.rs` and refuses to boot if any compiled-in revision is missing or mismatched. Revisions newer than the build are accepted for safe app rollback.
@@ -227,7 +227,7 @@ flowchart LR
 
 - **Staff login**: username/password → short-lived session-bound JWT access token (`sid` verified via `enforce_active_session` with a 5s `cache_bus`-invalidated local cache) + revocable HttpOnly refresh token row (30d TTL on web, encrypted Keystore storage on Android, `SameSite=Lax` web limitation on desktop webview; prior rotated tokens tracked in `refresh_token_history` to revoke compromised sessions on replay). Optional TOTP 2FA with hashed recovery codes; secrets are AES-256-GCM encrypted at rest under `TOTP_ENCRYPTION_KEY` (required in all non-development startup: `staging`/`production`). Enrolling TOTP requires confirming the account password. Accounts with a passkey can satisfy 2FA via `/auth/passkey/2fa/*`; registering a passkey requires password or TOTP step-up (`modules/passkey/service.rs`). Account lockout (5 failed attempts / 30 min) applies to both password and passkey logins. `require_two_factor_roles` + `require_two_factor_grace_days` enforce role-based enrollment when configured.
 - **Guest portal**: separate guest registration/login sessions; anonymous booking mints a 256-bit booking access token (SHA-256 hashed at rest, expiring relative to the stay); a booking-number + guest-name lookup (`verify_guest_booking`) mints a 48-hour pre-check-in token; Turnstile protects public forms; Google Sign-In/One Tap federates both surfaces.
-- **Authorization**: `check_permission(pool, user_id, "<resource>:<action>")` at the route layer; `<resource>:manage` implies all actions of that resource. Priority hierarchy: `super_admin` → `manager` (150; owns users/roles/permissions/teams/`data_transfer:*`) → `admin` (100) → operational roles → `guest`.
+- **Authorization**: `check_permission(pool, user_id, "<resource>:<action>")` at the route layer resolves `(role_permissions from active effective_roles) UNION (active non-expired user_permissions WHERE effect = 'allow') EXCEPT (active non-expired user_permissions WHERE effect = 'deny')` — explicit `deny` overrides both role grants and `<resource>:manage`, and `expires_at` caps `RbacCache` TTL. Priority hierarchy: `super_admin` → `manager` (150; owns users/roles/permissions/teams/`data_transfer:*`) → `admin` (100) → operational roles → `guest`. Admin recovery actions (`POST /api/users/{id}/reset-mfa`, `POST /api/users/{id}/force-password-reset`) clear 2FA/passkeys/sessions or flag `must_change_password` + `password_reset_required_at` with audit logging.
 - **Webhooks**: `/api/webhooks/paypal` carries no bearer auth by design — each delivery is signature-verified against PayPal and IP rate-limited.
 
 ## Core domain & operational flows
@@ -324,7 +324,8 @@ flowchart TD
 ### Hotel business day, revenue attribution & segments
 
 - **Business day & stay-date revenue**: `system_settings.timezone` is applied to every pooled PostgreSQL connection (`core/db.rs`), making SQL `CURRENT_DATE` the hotel day. Always use `hotel_today(executor)` in Rust — never `chrono::Local`/`Utc`. Stay-date revenue reports (`modules/analytics/repository.rs`) allocate room revenue across occupied nights with checkout-exclusive boundaries and cent-exact totals.
-- **Channel & promo economics**: `bookings.booking_channel_id` + `channel_pricing_snapshot` + `commission_amount` + `net_revenue` freeze economics at write time (ADR 013). Promotions allocate across stay nights in `voucher_redemption_allocations` via the single pricing engine `modules/promotions/pricing.rs::calculate_promotion_pricing`.
+- **Channel, promo & voucher economics**: `bookings.booking_channel_id` + `channel_pricing_snapshot` + `commission_amount` + `net_revenue` freeze economics at write time (ADR 013). Promotions enforce budget caps, stacking/exclusion groups (`promotion_exclusions`), rate-plan restrictions (`promotion_rate_plans`), advance-booking/weekday windows, dry-run simulation (`/api/admin/promotions/simulate`), and allocate across stay nights in `voucher_redemption_allocations` via the single pricing engine `modules/promotions/pricing.rs::calculate_promotion_pricing`. `voucher_batches` and stored-value/gift-card vouchers track `initial_value`, `remaining_balance`, `max_uses`/`uses_count`, local WASM QR rendering, audited plaintext reveal (`POST /api/admin/vouchers/{id}/reveal`), and formula-safe masked CSV export (`GET /api/admin/vouchers/export`).
+- **Utilities & Events/Banquets**: `modules/utilities` detects meter reading anomalies (`negative_jump`, `vacant_room_usage`, `above_daily_max`, `spike_vs_avg`) and deduplicates submissions via `(meter_id, idempotency_key)` (`Idempotency-Key` header or payload), mirrored offline in Android `OfflineOpsCoordinator` via `UTILITY_READING_CREATE`. `modules/events` serializes venue time-slot checks (including setup/teardown buffers) under `pg_advisory_xact_lock(9_301_000_000 + venue_id)`, posts banquet charges (`fnb_banquet`) to `customer_ledgers` under dual `bookings:update` + `ledgers:create` permission gates, and exposes a sanitized, allowlisted, IP-rate-limited `GET /api/guest-portal/events` feed for active public hotel events.
 - **Guest segments & comms**: `guest_segments` JSONB rules compile live in `modules/segments/rules.rs` to parameterized SQL (no materialized member list). `email_campaigns.segment_id` intersects with suppression, topic opt-in, and per-campaign dedup inside `modules/communications/`'s leased SMTP outbox worker.
 
 ### Realtime WebSocket fan-out
