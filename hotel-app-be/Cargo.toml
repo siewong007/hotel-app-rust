@@ -31,7 +31,7 @@ serde_json = { version = "1.0", features = ["raw_value"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "derive", "uuid", "chrono", "rust_decimal", "json"] }
 clap = { version = "4", features = ["derive"] }
 bcrypt = "0.19"
-argon2 = "0.5"
+argon2 = "0.6"
 # jsonwebtoken requires exactly one crypto provider. We only sign HMAC JWTs,
 # so use its pure-Rust provider explicitly instead of allowing a runtime panic
 # the first time an access token is created.
