@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { shouldUseDesktopRuntime } from '../../../desktop/runtimeApi';
 
 /**
- * Cloudflare Turnstile, guarding `POST /auth/login` and `POST /auth/register`.
+ * Cloudflare Turnstile, guarding public forms (sign-in, registration, and
+ * anonymous booking).
  *
  * The widget renders **inline**, in the form, below the submit button: guests
  * get the familiar "Verify you are human" box rather than something that takes
@@ -22,6 +23,11 @@ import { shouldUseDesktopRuntime } from '../../../desktop/runtimeApi';
  *   actually reached the network, or the next attempt replays a spent token and
  *   Cloudflare rejects it as `timeout-or-duplicate`. Wrong password, the 2FA
  *   leg, and a resubmit after a server error all depend on this.
+ *
+ * A blocked or stalled script used to leave `error` unset forever, so callers
+ * that wait on `enabled && !token && !error` spun with no message. Load
+ * failure, a render that never calls back, and Cloudflare's own timeout all
+ * land on `error` so the form can explain itself and `reset()` can try again.
  */
 
 interface TurnstileRenderOptions {
@@ -53,8 +59,21 @@ const TURNSTILE_SCRIPT_SRC =
   'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const TURNSTILE_SCRIPT_ID = 'cloudflare-turnstile-script';
 
+/** Script tag that never loads (blocked, offline, or hung). */
+export const TURNSTILE_SCRIPT_LOAD_TIMEOUT_MS = 12_000;
+
+/**
+ * Rendered widget that never returns a token or an error. Long enough to
+ * finish the checkbox; short enough that a hung challenge cannot sit forever.
+ */
+export const TURNSTILE_CHALLENGE_TIMEOUT_MS = 45_000;
+
 /** Stable codes rather than English, so the caller translates them. */
-export type TurnstileFailure = 'turnstile-error' | 'turnstile-expired' | 'turnstile-timeout';
+export type TurnstileFailure =
+  | 'turnstile-error'
+  | 'turnstile-expired'
+  | 'turnstile-timeout'
+  | 'turnstile-unavailable';
 
 /**
  * Whether this build challenges at all.
@@ -83,14 +102,39 @@ export interface UseTurnstileResult {
 export const useTurnstile = (action?: string): UseTurnstileResult => {
   const widgetIdRef = useRef<string | null>(null);
   const nodeRef = useRef<HTMLDivElement | null>(null);
+  const tokenRef = useRef<string | undefined>(undefined);
+  const challengeTimerRef = useRef<number | null>(null);
   const [token, setToken] = useState<string | undefined>(undefined);
   const [error, setError] = useState<TurnstileFailure | undefined>(undefined);
   const [scriptReady, setScriptReady] = useState<boolean>(
     typeof window !== 'undefined' && Boolean(window.turnstile),
   );
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
   const enabled = isTurnstileEnabled();
+
+  const clearChallengeTimer = useCallback(() => {
+    if (challengeTimerRef.current !== null) {
+      window.clearTimeout(challengeTimerRef.current);
+      challengeTimerRef.current = null;
+    }
+  }, []);
+
+  const armChallengeTimer = useCallback(() => {
+    clearChallengeTimer();
+    challengeTimerRef.current = window.setTimeout(() => {
+      challengeTimerRef.current = null;
+      if (tokenRef.current) return;
+      setToken(undefined);
+      setError('turnstile-timeout');
+    }, TURNSTILE_CHALLENGE_TIMEOUT_MS);
+  }, [clearChallengeTimer]);
+
+  const rememberToken = useCallback((value: string | undefined) => {
+    tokenRef.current = value;
+    setToken(value);
+  }, []);
 
   /** Puts a widget into `node`, replacing any previous one. */
   const renderInto = useCallback(
@@ -103,37 +147,45 @@ export const useTurnstile = (action?: string): UseTurnstileResult => {
         ...(action ? { action } : {}),
         'refresh-expired': 'auto',
         callback: (value: string) => {
-          setToken(value);
+          rememberToken(value);
           setError(undefined);
+          clearChallengeTimer();
         },
         'error-callback': () => {
-          setToken(undefined);
+          rememberToken(undefined);
           setError('turnstile-error');
+          clearChallengeTimer();
         },
         'expired-callback': () => {
           // Not an error the guest needs to see: refresh-expired re-solves.
-          setToken(undefined);
+          rememberToken(undefined);
+          armChallengeTimer();
         },
         'timeout-callback': () => {
-          setToken(undefined);
+          rememberToken(undefined);
           setError('turnstile-timeout');
+          clearChallengeTimer();
         },
       });
       if (id !== undefined && id !== null) {
         widgetIdRef.current = id;
+        armChallengeTimer();
+      } else {
+        setError('turnstile-error');
       }
     },
-    [action, siteKey],
+    [action, armChallengeTimer, clearChallengeTimer, rememberToken, siteKey],
   );
 
   const teardown = useCallback(() => {
     const id = widgetIdRef.current;
     widgetIdRef.current = null;
-    setToken(undefined);
+    clearChallengeTimer();
+    rememberToken(undefined);
     if (id !== null && window.turnstile) {
       window.turnstile.remove(id);
     }
-  }, []);
+  }, [clearChallengeTimer, rememberToken]);
 
   /**
    * Callback ref. React hands us `null` for the outgoing node and then the new
@@ -154,7 +206,8 @@ export const useTurnstile = (action?: string): UseTurnstileResult => {
     [renderInto, teardown, scriptReady],
   );
 
-  // Load Cloudflare's script once per document.
+  // Load Cloudflare's script once per document. A blocked or hung fetch has to
+  // surface as an error: otherwise every caller waiting on a token spins.
   useEffect(() => {
     if (!enabled || !siteKey || scriptReady) {
       return;
@@ -167,8 +220,15 @@ export const useTurnstile = (action?: string): UseTurnstileResult => {
     const onLoad = () => {
       if (!cancelled) {
         setScriptReady(true);
+        setError(undefined);
       }
     };
+    const onError = () => {
+      if (!cancelled) setError('turnstile-unavailable');
+    };
+    const timer = window.setTimeout(() => {
+      if (!cancelled && !window.turnstile) setError('turnstile-unavailable');
+    }, TURNSTILE_SCRIPT_LOAD_TIMEOUT_MS);
     let script = document.getElementById(TURNSTILE_SCRIPT_ID) as HTMLScriptElement | null;
     if (!script) {
       script = document.createElement('script');
@@ -179,11 +239,14 @@ export const useTurnstile = (action?: string): UseTurnstileResult => {
       document.head.appendChild(script);
     }
     script.addEventListener('load', onLoad);
+    script.addEventListener('error', onError);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
       script?.removeEventListener('load', onLoad);
+      script?.removeEventListener('error', onError);
     };
-  }, [enabled, siteKey, scriptReady]);
+  }, [enabled, siteKey, scriptReady, loadAttempt]);
 
   // The node can be attached before the script finishes loading; render then.
   useEffect(() => {
@@ -196,13 +259,23 @@ export const useTurnstile = (action?: string): UseTurnstileResult => {
   useEffect(() => () => teardown(), [teardown]);
 
   const reset = useCallback(() => {
-    setToken(undefined);
+    rememberToken(undefined);
     setError(undefined);
+    clearChallengeTimer();
     const id = widgetIdRef.current;
     if (id !== null && window.turnstile) {
       window.turnstile.reset(id);
+      armChallengeTimer();
+      return;
     }
-  }, []);
+    // The script never arrived, so there is no widget to reset. Drop the dead
+    // tag and ask the load effect to fetch it again.
+    if (!window.turnstile) {
+      document.getElementById(TURNSTILE_SCRIPT_ID)?.remove();
+      setScriptReady(false);
+      setLoadAttempt((attempt) => attempt + 1);
+    }
+  }, [armChallengeTimer, clearChallengeTimer, rememberToken]);
 
   return { enabled, setContainer, token, error, reset };
 };

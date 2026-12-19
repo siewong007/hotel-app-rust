@@ -166,6 +166,24 @@ describe('PortalBookingPage multi-room cart', () => {
     expect(screen.getByTestId('capacity-notice').textContent).toContain('fit 4 guests');
   });
 
+  it('offers Retry when the group price quote fails, instead of leaving the footer spinning', async () => {
+    mocks.groupQuote.mockRejectedValueOnce(new Error('down'));
+    render(<PortalBookingPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    const add = await screen.findByRole('button', { name: 'Add a Deluxe Room room' });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    fireEvent.click(screen.getByRole('button', { name: 'Checkout' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Unable to quote this room type.');
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    expect((retry as HTMLButtonElement).disabled).toBe(false);
+    expect(retry.querySelector('[role="progressbar"]')).toBeNull();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue to payment' }).hasAttribute('disabled')).toBe(false));
+    expect(mocks.groupQuote).toHaveBeenCalledTimes(2);
+  });
+
   it('has no per-card Select button', async () => {
     render(<PortalBookingPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
