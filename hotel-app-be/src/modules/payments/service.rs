@@ -1150,11 +1150,22 @@ pub async fn update_payment(
     recompute_payment_status_tx(&mut tx, booking_id).await?;
 
     let amount_changed = payment_amounts_differ(&before.total_amount, &row.total_amount);
-    // A posted amount correction is a change to the books. The reason is
-    // mandatory, and the audit row is written in this transaction so the
-    // correction cannot commit without the old amount, the new amount, and
-    // who changed it. Pending rows stay editable without a reason.
-    let posted_correction = amount_changed && before.payment_status.as_deref() == Some("completed");
+    let method_changed = !before
+        .payment_method
+        .trim()
+        .eq_ignore_ascii_case(row.payment_method.trim());
+    let is_completed = before.payment_status.as_deref() == Some("completed");
+    let is_deposit_like = matches!(
+        row.payment_type.as_deref().unwrap_or("booking"),
+        "deposit" | "deposit_forfeited"
+    );
+    // A posted amount or payment-method correction on a bill payment is a
+    // change to the books. The reason is mandatory, and the audit row is
+    // written in this transaction so the correction cannot commit without the
+    // old value, the new value, the reason, and who changed it. Pending rows
+    // and open-day deposit method edits stay editable without a reason.
+    let posted_correction = amount_changed && is_completed;
+    let posted_method_correction = method_changed && is_completed && !is_deposit_like;
     let amount_change_reason = if posted_correction {
         Some(required_staff_reason(
             request.amount_change_reason.as_deref(),
@@ -1163,8 +1174,23 @@ pub async fn update_payment(
     } else {
         None
     };
-    if posted_correction && settles_guest_bill(row.payment_type.as_deref()) {
+    let method_change_reason = if posted_method_correction {
+        Some(required_staff_reason(
+            request
+                .method_change_reason
+                .as_deref()
+                .or(request.amount_change_reason.as_deref()),
+            "A payment-method-change reason",
+        )?)
+    } else {
+        None
+    };
+    if (posted_correction || posted_method_correction)
+        && settles_guest_bill(row.payment_type.as_deref())
+    {
         PaymentRepository::refresh_booking_invoice_settlement_tx(&mut tx, booking_id).await?;
+    }
+    if posted_correction && settles_guest_bill(row.payment_type.as_deref()) {
         // Points already awarded on the old amount are reversed here and
         // re-awarded from the corrected amount after commit. In-house stays
         // have nothing to reverse; the award below no-ops until checkout.
@@ -1206,6 +1232,13 @@ pub async fn update_payment(
     }
     if let Some(reason) = amount_change_reason.as_deref() {
         details["amount_change_reason"] = serde_json::json!(reason);
+    }
+    if method_changed {
+        details["previous_payment_method"] = serde_json::json!(before.payment_method);
+        details["new_payment_method"] = serde_json::json!(row.payment_method);
+    }
+    if let Some(reason) = method_change_reason.as_deref() {
+        details["method_change_reason"] = serde_json::json!(reason);
     }
     AuditLog::log_event_tx(
         &mut tx,
@@ -4946,9 +4979,12 @@ pub async fn record_group_desk_payment_with_expected(
         }
     }
     // Every room is locked before the reference, the order `record_payment`
-    // takes them in.
+    // takes them in. When settling with an online channel's tender, hold back
+    // front-desk charges (tourism tax / extra bed / post-booking upgrades) so
+    // they stay owed for desk collection instead of being rolled into the OTA.
     let mut desk_remainder_channels: Vec<String> = Vec::new();
-    for (booking_id, _, _, _, _) in &payable {
+    let mut room_charges: Vec<(i64, String, String, Decimal)> = Vec::with_capacity(payable.len());
+    for (booking_id, booking_number, status, due, _) in &payable {
         PaymentRepository::lock_booking_for_payment_tx(&mut tx, *booking_id).await?;
         ensure_booking_accepts_payment_tx(&mut tx, *booking_id).await?;
         if let Some((payment_method, status)) =
@@ -4962,11 +4998,34 @@ pub async fn record_group_desk_payment_with_expected(
         let tender =
             super::settlement_lock::enforce_room_payment(&mut tx, *booking_id, "booking", method)
                 .await?;
+        let charge_amount = match &tender {
+            super::settlement_lock::RoomChargeTender::Channel => {
+                crate::modules::bookings::online_checkin_autopost_amount_tx(&mut tx, *booking_id)
+                    .await?
+                    .map(|split| split.post.min(*due))
+                    .unwrap_or(Decimal::ZERO)
+            }
+            _ => *due,
+        };
         if let super::settlement_lock::RoomChargeTender::DeskRemainder { platform } = tender
             && !desk_remainder_channels.contains(&platform)
         {
             desk_remainder_channels.push(platform);
         }
+        if charge_amount > Decimal::ZERO {
+            room_charges.push((
+                *booking_id,
+                booking_number.clone(),
+                status.clone(),
+                charge_amount,
+            ));
+        }
+    }
+    if room_charges.is_empty() {
+        return Err(ApiError::BadRequest(
+            "Online channel room charges are already settled; collect remaining desk charges (such as tourism tax) with a desk payment method."
+                .to_string(),
+        ));
     }
     let today = crate::core::db::hotel_today(&mut *tx).await?;
     PaymentRepository::ensure_business_date_open_tx(&mut tx, today).await?;
@@ -4994,7 +5053,7 @@ pub async fn record_group_desk_payment_with_expected(
     let mut award_targets: Vec<(i64, i64)> = Vec::new();
     let mut amount = Decimal::ZERO;
     let mut confirmed_rooms = Vec::new();
-    for (booking_id, booking_number, status, due, _) in &payable {
+    for (booking_id, booking_number, status, due) in &room_charges {
         let request = RecordPaymentRequest {
             booking_id: *booking_id,
             amount: 0.0,

@@ -2633,14 +2633,28 @@ impl PaymentRepository {
                 "payment_method must not be blank".to_string(),
             ));
         }
-        // Settlement lock: an online booking's room-charge row can never be
-        // re-tendered to a method its channel does not settle with.
+        // Settlement lock: an online booking's channel payout row can never be
+        // re-tendered to a method its channel does not settle with. A desk-
+        // remainder row (e.g. tourism tax or upgrade paid at the desk) may be
+        // corrected to another desk tender, but never to another channel's tender.
         if existing_type == "booking"
             && let Some(new_method) = request.payment_method.as_deref()
             && !super::settlement_lock::methods_match(new_method, &existing.payment_method)
+            && let Some(lock) =
+                super::settlement_lock::load_lock(&mut **tx, booking_id).await?
+            && lock.is_locked()
         {
-            super::settlement_lock::enforce_payment(&mut **tx, booking_id, "booking", new_method)
+            if lock.allows(&existing.payment_method) {
+                lock.check_room_charge(new_method)?;
+            } else {
+                super::settlement_lock::enforce_room_payment(
+                    &mut **tx,
+                    booking_id,
+                    "booking",
+                    new_method,
+                )
                 .await?;
+            }
         }
 
         let mut updates = Vec::new();
@@ -2730,29 +2744,38 @@ impl PaymentRepository {
             // Deposit rows are collateral, not bill settlement — and with
             // in-house deposit voids guarded, a method edit is the only
             // honest correction path for a wrong tender. Amount and date stay
-            // immutable on deposit types; method stays immutable on
-            // bill-settling types.
+            // immutable on deposit types. Completed bill payments (booking /
+            // service / damage) allow in-place amount and method corrections
+            // with a mandatory staff reason and audit trail; date stays
+            // immutable here (Manager/Admin use adjust-date).
             let deposit_like = matches!(existing_type, "deposit" | "deposit_forfeited");
-            let bill_amount_correctable = matches!(existing_type, "booking" | "service" | "damage");
-            if date_changed || (method_changed && !deposit_like) {
+            let bill_correctable = matches!(existing_type, "booking" | "service" | "damage");
+            if date_changed {
                 return Err(ApiError::BadRequest(
-                    "Payment method and payment date are immutable once a payment is posted — \
+                    "Payment date is immutable once a payment is posted — \
                      void the payment and record a new one instead"
                         .to_string(),
                 ));
             }
-            if amount_changed && !bill_amount_correctable {
+            if method_changed && !deposit_like && !bill_correctable {
+                return Err(ApiError::BadRequest(
+                    "Payment method is immutable for this payment type once posted — \
+                     void the payment and record a new one instead"
+                        .to_string(),
+                ));
+            }
+            if amount_changed && !bill_correctable {
                 return Err(ApiError::BadRequest(
                     "Deposit amounts cannot be changed — they are collateral, not a bill \
                      payment. Refund, forfeit, or void the deposit instead"
                         .to_string(),
                 ));
             }
-            if amount_changed && bill_amount_correctable {
+            if (amount_changed || method_changed) && bill_correctable {
                 let status = Self::booking_status_for_payment_tx(tx, booking_id).await?;
                 if matches!(status.as_str(), "voided" | "comp_void" | "no_show") {
                     return Err(ApiError::BadRequest(format!(
-                        "Cannot change a payment amount on a booking in '{status}' status"
+                        "Cannot modify a payment on a booking in '{status}' status"
                     )));
                 }
                 let (gateway_captured, group_collection) =
@@ -2760,14 +2783,14 @@ impl PaymentRepository {
                 if gateway_captured {
                     return Err(ApiError::BadRequest(
                         "This payment was captured by the payment gateway. Void it and record \
-                         a new payment instead of changing the captured amount"
+                         a new payment instead of changing a captured payment"
                             .to_string(),
                     ));
                 }
                 if group_collection {
                     return Err(ApiError::BadRequest(
                         "This payment is part of a group collection. Void it and record the \
-                         group payment again instead of changing one room's amount"
+                         group payment again instead of changing one room's payment"
                             .to_string(),
                     ));
                 }

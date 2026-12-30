@@ -1243,6 +1243,7 @@ async fn update_payment_preserves_refund_amount() {
             notes: Some("Updated note".to_string()),
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await
