@@ -82,6 +82,11 @@ async fn seed_shared(pool: &PgPool) {
          OVERRIDING SYSTEM VALUE VALUES ({GUEST}, 'Settle Lock Guest', 'Settle', 'Lock', 'settle-lock-guest@hotel.local', 'local') \
          ON CONFLICT (id) DO NOTHING"
     )).await;
+    exec(
+        pool,
+        &format!("UPDATE guests SET tourism_type = 'local' WHERE id = {GUEST}"),
+    )
+    .await;
 }
 
 /// Seed booking `id` with `source` and the channel named `channel` (or none).
@@ -578,10 +583,21 @@ async fn online_checkin_and_group_pay_separate_tourism_tax_from_ota_payment() {
     let room_b = 955_062;
     for id in [room_a, room_b] {
         seed_booking(&pool, id, "online", Some("Agoda"), Some("Agoda.com")).await;
+        // The tourism-tax trigger derives is_tourist from the guest, so the
+        // shared local guest would reset tourism_tax_amount to 0.
         exec(
             &pool,
             &format!(
-                "UPDATE bookings SET total_amount = 104.17, room_rate = 104.17, subtotal = 104.17,                  is_tourist = TRUE, tourism_tax_amount = 10.00 WHERE id = {id}"
+                "UPDATE guests SET tourism_type = 'foreign' \
+                 WHERE id = (SELECT guest_id FROM bookings WHERE id = {id})"
+            ),
+        )
+        .await;
+        exec(
+            &pool,
+            &format!(
+                "UPDATE bookings SET total_amount = 104.17, room_rate = 104.17, subtotal = 104.17, \
+                 is_tourist = TRUE, tourism_tax_amount = 10.00 WHERE id = {id}"
             ),
         )
         .await;
@@ -665,4 +681,9 @@ async fn online_checkin_and_group_pay_separate_tourism_tax_from_ota_payment() {
     );
 
     cleanup(&pool, &[room_a, room_b]).await;
+    exec(
+        &pool,
+        &format!("UPDATE guests SET tourism_type = 'local' WHERE id = {GUEST}"),
+    )
+    .await;
 }
