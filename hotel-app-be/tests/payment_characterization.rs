@@ -7197,8 +7197,14 @@ async fn completed_bill_payment_method_can_be_corrected_with_reason_and_audit() 
 
     assert_eq!(corrected["payment_method"], serde_json::json!("MAE"));
     assert_eq!(stored_method, "MAE");
-    assert_eq!(audit_details["previous_payment_method"], serde_json::json!("cash"));
-    assert_eq!(audit_details["new_payment_method"], serde_json::json!("MAE"));
+    assert_eq!(
+        audit_details["previous_payment_method"],
+        serde_json::json!("cash")
+    );
+    assert_eq!(
+        audit_details["new_payment_method"],
+        serde_json::json!("MAE")
+    );
     assert_eq!(
         audit_details["method_change_reason"],
         serde_json::json!("Guest paid via MAE QR, keyed as Cash")

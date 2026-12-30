@@ -616,7 +616,17 @@ async fn online_checkin_and_group_pay_separate_tourism_tax_from_ota_payment() {
     )
     .await;
     tx.rollback().await.unwrap();
-    assert_bad_request(rolled_into_ota, "front-desk charges");
+    match rolled_into_ota {
+        Err(ApiError::BadRequest(msg)) => {
+            assert!(
+                msg.contains("front-desk charges"),
+                "unexpected message: {msg}"
+            );
+        }
+        other => {
+            panic!("OTA check-in payment that rolls in tourism tax must be refused, got {other:?}")
+        }
+    }
 
     // 2. Check-in with Cash for RM10 tourism tax auto-posts RM104.17 Agoda + RM10.00 Cash separately.
     hotel_app_be::modules::bookings::service::manual_checkin(
@@ -626,12 +636,14 @@ async fn online_checkin_and_group_pay_separate_tourism_tax_from_ota_payment() {
         Some(hotel_app_be::modules::bookings::models::CheckInRequest {
             guest_update: None,
             booking_update: None,
-            payment_record: Some(hotel_app_be::modules::bookings::models::CheckInPaymentRecord {
-                amount: 10.0,
-                payment_method: "Cash".to_string(),
-                payment_type: Some("booking".to_string()),
-                notes: Some("Tourism tax collected at check-in".to_string()),
-            }),
+            payment_record: Some(
+                hotel_app_be::modules::bookings::models::CheckInPaymentRecord {
+                    amount: 10.0,
+                    payment_method: "Cash".to_string(),
+                    payment_type: Some("booking".to_string()),
+                    notes: Some("Tourism tax collected at check-in".to_string()),
+                },
+            ),
         }),
     )
     .await

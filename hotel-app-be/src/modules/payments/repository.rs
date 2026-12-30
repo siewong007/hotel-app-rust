@@ -2640,20 +2640,14 @@ impl PaymentRepository {
         if existing_type == "booking"
             && let Some(new_method) = request.payment_method.as_deref()
             && !super::settlement_lock::methods_match(new_method, &existing.payment_method)
-            && let Some(lock) =
-                super::settlement_lock::load_lock(&mut **tx, booking_id).await?
+            && let Some(lock) = super::settlement_lock::load_lock(&mut **tx, booking_id).await?
             && lock.is_locked()
         {
             if lock.allows(&existing.payment_method) {
                 lock.check_room_charge(new_method)?;
             } else {
-                super::settlement_lock::enforce_room_payment(
-                    &mut **tx,
-                    booking_id,
-                    "booking",
-                    new_method,
-                )
-                .await?;
+                super::settlement_lock::enforce_room_payment(tx, booking_id, "booking", new_method)
+                    .await?;
             }
         }
 

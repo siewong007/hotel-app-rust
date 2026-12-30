@@ -4167,7 +4167,7 @@ pub async fn record_checkin_payment_tx(
     // channel's tender until the channel payout is recorded, after which desk
     // tenders are open for desk charges (tourism tax, extra beds, upgrades).
     let tender = crate::modules::payments::settlement_lock::enforce_room_payment(
-        &mut **tx,
+        tx,
         booking_id,
         pay_type,
         &payment.payment_method,
