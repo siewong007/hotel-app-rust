@@ -1169,28 +1169,26 @@ async fn checkin_booking_in_tx_with_dnr(
         .await?;
     }
 
-    // Optional payment captured at check-in; recompute the stored status after.
-    let explicit_payment_captured = checkin_data
-        .as_ref()
-        .and_then(|data| data.payment_record.as_ref())
-        .map(|payment| payment.amount > 0.0)
-        .unwrap_or(false);
-    if let Some(ref checkin) = checkin_data
+    let explicit_is_channel_tender = if let Some(ref checkin) = checkin_data
         && let Some(ref payment) = checkin.payment_record
         && payment.amount > 0.0
+        && payment.payment_type.as_deref().unwrap_or("booking") == "booking"
     {
-        booking_repo::record_checkin_payment_tx(&mut *tx, booking_id, payment, user_id).await?;
-        payments::recompute_payment_status_tx(&mut *tx, booking_id).await?;
-    }
+        crate::modules::payments::settlement_lock::load_lock(&mut **tx, booking_id)
+            .await?
+            .is_some_and(|lock| lock.is_locked() && lock.allows(&payment.payment_method))
+    } else {
+        false
+    };
 
-    // Online reservations are prepaid: when staff didn't capture a payment at
-    // check-in, auto-post what the channel paid so the folio reflects the
-    // online payment. Any increase of the room total since the booking was
-    // received (an upgrade before arrival) is held back and stays owed for the
-    // desk. The repo call no-ops when nothing is owed, so it never
-    // double-charges a booking that already has a payment.
+    // Online reservations are prepaid: auto-post the channel's room share
+    // (holding back tourism tax, extra beds, and post-booking upgrades) unless
+    // staff explicitly captured the channel's own tender at check-in. Posting
+    // the channel payout first lets staff collect front-desk charges (such as
+    // tourism tax in Cash) during the same check-in without rolling them into
+    // the OTA payment.
     let auto_online_payment_recorded =
-        if !explicit_payment_captured && is_online_source(booking.source.as_deref()) {
+        if !explicit_is_channel_tender && is_online_source(booking.source.as_deref()) {
             let recorded =
                 booking_repo::record_online_checkin_payment_tx(&mut *tx, &booking, user_id).await?;
             if recorded {
@@ -1200,6 +1198,15 @@ async fn checkin_booking_in_tx_with_dnr(
         } else {
             false
         };
+
+    // Optional payment captured at check-in; recompute the stored status after.
+    if let Some(ref checkin) = checkin_data
+        && let Some(ref payment) = checkin.payment_record
+        && payment.amount > 0.0
+    {
+        booking_repo::record_checkin_payment_tx(&mut *tx, booking_id, payment, user_id).await?;
+        payments::recompute_payment_status_tx(&mut *tx, booking_id).await?;
+    }
 
     // Only occupy the room for current/future stays (skip back-dated check-ins).
     let today = hotel_today(&mut **tx).await?;

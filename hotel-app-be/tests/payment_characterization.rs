@@ -1312,6 +1312,7 @@ async fn completed_payment_method_and_date_stay_immutable_amount_needs_a_reason(
             notes: None,
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -1326,6 +1327,7 @@ async fn completed_payment_method_and_date_stay_immutable_amount_needs_a_reason(
             notes: None,
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -1340,6 +1342,7 @@ async fn completed_payment_method_and_date_stay_immutable_amount_needs_a_reason(
             notes: None,
             payment_date: Some("2030-01-01".to_string()),
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -1354,6 +1357,7 @@ async fn completed_payment_method_and_date_stay_immutable_amount_needs_a_reason(
             notes: Some("corrected reference note".to_string()),
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -1423,6 +1427,7 @@ async fn completed_deposit_method_is_correctable_amount_is_not() {
             notes: None,
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -1444,6 +1449,7 @@ async fn completed_deposit_method_is_correctable_amount_is_not() {
             notes: None,
             payment_date: None,
             amount_change_reason: Some("keyed the wrong deposit amount".to_string()),
+            method_change_reason: None,
         },
     )
     .await;
@@ -1458,6 +1464,7 @@ async fn completed_deposit_method_is_correctable_amount_is_not() {
             notes: None,
             payment_date: Some("2030-01-01".to_string()),
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -1474,6 +1481,7 @@ async fn completed_deposit_method_is_correctable_amount_is_not() {
             notes: None,
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -1493,6 +1501,7 @@ async fn completed_deposit_method_is_correctable_amount_is_not() {
             notes: None,
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -1570,6 +1579,7 @@ async fn completed_bill_payment_amount_can_be_corrected_with_a_reason() {
             notes: None,
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -1584,6 +1594,7 @@ async fn completed_bill_payment_amount_can_be_corrected_with_a_reason() {
             notes: None,
             payment_date: None,
             amount_change_reason: Some("zero is not a collection".to_string()),
+            method_change_reason: None,
         },
     )
     .await;
@@ -1598,6 +1609,7 @@ async fn completed_bill_payment_amount_can_be_corrected_with_a_reason() {
             notes: None,
             payment_date: None,
             amount_change_reason: Some("above the bill".to_string()),
+            method_change_reason: None,
         },
     )
     .await;
@@ -1612,6 +1624,7 @@ async fn completed_bill_payment_amount_can_be_corrected_with_a_reason() {
             notes: None,
             payment_date: None,
             amount_change_reason: Some("  keyed 145, collected 105  ".to_string()),
+            method_change_reason: None,
         },
     )
     .await;
@@ -1664,6 +1677,7 @@ async fn completed_bill_payment_amount_can_be_corrected_with_a_reason() {
             notes: None,
             payment_date: None,
             amount_change_reason: Some("gateway amount was wrong".to_string()),
+            method_change_reason: None,
         },
     )
     .await;
@@ -1683,6 +1697,7 @@ async fn completed_bill_payment_amount_can_be_corrected_with_a_reason() {
             notes: None,
             payment_date: None,
             amount_change_reason: Some("voided row".to_string()),
+            method_change_reason: None,
         },
     )
     .await;
@@ -1786,6 +1801,7 @@ async fn pending_payment_amount_edits_stay_positive_and_within_balance() {
             notes: None,
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -1800,6 +1816,7 @@ async fn pending_payment_amount_edits_stay_positive_and_within_balance() {
             notes: None,
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -1814,6 +1831,7 @@ async fn pending_payment_amount_edits_stay_positive_and_within_balance() {
             notes: None,
             payment_date: Some("2031-06-20".to_string()),
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -2416,6 +2434,7 @@ async fn concurrent_update_and_create_cannot_claim_the_same_transaction_referenc
                 notes: None,
                 payment_date: None,
                 amount_change_reason: None,
+                method_change_reason: None,
             },
         )
         .await
@@ -2538,6 +2557,7 @@ async fn concurrent_updates_cannot_claim_the_same_transaction_reference() {
                 notes: None,
                 payment_date: None,
                 amount_change_reason: None,
+                method_change_reason: None,
             },
         )
         .await
@@ -2557,6 +2577,7 @@ async fn concurrent_updates_cannot_claim_the_same_transaction_reference() {
                 notes: None,
                 payment_date: None,
                 amount_change_reason: None,
+                method_change_reason: None,
             },
         )
         .await
@@ -5700,6 +5721,7 @@ async fn update_payment_reference_ignores_legacy_rows_but_still_guards_keyed_own
             notes: None,
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -5715,6 +5737,7 @@ async fn update_payment_reference_ignores_legacy_rows_but_still_guards_keyed_own
             notes: None,
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -6507,6 +6530,7 @@ async fn group_desk_ref_edit_and_two_row_refund_repay_invoice_sync() {
             notes: Some("Updated note without hitting sibling 409".to_string()),
             payment_date: None,
             amount_change_reason: None,
+            method_change_reason: None,
         },
     )
     .await;
@@ -7096,4 +7120,93 @@ async fn adjust_payment_date_route_enforces_payments_manage_rbac() {
         &[admin_id, receptionist_id],
     )
     .await;
+}
+
+#[tokio::test]
+async fn completed_bill_payment_method_can_be_corrected_with_reason_and_audit() {
+    let Some((pool, _serial_guard)) = setup_pg_pool().await else {
+        return;
+    };
+
+    let (actor_id, room_type_id, room_id, guest_id, booking_id) =
+        (940_710, 940_711, 940_712, 940_713, 940_714);
+    seed_idempotency_booking(&pool, actor_id, room_type_id, room_id, guest_id, booking_id).await;
+    let original = payments::record_payment(
+        &pool,
+        actor_id,
+        payment_request(booking_id, 100.0, "payment-char-940714-original"),
+    )
+    .await
+    .unwrap();
+    let payment_id = original["id"].as_i64().unwrap();
+
+    // Changing method without a reason must be rejected.
+    let without_reason = payments::update_payment(
+        &pool,
+        actor_id,
+        payment_id,
+        UpdatePaymentRequest {
+            amount: None,
+            payment_method: Some("MAE".to_string()),
+            transaction_reference: None,
+            notes: None,
+            payment_date: None,
+            amount_change_reason: None,
+            method_change_reason: None,
+        },
+    )
+    .await;
+    assert!(
+        matches!(without_reason, Err(ApiError::BadRequest(_))),
+        "method change on posted bill payment without reason must fail: {without_reason:?}"
+    );
+
+    // Changing method with a valid reason succeeds and records the audit trail.
+    let corrected = payments::update_payment(
+        &pool,
+        actor_id,
+        payment_id,
+        UpdatePaymentRequest {
+            amount: None,
+            payment_method: Some("MAE".to_string()),
+            transaction_reference: None,
+            notes: None,
+            payment_date: None,
+            amount_change_reason: None,
+            method_change_reason: Some("Guest paid via MAE QR, keyed as Cash".to_string()),
+        },
+    )
+    .await
+    .expect("posted bill payment method correction with reason must succeed");
+
+    let stored_method: String =
+        sqlx::query_scalar("SELECT payment_method FROM payments WHERE id = $1")
+            .bind(payment_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let audit_details: serde_json::Value = sqlx::query_scalar(
+        "SELECT details FROM audit_logs          WHERE action = 'payment_updated' AND resource_type = 'payment' AND resource_id = $1          ORDER BY id DESC LIMIT 1",
+    )
+    .bind(payment_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    cleanup_idempotency_booking(&pool, actor_id, room_type_id, room_id, guest_id, booking_id).await;
+
+    assert_eq!(corrected["payment_method"], serde_json::json!("MAE"));
+    assert_eq!(stored_method, "MAE");
+    assert_eq!(
+        audit_details["previous_payment_method"],
+        serde_json::json!("cash")
+    );
+    assert_eq!(
+        audit_details["new_payment_method"],
+        serde_json::json!("MAE")
+    );
+    assert_eq!(
+        audit_details["method_change_reason"],
+        serde_json::json!("Guest paid via MAE QR, keyed as Cash")
+    );
 }

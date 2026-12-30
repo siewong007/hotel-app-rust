@@ -347,6 +347,7 @@ impl PaymentService for PaymentGrpc {
                             notes: req.notes.clone(),
                             payment_date: req.payment_date.clone(),
                             amount_change_reason: req.amount_change_reason.clone(),
+                            method_change_reason: None,
                         },
                     )
                     .await

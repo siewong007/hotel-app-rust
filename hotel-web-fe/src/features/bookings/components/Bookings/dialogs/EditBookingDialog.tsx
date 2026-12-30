@@ -601,14 +601,12 @@ const EditBookingDialog: React.FC<EditBookingDialogProps> = ({ open, booking, ro
                   label={t('edit.assignedRoom')}
                   value={editFormData.room_id || ''}
                   onChange={(e) => {
-                    const selectedRoom = availableRooms.find(r => r.id === e.target.value);
-                    const newRate = selectedRoom
-                      ? toMoneyNumber(selectedRoom.price_per_night)
-                      : editFormData.price_per_night;
+                    // Preserve the booking's existing nightly rate when reassigning
+                    // rooms (especially online/OTA or discounted rates). Staff can
+                    // still edit the rate manually or opt into the new room's rate.
                     setEditFormData((prev: BookingEditFormData) => ({
                       ...prev,
                       room_id: e.target.value,
-                      price_per_night: newRate,
                     }));
                   }}
                 >
@@ -623,6 +621,41 @@ const EditBookingDialog: React.FC<EditBookingDialogProps> = ({ open, booking, ro
                     </MenuItem>
                   ))}
                 </TextField>
+                {(() => {
+                  const roomChanged =
+                    Boolean(editFormData.room_id) &&
+                    String(editFormData.room_id) !== String(booking.room_id);
+                  const selectedRoom = roomChanged
+                    ? availableRooms.find((r) => String(r.id) === String(editFormData.room_id))
+                    : undefined;
+                  const roomStdRate = selectedRoom ? toMoneyNumber(selectedRoom.price_per_night) : 0;
+                  const currentRate = toMoneyNumber(editFormData.price_per_night);
+                  const rateDiffers =
+                    Boolean(selectedRoom) &&
+                    isPositiveMoney(roomStdRate) &&
+                    isPositiveMoney(Math.abs(subtractMoney(roomStdRate, currentRate)));
+                  if (!rateDiffers) return null;
+                  return (
+                    <Box sx={{ mt: 0.75, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+                      <Typography variant="caption" color="text.secondary">
+                        {t('edit.ratePreservedOnRoomChange', { rate: formatCurrency(currentRate) })}
+                      </Typography>
+                      <Button
+                        size="small"
+                        variant="text"
+                        sx={{ py: 0, minHeight: 0, textTransform: 'none' }}
+                        onClick={() =>
+                          setEditFormData((prev: BookingEditFormData) => ({
+                            ...prev,
+                            price_per_night: roomStdRate,
+                          }))
+                        }
+                      >
+                        {t('edit.useRoomRate', { rate: formatCurrency(roomStdRate) })}
+                      </Button>
+                    </Box>
+                  );
+                })()}
               </Grid>
               <Grid size={{ xs: 12, sm: 6 }}>
                 <Alert severity="info" sx={{ height: '100%', display: 'flex', alignItems: 'center' }}>

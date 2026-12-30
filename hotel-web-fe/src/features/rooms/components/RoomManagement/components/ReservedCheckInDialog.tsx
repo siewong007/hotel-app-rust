@@ -338,6 +338,12 @@ const ReservedCheckInDialog: React.FC<ReservedCheckInDialogProps> = ({
                         onChange={onPaymentMethodChange}
                         label={t('bookings:checkIn.paymentMethod')}
                         size="small"
+                        channelPaid={
+                          isOnlineReservation &&
+                          (isPositiveMoney(booking.tourism_tax_amount) || isPositiveMoney(booking.extra_bed_charge))
+                            ? true
+                            : undefined
+                        }
                       />
                     </Grid>
                     <Grid size={{ xs: 12, sm: 6 }}>

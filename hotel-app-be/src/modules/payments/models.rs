@@ -450,6 +450,11 @@ pub struct UpdatePaymentRequest {
     /// amounts — not written onto the payment's own notes.
     #[serde(default)]
     pub amount_change_reason: Option<String>,
+    /// Required only when the payment method of a posted (completed) bill
+    /// payment actually changes. Stored on the audit row with the old and new
+    /// methods — not written onto the payment's own notes.
+    #[serde(default)]
+    pub method_change_reason: Option<String>,
 }
 
 /// Manager/Admin request to adjust a completed bill payment's business date.

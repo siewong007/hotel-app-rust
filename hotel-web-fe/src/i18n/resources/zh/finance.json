@@ -56,7 +56,11 @@
     "editRates": "编辑房价",
     "amountChangeReason": "金额更正原因",
     "postedAmountReasonHelp": "必填。原金额、新金额、原因和操作人会写入审计日志。",
-    "postedMethodDateLocked": "已入账的付款不能更改方式和日期。如需更正，请作废后重新登记。",
+    "methodChangeReason": "修改付款方式的原因",
+    "postedMethodReasonHelp": "必填。原付款方式、新付款方式、原因和您的姓名会记录在审计日志中。",
+    "paymentChangeReason": "修改付款的原因",
+    "postedPaymentReasonHelp": "必填。原/新金额与付款方式、原因和您的姓名会记录在审计日志中。",
+    "postedMethodDateLocked": "付款日期保持原记录不变；如需修改，管理员可单独调整日期。",
     "errors": {
       "loadPayments": "无法加载付款记录，请重试后再记录付款或退房。",
       "voidPayment": "作废付款失败",

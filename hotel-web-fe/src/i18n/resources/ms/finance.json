@@ -56,7 +56,11 @@
     "editRates": "Edit Kadar",
     "amountChangeReason": "Sebab ubah jumlah",
     "postedAmountReasonHelp": "Wajib. Jumlah lama, jumlah baharu, sebab dan nama anda disimpan dalam log audit.",
-    "postedMethodDateLocked": "Kaedah dan tarikh kekal seperti direkod. Batalkan bayaran ini dan rekod semula untuk membetulkannya.",
+    "methodChangeReason": "Sebab pertukaran kaedah bayaran",
+    "postedMethodReasonHelp": "Wajib. Kaedah lama, kaedah baharu, sebab dan nama anda disimpan dalam log audit.",
+    "paymentChangeReason": "Sebab perubahan bayaran",
+    "postedPaymentReasonHelp": "Wajib. Amaun/kaedah lama dan baharu, sebab dan nama anda disimpan dalam log audit.",
+    "postedMethodDateLocked": "Tarikh bayaran kekal seperti direkod. Pengurus boleh melaraskan tarikh secara berasingan jika perlu.",
     "errors": {
       "loadPayments": "Tidak dapat memuatkan sejarah bayaran. Cuba lagi sebelum merekodkan bayaran atau daftar keluar.",
       "voidPayment": "Gagal membatalkan bayaran",

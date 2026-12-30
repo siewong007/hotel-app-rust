@@ -332,6 +332,8 @@
     "assignedRoom": "指派客房",
     "roomOption": "客房 {{number}} - {{type}}（{{rate}}/晚）",
     "currentMarker": "（目前）",
+    "ratePreservedOnRoomChange": "已保留原預訂房價 {{rate}}/晚。",
+    "useRoomRate": "改用此房標準價（{{rate}}）",
     "guestLabel": "賓客：",
     "roomLabel": "客房：",
     "success": "預訂更新成功！",

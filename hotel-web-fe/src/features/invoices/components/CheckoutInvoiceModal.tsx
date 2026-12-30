@@ -659,8 +659,10 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
     // and that change needs a staff reason.
     const depositLike = isDepositLikePayment(editingPayment);
     const amountChanged = compareMoney(editAmount, editingPayment.total_amount) !== 0;
+    const methodChanged =
+      editMethod.trim().toLowerCase() !== (editingPayment.payment_method || '').trim().toLowerCase();
     if (!depositLike && !isPositiveMoney(editAmount)) return;
-    if (!isLedgerView && !depositLike && amountChanged && !isValidStaffReason(editAmountReason)) return;
+    if (!isLedgerView && !depositLike && (amountChanged || methodChanged) && !isValidStaffReason(editAmountReason)) return;
     try {
       setUpdatingPayment(true);
       if (isLedgerView && ledger) {
@@ -682,16 +684,21 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
         setPayments(prev => prev.map(p => p.id === editingPayment.id ? updatedPayment : p));
         invalidateInvoiceState();
       } else {
-        // Method and date stay immutable on a posted bill payment, so they
-        // are not sent — a round-tripped date or tender would 400 the whole
-        // correction. Notes and reference stay editable. The reason travels
-        // only when the amount actually changes.
+        // Payment date stays immutable in this form (Manager/Admin use the
+        // dedicated date adjustment flow). Amount and method can be corrected
+        // with a mandatory staff reason; notes and reference stay editable.
         const correction: {
           amount: number;
+          payment_method?: string;
           transaction_reference?: string;
           notes?: string;
           amount_change_reason?: string;
+          method_change_reason?: string;
         } = { amount: editAmount };
+        if (methodChanged) {
+          correction.payment_method = editMethod;
+          correction.method_change_reason = editAmountReason.trim();
+        }
         if (editReference) correction.transaction_reference = editReference;
         if (editNotes) correction.notes = editNotes;
         if (amountChanged) correction.amount_change_reason = editAmountReason.trim();
@@ -1823,15 +1830,17 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                               />
                             </Grid>
                             <Grid size={{ xs: 12, sm: 4 }}>
-                              <FormControl fullWidth size="small" disabled={!isLedgerView}>
+                              <FormControl fullWidth size="small">
                                 <InputLabel>{t('checkout.field.method')}</InputLabel>
                                 <Select
                                   value={editMethod}
                                   label={t('checkout.field.method')}
                                   onChange={(e) => setEditMethod(e.target.value)}
-                                  disabled={!isLedgerView}
                                 >
-                                  {hotelSettings.payment_methods.map((method) => (
+                                  {(editMethod && !hotelSettings.payment_methods.includes(editMethod)
+                                    ? [editMethod, ...hotelSettings.payment_methods]
+                                    : hotelSettings.payment_methods
+                                  ).map((method) => (
                                     <MenuItem key={method} value={method}>{method}</MenuItem>
                                   ))}
                                 </Select>
@@ -1869,24 +1878,40 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                                 onChange={(e) => setEditNotes(e.target.value)}
                               />
                             </Grid>
-                            {!isLedgerView && compareMoney(editAmount, p.total_amount) !== 0 && (
-                              <Grid size={12}>
-                                <TextField
-                                  label={t('checkout.amountChangeReason')}
-                                  size="small"
-                                  fullWidth
-                                  required
-                                  value={editAmountReason}
-                                  onChange={(e) => setEditAmountReason(e.target.value)}
-                                  error={editAmountReason.trim().length > 0 && !isValidStaffReason(editAmountReason)}
-                                  helperText={
-                                    editAmountReason.trim().length > 0 && !isValidStaffReason(editAmountReason)
-                                      ? t('reason.tooShort', { min: 3 })
-                                      : t('checkout.postedAmountReasonHelp')
-                                  }
-                                />
-                              </Grid>
-                            )}
+                            {(() => {
+                              const amountChanged = compareMoney(editAmount, p.total_amount) !== 0;
+                              const methodChanged =
+                                editMethod.trim().toLowerCase() !== (p.payment_method || '').trim().toLowerCase();
+                              if (isLedgerView || (!amountChanged && !methodChanged)) return null;
+                              const reasonLabel = amountChanged && methodChanged
+                                ? t('checkout.paymentChangeReason')
+                                : methodChanged
+                                  ? t('checkout.methodChangeReason')
+                                  : t('checkout.amountChangeReason');
+                              const reasonHelp = amountChanged && methodChanged
+                                ? t('checkout.postedPaymentReasonHelp')
+                                : methodChanged
+                                  ? t('checkout.postedMethodReasonHelp')
+                                  : t('checkout.postedAmountReasonHelp');
+                              return (
+                                <Grid size={12}>
+                                  <TextField
+                                    label={reasonLabel}
+                                    size="small"
+                                    fullWidth
+                                    required
+                                    value={editAmountReason}
+                                    onChange={(e) => setEditAmountReason(e.target.value)}
+                                    error={editAmountReason.trim().length > 0 && !isValidStaffReason(editAmountReason)}
+                                    helperText={
+                                      editAmountReason.trim().length > 0 && !isValidStaffReason(editAmountReason)
+                                        ? t('reason.tooShort', { min: 3 })
+                                        : reasonHelp
+                                    }
+                                  />
+                                </Grid>
+                              );
+                            })()}
                           </Grid>
                           {!isLedgerView && (
                             <Typography variant="caption" sx={{ display: 'block', mb: 1, color: 'text.secondary' }}>
@@ -1906,7 +1931,14 @@ const CheckoutInvoiceModal: React.FC<CheckoutInvoiceModalProps> = ({
                               disabled={
                                 updatingPayment
                                 || !isPositiveMoney(editAmount)
-                                || (!isLedgerView && compareMoney(editAmount, p.total_amount) !== 0 && !isValidStaffReason(editAmountReason))
+                                || (
+                                  !isLedgerView
+                                  && (
+                                    compareMoney(editAmount, p.total_amount) !== 0
+                                    || editMethod.trim().toLowerCase() !== (p.payment_method || '').trim().toLowerCase()
+                                  )
+                                  && !isValidStaffReason(editAmountReason)
+                                )
                               }
                             >
                               {updatingPayment ? t('common:state.saving') : t('common:actions.save')}

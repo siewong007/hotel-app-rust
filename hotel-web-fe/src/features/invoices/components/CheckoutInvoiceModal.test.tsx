@@ -1980,8 +1980,9 @@ describe('CheckoutInvoiceModal deposit display + forfeit', () => {
       .find((input) => input.value === '145');
     expect(amount).toBeTruthy();
     expect(within(dialog).queryByLabelText('Reason for amount change')).toBeNull();
+    // Method is editable on posted bill payments (with a reason); payment date stays locked.
     expect(
-      within(dialog).getAllByRole('combobox').some((el) => el.getAttribute('aria-disabled') === 'true'),
+      within(dialog).getAllByRole('combobox').every((el) => el.getAttribute('aria-disabled') !== 'true'),
     ).toBe(true);
     expect(
       (within(dialog).getAllByLabelText('Payment Date') as HTMLInputElement[]).some((input) => input.disabled),
@@ -2008,6 +2009,54 @@ describe('CheckoutInvoiceModal deposit display + forfeit', () => {
       'notes',
       'amount_change_reason',
     ]);
+  });
+
+  it('lets staff correct a posted bill payment method from Cash to Bank Transfer with a reason', async () => {
+    mocks.hasPermission.mockImplementation((p: string) => p === 'payments:update');
+    mocks.payments = [{
+      id: 9,
+      payment_status: 'completed',
+      payment_type: 'booking',
+      total_amount: 105,
+      payment_method: 'Cash',
+      notes: 'Front desk collection',
+      payment_date: '2026-12-29T04:00:00.000Z',
+    }];
+    mocks.updatePayment.mockReset().mockResolvedValue({
+      id: 9,
+      payment_status: 'completed',
+      payment_type: 'booking',
+      total_amount: 105,
+      payment_method: 'Bank Transfer',
+      notes: 'Front desk collection',
+    });
+    renderModal(false, { deposit_paid: false, total_amount: 500 });
+    const dialog = await screen.findByRole('dialog');
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit payment' }));
+    expect(within(dialog).queryByLabelText(/Reason for payment method change/)).toBeNull();
+
+    const methodCombobox = within(dialog).getAllByRole('combobox').find((el) => el.textContent?.includes('Cash'));
+    expect(methodCombobox).toBeTruthy();
+    await selectComboboxOption(methodCombobox!, 'Bank Transfer');
+
+    const save = within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+
+    const reason = within(dialog).getByLabelText(/Reason for payment method change/);
+    fireEvent.change(reason, { target: { value: 'no' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(reason, { target: { value: '  Guest paid via MAE QR, keyed as Cash  ' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+
+    await waitFor(() => expect(mocks.updatePayment).toHaveBeenCalledTimes(1));
+    expect(mocks.updatePayment).toHaveBeenCalledWith(9, {
+      amount: 105,
+      payment_method: 'Bank Transfer',
+      notes: 'Front desk collection',
+      method_change_reason: 'Guest paid via MAE QR, keyed as Cash',
+    });
   });
 
   it('routes Cancel uncollected deposit through voidPayment (with the reason) for each held deposit row', async () => {

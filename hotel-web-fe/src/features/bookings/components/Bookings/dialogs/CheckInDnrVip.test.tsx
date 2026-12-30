@@ -171,4 +171,65 @@ describe('CheckInDialog DNR & VIP advisory', () => {
     await screen.findByText('Guest is blacklisted (Security incident).');
     expect(onError).toHaveBeenCalledWith('Guest is blacklisted (Security incident).');
   });
+
+  it('defaults online tourist check-in payment to Cash for tourism tax instead of rolling it into the OTA tender', async () => {
+    mocks.getGuest.mockResolvedValue({ id: 15, ic_number: 'P1234567', phone: '+60123456789' });
+    mocks.getCheckInAdvisory.mockResolvedValue(null);
+    mocks.checkInGuest.mockResolvedValue({ id: '77', status: 'checked_in' });
+
+    const agodaTouristBooking: BookingWithDetails = {
+      ...booking,
+      source: 'online',
+      payment_method: 'Agoda',
+      total_amount: '104.17',
+      tourism_tax_amount: '10.00',
+      balance_due: '114.17',
+      total_paid: '0.00',
+      payment_status: 'unpaid',
+    };
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AuthContext.Provider value={makeAuth(false)}>
+          <CheckInDialog
+            open
+            booking={agodaTouristBooking}
+            onClose={vi.fn()}
+            onError={vi.fn()}
+            onCompleted={vi.fn()}
+          />
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    const payNowBtn = await screen.findByRole('button', { name: /make payment now/i });
+    fireEvent.click(payNowBtn);
+
+    const amountInput = screen.getByLabelText(/amount paid/i) as HTMLInputElement;
+    expect(Number(amountInput.value)).toBeCloseTo(10, 2);
+
+    await waitFor(() => {
+      const icInput = screen.getByLabelText(/ic|passport/i) as HTMLInputElement;
+      expect(icInput.value).toBe('P1234567');
+    });
+
+    const waiveDepositBtn = screen.getByRole('button', { name: /waive deposit/i });
+    fireEvent.click(waiveDepositBtn);
+
+    const checkInBtn = screen.getByRole('button', { name: 'Check-In Now' });
+    fireEvent.click(checkInBtn);
+
+    await waitFor(() => {
+      expect(mocks.checkInGuest).toHaveBeenCalledTimes(1);
+    });
+    const payload = mocks.checkInGuest.mock.calls[0][1];
+    expect(payload.payment_record).toEqual(
+      expect.objectContaining({
+        amount: 10,
+        payment_method: 'Cash',
+        payment_type: 'booking',
+      }),
+    );
+    expect(payload.booking_update?.payment_method).toBeUndefined();
+  });
 });

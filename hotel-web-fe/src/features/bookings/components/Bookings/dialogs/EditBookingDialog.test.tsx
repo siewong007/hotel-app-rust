@@ -172,4 +172,113 @@ describe('EditBookingDialog channel preview regression', () => {
     expect(mocks.preview).not.toHaveBeenCalled();
     expect(screen.queryByText('…')).toBeNull();
   });
+
+  it('preserves the booking nightly rate when reassigning to a room with a different standard rate', async () => {
+    const roomsWithAlt: Room[] = [
+      ...rooms,
+      {
+        id: 'r-203',
+        room_number: '203',
+        room_type: 'Deluxe',
+        price_per_night: 95,
+        available: true,
+        max_occupancy: 2,
+      },
+    ];
+    mocks.getAvailableRoomsForDates.mockResolvedValue(roomsWithAlt);
+    mocks.updateMutateAsync.mockResolvedValue({});
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <EditBookingDialog
+          open
+          booking={buildBooking({ room_id: 'r-101', price_per_night: 86.4 })}
+          rooms={roomsWithAlt}
+          onClose={() => undefined}
+          onError={() => undefined}
+          onCompleted={() => undefined}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(mocks.getAvailableRoomsForDates).toHaveBeenCalled();
+    });
+
+    const roomSelect = screen.getByLabelText(/assigned room/i);
+    fireEvent.mouseDown(roomSelect);
+    const option203 = await screen.findByRole('option', { name: /Room 203/i });
+    fireEvent.click(option203);
+
+    const rateInput = screen.getByLabelText(/room rate/i) as HTMLInputElement;
+    expect(Number(rateInput.value)).toBeCloseTo(86.4, 2);
+
+    fireEvent.click(screen.getByRole('button', { name: /update booking/i }));
+    await waitFor(() => {
+      expect(mocks.updateMutateAsync).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.updateMutateAsync).toHaveBeenCalledWith({
+      bookingId: 42,
+      data: expect.objectContaining({
+        room_id: 'r-203',
+        room_rate_override: 86.4,
+      }),
+    });
+  });
+
+  it('lets staff explicitly adopt the new room standard rate after reassigning', async () => {
+    const roomsWithAlt: Room[] = [
+      ...rooms,
+      {
+        id: 'r-203',
+        room_number: '203',
+        room_type: 'Deluxe',
+        price_per_night: 95,
+        available: true,
+        max_occupancy: 2,
+      },
+    ];
+    mocks.getAvailableRoomsForDates.mockResolvedValue(roomsWithAlt);
+    mocks.updateMutateAsync.mockResolvedValue({});
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <EditBookingDialog
+          open
+          booking={buildBooking({ room_id: 'r-101', price_per_night: 86.4 })}
+          rooms={roomsWithAlt}
+          onClose={() => undefined}
+          onError={() => undefined}
+          onCompleted={() => undefined}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(mocks.getAvailableRoomsForDates).toHaveBeenCalled();
+    });
+
+    const roomSelect = screen.getByLabelText(/assigned room/i);
+    fireEvent.mouseDown(roomSelect);
+    const option203 = await screen.findByRole('option', { name: /Room 203/i });
+    fireEvent.click(option203);
+
+    const applyBtn = await screen.findByRole('button', { name: /use room rate/i });
+    fireEvent.click(applyBtn);
+
+    const rateInput = screen.getByLabelText(/room rate/i) as HTMLInputElement;
+    expect(Number(rateInput.value)).toBeCloseTo(95, 2);
+
+    fireEvent.click(screen.getByRole('button', { name: /update booking/i }));
+    await waitFor(() => {
+      expect(mocks.updateMutateAsync).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.updateMutateAsync).toHaveBeenCalledWith({
+      bookingId: 42,
+      data: expect.objectContaining({
+        room_id: 'r-203',
+        room_rate_override: 95,
+      }),
+    });
+  });
 });
