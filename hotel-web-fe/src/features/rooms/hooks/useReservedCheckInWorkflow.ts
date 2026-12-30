@@ -10,7 +10,7 @@ import type {
 } from '../../../types';
 import { getHotelSettings } from '../../../utils/hotelSettings';
 import type { ApiNotificationSeverity } from '../../../utils/apiNotifications';
-import { isPositiveMoney, subtractMoney, toMoneyNumber } from '../../../utils/money';
+import { isPositiveMoney, subtractMoney, sumMoney, toMoneyNumber } from '../../../utils/money';
 import { errorMessage } from '../../../utils/errorMessage';
 import { useTranslation } from '../../../i18n/useTranslation';
 
@@ -59,11 +59,25 @@ export function useReservedCheckInWorkflow({
         ? Math.max(0, toMoneyNumber(nextBooking.balance_due))
         : Math.max(0, subtractMoney(totalAmount, toMoneyNumber(nextBooking.total_paid)));
     const alreadyPaid = nextBooking.payment_status === 'paid' || !isPositiveMoney(remainingDue);
+    const isOnline = (nextBooking.source || '').trim().toLowerCase() === 'online';
+    const deskCharges = sumMoney([
+      toMoneyNumber(nextBooking.tourism_tax_amount),
+      toMoneyNumber(nextBooking.extra_bed_charge),
+    ]);
+    const defaultAmount = alreadyPaid
+      ? 0
+      : isOnline && isPositiveMoney(deskCharges)
+        ? Math.min(remainingDue, deskCharges)
+        : remainingDue;
 
     setBooking(nextBooking);
     setPaymentChoice('pay_later');
-    setPaymentMethod(nextBooking.payment_method || fallbackPaymentMethod);
-    setAmountPaid(alreadyPaid ? 0 : remainingDue);
+    setPaymentMethod(
+      isOnline && isPositiveMoney(deskCharges)
+        ? fallbackPaymentMethod
+        : (nextBooking.payment_method || fallbackPaymentMethod),
+    );
+    setAmountPaid(defaultAmount);
     setDepositChoice('receive');
     setDepositAmount(settingsDeposit);
     setDepositMethod('Cash');
@@ -136,7 +150,8 @@ export function useReservedCheckInWorkflow({
       // (Don't push payment_status — recording the payments row is what flips the
       // derived status; an override would be overwritten by the backend anyway.)
       const bookingUpdate: BookingUpdateRequest = {};
-      if (paymentChoice === 'pay_now') {
+      const isOnlineBooking = (booking.source || '').trim().toLowerCase() === 'online';
+      if (paymentChoice === 'pay_now' && !isOnlineBooking) {
         bookingUpdate.payment_method = paymentMethod;
       }
       if (depositChoice === 'receive') {

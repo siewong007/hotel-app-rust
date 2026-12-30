@@ -4163,6 +4163,17 @@ pub async fn record_checkin_payment_tx(
         tx, today,
     )
     .await?;
+    // Settlement lock: an online booking's room charge only takes its
+    // channel's tender until the channel payout is recorded, after which desk
+    // tenders are open for desk charges (tourism tax, extra beds, upgrades).
+    let tender = crate::modules::payments::settlement_lock::enforce_room_payment(
+        &mut **tx,
+        booking_id,
+        pay_type,
+        &payment.payment_method,
+    )
+    .await?;
+
     if pay_type == "booking"
         && let Some(summary) =
             crate::modules::payments::repository::PaymentRepository::workflow_summary_row(
@@ -4176,17 +4187,28 @@ pub async fn record_checkin_payment_tx(
                 "Payment amount cannot exceed the outstanding booking total of {balance}"
             )));
         }
+        // Online channels never settle front-desk charges (tourism tax / extra
+        // bed). Refuse channel tenders that roll desk charges into the OTA row.
+        if matches!(
+            tender,
+            crate::modules::payments::settlement_lock::RoomChargeTender::Channel
+        ) {
+            let desk_charges =
+                (summary.tourism_tax_amount + summary.extra_bed_charge).max(Decimal::ZERO);
+            if desk_charges > Decimal::ZERO {
+                let channel_cap = online_checkin_autopost_amount_tx(tx, booking_id)
+                    .await?
+                    .map(|split| split.post)
+                    .unwrap_or(Decimal::ZERO);
+                if pay_amount > channel_cap + Decimal::new(5, 3) {
+                    return Err(ApiError::BadRequest(format!(
+                        "Online channel payment cannot include front-desk charges (tourism tax / extra bed); maximum channel room payment is {:.2}. Collect desk charges separately with a desk payment method.",
+                        channel_cap.round_dp(2)
+                    )));
+                }
+            }
+        }
     }
-
-    // Settlement lock: an online booking's room charge only takes its
-    // channel's tender; deposits and extras stay open.
-    crate::modules::payments::settlement_lock::enforce_payment(
-        &mut **tx,
-        booking_id,
-        pay_type,
-        &payment.payment_method,
-    )
-    .await?;
 
     // The two schemas diverge: PostgreSQL keys payments by `uuid` + `created_by`
     // and `description`. The bind order is identical — only the column list differs.

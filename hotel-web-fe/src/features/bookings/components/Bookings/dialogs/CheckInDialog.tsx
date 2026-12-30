@@ -12,7 +12,7 @@ import { useAuth } from '../../../../../auth/AuthContext';
 import { useCheckInGuestMutation } from '../../../hooks/useBookingQueries';
 import { useCurrency } from '../../../../../hooks/useCurrency';
 import { getHotelSettings } from '../../../../../utils/hotelSettings';
-import { isPositiveMoney, subtractMoney, toMoneyNumber } from '../../../../../utils/money';
+import { isPositiveMoney, subtractMoney, sumMoney, toMoneyNumber } from '../../../../../utils/money';
 import { emitApiNotification } from '../../../../../utils/apiNotifications';
 import { getErrorMessage } from '../../../utils/bookingPageUtils';
 import { useTranslation } from '../../../../../i18n';
@@ -60,9 +60,25 @@ const CheckInDialog: React.FC<CheckInDialogProps> = ({ open, booking, onClose, o
           ? Math.max(0, toMoneyNumber(booking.balance_due))
           : Math.max(0, subtractMoney(totalAmt, toMoneyNumber(booking.total_paid)));
       const alreadyPaid = booking.payment_status === 'paid' || !isPositiveMoney(remainingDue);
+      const isOnline = (booking.source || '').trim().toLowerCase() === 'online';
+      const deskCharges = sumMoney([
+        toMoneyNumber(booking.tourism_tax_amount),
+        toMoneyNumber(booking.extra_bed_charge),
+      ]);
+      // Online channels settle the room charge separately; when collecting at
+      // check-in on an online booking with desk charges (e.g. tourism tax),
+      // default to Cash for the desk-charge share so tourism tax is never
+      // rolled into the OTA payment.
+      const defaultAmount = alreadyPaid
+        ? 0
+        : isOnline && isPositiveMoney(deskCharges)
+          ? Math.min(remainingDue, deskCharges)
+          : remainingDue;
       setPaymentChoice('pay_later');
-      setPaymentMethod(booking.payment_method || 'Cash');
-      setAmountPaid(alreadyPaid ? 0 : remainingDue);
+      setPaymentMethod(
+        isOnline && isPositiveMoney(deskCharges) ? 'Cash' : (booking.payment_method || 'Cash'),
+      );
+      setAmountPaid(defaultAmount);
       setDepositChoice('receive');
       setDepositAmount(getHotelSettings().deposit_amount);
       setDepositMethod('Cash');
@@ -119,7 +135,8 @@ const CheckInDialog: React.FC<CheckInDialogProps> = ({ open, booking, onClose, o
       // (Don't push payment_status — recording the payments row is what flips the
       // derived status; an override would be overwritten by the backend anyway.)
       const bookingUpdate: BookingUpdateRequest = {};
-      if (paymentChoice === 'pay_now') {
+      const isOnlineBooking = (booking.source || '').trim().toLowerCase() === 'online';
+      if (paymentChoice === 'pay_now' && !isOnlineBooking) {
         bookingUpdate.payment_method = paymentMethod;
       }
       if (depositChoice === 'receive') {
