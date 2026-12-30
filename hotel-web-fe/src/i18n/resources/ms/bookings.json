@@ -332,6 +332,8 @@
     "assignedRoom": "Bilik Ditugaskan",
     "roomOption": "Bilik {{number}} - {{type}} ({{rate}}/malam)",
     "currentMarker": "(semasa)",
+    "ratePreservedOnRoomChange": "Kadar tempahan dikekalkan pada {{rate}}/malam.",
+    "useRoomRate": "Guna kadar bilik ({{rate}})",
     "guestLabel": "Tetamu:",
     "roomLabel": "Bilik:",
     "success": "Tempahan berjaya dikemas kini!",

@@ -333,6 +333,8 @@
     "assignedRoom": "Assigned Room",
     "roomOption": "Room {{number}} - {{type}} ({{rate}}/night)",
     "currentMarker": "(current)",
+    "ratePreservedOnRoomChange": "Booking rate kept at {{rate}}/night.",
+    "useRoomRate": "Use room rate ({{rate}})",
     "guestLabel": "Guest:",
     "roomLabel": "Room:",
     "success": "Booking updated successfully!",
