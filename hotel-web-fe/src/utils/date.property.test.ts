@@ -3,6 +3,7 @@ import fc from 'fast-check';
 import {
   addLocalDays,
   formatLocalDate,
+  hotelMinutesOfDay,
   toHotelDateString,
   toHotelInstantIso,
 } from './date';
@@ -86,4 +87,24 @@ describe('date utilities (property-based)', () => {
       { numRuns: 100 },
     );
   });
+  it('keeps 23:00 on 2073-04-01 in Pacific/Auckland before the DST change', () => {
+    localStorage.setItem('hotelSettings', JSON.stringify({ timezone: 'Pacific/Auckland' }));
+    const iso = toHotelInstantIso('2073-04-01', 23, 0);
+    expect(iso).toBe('2073-04-01T10:00:00.000Z');
+    expect(toHotelDateString(iso)).toBe('2073-04-01');
+    expect(hotelMinutesOfDay(new Date(iso!))).toBe(23 * 60);
+  });
+
+  it.each([
+    ['America/New_York', '2026-03-08', 3, 30, '2026-03-08T07:30:00.000Z'],
+    ['America/New_York', '2026-03-08', 2, 30, '2026-03-08T07:30:00.000Z'],
+    ['Europe/London', '2026-03-29', 1, 30, '2026-03-29T01:30:00.000Z'],
+    ['America/New_York', '2026-11-01', 0, 30, '2026-11-01T04:30:00.000Z'],
+    ['Pacific/Auckland', '2026-09-27', 12, 0, '2026-09-26T23:00:00.000Z'],
+    ['Asia/Kuala_Lumpur', '2026-07-26', 12, 30, '2026-07-26T04:30:00.000Z'],
+  ])('resolves %s %s %i:%i across offset changes', (timezone, date, hour, minute, expected) => {
+    localStorage.setItem('hotelSettings', JSON.stringify({ timezone }));
+    expect(toHotelInstantIso(date, hour, minute)).toBe(expected);
+  });
+
 });
