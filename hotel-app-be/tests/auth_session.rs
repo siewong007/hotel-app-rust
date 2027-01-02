@@ -49,7 +49,8 @@ fn jwt_with_wrong_signature_is_rejected() {
     let token = encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(b"a-completely-different-secret-not-used-by-the-app"),
+        &EncodingKey::from_secret(b"a-completely-different-secret-not-used-by-the-app")
+            .expect("test JWT secret is non-empty"),
     )
     .expect("encoding with an arbitrary secret must succeed");
 
@@ -71,7 +72,8 @@ fn jwt_that_has_expired_is_rejected() {
     let token = encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()),
+        &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes())
+            .expect("test JWT secret is non-empty"),
     )
     .expect("encoding with the app's own secret must succeed");
 

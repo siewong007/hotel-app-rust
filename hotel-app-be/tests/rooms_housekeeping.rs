@@ -59,7 +59,8 @@ fn auth_headers(user_id: i64) -> axum::http::HeaderMap {
     let token = encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()),
+        &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes())
+            .expect("test JWT secret is non-empty"),
     )
     .expect("encoding a test JWT must succeed");
 

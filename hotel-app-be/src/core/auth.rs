@@ -1,6 +1,5 @@
 use super::config;
 use super::db::DbPool;
-use argon2::password_hash::SaltString;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64URL;
@@ -287,14 +286,14 @@ impl AuthService {
         encode(
             &Header::default(),
             &claims,
-            &EncodingKey::from_secret(jwt_secret().as_ref()),
+            &EncodingKey::from_secret(jwt_secret().as_ref())?,
         )
     }
 
     pub fn verify_jwt(token: &str) -> Result<Claims, jsonwebtoken::errors::Error> {
         decode::<Claims>(
             token,
-            &DecodingKey::from_secret(jwt_secret().as_ref()),
+            &DecodingKey::from_secret(jwt_secret().as_ref())?,
             &jwt_validation(is_desktop_mode()),
         )
         .map(|data| data.claims)
@@ -326,7 +325,7 @@ impl AuthService {
         encode(
             &Header::default(),
             &claims,
-            &EncodingKey::from_secret(jwt_secret().as_ref()),
+            &EncodingKey::from_secret(jwt_secret().as_ref())?,
         )
     }
 
@@ -343,7 +342,7 @@ impl AuthService {
         validation.set_audience(&[STEP_UP_AUDIENCE]);
         decode::<Claims>(
             token,
-            &DecodingKey::from_secret(jwt_secret().as_ref()),
+            &DecodingKey::from_secret(jwt_secret().as_ref())?,
             &validation,
         )
         .map(|data| data.claims)
@@ -355,10 +354,10 @@ impl AuthService {
         tokio::task::spawn_blocking(move || {
             let mut salt_bytes = [0u8; 16];
             rand::fill(&mut salt_bytes);
-            let salt = SaltString::encode_b64(&salt_bytes)
-                .map_err(|error| format!("salt encoding failed: {error}"))?;
+            // argon2 0.6 takes the raw salt bytes; it base64-encodes them into
+            // the PHC string itself, so the stored format is unchanged.
             Argon2::default()
-                .hash_password(password.as_bytes(), &salt)
+                .hash_password_with_salt(password.as_bytes(), &salt_bytes)
                 .map(|ph| ph.to_string())
                 .map_err(|error| format!("password hashing failed: {error}"))
         })
