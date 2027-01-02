@@ -18,7 +18,7 @@ default = ["postgres"]
 postgres = ["sqlx/postgres"]
 
 [dependencies]
-tokio = { version = "1.51", features = ["full"] }
+tokio = { version = "1.55", features = ["full"] }
 axum = { version = "0.8", features = ["multipart", "ws"] }
 axum-extra = { version = "0.12", features = ["cookie"] }
 # `time` is used to set the refresh-cookie Max-Age; version pinned to match the
@@ -31,14 +31,14 @@ serde_json = { version = "1.0", features = ["raw_value"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "derive", "uuid", "chrono", "rust_decimal", "json"] }
 clap = { version = "4", features = ["derive"] }
 bcrypt = "0.19"
-argon2 = "0.5"
+argon2 = "0.6"
 # jsonwebtoken requires exactly one crypto provider. We only sign HMAC JWTs,
 # so use its pure-Rust provider explicitly instead of allowing a runtime panic
 # the first time an access token is created.
-jsonwebtoken = { version = "11", default-features = false, features = ["rust_crypto"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 chrono = { version = "0.4", features = ["serde"] }
-uuid = { version = "1.16", features = ["v4", "v7", "serde"] }
-rust_decimal = "1.37"
+uuid = { version = "1.30", features = ["v4", "v7", "serde"] }
+rust_decimal = "1.43"
 # webauthn-rs = { version = "0.5", features = ["danger-allow-state-serialisation"] }  # Requires OpenSSL - disabled for Windows build
 base64 = "0.23"
 hex = "0.4"
@@ -59,11 +59,11 @@ skrifa = "0.50"
 qrcodegen = "1.8"
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "hostname", "pool", "tokio1", "tokio1-rustls-tls"] }
 rand = "0.10"
-regex = "1.11"
+regex = "1.13"
 ring = "0.17"
 constant_time_eq = "0.6"
 validator = { version = "0.21", features = ["derive"] }
-ammonia = "4.1.4"
+ammonia = "4.2.9"
 dotenvy = "0.15"
 # 2FA dependencies (otpauth URL generation only; QR SVG renders client-side in WASM)
 totp-rs = { version = "6", features = ["otpauth"] }
@@ -90,7 +90,7 @@ tonic-prost-build = "0.14"
 
 [dev-dependencies]
 proptest = "1"
-tokio = { version = "1.51", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros"] }
 # NOTE: no dev-dependency on reqwest — tests/examples get the rustls-only build
 # from [dependencies]. Re-adding it with default features would drag
 # native-tls/OpenSSL back into the lockfile (Dependabot alert class).

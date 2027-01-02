@@ -175,8 +175,11 @@ mod tests {
 
         let next_day = today + chrono::Duration::days(1);
         writer.rotate_if_needed(next_day);
-        writer.write_all(b"hello next day\n").ok();
+        // Check the rotated file before writing: `write` re-rotates to the real
+        // wall-clock date, which (once that date is >14 days past 2026-12-07)
+        // prunes desktop-2026-12-07.log and made this test fail from late Dec 2026.
         assert!(dir.join("desktop-2026-12-07.log").exists());
+        writer.write_all(b"hello next day\n").ok();
 
         let _ = std::fs::remove_dir_all(&dir);
     }

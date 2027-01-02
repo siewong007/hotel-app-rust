@@ -65,7 +65,8 @@ fn bearer_and_step_up(user_id: i64, include_step_up: bool) -> HeaderMap {
     let access = encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes()),
+        &EncodingKey::from_secret(TEST_JWT_SECRET.as_bytes())
+            .expect("test JWT secret is non-empty"),
     )
     .unwrap();
 
