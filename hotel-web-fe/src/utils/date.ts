@@ -239,19 +239,44 @@ export const toHotelInstantIso = (
   if (!match) return null;
   const wallParts = getHotelWallPartFormatter(getHotelTimeZone());
   const guess = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), hour, minute);
-  const parts = wallParts.formatToParts(new Date(guess));
-  const part = (type: Intl.DateTimeFormatPartTypes): number =>
-    Number(parts.find(p => p.type === type)?.value ?? 0);
-  const shownHour = part('hour') === 24 ? 0 : part('hour');
-  const hotelWallOfGuess = Date.UTC(
-    part('year'),
-    part('month') - 1,
-    part('day'),
-    shownHour,
-    part('minute'),
-    part('second'),
+  const wallAt = (instant: number): number => {
+    const parts = wallParts.formatToParts(new Date(instant));
+    const part = (type: Intl.DateTimeFormatPartTypes): number =>
+      Number(parts.find(p => p.type === type)?.value ?? 0);
+    const shownHour = part('hour') === 24 ? 0 : part('hour');
+    return Date.UTC(
+      part('year'),
+      part('month') - 1,
+      part('day'),
+      shownHour,
+      part('minute'),
+      part('second'),
+    );
+  };
+
+  // The offset at the initial guess can differ from the offset at the actual
+  // instant when a DST transition lies between them.
+  const first = guess - (wallAt(guess) - guess);
+  if (wallAt(first) === guess) return new Date(first).toISOString();
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const offsets = new Set<number>([wallAt(first) - first]);
+  for (const delta of [-2 * DAY_MS, -DAY_MS, DAY_MS, 2 * DAY_MS]) {
+    offsets.add(wallAt(guess + delta) - (guess + delta));
+  }
+  const candidates = [...offsets].map(offset => guess - offset);
+  const exact = candidates.filter(candidate => wallAt(candidate) === guess).sort((a, b) => a - b);
+  if (exact.length > 0) return new Date(exact[0]).toISOString();
+
+  // The wall time does not exist (clocks moved forward over it). Use the
+  // pre-transition offset so the result moves forward past the gap.
+  const forward = candidates.filter(candidate => wallAt(candidate) > guess).sort((a, b) => a - b);
+  // Keep the picked calendar date even if the gap starts at midnight.
+  const dayOf = (wall: number): number => Math.floor(wall / DAY_MS);
+  const sameDay = [...forward, ...candidates].find(
+    candidate => dayOf(wallAt(candidate)) === dayOf(guess),
   );
-  return new Date(guess - (hotelWallOfGuess - guess)).toISOString();
+  return new Date(sameDay ?? forward[0] ?? first).toISOString();
 };
 
 // True once the hotel calendar has moved past the value's date (the day itself
