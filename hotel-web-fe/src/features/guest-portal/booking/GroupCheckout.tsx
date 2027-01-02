@@ -163,10 +163,13 @@ export function CartBar({
           variant="contained"
           size="large"
           disabled={busy}
+          aria-busy={busy || undefined}
           onClick={onPrimary}
           sx={{ minHeight: TOUCH_TARGET, px: { xs: 2.5, sm: 4 }, flexShrink: 0, fontWeight: 700 }}
         >
-          {busy ? <CircularProgress size={22} color="inherit" /> : primaryLabel ?? (phase === 'browse' ? t('book.cart.checkout') : t('book.continueToPayment'))}
+          {busy
+            ? <CircularProgress size={22} color="inherit" aria-label={primaryLabel ?? (phase === 'browse' ? t('book.cart.checkout') : t('book.continueToPayment'))} />
+            : primaryLabel ?? (phase === 'browse' ? t('book.cart.checkout') : t('book.continueToPayment'))}
         </Button>
       </Stack>
     </Paper>

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { HTTPError } from 'ky';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetLocaleStoreForTests, setActiveLocale } from '../../../i18n/localeStore';
@@ -228,6 +228,71 @@ describe('PortalBookingPage anonymous checkout', () => {
     expect(await screen.findByRole('heading', { name: 'Semak penginapan anda' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Butiran anda' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Teruskan ke pembayaran' })).toBeTruthy();
+  });
+
+  it('keeps Checkout usable for a signed-out guest while Turnstile is enabled', async () => {
+    vi.stubEnv('VITE_APP_TARGET', 'web');
+    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'site-key');
+    try {
+      render(<PortalBookingPage />);
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      const [add] = await screen.findAllByRole('button', { name: /^Add a .* room$/ });
+      fireEvent.click(add);
+      const checkout = screen.getByRole('button', { name: 'Checkout' });
+      expect((checkout as HTMLButtonElement).disabled).toBe(false);
+      expect(checkout.textContent).toContain('Checkout');
+      expect(checkout.querySelector('[role="progressbar"]')).toBeNull();
+      fireEvent.click(checkout);
+      expect(await screen.findByText('Review your stay')).toBeTruthy();
+    } finally {
+      document.getElementById('cloudflare-turnstile-script')?.remove();
+      delete (window as { turnstile?: unknown }).turnstile;
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('shows a quote failure and leaves Checkout ready to try that room again', async () => {
+    mocks.publicQuote.mockRejectedValueOnce(new Error('down'));
+    render(<PortalBookingPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    const [add] = await screen.findAllByRole('button', { name: /^Add a .* room$/ });
+    fireEvent.click(add);
+    fireEvent.click(screen.getByRole('button', { name: 'Checkout' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Unable to quote this room type.');
+    const checkout = screen.getByRole('button', { name: 'Checkout' });
+    expect((checkout as HTMLButtonElement).disabled).toBe(false);
+    expect(checkout.querySelector('[role="progressbar"]')).toBeNull();
+    mocks.publicQuote.mockResolvedValue(quote);
+    fireEvent.click(checkout);
+    expect(await screen.findByText('Review your stay')).toBeTruthy();
+  });
+
+  it('explains a failed human check and lets the guest retry it', async () => {
+    vi.stubEnv('VITE_APP_TARGET', 'web');
+    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'site-key');
+    try {
+      render(<PortalBookingPage />);
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+      const [add] = await screen.findAllByRole('button', { name: /^Add a .* room$/ });
+      fireEvent.click(add);
+      fireEvent.click(screen.getByRole('button', { name: 'Checkout' }));
+      await screen.findByText('Review your stay');
+      const script = document.getElementById('cloudflare-turnstile-script') as HTMLScriptElement;
+      expect(script).toBeTruthy();
+      act(() => script.dispatchEvent(new Event('error')));
+      expect(await screen.findByText(/Verification is unavailable/)).toBeTruthy();
+      const retry = screen.getByRole('button', { name: 'Retry' });
+      expect((retry as HTMLButtonElement).disabled).toBe(false);
+      expect(retry.querySelector('[role="progressbar"]')).toBeNull();
+      fireEvent.click(retry);
+      await waitFor(() => expect(screen.queryByText(/Verification is unavailable/)).toBeNull());
+      expect(screen.getByRole('button', { name: 'Continue to payment' }).hasAttribute('disabled')).toBe(false);
+    } finally {
+      document.getElementById('cloudflare-turnstile-script')?.remove();
+      delete (window as { turnstile?: unknown }).turnstile;
+      vi.unstubAllEnvs();
+    }
   });
 
   it('lets a visitor with no account search instead of bouncing to sign-in', async () => {

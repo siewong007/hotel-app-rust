@@ -136,6 +136,9 @@ const PortalBookingPage: React.FC = () => {
   const [groupCheckout, setGroupCheckout] = useState(false);
   const [groupQuote, setGroupQuote] = useState<GroupQuote | null>(null);
   const [groupQuoteNonce, setGroupQuoteNonce] = useState(0);
+  // A failed group quote used to leave `groupQuote` null, and the footer treated
+  // "no quote yet" as still loading, so the button spun after the error too.
+  const [groupQuoteFailed, setGroupQuoteFailed] = useState(false);
   const [groupVoucherId, setGroupVoucherId] = useState<number | ''>('');
   const [useGroupCredits, setUseGroupCredits] = useState(false);
   /** The guest's own credit placement; null = the server's cheapest-first default. */
@@ -200,7 +203,18 @@ const PortalBookingPage: React.FC = () => {
   const canQuery = Boolean(token) || isAnonymous;
   const { setContainer: setTurnstileContainer, ...turnstile } = useTurnstile('public_booking_create');
   const { t: tAuth } = useTranslation('auth');
-  const awaitingTurnstile = isAnonymous && turnstile.enabled && !turnstile.token && !turnstile.error;
+  // The widget is mounted only on the review step. Waiting for its token on the
+  // room list (where nothing renders it) left the footer as a nameless spinner
+  // for every signed-out guest, and a click could never start the challenge.
+  const checkoutStep = Boolean(selectedOffer) || groupCheckout;
+  const verificationFailed = isAnonymous && turnstile.enabled && Boolean(turnstile.error);
+  // Fill the form alert only while nothing else is already explaining a
+  // failure. A later quote or validation error replaces it; clearing that
+  // error (a new search, opening checkout) puts this message back.
+  useEffect(() => {
+    if (!isAnonymous || !turnstile.error || error) return;
+    setError(turnstileErrorMessage(new Error(turnstile.error), tAuth), false);
+  }, [error, isAnonymous, setError, tAuth, turnstile.error]);
 
   useEffect(() => {
     if (!isAnonymous || !selectedOffer) return;
@@ -493,7 +507,7 @@ const PortalBookingPage: React.FC = () => {
   const cartRooms = cart?.rooms.length ?? 0;
   const capacity = cart ? cartCapacity(cart) : 0;
   const partySize = Math.max(0, (Number(search.adults) || 0) + (Number(search.children) || 0));
-  useEffect(() => { if (cartRooms === 0) setGroupCheckout(false); }, [cartRooms]);
+  useEffect(() => { if (cartRooms === 0) { setGroupCheckout(false); setGroupQuoteFailed(false); } }, [cartRooms]);
 
   const addToCart = useCallback((offer: GuestBookingOffer) => {
     setCart((current) => addRoom(current && sameStay(current, search) ? current : emptyCart(search), offer, search));
@@ -507,6 +521,7 @@ const PortalBookingPage: React.FC = () => {
   const groupTourism = guestDetails.tourism_type === 'local' || guestDetails.tourism_type === 'foreign' ? guestDetails.tourism_type : undefined;
   useEffect(() => {
     if (!groupCheckout || !cart || cart.rooms.length === 0 || !canQuery) return;
+    setGroupQuoteFailed(false);
     let cancelled = false;
     const timer = window.setTimeout(() => {
       setIsQuoting(true);
@@ -515,10 +530,11 @@ const PortalBookingPage: React.FC = () => {
         ? GroupBookingApi.quote({ ...request, voucher_id: groupVoucherId === '' ? undefined : groupVoucherId, ...groupCreditRequest(useGroupCredits, groupCreditPlacement) }, token)
         : PublicGroupBookingApi.quote({ ...request, ...(groupTourism ? { tourism_type: groupTourism } : {}) });
       void pending
-        .then((next) => { if (!cancelled) { setGroupQuote(next); setGroupRequestId(newRequestId()); } })
+        .then((next) => { if (!cancelled) { setGroupQuote(next); setGroupQuoteFailed(false); setGroupRequestId(newRequestId()); } })
         .catch((quoteError) => {
           if (cancelled) return;
           setGroupQuote(null);
+          setGroupQuoteFailed(true);
           if (groupVoucherId !== '' && isVoucherEligibilityError(quoteError)) setGroupVoucherId('');
           setError(guestErrorMessage(quoteError, t('book.errors.quoteFailed')));
         })
@@ -542,7 +558,7 @@ const PortalBookingPage: React.FC = () => {
       void selectOffer(onlyOffer, { adults: only.adults, children: only.children });
       return;
     }
-    setSelectedOffer(null); setQuote(null); setError(null); setGroupQuote(null); setGroupCheckout(true);
+    setSelectedOffer(null); setQuote(null); setError(null); setGroupQuote(null); setGroupQuoteFailed(false); setGroupCheckout(true);
     window.scrollTo?.({ top: 0, behavior: 'auto' });
   }, [cart, offers, search, selectOffer, setError]);
 
@@ -655,6 +671,11 @@ const PortalBookingPage: React.FC = () => {
   const selectedVoucher = useMemo(() => vouchers.find((voucher) => voucher.id === voucherId), [voucherId, vouchers]);
   const activeStep = confirmation ? 3 : quote || selectedOffer ? 2 : offers.length > 0 ? 1 : 0;
   const animationTimeout = reducedMotion ? 0 : 200;
+  const retryGroupQuote = groupCheckout && groupQuoteFailed && !isQuoting;
+  const retryVerification = checkoutStep && verificationFailed && !retryGroupQuote;
+  const freeStayLabel = selectedOffer && quote && Number(quote.complimentary_discount) > 0 && Number(quote.total_amount) <= 0
+    ? t('book.confirmFreeStay')
+    : undefined;
 
   if (isStaffAccount) return <Navigate to="/admin-portal" replace />;
   // Only gate when an account session is genuinely mid-flight or broken. A
@@ -787,11 +808,21 @@ const PortalBookingPage: React.FC = () => {
           currency={(selectedOffer && quote?.currency) || groupQuote?.currency || cart.rooms[0].currency}
           estimated={!((selectedOffer && quote) || (groupCheckout && groupQuote))}
           phase={selectedOffer || groupCheckout ? 'checkout' : 'browse'}
-          primaryLabel={selectedOffer && quote && Number(quote.complimentary_discount) > 0 && Number(quote.total_amount) <= 0 ? t('book.confirmFreeStay') : undefined}
-          busy={isSubmitting || isQuoting || awaitingTurnstile || (groupCheckout && !groupQuote) || (Boolean(selectedOffer) && !quote)}
+          primaryLabel={retryGroupQuote || retryVerification ? t('book.retry') : freeStayLabel}
+          busy={isSubmitting || isQuoting || (groupCheckout && !groupQuote && !groupQuoteFailed) || (Boolean(selectedOffer) && !quote)}
           capacity={capacity}
           partySize={partySize}
-          onPrimary={selectedOffer ? () => void submitBooking() : groupCheckout ? () => void submitGroup() : openGroupCheckout}
+          onPrimary={
+            retryGroupQuote
+              ? () => { setError(null); setGroupQuoteFailed(false); setGroupQuoteNonce((n) => n + 1); }
+              : retryVerification
+                ? () => { setError(null); turnstile.reset(); }
+                : selectedOffer
+                  ? () => void submitBooking()
+                  : groupCheckout
+                    ? () => void submitGroup()
+                    : openGroupCheckout
+          }
         />
       ) : null}
       <Dialog open={availabilityLost} onClose={() => setAvailabilityLost(false)}><DialogTitle>{t('book.availabilityChangedTitle')}</DialogTitle><DialogContent><Typography>{t('book.availabilityChangedBody')}</Typography></DialogContent><DialogActions><Button variant="contained" onClick={() => setAvailabilityLost(false)}>{t('book.viewAvailable')}</Button></DialogActions></Dialog>

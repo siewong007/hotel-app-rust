@@ -1,6 +1,11 @@
 import { cleanup, renderHook, act, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useTurnstile, isTurnstileEnabled } from './useTurnstile';
+import {
+  useTurnstile,
+  isTurnstileEnabled,
+  TURNSTILE_CHALLENGE_TIMEOUT_MS,
+  TURNSTILE_SCRIPT_LOAD_TIMEOUT_MS,
+} from './useTurnstile';
 import { turnstileErrorMessage } from './turnstileError';
 
 const SCRIPT_ID = 'cloudflare-turnstile-script';
@@ -187,6 +192,27 @@ describe('useTurnstile inline widget', () => {
     expect(result.current.error).toBeUndefined();
   });
 
+  it('times out a widget that never calls back', async () => {
+    vi.useFakeTimers();
+    try {
+      enable();
+      const stub = installTurnstileStub();
+      const { result } = renderHook(() => useTurnstile());
+      const node = document.createElement('div');
+      act(() => result.current.setContainer(node));
+      expect(stub.options).not.toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(TURNSTILE_CHALLENGE_TIMEOUT_MS);
+      });
+
+      expect(result.current.error).toBe('turnstile-timeout');
+      expect(result.current.token).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('forwards the Turnstile action name when provided', async () => {
     enable();
     const stub = installTurnstileStub();
@@ -197,6 +223,41 @@ describe('useTurnstile inline widget', () => {
 
     await waitFor(() => expect(stub.options).not.toBeNull());
     expect(stub.options?.action).toBe('claim_account');
+  });
+});
+
+describe('useTurnstile when the script never arrives', () => {
+  it('reports unavailable when the script element errors, and reset fetches it again', async () => {
+    enable();
+    const { result } = renderHook(() => useTurnstile());
+    const script = document.getElementById(SCRIPT_ID) as HTMLScriptElement;
+    expect(script).not.toBeNull();
+
+    act(() => script.dispatchEvent(new Event('error')));
+    await waitFor(() => expect(result.current.error).toBe('turnstile-unavailable'));
+
+    act(() => result.current.reset());
+    await waitFor(() => expect(result.current.error).toBeUndefined());
+    const next = document.getElementById(SCRIPT_ID);
+    expect(next).not.toBeNull();
+    expect(next).not.toBe(script);
+  });
+
+  it('reports unavailable when the script load stalls', async () => {
+    vi.useFakeTimers();
+    try {
+      enable();
+      const { result } = renderHook(() => useTurnstile());
+      expect(document.getElementById(SCRIPT_ID)).not.toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(TURNSTILE_SCRIPT_LOAD_TIMEOUT_MS);
+      });
+
+      expect(result.current.error).toBe('turnstile-unavailable');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
