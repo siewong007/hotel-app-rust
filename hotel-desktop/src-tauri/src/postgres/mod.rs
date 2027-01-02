@@ -50,7 +50,7 @@ pub(super) const POSTGRES_DB: &str = "hotel_management";
 pub(super) const POSTGRES_PASSWORD_FILE: &str = "postgres-password.txt";
 pub(super) const TOTP_ENCRYPTION_KEY_FILE: &str = "totp-encryption-key.txt";
 pub(super) const CONFIGURED_POSTGRES_MAJOR_VERSION: &str = "19";
-pub(super) const CONFIGURED_POSTGRES_BUILD_IDENTITY: &str = "19beta2";
+pub(super) const CONFIGURED_POSTGRES_BUILD_IDENTITY: &str = "19";
 pub(super) const POSTGRES_V1_CHECKSUM: &str =
     "sha256:1149266ee7cc6ae8a0733098a15e1ee0377568eea3aed65254709afe992d1e1d";
 pub(super) const POSTGRES_BUILD_IDENTITY_FILE: &str = ".hotel-postgres-build-identity";

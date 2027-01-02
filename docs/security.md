@@ -136,7 +136,7 @@ Verified `2026-12-16` (incorporating consolidated V1 baseline, post-fold patches
 
 | # | Sev | Area | Finding & Current Status | Closing Evidence |
 |---|---|---|---|---|
-| 1 | P1 | Database | Server/CI pin `postgres:19beta3` (desktop `19beta2`); beta clusters require `pg_dump`/`pg_restore` to reach PG 19 GA (Beta 4 reverts cleared in consolidated V1 baseline) | Staged `pg_dump`→`pg_restore` rehearsal & GA cutover ([guides/deployment.md](guides/deployment.md)) |
+| 1 | P1 | Database | Server/CI pin `postgres:19` (desktop `19beta2`); beta clusters require `pg_dump`/`pg_restore` to reach PG 19 GA (Beta 4 reverts cleared in consolidated V1 baseline) | Staged `pg_dump`→`pg_restore` rehearsal & GA cutover ([guides/deployment.md](guides/deployment.md)) |
 | 2 | P1 | Backup | Off-site `age`+`rclone` wired in `database-backup.sh`, **declined by owner `2026-09-25`** (`"offsite": false` accepted single-VPS risk) | Configured remote destination + verified remote pull/restore |
 | 3 | P1 | Database | Least-privilege `hotel_app` runtime role wired in deploy scripts (`deploy/db-least-privilege.sql`, consolidated baseline, + post-fold patches `0002`–`0007`) — confirm live on host | `SELECT current_user` on backend connection returns `hotel_app` |
 | 4 | P1 | Observability | Backup webhook (`SALIMINN_ALERT_WEBHOOK`) and backend webhook (`ALERT_WEBHOOK_URL`) code shipped; configure external endpoint & uptime `/health` monitor on host | Live webhook POST on forced fail + external `/health` monitor |

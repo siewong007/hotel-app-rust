@@ -43,7 +43,7 @@ There is no SLA, horizontal redundancy, managed database failover, or automatic 
 
 ## PostgreSQL 19 Beta boundary
 
-The Compose stack (`deploy/docker-compose.prod.yml`) currently uses `postgres:19beta3`. This infrastructure preserves that choice only for development. Do not promote the VM or its database volume to production, and do not assume an in-place upgrade path from a beta database cluster.
+The Compose stack (`deploy/docker-compose.prod.yml`) currently uses `postgres:19`. This infrastructure preserves that choice only for development. Do not promote the VM or its database volume to production, and do not assume an in-place upgrade path from a beta database cluster.
 
 PostgreSQL's entrypoint applies the V1 baseline and `seed.sql` once, when it initializes a new empty volume. Note that `deploy/docker-compose.prod.yml` does not run a separate patch-runner container; during first boot `templates/bootstrap.sh.tftpl` automatically initializes `/opt/saliminn/initdb`, starts `postgres`, runs `apply-patches.sh`, and provisions the least-privilege `hotel_app` runtime role (`deploy/db-least-privilege.sql`) before starting the backend and frontend. After subsequent manual `git pull` updates, run `apply-patches.sh` before restarting the backend (the backend refuses to start on a database missing a revision).
 

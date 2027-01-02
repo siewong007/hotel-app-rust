@@ -7,7 +7,7 @@ name: Desktop Build
 # cannot — see docs/ongoing-dev.md (desktop CI packaging item).
 #
 # Platforms: macOS (aarch64), Windows (x86_64), Linux (x86_64). Each job builds
-# the pinned PostgreSQL 19beta2 from the sha256-verified official source
+# the pinned PostgreSQL 19.0 from the sha256-verified official source
 # tarball, because no trustworthy prebuilt binaries for that pre-release exist
 # (EDB's CDN rejects automated fetches; zonky embedded-postgres ships stable
 # releases only). Details: docs/guides/desktop.md.
@@ -108,12 +108,12 @@ jobs:
       - name: Install PostgreSQL runtime/build libraries
         run: brew install icu4c lz4 pkg-config openssl@3
 
-      - name: Cache PostgreSQL 19 Beta 2
+      - name: Cache PostgreSQL 19.0
         id: pg-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ${{ runner.temp }}/postgresql-19beta2
-          key: pg19-macos-arm64-19beta2-f1fb4373f4b0-v1
+          path: ${{ runner.temp }}/postgresql-19.0
+          key: pg19-macos-arm64-19.0-a89fd70efbad-v1 # gitleaks:allow
 
       # PostgreSQL 19 is still pre-release, so Homebrew does not provide a
       # versioned formula yet. Build the official beta source and pass its
@@ -123,11 +123,11 @@ jobs:
       # constant directly and refuses a POSTGRES_PREFIX build that doesn't
       # match it (see hotel-desktop/scripts/provision-pgsql.mjs
       # readExpectedVersion()).
-      - name: Build PostgreSQL 19 Beta 2
+      - name: Build PostgreSQL 19.0
         if: steps.pg-cache.outputs.cache-hit != 'true'
         env:
-          POSTGRES_VERSION: 19beta2
-          POSTGRES_SHA256: f1fb4373f4b0f4db896964f3e5b01658ff0acebd595da7558436ccf0d63b82b2
+          POSTGRES_VERSION: 19.0
+          POSTGRES_SHA256: a89fd70efbad6a08c7dbed8d4872e3af30170d9e5ca9dc7906523be95b4e692d
         run: |
           # PostgreSQL 16+ enables ICU by default, but Homebrew's icu4c is
           # keg-only and not on the default PKG_CONFIG_PATH — configure fails
@@ -165,7 +165,7 @@ jobs:
           ln -s postgresql "lib/postgresql@19"
 
       - name: Export POSTGRES_PREFIX
-        run: echo "POSTGRES_PREFIX=${RUNNER_TEMP}/postgresql-19beta2" >> "$GITHUB_ENV"
+        run: echo "POSTGRES_PREFIX=${RUNNER_TEMP}/postgresql-19.0" >> "$GITHUB_ENV"
 
       - name: Provision embedded PostgreSQL tree
         run: bun run provision:pgsql
@@ -363,23 +363,23 @@ jobs:
           # package name changed between Ubuntu releases.
           sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
 
-      - name: Cache PostgreSQL 19 Beta 2
+      - name: Cache PostgreSQL 19.0
         id: pg-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: ${{ runner.temp }}/postgresql-19beta2
-          key: pg19-ubuntu-24.04-x64-19beta2-f1fb4373f4b0-v1
+          path: ${{ runner.temp }}/postgresql-19.0
+          key: pg19-ubuntu-24.04-x64-19.0-a89fd70efbad-v1
 
       # Same flags as the macOS job: the @19-suffixed datadir/libdir make the
       # compiled-in relative tails resolve correctly inside the bundle. Unlike
       # macOS, no rename is needed — the portable provisioner copies
       # share/postgresql@19 and lib/postgresql@19 verbatim.
-      - name: Build PostgreSQL 19 Beta 2
+      - name: Build PostgreSQL 19.0
         if: steps.pg-cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         env:
-          POSTGRES_VERSION: 19beta2
-          POSTGRES_SHA256: f1fb4373f4b0f4db896964f3e5b01658ff0acebd595da7558436ccf0d63b82b2
+          POSTGRES_VERSION: 19.0
+          POSTGRES_SHA256: a89fd70efbad6a08c7dbed8d4872e3af30170d9e5ca9dc7906523be95b4e692d
         run: |
           curl --fail --location --remote-name "https://ftp.postgresql.org/pub/source/v${POSTGRES_VERSION}/postgresql-${POSTGRES_VERSION}.tar.bz2"
           printf '%s  postgresql-%s.tar.bz2\n' "$POSTGRES_SHA256" "$POSTGRES_VERSION" | sha256sum --check -
@@ -394,7 +394,7 @@ jobs:
           make install-world-bin
 
       - name: Export POSTGRES_PREFIX
-        run: echo "POSTGRES_PREFIX=${RUNNER_TEMP}/postgresql-19beta2" >> "$GITHUB_ENV"
+        run: echo "POSTGRES_PREFIX=${RUNNER_TEMP}/postgresql-19.0" >> "$GITHUB_ENV"
 
       - name: Provision embedded PostgreSQL tree
         run: bun run provision:pgsql
@@ -447,7 +447,7 @@ jobs:
           test -n "$pg_bin" || { echo "bundled postgres missing from .deb"; exit 1; }
           version="$("$pg_bin" --version)"
           echo "bundled postgres: $version"
-          case "$version" in *19beta2*) ;; *) echo "unexpected bundled PostgreSQL: $version"; exit 1;; esac
+          case "$version" in *19.0*) ;; *) echo "unexpected bundled PostgreSQL: $version"; exit 1;; esac
           # The pgsql/bin tools share the /bin/ path segment, so match the app
           # binary by exact name (Cargo bin name / tauri mainBinaryName), with
           # pgsql/ excluded regardless.
@@ -557,7 +557,7 @@ jobs:
               test -n "$pg_bin" || { echo "bundled postgres missing from package"; exit 1; }
               version="$("$pg_bin" --version)"
               echo "bundled postgres: $version"
-              case "$version" in *19beta2*) ;; *) echo "unexpected bundled PostgreSQL: $version"; exit 1 ;; esac
+              case "$version" in *19.0*) ;; *) echo "unexpected bundled PostgreSQL: $version"; exit 1 ;; esac
               echo "RPM install smoke: PASS"
             ' 2>&1 | tee -a "$REPORT"
           rc="${PIPESTATUS[0]}"
@@ -642,12 +642,12 @@ jobs:
         working-directory: hotel-desktop
         run: bun ci
 
-      - name: Cache PostgreSQL 19 Beta 2 (with vcpkg DLLs)
+      - name: Cache PostgreSQL 19.0 (with vcpkg DLLs)
         id: pg-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: C:\hotel-pg19
-          key: pg19-windows-x64-19beta2-f1fb4373f4b0-vcpkg-e6d62cc9-v1
+          key: pg19-windows-x64-19.0-a89fd70efbad-vcpkg-e6d62cc9-v1
 
       # nasm: required by aws-lc-sys (rustls) in the backend build.
       # protoc: required by tonic-prost-build in hotel-app-be/build.rs.
@@ -684,12 +684,12 @@ jobs:
           "VCPKG_ROOT=$vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "PKG_CONFIG_PATH=$vcpkg\installed\x64-windows\lib\pkgconfig" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Download PostgreSQL 19 Beta 2 source
+      - name: Download PostgreSQL 19.0 source
         if: steps.pg-cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         env:
-          POSTGRES_VERSION: 19beta2
-          POSTGRES_SHA256: f1fb4373f4b0f4db896964f3e5b01658ff0acebd595da7558436ccf0d63b82b2
+          POSTGRES_VERSION: 19.0
+          POSTGRES_SHA256: a89fd70efbad6a08c7dbed8d4872e3af30170d9e5ca9dc7906523be95b4e692d
         run: |
           $tarball = "postgresql-$env:POSTGRES_VERSION.tar.bz2"
           curl.exe --fail --location --remote-name "https://ftp.postgresql.org/pub/source/v$env:POSTGRES_VERSION/$tarball"
@@ -719,12 +719,12 @@ jobs:
       # "Program Files (x86)" — run 35354808394). -Dicu=auto: ICU collations
       # come along when vcpkg's pkgconfig resolves; the build does not hinge
       # on it.
-      - name: Build PostgreSQL 19 Beta 2 (Meson + MSVC)
+      - name: Build PostgreSQL 19.0 (Meson + MSVC)
         if: steps.pg-cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         shell: cmd
         env:
-          POSTGRES_VERSION: 19beta2
+          POSTGRES_VERSION: 19.0
           PG_PREFIX: C:\hotel-pg19
         run: |
           call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
@@ -845,7 +845,7 @@ jobs:
           if (-not $sidecar) { throw 'backend sidecar missing from install' }
           $version = & $pg --version
           Write-Host "bundled postgres: $version"
-          if ($version -notmatch '19beta2') { throw "unexpected bundled PostgreSQL: $version" }
+          if ($version -notmatch '19.0') { throw "unexpected bundled PostgreSQL: $version" }
           Write-Host "NSIS install verified at $installDir"
 
       - name: Upload build artifacts

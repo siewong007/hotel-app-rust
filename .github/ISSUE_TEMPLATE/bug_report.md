@@ -42,7 +42,7 @@ What happened instead?
 | Browser |  |
 | Bun version |  |
 | Rust version |  |
-| Database | PostgreSQL (image tag, e.g. `postgres:19beta3`) |
+| Database | PostgreSQL (image tag, e.g. `postgres:19`) |
 | Commit / release | e.g. `v0.3.0` or a commit SHA |
 | App mode | Web / Desktop / Android |
 

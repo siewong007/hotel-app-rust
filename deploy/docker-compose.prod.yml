@@ -19,13 +19,13 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
-  # NOTE (PG19 upgrade path): Production currently runs `postgres:19beta3` to match
+  # NOTE (PG19 upgrade path): Production currently runs `postgres:19` to match
   # the initialized PG19 data directory (`postgres_data`). Major versions cannot be
   # downgraded in place without a pg_dump/pg_restore maintenance window; upgrade to
   # `postgres:19` GA (pinned by digest) as soon as upstream ships, or migrate via
   # pg_dump/pg_restore to a GA release during a scheduled window.
   postgres:
-    image: postgres:19beta3
+    image: postgres:19
     container_name: ${POSTGRES_CONTAINER_NAME:-saliminn-db}
     restart: unless-stopped
     # Settings live here, not in ALTER SYSTEM: a `-c` command-line option outranks

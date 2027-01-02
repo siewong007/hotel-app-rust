@@ -8,7 +8,7 @@ A hotel property management system covering reservations, rooms, housekeeping, m
 |---|---|
 | Frontend | React 19 + TypeScript (Vite 8, MUI 9, TanStack Query/Router/Table) — Bun 1.3.14 |
 | Backend | Rust 1.95.0 + Axum 0.8 (SQLx 0.9, Tokio, tonic 0.14) |
-| Database | PostgreSQL 19 (`postgres:19beta3` server/CI; `19beta2` embedded desktop) |
+| Database | PostgreSQL 19 (`postgres:19` server/CI; `19beta2` embedded desktop) |
 | Desktop | Tauri 2 — backend sidecar + bundled PostgreSQL |
 | Android | Native Kotlin `2.4.21` + Jetpack Compose Material 3 (Retrofit, OkHttp, Biometrics, Credential Manager, WorkManager, Glance) |
 | API & Real-time | REST/JSON under `/api`, gRPC-Web (`/hotel.*`, partial opt-in rollout), WebSockets (`/api/updates/socket` + domain sockets; no SSE) |

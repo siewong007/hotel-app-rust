@@ -69,7 +69,7 @@ Sidecar stdout/stderr is captured by Tauri and written via `logging.rs` to `<dat
 
 ## 3. Embedded PostgreSQL Provisioning (`19beta2`)
 
-`bun run provision:pgsql` populates `src-tauri/pgsql/{bin,lib,share}` (`initdb`, `pg_ctl`, `pg_dump`, `pg_isready`, `pg_restore`, `postgres`, `psql`) matching `CONFIGURED_POSTGRES_BUILD_IDENTITY` (`19beta2` in `src-tauri/src/postgres.rs`). Note the desktop engine (`19beta2`) lags server/CI (`19beta3`) until the coordinated PG 19 GA bump.
+`bun run provision:pgsql` populates `src-tauri/pgsql/{bin,lib,share}` (`initdb`, `pg_ctl`, `pg_dump`, `pg_isready`, `pg_restore`, `postgres`, `psql`) matching `CONFIGURED_POSTGRES_BUILD_IDENTITY` (`19beta2` in `src-tauri/src/postgres.rs`). Note the desktop engine (`19beta2`) lags server/CI (`19`) until the coordinated PG 19 GA bump.
 
 | OS | Provisioning source & relocation |
 |---|---|

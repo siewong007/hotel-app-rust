@@ -10,7 +10,7 @@ Verified setup and commands (`2026-12-05`). Run each project's commands from its
 | Bun | `1.3.14` (`.bun-version`, `ci.yml`) | frontend/desktop package manager & script runtime |
 | JDK + Android SDK | JDK `17` + Android SDK `37.1` (`compileSdk 37.1`, `targetSdk 36`) + Gradle `9.6.0` (wrapper included) | native Android staff app (`hotel-android/`) |
 | Docker | any recent | PostgreSQL for dev + backend integration tests |
-| PostgreSQL 19 | `postgres:19beta3` image | tracked beta until GA ([ongoing-dev.md](ongoing-dev.md)) |
+| PostgreSQL 19 | `postgres:19` image | tracked beta until GA ([ongoing-dev.md](ongoing-dev.md)) |
 
 Optional: `protoc` (`brew install protobuf`) for backend gRPC builds; `psql`/`pg_dump` (`libpq` on macOS) for patch/schema-drift tests; `gitleaks` for staged secret scanning in pre-commit.
 

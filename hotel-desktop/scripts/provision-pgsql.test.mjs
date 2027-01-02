@@ -58,7 +58,7 @@ describe('readExpectedVersion', () => {
     // the provision sources (or this expectation) is caught here.
     const expected = readExpectedVersion();
     expect(expected.major).toBe('19');
-    expect(expected.buildIdentity).toBe('19beta2');
+    expect(expected.buildIdentity).toBe('19');
   });
 });
 

@@ -385,7 +385,7 @@ PostgreSQL 19 Beta 4 reverted SQL/PGQ, and the release candidate and GA follow:
 they reject every `PROPERTY GRAPH` statement as a syntax error. Historical pre-fold
 patch `0015_drop_hotel_property_graph.sql` (folded into the baseline and retired
 on `2026-11-29`) removed the graph from databases installed earlier. Ensure any
-pre-fold database has converged while still on `19beta3`: a beta3 `pg_dump` of a
+pre-fold database has converged while still on `19`: a beta3 `pg_dump` of a
 database that still holds the graph fails to restore onto beta4 or later.
 
 `audit_logs` is append-only in the database, not just by convention. A
@@ -438,7 +438,7 @@ Verify privilege invariants against a disposable cluster with
 
 The files under `postgres/optimization/` are opt-in, benchmark-gated profiles
 (named `pg19_beta2*` because they were authored and benchmarked against Beta 2;
-the deployed image has since moved to `postgres:19beta3`):
+the deployed image has since moved to `postgres:19`):
 
 ```bash
 make db-pg19-tune DATABASE_URL="$DATABASE_URL"
@@ -450,7 +450,7 @@ make db-pg19-tune-rollback DATABASE_URL="$DATABASE_URL"
 `ALTER SYSTEM` (the rollback target resets it). Without that cluster GUC, the
 profile's per-table `autovacuum_parallel_workers` settings do nothing.
 
-The profile was re-validated on 19beta3 (2026-09-15) in two scratch
+The profile was re-validated on 19 (2026-09-15) in two scratch
 containers, vanilla versus tuned. It applies cleanly, every setting takes
 effect (the io-concurrency GUCs show in `EXPLAIN` `Settings:` lines), the
 three extended statistics and the per-table reloptions are created, and the
@@ -461,7 +461,7 @@ For online table rebuilds, use `make db-repack TABLE=public.bookings`
 (PostgreSQL 19 `REPACK CONCURRENTLY`), or `make db-repack-full` in a
 maintenance window.
 
-PostgreSQL 19 is prerelease software (`postgres:19beta3` in `deploy/docker-compose.prod.yml`). The profiles are for testing, not production.
+PostgreSQL 19 is prerelease software (`postgres:19` in `deploy/docker-compose.prod.yml`). The profiles are for testing, not production.
 
 ## Docker and desktop
 

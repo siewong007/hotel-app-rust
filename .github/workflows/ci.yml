@@ -397,7 +397,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:19beta3
+        image: postgres:19
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -496,7 +496,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:19beta3
+        image: postgres:19
         env:
           POSTGRES_DB: hotel_ci
           POSTGRES_USER: postgres
@@ -552,11 +552,11 @@ jobs:
       - name: Verify pg_dump/pg_restore round-trip
         run: |
           # Client tools must match the server: apt postgresql-client is older
-          # than postgres:19beta3 and pg_dump aborts on the version mismatch,
+          # than postgres:19 and pg_dump aborts on the version mismatch,
           # so the dump/restore runs inside the same image as the service.
           psql "$DATABASE_URL" -c "DROP DATABASE IF EXISTS hotel_ci_restore" \
                              -c "CREATE DATABASE hotel_ci_restore"
-          docker run --rm --network host -e PGPASSWORD=postgres postgres:19beta3 bash -c '
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:19 bash -c '
             set -euo pipefail
             pg_dump --format=custom --no-owner --no-acl -f /tmp/hotel_ci.dump -h localhost -U postgres hotel_ci
             pg_restore --list /tmp/hotel_ci.dump >/dev/null
@@ -722,7 +722,7 @@ jobs:
           RESTORE_URL="${DATABASE_URL%/*}/${RESTORE_DB}"
           psql "$DATABASE_URL" -c "DROP DATABASE IF EXISTS ${RESTORE_DB}" \
                              -c "CREATE DATABASE ${RESTORE_DB}"
-          docker run --rm --network host -e PGPASSWORD=postgres postgres:19beta3 bash -c '
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:19 bash -c '
             set -euo pipefail
             pg_dump --format=custom --no-owner --no-acl -f /tmp/hotel_ci_staging.dump -h localhost -U postgres hotel_ci_staging
             pg_restore --no-owner --no-acl -h localhost -U postgres -d hotel_ci_staging_restore /tmp/hotel_ci_staging.dump
@@ -882,7 +882,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:19beta3
+        image: postgres:19
         env:
           POSTGRES_DB: hotel_e2e
           POSTGRES_USER: postgres

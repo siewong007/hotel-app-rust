@@ -32,7 +32,7 @@ cd hotel-app-rust
 
 ## Oracle Cloud Always Free Development
 
-`infra/terraform/oci/environments/dev` provisions a development stack on one Oracle Ampere A1 Flex VM (2 OCPU / 12 GB defaults) running `deploy/docker-compose.prod.yml`. See [infra/terraform/oci/README.md](../../infra/terraform/oci/README.md) for Vault secret prerequisites, Object Storage state, and Always Free limits. PostgreSQL 19 (`postgres:19beta3`) on this VM is for development/preview only.
+`infra/terraform/oci/environments/dev` provisions a development stack on one Oracle Ampere A1 Flex VM (2 OCPU / 12 GB defaults) running `deploy/docker-compose.prod.yml`. See [infra/terraform/oci/README.md](../../infra/terraform/oci/README.md) for Vault secret prerequisites, Object Storage state, and Always Free limits. PostgreSQL 19 (`postgres:19`) on this VM is for development/preview only.
 
 ---
 
@@ -48,7 +48,7 @@ Production (`saliminn.my`) and staging (`staging.saliminn.my`) coexist on the AI
 | FE port | `127.0.0.1:8081` | `127.0.0.1:8083` |
 | DB container | `saliminn-db` | `saliminn-staging-db` |
 | Volume | `saliminn_postgres_data` | `saliminn-staging_postgres_data` |
-| PostgreSQL | `postgres:19beta3` | `postgres:19beta3` |
+| PostgreSQL | `postgres:19` | `postgres:19` |
 | Auth | public (Cloudflare) | Edge-secret header `X-Staging-Access` (`/opt/saliminn-staging/edge-secret.txt`, `STAGING_REQUIRE_EDGE_SECRET=true`, `403` without header) + UI-only Caddy basic auth (`/opt/saliminn-staging/basic-auth.hash`, `401`) + Cloudflare |
 | Workflow | `deploy.yml` (`master` after green CI only) | `deploy-staging.yml` (`master` CI or CI-verified `master` ancestor SHA `workflow_dispatch`; `pause-check` skips when frozen/paused) + `staging-power.yml` (`envctl`) |
 
@@ -234,11 +234,11 @@ DATABASE_URL="postgres://hotel_admin:strong_password@localhost:5432/hotel_manage
 
 ## PostgreSQL Engine Upgrade (Dump and Restore)
 
-Used when moving between incompatible PostgreSQL 19 beta data directories (`19beta3` → `19 GA`). Rehearse on staging (`STACK=saliminn-staging`) before production (`STACK=saliminn`).
+Used when moving between incompatible PostgreSQL 19 beta data directories (`19` → `19 GA`). Rehearse on staging (`STACK=saliminn-staging`) before production (`STACK=saliminn`).
 
 ### Prerequisite: Verify Beta4/RC/GA Blockers Removed
 
-PostgreSQL 19 Beta 4 reverted SQL/PGQ (`hotel_graph`) and `ALTER TABLE ... SPLIT PARTITION` (`ensure_audit_logs_partition`). Pre-fold patches `0015` and `0016` (applied to prod/staging `2026-10-06` and folded into the V1 baseline on `2026-11-29`) removed both, **and must have run while still on `19beta3`** before taking the dump:
+PostgreSQL 19 Beta 4 reverted SQL/PGQ (`hotel_graph`) and `ALTER TABLE ... SPLIT PARTITION` (`ensure_audit_logs_partition`). Pre-fold patches `0015` and `0016` (applied to prod/staging `2026-10-06` and folded into the V1 baseline on `2026-11-29`) removed both, **and must have run while still on `19`** before taking the dump:
 
 ```bash
 docker exec "${STACK}-db" psql -U hotel_admin -d hotel_management -Atc "
