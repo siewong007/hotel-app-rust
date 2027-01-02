@@ -13,20 +13,29 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import ModernDatePicker from '../../../components/common/ModernDatePicker';
 import StatusChip from '../../../components/common/StatusChip';
+import { formatHotelDateTime } from '../../../utils/date';
 import { errorMessage } from '../../../utils/errorMessage';
 import { statusLabel } from '../../../i18n/statusLabel';
 import { useTranslation } from '../../../i18n/useTranslation';
 import type {
+  HousekeepingChecklistItem,
+  HousekeepingItemUsed,
   HousekeepingPriority,
   HousekeepingTask,
   UpdateHousekeepingTaskRequest,
 } from '../../../types/housekeeping.types';
-import { PRIORITIES } from '../housekeepingConfig';
+import {
+  normalizeChecklist,
+  normalizeItemsUsed,
+  PRIORITIES,
+  taskTypeLabel,
+} from '../housekeepingConfig';
 import { useAssignableStaff } from '../hooks/useHousekeepingQueries';
 import { useResetOnChange } from '../../../hooks/useResetOnChange';
+import { ChecklistEditor, ItemsUsedEditor } from './TaskDetailsEditors';
 
 interface TaskEditDialogProps {
   open: boolean;
@@ -42,6 +51,8 @@ interface FormState {
   scheduledDate: string;
   notes: string;
   inspectionNotes: string;
+  checklist: HousekeepingChecklistItem[];
+  itemsUsed: HousekeepingItemUsed[];
 }
 
 const KEEP = '__keep__';
@@ -53,6 +64,8 @@ const stateFromTask = (task: HousekeepingTask): FormState => ({
   scheduledDate: task.scheduled_date ?? '',
   notes: task.notes ?? '',
   inspectionNotes: task.inspection_notes ?? '',
+  checklist: normalizeChecklist(task.checklist_json),
+  itemsUsed: normalizeItemsUsed(task.items_used),
 });
 
 export default function TaskEditDialog({ open, task, onClose, onSubmit }: TaskEditDialogProps) {
@@ -90,6 +103,8 @@ export default function TaskEditDialog({ open, task, onClose, onSubmit }: TaskEd
         priority: form.priority,
         notes: form.notes.trim() || undefined,
         inspection_notes: form.inspectionNotes.trim() || undefined,
+        checklist_json: form.checklist,
+        items_used: form.itemsUsed,
       };
       if (form.scheduledDate !== (task.scheduled_date ?? '')) {
         input.scheduled_date = form.scheduledDate || undefined;
@@ -116,12 +131,29 @@ export default function TaskEditDialog({ open, task, onClose, onSubmit }: TaskEd
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           {error ? <Alert severity="error">{error}</Alert> : null}
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }} useFlexGap>
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              {statusLabel(t, 'task_type', task.task_type)}
+              {taskTypeLabel(t, task.task_type)}
             </Typography>
             <StatusChip status={task.status} domain="housekeeping" />
+            {task.inspection_passed != null ? (
+              <StatusChip
+                status={task.inspection_passed ? 'passed' : 'failed'}
+                label={
+                  task.inspection_passed ? t('inspect.badgePassed') : t('inspect.badgeFailed')
+                }
+                tone={task.inspection_passed ? 'success' : 'error'}
+              />
+            ) : null}
           </Stack>
+          {task.inspected_at ? (
+            <Alert severity={task.inspection_passed ? 'success' : 'warning'}>
+              {t('inspect.signedOffMeta', {
+                inspector: task.inspected_by_name ?? '—',
+                date: formatHotelDateTime(task.inspected_at),
+              })}
+            </Alert>
+          ) : null}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <FormControl fullWidth>
               <InputLabel id="edit-task-priority">{t('board.priority')}</InputLabel>
@@ -182,7 +214,7 @@ export default function TaskEditDialog({ open, task, onClose, onSubmit }: TaskEd
             fullWidth
             disabled={saving}
           />
-          {task.task_type === 'inspection' ? (
+          {task.task_type === 'inspection' || task.inspection_notes || task.inspected_at ? (
             <TextField
               label={t('editTask.inspectionNotes')}
               value={form.inspectionNotes}
@@ -193,6 +225,16 @@ export default function TaskEditDialog({ open, task, onClose, onSubmit }: TaskEd
               disabled={saving}
             />
           ) : null}
+          <ChecklistEditor
+            items={form.checklist}
+            onChange={(checklist) => patch({ checklist })}
+            disabled={saving}
+          />
+          <ItemsUsedEditor
+            items={form.itemsUsed}
+            onChange={(itemsUsed) => patch({ itemsUsed })}
+            disabled={saving}
+          />
         </Stack>
       </DialogContent>
       <DialogActions>

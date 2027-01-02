@@ -38,6 +38,7 @@ export type {
   GuestTourismConversionSource,
   GuestUpdateRequest,
   GuestType,
+  LinkGuestInput,
   TourismType,
 } from './guest.types';
 export { GUEST_TYPE_CONFIG, TOURISM_TYPE_CONFIG } from '../constants/guest.constants';
@@ -200,6 +201,15 @@ export type {
   UserWithRolesAndPermissions,
   RouteAccessPolicy,
   RouteAccessPolicyInput,
+  Team,
+  TeamSummary,
+  TeamMember,
+  TeamRole,
+  TeamDetail,
+  TeamCreateInput,
+  TeamUpdateInput,
+  TeamMemberInput,
+  TeamRoleIdsInput,
 } from './rbac.types';
 
 // Loyalty types

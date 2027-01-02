@@ -101,4 +101,57 @@ describe('CommunicationsApi', () => {
       },
     });
   });
+
+  it('calls SMS config, deliveries, send, and test endpoints with exact payloads', async () => {
+    get.mockReturnValue(jsonResponse({ provider: 'webhook', webhook_url: 'https://hooks.test/sms' }));
+    put.mockReturnValue(jsonResponse({ provider: 'webhook', webhook_url: 'https://hooks.test/sms' }));
+    post.mockReturnValue(jsonResponse({ id: 9, status: 'sent' }));
+
+    await CommunicationsApi.getSmsConfig();
+    expect(get).toHaveBeenNthCalledWith(1, 'communications/sms/config');
+
+    await CommunicationsApi.updateSmsConfig({
+      provider: 'webhook',
+      webhook_url: 'https://hooks.test/sms',
+    });
+    expect(put).toHaveBeenCalledWith('communications/sms/config', {
+      json: {
+        provider: 'webhook',
+        webhook_url: 'https://hooks.test/sms',
+      },
+    });
+
+    await CommunicationsApi.listSmsDeliveries({ status: 'sent', provider: 'webhook', page: 2, page_size: 20 });
+    expect(get).toHaveBeenNthCalledWith(2, 'communications/sms/deliveries', expect.anything());
+    expect(Object.fromEntries(latestSearchParams(get))).toEqual({
+      status: 'sent',
+      provider: 'webhook',
+      page: '2',
+      page_size: '20',
+    });
+
+    await CommunicationsApi.sendSms({
+      recipient_phone: '+60123456789',
+      message_body: 'Check-in ready',
+      template_code: 'checkin_ready',
+    });
+    expect(post).toHaveBeenNthCalledWith(1, 'communications/sms/send', {
+      json: {
+        recipient_phone: '+60123456789',
+        message_body: 'Check-in ready',
+        template_code: 'checkin_ready',
+      },
+    });
+
+    await CommunicationsApi.testSms({
+      recipient_phone: '+60123456789',
+      message_body: null,
+    });
+    expect(post).toHaveBeenNthCalledWith(2, 'communications/sms/test', {
+      json: {
+        recipient_phone: '+60123456789',
+        message_body: null,
+      },
+    });
+  });
 });

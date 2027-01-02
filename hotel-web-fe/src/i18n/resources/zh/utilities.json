@@ -1,0 +1,239 @@
+{
+  "kicker": "工程与能源管理",
+  "title": "能源与水电管理",
+  "subtitle": "监控表计、抄表读数、异常预警、水电账单、阶梯电价与单间夜能耗成本 (CPOR)。",
+  "tabs": {
+    "overview": "总览与 CPOR",
+    "meters": "表计管理",
+    "readings": "抄表与异常",
+    "bills": "账单管理",
+    "tariffs": "费率方案"
+  },
+  "monthsWindow": {
+    "label": "统计周期",
+    "3": "最近 3 个月",
+    "6": "最近 6 个月",
+    "12": "最近 12 个月"
+  },
+  "kpi": {
+    "activeMeters": "启用表计",
+    "activeMetersHint": "全店监控中",
+    "unacknowledgedAnomalies": "未确认异常",
+    "unacknowledgedAnomaliesHint": "需要核查",
+    "overdueBills": "逾期账单",
+    "overdueBillsHint": "逾期总额：{{amount}}",
+    "monthlyCost": "本月水电成本",
+    "monthlyCostHint": "周期累计：{{amount}}",
+    "cpor": "单间夜成本 (CPOR)",
+    "cporHint": "{{nights}} 个已售房晚"
+  },
+  "charts": {
+    "monthlyCostByType": "按能源类型划分的月度费用",
+    "cporTrend": "CPOR 趋势（每间夜能耗成本）",
+    "consumptionSummary": "各能源类型用量与费用明细",
+    "totalKwh": "总用电量 (kWh)",
+    "totalM3": "总用水用气 (m3)",
+    "occupiedNights": "已售房晚数",
+    "kwhPerNight": "{{value}} kWh / 晚",
+    "m3PerNight": "{{value}} m3 / 晚",
+    "noData": "该周期暂无能源数据记录。",
+    "cporLabel": "CPOR",
+    "costLabel": "费用"
+  },
+  "types": {
+    "electricity": "电力",
+    "water": "自来水",
+    "gas": "燃气",
+    "internet": "网络宽带",
+    "chilled_water": "冷冻水",
+    "solar": "太阳能",
+    "solar_offset": "光伏抵扣",
+    "waste": "废弃物处理"
+  },
+  "units": {
+    "kWh": "kWh",
+    "m3": "m3",
+    "L": "L",
+    "GB": "GB"
+  },
+  "scopes": {
+    "property": "全酒店",
+    "zone": "区域",
+    "floor": "楼层",
+    "room": "客房"
+  },
+  "billStatuses": {
+    "pending": "待审批",
+    "approved": "已审批",
+    "paid": "已付款",
+    "overdue": "已逾期",
+    "cancelled": "已取消"
+  },
+  "anomalies": {
+    "negative_jump": "读数倒走",
+    "vacant_room_usage": "空房异常用量",
+    "above_daily_max": "超出日上限",
+    "spike_vs_avg": "较均值激增",
+    "normal": "正常",
+    "acknowledged": "已确认",
+    "unacknowledged": "未确认",
+    "acknowledge": "确认异常",
+    "acknowledgeTitle": "确认能耗异常",
+    "acknowledgeNotes": "处理备注"
+  },
+  "meters": {
+    "add": "新增表计",
+    "edit": "编辑表计",
+    "empty": "暂无水电表计",
+    "searchPlaceholder": "搜索表号、名称或供应商…",
+    "allTypes": "全部类型",
+    "allScopes": "全部范围",
+    "recordReading": "+ 录入读数",
+    "active": "启用",
+    "inactive": "停用",
+    "cols": {
+      "meterNumber": "表号",
+      "name": "表计名称",
+      "type": "类型 / 单位",
+      "scopeLocation": "范围与位置",
+      "tariff": "适用费率",
+      "latestReading": "最新读数",
+      "limits": "阈值",
+      "status": "状态"
+    },
+    "fields": {
+      "meterNumber": "表号 / 序列号",
+      "name": "表计名称",
+      "utilityType": "能源类型",
+      "unit": "计量单位",
+      "scope": "计量范围",
+      "room": "关联客房",
+      "floor": "楼层",
+      "location": "安装位置",
+      "providerName": "供应商名称",
+      "providerAccount": "供应商账号",
+      "tariff": "费率方案",
+      "maxDailyUsage": "基线日上限",
+      "vacantThreshold": "空房告警阈值",
+      "isActive": "启用表计",
+      "notes": "备注"
+    }
+  },
+  "readings": {
+    "recordTitle": "录入表计读数",
+    "empty": "暂无抄表记录",
+    "meterFilter": "表计",
+    "allMeters": "全部表计",
+    "anomaliesOnly": "仅异常",
+    "unacknowledgedOnly": "仅未确认",
+    "from": "开始日期",
+    "to": "结束日期",
+    "cols": {
+      "recordedAt": "抄表时间",
+      "meter": "表计",
+      "readingValue": "本次读数",
+      "previousReading": "上次读数",
+      "consumption": "本期用量",
+      "estimatedCost": "预估费用",
+      "anomaly": "异常状态",
+      "notes": "备注"
+    },
+    "fields": {
+      "meter": "表计",
+      "readingAt": "抄表时间",
+      "readingValue": "读数值",
+      "photoUrl": "照片链接",
+      "notes": "备注",
+      "idempotencyKey": "幂等键"
+    }
+  },
+  "bills": {
+    "add": "新增账单",
+    "edit": "编辑账单",
+    "empty": "暂无水电账单",
+    "searchPlaceholder": "搜索账单号、供应商或发票号…",
+    "allStatuses": "全部状态",
+    "approve": "审批",
+    "pay": "标记付款",
+    "payTitle": "记录账单付款",
+    "paymentReference": "付款参考号",
+    "paidAt": "付款时间",
+    "confirmApprove": "审批水电账单",
+    "confirmApproveBody": "确认审批账单 {{code}}（金额 {{amount}}）？",
+    "linkedMetersCount": "已关联 {{count}} 个表计",
+    "cols": {
+      "billCode": "账单 / 发票",
+      "provider": "供应商与类型",
+      "period": "账单周期",
+      "consumption": "计费总量",
+      "amounts": "总金额",
+      "dueDate": "到期日",
+      "status": "状态"
+    },
+    "fields": {
+      "billCode": "账单编号",
+      "utilityType": "能源类型",
+      "providerName": "供应商名称",
+      "invoiceNumber": "发票编号",
+      "periodStart": "周期开始",
+      "periodEnd": "周期结束",
+      "billedConsumption": "计费总量",
+      "unit": "单位",
+      "subtotalAmount": "小计金额",
+      "taxAmount": "税额",
+      "totalPreview": "合计预览",
+      "currency": "币种",
+      "dueDate": "到期日",
+      "linkedMeters": "关联表计",
+      "notes": "备注",
+      "status": "状态"
+    }
+  },
+  "tariffs": {
+    "add": "新增费率",
+    "edit": "编辑费率",
+    "empty": "暂未配置费率方案",
+    "flatRate": "单一费率",
+    "tieredSlabs": "阶梯费率",
+    "addTier": "添加阶梯",
+    "removeTier": "删除阶梯",
+    "tierUpTo": "上限用量（留空为 ∞）",
+    "tierUnboundedHint": "最后一级留空表示无上限",
+    "tierRate": "单价",
+    "slabCount": "{{count}} 个阶梯",
+    "cols": {
+      "code": "编码",
+      "name": "方案名称",
+      "utilityType": "类型 / 单位",
+      "rate": "基础单价",
+      "fixedAndTax": "月固定费 / 税率",
+      "effectiveWindow": "生效周期",
+      "tiers": "阶梯结构",
+      "status": "状态"
+    },
+    "fields": {
+      "code": "费率编码",
+      "name": "费率名称",
+      "utilityType": "能源类型",
+      "unit": "计量单位",
+      "ratePerUnit": "基础单价",
+      "fixedMonthlyCharge": "月固定费用",
+      "taxRate": "税率 (0 至 1)",
+      "currency": "币种",
+      "effectiveFrom": "生效日期",
+      "effectiveTo": "失效日期",
+      "isActive": "启用方案",
+      "notes": "备注"
+    }
+  },
+  "errors": {
+    "loadFailed": "加载能源与水电数据失败",
+    "saveFailed": "保存能源与水电记录失败",
+    "deleteFailed": "删除能源与水电记录失败",
+    "actionFailed": "执行能源操作失败",
+    "requiredFields": "请填写所有必填字段并确保数值有效。",
+    "roomRequired": "当表计范围为客房时，请选择客房。",
+    "invalidPeriod": "结束日期必须晚于或等于开始日期。",
+    "invalidTiers": "阶梯上限必须严格递增，且仅最后一级可留空。"
+  }
+}

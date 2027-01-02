@@ -9,6 +9,7 @@ pub mod repository;
 pub mod routes;
 pub mod scheduler;
 pub mod service;
+pub mod sms;
 pub mod tokens;
 pub mod transactional_templates;
 pub mod transport;

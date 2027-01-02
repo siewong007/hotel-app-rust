@@ -11,7 +11,7 @@ use crate::core::error::ApiError;
 use crate::models::{
     AssignableStaffMember, AssignableStaffQuery, CreateHousekeepingTaskRequest,
     HousekeepingBoardResponse, HousekeepingTask, HousekeepingTaskListResponse,
-    ListHousekeepingTasksQuery, UpdateHousekeepingTaskRequest,
+    InspectHousekeepingTaskRequest, ListHousekeepingTasksQuery, UpdateHousekeepingTaskRequest,
 };
 
 pub async fn list_tasks_handler(
@@ -37,6 +37,30 @@ pub async fn update_task_handler(
 ) -> Result<Json<HousekeepingTask>, ApiError> {
     Ok(Json(
         service::update_task(&pool, user_id, task_id, input).await?,
+    ))
+}
+
+pub async fn delete_task_handler(
+    State(pool): State<DbPool>,
+    Extension(user_id): Extension<i64>,
+    Path(task_id): Path<i64>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    service::delete_task(&pool, user_id, task_id).await?;
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "id": task_id,
+        "message": "Housekeeping task deleted"
+    })))
+}
+
+pub async fn inspect_task_handler(
+    State(pool): State<DbPool>,
+    Extension(user_id): Extension<i64>,
+    Path(task_id): Path<i64>,
+    Json(input): Json<InspectHousekeepingTaskRequest>,
+) -> Result<Json<HousekeepingTask>, ApiError> {
+    Ok(Json(
+        service::inspect_task(&pool, user_id, task_id, input).await?,
     ))
 }
 

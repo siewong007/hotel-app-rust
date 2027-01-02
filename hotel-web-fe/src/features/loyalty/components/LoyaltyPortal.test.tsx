@@ -234,4 +234,14 @@ describe('LoyaltyPortal', () => {
     expect(await screen.findByText('Total members')).toBeTruthy();
     await expectNoAxeViolations(container);
   });
+
+  it('supports keyboard Enter activation on clickable member rows', async () => {
+    render(<LoyaltyPortal />);
+    await switchTab('Members');
+
+    const row = (await screen.findByText('Jane Doe')).closest('tr')!;
+    expect(row.getAttribute('tabindex')).toBe('0');
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(await screen.findByText('Member details')).toBeTruthy();
+  });
 });

@@ -258,8 +258,11 @@ pub fn grpc_router(
     );
     let router = add_grpc_service(
         router,
-        MaintenanceServiceServer::new(MaintenanceGrpc::new(pool.clone()))
-            .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
+        MaintenanceServiceServer::new(MaintenanceGrpc::with_hub(
+            pool.clone(),
+            data_change_hub.clone(),
+        ))
+        .max_decoding_message_size(MAX_GRPC_DECODE_BYTES),
     );
     let router = add_grpc_service(
         router,

@@ -15,6 +15,15 @@ use crate::models::row_mappers::{get_bool, get_decimal, get_opt_decimal};
 
 const ACTIVE_BOOKING_STATUSES: &str = "'confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary'";
 
+fn room_block_not_exists_sql(check_in_param: &str, check_out_param: &str) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM room_blocks rb \
+         WHERE rb.room_id = r.id AND rb.status = 'active' \
+         AND daterange(rb.start_date, GREATEST(rb.end_date, rb.start_date + 1), '[)') \
+             && daterange({check_in_param}::date, GREATEST({check_out_param}::date, {check_in_param}::date + 1), '[)'))"
+    )
+}
+
 fn json_string_list(row: &DbRow, column: &str) -> Vec<String> {
     if let Ok(Some(value)) = row.try_get::<Option<serde_json::Value>, _>(column) {
         return serde_json::from_value(value).unwrap_or_default();
@@ -203,8 +212,8 @@ impl GuestBookingRepository {
                       AND COALESCE(r.status, 'available') NOT IN ('maintenance', 'out_of_order')
                     GROUP BY r.room_type_id
                 ),
-                occupied AS (
-                    SELECT r.room_type_id, gs::date AS stay_date, COUNT(DISTINCT r.id)::bigint AS cnt
+                blocked_or_occupied AS (
+                    SELECT r.room_type_id, gs::date AS stay_date, r.id AS room_id
                     FROM bookings b
                     JOIN rooms r ON r.id = b.room_id
                     CROSS JOIN LATERAL generate_series(
@@ -217,7 +226,25 @@ impl GuestBookingRepository {
                       AND b.status IN ('confirmed', 'checked_in', 'auto_checked_in', 'late_checkout', 'pending', 'pending_payment', 'pending_confirmation', 'partial_complimentary', 'fully_complimentary')
                       AND b.check_in_date <= $2::date
                       AND GREATEST(b.check_out_date, b.check_in_date + 1) > $1::date
-                    GROUP BY r.room_type_id, gs::date
+                    UNION
+                    SELECT r.room_type_id, gs::date AS stay_date, r.id AS room_id
+                    FROM room_blocks rb
+                    JOIN rooms r ON r.id = rb.room_id
+                    CROSS JOIN LATERAL generate_series(
+                        GREATEST(rb.start_date, $1::date),
+                        LEAST(GREATEST(rb.end_date, rb.start_date + 1) - 1, $2::date),
+                        interval '1 day'
+                    ) AS gs
+                    WHERE r.is_active = true
+                      AND COALESCE(r.status, 'available') NOT IN ('maintenance', 'out_of_order')
+                      AND rb.status = 'active'
+                      AND rb.start_date <= $2::date
+                      AND GREATEST(rb.end_date, rb.start_date + 1) > $1::date
+                ),
+                occupied AS (
+                    SELECT room_type_id, stay_date, COUNT(DISTINCT room_id)::bigint AS cnt
+                    FROM blocked_or_occupied
+                    GROUP BY room_type_id, stay_date
                 )
                 SELECT rt.id AS room_type_id, rt.code AS room_type_code, rt.name AS room_type_name,
                        d.stay_date,
@@ -518,8 +545,9 @@ impl GuestBookingRepository {
             ));
         }
 
+        let block_guard = room_block_not_exists_sql("$2", "$3");
         let available: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT COUNT(*)::bigint FROM rooms r WHERE r.room_type_id = $1 AND r.is_active = true AND COALESCE(r.status, 'available') NOT IN ('maintenance', 'out_of_order') AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.room_id = r.id AND b.status IN ({ACTIVE_BOOKING_STATUSES}) AND daterange(b.check_in_date, GREATEST(b.check_out_date, b.check_in_date + 1), '[)') && daterange($2::date, GREATEST($3::date, $2::date + 1), '[)'))"
+                "SELECT COUNT(*)::bigint FROM rooms r WHERE r.room_type_id = $1 AND r.is_active = true AND COALESCE(r.status, 'available') NOT IN ('maintenance', 'out_of_order') AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.room_id = r.id AND b.status IN ({ACTIVE_BOOKING_STATUSES}) AND daterange(b.check_in_date, GREATEST(b.check_out_date, b.check_in_date + 1), '[)') && daterange($2::date, GREATEST($3::date, $2::date + 1), '[)')) AND {block_guard}"
             )))
         .bind(room_type_id)
         .bind(check_in)
@@ -563,6 +591,7 @@ impl GuestBookingRepository {
         check_out: NaiveDate,
         occupancy: i32,
     ) -> Result<Vec<RoomTypeInventory>, ApiError> {
+        let block_guard = room_block_not_exists_sql("$1", "$2");
         let sql = format!(
             r#"
                 SELECT rt.id, rt.code, rt.name, rt.description,
@@ -592,6 +621,7 @@ impl GuestBookingRepository {
                           '[)'
                       )
                   )
+                  AND {block_guard}
                 GROUP BY rt.id, rt.code, rt.name, rt.description, rt.base_price,
                          rt.weekday_rate, rt.weekend_rate, rt.max_occupancy,
                          rt.bed_type, rt.bed_count, rt.images, rt.features, rt.sort_order
@@ -673,6 +703,9 @@ impl GuestBookingRepository {
             currency,
             booking_channel_id,
         } = query;
+        let today = crate::core::db::hotel_today(pool)
+            .await
+            .map_err(ApiError::from)?;
         let row = sqlx::query(r#"
                 SELECT v.id AS voucher_id, p.id AS promotion_id, p.name AS promotion_name,
                        p.discount_type, p.discount_value::text AS discount_value,
@@ -680,18 +713,36 @@ impl GuestBookingRepository {
                        p.is_cancellable
                 FROM vouchers v JOIN promotions p ON p.id = v.promotion_id
                 WHERE v.id = $1 AND v.guest_id = $2 AND v.status = 'available'
+                  AND v.uses_count < v.max_uses
                   AND (v.expires_at IS NULL OR v.expires_at > CURRENT_TIMESTAMP)
                   AND p.status = 'published'
+                  AND (p.budget_cap IS NULL OR p.budget_spent < p.budget_cap)
                   AND (p.stay_starts_on IS NULL OR p.stay_starts_on <= $4)
                   AND (p.stay_ends_on IS NULL OR p.stay_ends_on >= $5)
                   AND (p.min_nights IS NULL OR p.min_nights <= $6)
                   AND (p.max_nights IS NULL OR p.max_nights >= $6)
                   AND p.min_subtotal <= $7
                   AND p.currency = $8
+                  AND (p.advance_booking_min_days IS NULL OR ($4::date - $10::date) >= p.advance_booking_min_days)
+                  AND (p.advance_booking_max_days IS NULL OR ($4::date - $10::date) <= p.advance_booking_max_days)
+                  AND (p.allowed_checkin_days IS NULL OR cardinality(p.allowed_checkin_days) = 0
+                    OR EXTRACT(ISODOW FROM $4::date)::smallint = ANY(p.allowed_checkin_days))
+                  AND (p.allowed_stay_days IS NULL OR cardinality(p.allowed_stay_days) = 0
+                    OR NOT EXISTS (
+                        SELECT 1 FROM generate_series($4::date, ($5::date - INTERVAL '1 day')::date, INTERVAL '1 day') AS d(stay_date)
+                        WHERE NOT (EXTRACT(ISODOW FROM d.stay_date)::smallint = ANY(p.allowed_stay_days))
+                    ))
                   AND (NOT EXISTS (SELECT 1 FROM promotion_room_types pr0 WHERE pr0.promotion_id = p.id)
                     OR EXISTS (SELECT 1 FROM promotion_room_types pr WHERE pr.promotion_id = p.id AND pr.room_type_id = $3))
                   AND (NOT EXISTS (SELECT 1 FROM promotion_channels pc0 WHERE pc0.promotion_id = p.id)
                     OR EXISTS (SELECT 1 FROM promotion_channels pc WHERE pc.promotion_id = p.id AND pc.booking_channel_id = $9))
+                  AND (NOT EXISTS (SELECT 1 FROM promotion_loyalty_tiers plt0 WHERE plt0.promotion_id = p.id)
+                    OR EXISTS (
+                        SELECT 1 FROM promotion_loyalty_tiers plt
+                        JOIN loyalty_accounts la ON la.current_tier_id = plt.loyalty_tier_id
+                        JOIN loyalty_members lm ON lm.id = la.member_id
+                        WHERE plt.promotion_id = p.id AND lm.guest_id = $2 AND lm.status = 'active'
+                    ))
             "#)
         .bind(voucher_id)
         .bind(guest_id)
@@ -702,6 +753,7 @@ impl GuestBookingRepository {
         .bind(decimal_to_db(subtotal))
         .bind(currency)
         .bind(booking_channel_id)
+        .bind(today)
         .fetch_optional(pool)
         .await
         .map_err(ApiError::from)?
@@ -733,22 +785,43 @@ impl GuestBookingRepository {
             currency,
             booking_channel_id,
         } = query;
+        let today = crate::core::db::hotel_today(pool)
+            .await
+            .map_err(ApiError::from)?;
         sqlx::query_scalar(r#"
                 SELECT v.id
                 FROM vouchers v JOIN promotions p ON p.id = v.promotion_id
                 WHERE v.guest_id = $1 AND v.status = 'available'
+                  AND v.uses_count < v.max_uses
                   AND (v.expires_at IS NULL OR v.expires_at > CURRENT_TIMESTAMP)
                   AND p.status = 'published'
+                  AND (p.budget_cap IS NULL OR p.budget_spent < p.budget_cap)
                   AND (p.stay_starts_on IS NULL OR p.stay_starts_on <= $3)
                   AND (p.stay_ends_on IS NULL OR p.stay_ends_on >= $4)
                   AND (p.min_nights IS NULL OR p.min_nights <= $5)
                   AND (p.max_nights IS NULL OR p.max_nights >= $5)
                   AND p.min_subtotal <= $6
                   AND p.currency = $7
+                  AND (p.advance_booking_min_days IS NULL OR ($3::date - $9::date) >= p.advance_booking_min_days)
+                  AND (p.advance_booking_max_days IS NULL OR ($3::date - $9::date) <= p.advance_booking_max_days)
+                  AND (p.allowed_checkin_days IS NULL OR cardinality(p.allowed_checkin_days) = 0
+                    OR EXTRACT(ISODOW FROM $3::date)::smallint = ANY(p.allowed_checkin_days))
+                  AND (p.allowed_stay_days IS NULL OR cardinality(p.allowed_stay_days) = 0
+                    OR NOT EXISTS (
+                        SELECT 1 FROM generate_series($3::date, ($4::date - INTERVAL '1 day')::date, INTERVAL '1 day') AS d(stay_date)
+                        WHERE NOT (EXTRACT(ISODOW FROM d.stay_date)::smallint = ANY(p.allowed_stay_days))
+                    ))
                   AND (NOT EXISTS (SELECT 1 FROM promotion_room_types pr0 WHERE pr0.promotion_id = p.id)
                     OR EXISTS (SELECT 1 FROM promotion_room_types pr WHERE pr.promotion_id = p.id AND pr.room_type_id = $2))
                   AND (NOT EXISTS (SELECT 1 FROM promotion_channels pc0 WHERE pc0.promotion_id = p.id)
                     OR EXISTS (SELECT 1 FROM promotion_channels pc WHERE pc.promotion_id = p.id AND pc.booking_channel_id = $8))
+                  AND (NOT EXISTS (SELECT 1 FROM promotion_loyalty_tiers plt0 WHERE plt0.promotion_id = p.id)
+                    OR EXISTS (
+                        SELECT 1 FROM promotion_loyalty_tiers plt
+                        JOIN loyalty_accounts la ON la.current_tier_id = plt.loyalty_tier_id
+                        JOIN loyalty_members lm ON lm.id = la.member_id
+                        WHERE plt.promotion_id = p.id AND lm.guest_id = $1 AND lm.status = 'active'
+                    ))
                 ORDER BY v.id
             "#)
         .bind(guest_id)
@@ -759,6 +832,7 @@ impl GuestBookingRepository {
         .bind(decimal_to_db(subtotal))
         .bind(currency)
         .bind(booking_channel_id)
+        .bind(today)
         .fetch_all(pool)
         .await
         .map_err(ApiError::from)
@@ -821,6 +895,7 @@ impl GuestBookingRepository {
         check_out: NaiveDate,
         smoking_preference: Option<SmokingPreference>,
     ) -> Result<AllocatedRoom, ApiError> {
+        let block_guard = room_block_not_exists_sql("$2", "$3");
         let sql = format!(
             r#"
                 SELECT r.id, COALESCE(r.is_smoking, false) AS is_smoking FROM rooms r
@@ -839,6 +914,7 @@ impl GuestBookingRepository {
                           '[)'
                       )
                   )
+                  AND {block_guard}
                 ORDER BY (COALESCE(r.is_smoking, false) = $4) DESC, r.id
                 FOR UPDATE SKIP LOCKED LIMIT 1
                 "#
@@ -1166,6 +1242,62 @@ impl GuestBookingRepository {
                 .map_err(ApiError::from)?
                 .flatten();
         Ok(tourism_type)
+    }
+
+    pub async fn ensure_guest_not_blacklisted(
+        pool: &DbPool,
+        guest_id: i64,
+    ) -> Result<(), ApiError> {
+        let row = sqlx::query(
+            "SELECT COALESCE(is_blacklisted, false) AS is_blacklisted, blacklist_reason \
+             FROM guests WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(guest_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(ApiError::from)?
+        .ok_or_else(|| ApiError::NotFound("Guest profile not found".to_string()))?;
+
+        let is_blacklisted: bool = row.try_get("is_blacklisted").unwrap_or(false);
+        if is_blacklisted {
+            let reason: Option<String> = row.try_get("blacklist_reason").unwrap_or(None);
+            return Err(crate::modules::bookings::helpers::guest_blacklisted_error(
+                reason.as_deref(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn ensure_anonymous_not_blacklisted(
+        pool: &DbPool,
+        email: &str,
+        nick_name: &str,
+        phone: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let row = sqlx::query(
+            "SELECT blacklist_reason FROM guests \
+             WHERE deleted_at IS NULL AND COALESCE(is_blacklisted, false) = true \
+               AND ( \
+                 (NULLIF(BTRIM($1), '') IS NOT NULL AND LOWER(BTRIM(email)) = LOWER(BTRIM($1))) \
+                 OR (NULLIF(BTRIM($2), '') IS NOT NULL AND LOWER(BTRIM(nick_name)) = LOWER(BTRIM($2))) \
+                 OR (NULLIF(BTRIM($3), '') IS NOT NULL AND BTRIM(COALESCE(phone, '')) = BTRIM($3)) \
+               ) \
+             LIMIT 1",
+        )
+        .bind(email)
+        .bind(nick_name)
+        .bind(phone.unwrap_or(""))
+        .fetch_optional(pool)
+        .await
+        .map_err(ApiError::from)?;
+
+        if let Some(row) = row {
+            let reason: Option<String> = row.try_get("blacklist_reason").unwrap_or(None);
+            return Err(crate::modules::bookings::helpers::guest_blacklisted_error(
+                reason.as_deref(),
+            ));
+        }
+        Ok(())
     }
 
     /// Create a profile for a booker who has no account.

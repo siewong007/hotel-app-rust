@@ -1,6 +1,6 @@
 use axum::{
     Router,
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 
 use super::handlers;
@@ -35,9 +35,17 @@ pub fn routes() -> Router<DbPool> {
             get(handlers::targeting_options_handler),
         )
         .route(
+            "/admin/promotions/simulate",
+            post(handlers::simulate_promotions_handler),
+        )
+        .route(
             "/admin/promotions/{id}",
             get(handlers::get_admin_promotion_handler)
                 .put(handlers::update_admin_promotion_handler),
+        )
+        .route(
+            "/admin/promotions/{id}/clone",
+            post(handlers::clone_admin_promotion_handler),
         )
         .route(
             "/admin/promotions/{id}/publish",
@@ -64,12 +72,49 @@ pub fn routes() -> Router<DbPool> {
             get(handlers::list_admin_vouchers_handler).post(handlers::issue_admin_voucher_handler),
         )
         .route(
+            "/admin/vouchers/batches",
+            get(handlers::list_voucher_batches_handler)
+                .post(handlers::create_voucher_batch_handler),
+        )
+        .route(
             "/admin/vouchers/summary",
             get(handlers::voucher_admin_summary_handler),
         )
         .route(
+            "/admin/vouchers/validate",
+            post(handlers::validate_voucher_handler),
+        )
+        .route(
+            "/admin/vouchers/redeem-booking",
+            post(handlers::redeem_booking_voucher_handler),
+        )
+        .route(
+            "/admin/vouchers/export",
+            get(handlers::export_admin_vouchers_handler),
+        )
+        .route(
+            "/admin/vouchers/bulk-revoke",
+            post(handlers::bulk_revoke_vouchers_handler),
+        )
+        .route(
+            "/admin/vouchers/bulk-extend",
+            post(handlers::bulk_extend_vouchers_handler),
+        )
+        .route(
             "/admin/vouchers/{id}",
             get(handlers::get_admin_voucher_handler),
+        )
+        .route(
+            "/admin/vouchers/{id}/redemptions",
+            get(handlers::list_voucher_redemptions_handler),
+        )
+        .route(
+            "/admin/vouchers/{id}/reveal",
+            post(handlers::reveal_admin_voucher_handler),
+        )
+        .route(
+            "/admin/vouchers/{id}/expiry",
+            patch(handlers::update_admin_voucher_expiry_handler),
         )
         .route(
             "/admin/vouchers/{id}/revoke",

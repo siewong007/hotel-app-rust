@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +23,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Accessible
 import androidx.compose.material.icons.outlined.KingBed
+import androidx.compose.material.icons.outlined.Landscape
 import androidx.compose.material.icons.outlined.SmokingRooms
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -208,13 +212,17 @@ fun RoomsScreen(
     if (state.isLoadingDetail || state.selectedRoomDetail != null || state.sheetError != null) {
         RoomDetailSheet(
             detail = state.selectedRoomDetail,
+            blocks = state.selectedRoomBlocks,
+            history = state.selectedRoomHistory,
             isLoading = state.isLoadingDetail,
+            isLoadingExtras = state.isLoadingRoomExtras,
             isMutating = state.isMutating,
             error = state.sheetError,
             isOfflineFallback = state.isDetailOfflineFallback,
             canUpdateRooms = canUpdateRooms,
             canReadBookings = session.hasPermission("bookings:read"),
             onDismiss = viewModel::dismissDetail,
+            onClearError = viewModel::clearSheetError,
             onOpenBookingDetail = { id ->
                 viewModel.dismissDetail()
                 onOpenBookingDetail(id)
@@ -222,10 +230,18 @@ fun RoomsScreen(
             onEndCleaning = { viewModel.endCleaning(it) },
             onEndMaintenance = { viewModel.endMaintenance(it) },
             onUpdateStatus = { id, status, notes -> viewModel.updateRoomStatus(id, status, notes) },
+            onCreateBlock = { roomId, blockType, startDate, endDate, reason, onDone ->
+                viewModel.createRoomBlock(roomId, blockType, startDate, endDate, reason, onDone)
+            },
+            onReleaseBlock = { roomId, blockId -> viewModel.releaseRoomBlock(roomId, blockId) },
+            onCreateEvent = { roomId, eventType, priority, scheduledDate, notes, onDone ->
+                viewModel.createRoomEvent(roomId, eventType, priority, scheduledDate, notes, onDone)
+            },
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoomRackTile(
     room: RoomWithOccupancyDto,
@@ -268,13 +284,34 @@ private fun RoomRackTile(
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary,
                     )
-                    if (room.isSmoking == true) {
-                        Icon(
-                            imageVector = Icons.Outlined.SmokingRooms,
-                            contentDescription = "Smoking room",
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(16.dp),
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (room.isAccessible == true) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.Accessible,
+                                contentDescription = "Accessible room",
+                                tint = colors.info.fg,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        if (room.hasView == true) {
+                            Icon(
+                                imageVector = Icons.Outlined.Landscape,
+                                contentDescription = room.viewType?.takeIf { it.isNotBlank() } ?: "Room with view",
+                                tint = colors.success.fg,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        if (room.isSmoking == true) {
+                            Icon(
+                                imageVector = Icons.Outlined.SmokingRooms,
+                                contentDescription = "Smoking room",
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
@@ -285,13 +322,32 @@ private fun RoomRackTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                val locationBadges = buildList {
+                    room.floor?.let { add("F$it") }
+                    room.wing?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    if (room.isAccessible == true) add("ADA")
+                    if (room.hasView == true) {
+                        add(room.viewType?.takeIf { it.isNotBlank() }?.let { StatusFormatter.humanize(it) } ?: "View")
+                    }
+                }
+                if (locationBadges.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        locationBadges.take(3).forEach { tag ->
+                            StatusPill(label = tag, tone = colors.neutral)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 StatusPill(
                     label = StatusFormatter.humanize(displayStatus),
                     tone = tone,
                     leadingDot = true,
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = if (room.isOccupied) {
                         "${room.currentTotalGuests}/${room.maxOccupancy} guests"

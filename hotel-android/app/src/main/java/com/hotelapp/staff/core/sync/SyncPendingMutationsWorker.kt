@@ -43,6 +43,7 @@ class SyncPendingMutationsWorker(
                 housekeepingRepository = container.housekeepingRepository,
                 roomsRepository = container.roomsRepository,
                 maintenanceRepository = container.maintenanceRepository,
+                utilitiesRepository = container.utilitiesRepository,
             )
         ) {
             is SyncReplayResult.Completed -> Result.success()

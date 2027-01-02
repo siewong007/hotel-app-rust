@@ -25,6 +25,8 @@ pub struct AuditLogQuery {
     pub page_size: Option<i64>,
     pub sort_by: Option<String>,
     pub sort_order: Option<String>,
+    /// Multi-column sort clauses: `field:dir,field2:dir`. Overrides `sort_by`/`sort_order` when non-empty.
+    pub sort: Option<String>,
 }
 
 /// Fields written to `audit_logs` for a single event.

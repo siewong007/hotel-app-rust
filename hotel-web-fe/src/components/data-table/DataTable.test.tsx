@@ -109,4 +109,90 @@ describe('DataTable', () => {
     expect(list.textContent).toContain('Card: Beta');
     expect(list.textContent).toContain('Mobile detail: 20');
   });
+
+  it('supports Shift+click multi-sort with priority badges, natural room sort, and axe compliance', async () => {
+    interface MultiRow {
+      id: number;
+      group: string;
+      room: string;
+    }
+    const multiColumns: ColumnDef<MultiRow>[] = [
+      { accessorKey: 'group', header: 'Group', meta: { sortKind: 'text' } },
+      { accessorKey: 'room', header: 'Room', meta: { sortKind: 'alphanumeric' } },
+    ];
+    const multiRows: MultiRow[] = [
+      { id: 1, group: 'B', room: '1001' },
+      { id: 2, group: 'A', room: '1001' },
+      { id: 3, group: 'A', room: '102' },
+    ];
+
+    const { container } = render(
+      <DataTable
+        data={multiRows}
+        columns={multiColumns}
+        getRowId={(r) => String(r.id)}
+        getRowProps={(r) =>
+          ({
+            'data-testid': `multi-row-${r.id}`,
+          }) as React.ComponentProps<typeof import('@mui/material').TableRow>
+        }
+      />,
+    );
+
+    // Primary sort by Group asc
+    fireEvent.click(screen.getByRole('button', { name: 'Group' }));
+    // Shift+click Room asc
+    fireEvent.click(screen.getByRole('button', { name: 'Room' }), { shiftKey: true });
+
+    const ordered = screen.getAllByTestId(/multi-row-/);
+    expect(ordered.map((el) => el.getAttribute('data-testid'))).toEqual([
+      'multi-row-3', // A, 102
+      'multi-row-2', // A, 1001
+      'multi-row-1', // B, 1001
+    ]);
+
+    const groupHeader = screen.getByRole('columnheader', { name: 'Group' });
+    expect(groupHeader.getAttribute('aria-sort')).toBe('ascending');
+    expect(screen.getByRole('button', { name: 'Sort (2)' })).toBeTruthy();
+
+    await expectNoAxeViolations(container);
+  });
+
+  it('supports controlled manualSorting without re-sorting client rows and renders SortControl on mobile', () => {
+    const onSortingChange = vi.fn();
+    render(
+      <DataTable
+        data={rows}
+        columns={columns}
+        getRowId={(r) => String(r.id)}
+        getRowProps={(r) =>
+          ({
+            'data-testid': `manual-row-${r.id}`,
+          }) as React.ComponentProps<typeof import('@mui/material').TableRow>
+        }
+        manualSorting
+        sorting={[{ id: 'name', desc: false }]}
+        onSortingChange={onSortingChange}
+      />,
+    );
+
+    // Server order is preserved (Beta remains first even though sorting says name asc)
+    const initial = screen.getAllByTestId(/manual-row-/);
+    expect(initial[0].textContent).toContain('Beta');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Count' }));
+    expect(onSortingChange).toHaveBeenCalled();
+
+    cleanup();
+
+    render(
+      <DataTable
+        data={rows}
+        columns={columns}
+        isMobile
+        renderMobileCard={(r) => <div data-testid="mobile-card-item">{r.name}</div>}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Sort' })).toBeTruthy();
+  });
 });

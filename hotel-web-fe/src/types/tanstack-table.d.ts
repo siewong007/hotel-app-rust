@@ -1,4 +1,5 @@
 import type { CellData, RowData, TableFeatures } from '@tanstack/table-core';
+import type { SortFieldKind } from '../utils/sorting';
 
 /**
  * Column meta contract used by the shared data table. Columns declare these
@@ -16,6 +17,10 @@ declare module '@tanstack/table-core' {
     align?: 'left' | 'center' | 'right';
     /** Suppress row-click navigation when interacting with this cell. */
     stopRowClick?: boolean;
+    /** Semantic data kind driving default sort direction, natural sorting, and labels. */
+    sortKind?: SortFieldKind;
+    /** Explicit human-readable label for sort menus/chips when header is non-string JSX. */
+    sortLabel?: string;
   }
 }
 

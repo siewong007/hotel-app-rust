@@ -58,6 +58,8 @@ vi.mock('../hooks/useHousekeepingQueries', () => ({
     error: null,
     variables: undefined,
   }),
+  useDeleteHousekeepingTask: () => ({ mutateAsync: vi.fn(), isPending: false, variables: undefined }),
+  useInspectHousekeepingTask: () => ({ mutateAsync: vi.fn(), isPending: false, variables: undefined }),
   useSyncRoomStatuses: () => ({ mutate: vi.fn(), isPending: false, error: null }),
 }));
 
@@ -245,5 +247,29 @@ describe('HousekeepingPage board', () => {
     expect(screen.getAllByText('Needs cleaning').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Blocked rooms').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Ready').length).toBeGreaterThan(0);
+  });
+
+  it('renders turndown task type, checklist progress, and inspection status badges on cards', () => {
+    renderBoard([
+      room({
+        id: 1,
+        room_number: '505',
+        open_task: openTask({
+          id: 910,
+          task_type: 'turndown',
+          checklist_json: [
+            { item: 'Chocolates', done: true },
+            { item: 'Robes', done: false },
+          ],
+          items_used: [{ sku: 'ROBE', qty: 2 }],
+          inspection_passed: false,
+        }),
+      }),
+    ]);
+
+    expect(screen.getByText('Turndown')).toBeTruthy();
+    expect(screen.getByText('Checklist 1/2')).toBeTruthy();
+    expect(screen.getByText('1 item(s)')).toBeTruthy();
+    expect(screen.getByText('Inspected · Failed')).toBeTruthy();
   });
 });

@@ -4,7 +4,16 @@
     "billBalance": "Bill balance: {{amount}} — {{state}}",
     "billPaid": "Bill paid",
     "billToLedger": "Bill to the company ledger",
-    "groupPayRequired": "This room is part of a group booking. Collect the remaining balance for every room with the Pay button in the group section on the booking details.",
+    "groupPay": {
+      "amountFixedHint": "Set automatically from all unpaid rooms in the group",
+      "button": "Record Group Payment",
+      "loadError": "Could not load group balance details. Retry before recording payment.",
+      "multiRoomNotice": "Group booking {{groupNumber}} — recording payment here settles all {{count}} unpaid rooms together ({{amount}} total).",
+      "pendingClaim": "A bank transfer claim for this group is pending review. Approve or reject it before recording a desk payment.",
+      "saveRatesFirst": "Save or cancel rate changes before recording payment.",
+      "singleUnpaidNotice": "Group booking {{groupNumber}} — recording payment here settles the remaining balance of {{amount}}.",
+      "submit": "Record Group Payment ({{amount}})"
+    },
     "blocker": {
       "resolveDeposit": "Resolve the {{amount}} security deposit",
       "settleBalance": "Settle the outstanding bill balance of {{amount}}"
@@ -47,8 +56,13 @@
     "editRates": "Edit Rates",
     "amountChangeReason": "Reason for amount change",
     "postedAmountReasonHelp": "Required. The old amount, new amount, reason and your name are kept in the audit log.",
-    "postedMethodDateLocked": "Method and date stay as recorded. Void this payment and record a new one to correct those.",
+    "methodChangeReason": "Reason for payment method change",
+    "postedMethodReasonHelp": "Required. The old method, new method, reason and your name are kept in the audit log.",
+    "paymentChangeReason": "Reason for payment change",
+    "postedPaymentReasonHelp": "Required. The old and new amount/method, reason and your name are kept in the audit log.",
+    "postedMethodDateLocked": "Payment date stays as recorded. Managers can adjust the date separately if needed.",
     "errors": {
+      "loadPayments": "Could not load payment history. Retry before recording payment or checking out.",
       "voidPayment": "Failed to void payment",
       "processCheckout": "Failed to process checkout",
       "recordPayment": "Failed to record payment",
@@ -113,6 +127,27 @@
     "tourismTaxDay": "Tourism Tax — {{date}}",
     "saveRates": "Save Rates",
     "approvedBy": "Approved by {{name}} · {{at}}",
+    "dateAdjustedBy": "Date changed from {{from}} by {{name}} · {{notes}}",
+    "adjustDate": {
+      "action": "Change payment date",
+      "title": "Change Payment Date",
+      "subtitle": "Re-enter your password and provide notes to change this payment's accounting date.",
+      "currentDate": "Current date",
+      "newDate": "New payment date",
+      "futureDateError": "Payment date cannot be in the future.",
+      "sameDateError": "Choose a different date from the current payment date.",
+      "notesLabel": "Notes / Reason",
+      "notesHelper": "Required. Recorded in the audit log and shown to staff on this invoice (not printed on guest receipts).",
+      "passwordLabel": "Your password",
+      "totpLabel": "Two-factor code (if enabled)",
+      "totpHelper": "Only required if 2FA is turned on for your account.",
+      "closedWarningFrom": "Night audit for {{fromDate}} is already closed. Moving this payment out will change that day's reported payment journal.",
+      "closedWarningTo": "Night audit for {{toDate}} is already closed. Moving this payment into {{toDate}} will change that day's reported payment journal.",
+      "closedWarningBoth": "Night audit is already closed for both {{fromDate}} and {{toDate}}. This change will update both closed days' reported payment journals.",
+      "submit": "Confirm Date Change",
+      "submitting": "Saving…",
+      "errorFallback": "Failed to change payment date"
+    },
     "complimentaryDeduction": "Complimentary Deduction",
     "discountDeduction": "Discount",
     "voidPayment": "Void payment",
@@ -688,5 +723,26 @@
     "grandTotal": "Grand total",
     "print": "Print group receipt",
     "loadFailed": "Could not load the group receipt."
+  },
+  "ledgerSort": {
+    "fields": {
+      "createdAt": "Created",
+      "postingDate": "Stay / Ledger date",
+      "dueDate": "Due date",
+      "description": "Description",
+      "invoiceNumber": "Invoice #",
+      "roomNumber": "Room #",
+      "status": "Status",
+      "amount": "Amount",
+      "paidAmount": "Paid",
+      "balanceDue": "Balance due",
+      "companyName": "Company"
+    },
+    "presets": {
+      "newest": "Newest entries",
+      "largestBalance": "Largest balance due",
+      "dueSoonest": "Due soonest",
+      "statusAmount": "Status → Amount"
+    }
   }
 }

@@ -13,7 +13,9 @@
     "loadVouchersFailed": "Tidak dapat memuatkan baucar",
     "issueVoucherFailed": "Tidak dapat mengeluarkan baucar",
     "updateCampaignFailed": "Tidak dapat mengemas kini kempen",
-    "updateVoucherFailed": "Tidak dapat mengemas kini baucar"
+    "updateVoucherFailed": "Tidak dapat mengemas kini baucar",
+    "batchesTitle": "Kelompok baucar",
+    "batchesSubtitle": "Jana dan jejak kelompok baucar promo, kad hadiah, dan nilai simpanan."
   },
   "stats": {
     "campaigns": "Kempen",
@@ -47,7 +49,8 @@
     "clearFilters": "Kosongkan penapis",
     "clearSearch": "Kosongkan carian",
     "resultCount_one": "{{count}} hasil",
-    "resultCount_other": "{{count}} hasil"
+    "resultCount_other": "{{count}} hasil",
+    "searchBatches": "Cari kelompok mengikut kod atau tawaran"
   },
   "confirm": {
     "revokeTitle": "Batalkan baucar",
@@ -55,7 +58,10 @@
     "revokeAction": "Batalkan baucar",
     "archiveTitle": "Arkibkan kempen",
     "archiveMessage": "Arkibkan \"{{name}}\"? Kempen diarkibkan disembunyikan daripada senarai lalai dan tidak boleh disunting.",
-    "archiveAction": "Arkibkan"
+    "archiveAction": "Arkibkan",
+    "revealTitle": "Dedah kod baucar",
+    "revealMessage": "Dedah dan salin kod teks biasa untuk {{code}}? Tindakan ini direkodkan dalam log audit.",
+    "revealAction": "Dedah & salin"
   },
   "notify": {
     "campaignTransitioned": "Kempen {{state}}",
@@ -68,7 +74,13 @@
     "voucherIssued": "Baucar dikeluarkan",
     "voucherRevoked": "Baucar dibatalkan",
     "draftCreated": "Draf kempen dicipta",
-    "promotionUpdated": "Kempen dikemas kini"
+    "promotionUpdated": "Kempen dikemas kini",
+    "promotionCloned": "Draf klon \"{{name}}\" dicipta",
+    "voucherExpiryUpdated": "Tarikh luput baucar dikemas kini",
+    "batchCreated": "{{count}} baucar dijana dalam kelompok",
+    "voucherRedeemed": "Baucar ditebus pada tempahan {{booking}}",
+    "bulkRevoked": "{{count}} baucar dibatalkan",
+    "bulkExtended": "Tarikh luput dikemas kini untuk {{count}} baucar"
   },
   "campaigns": {
     "viewVouchers": "Lihat baucar",
@@ -102,7 +114,9 @@
     "claimProgress": "{{percent}}% daripada had tuntutan digunakan",
     "noLimit": "Tiada had keseluruhan",
     "empty": "Tiada promosi ditemui",
-    "emptyHint": "Cuba ubah carian atau penapis status anda."
+    "emptyHint": "Cuba ubah carian atau penapis status anda.",
+    "clone": "Klon kempen",
+    "simulate": "Simulasi"
   },
   "vouchers": {
     "copied": "Disalin",
@@ -174,7 +188,58 @@
       "visibility": "Kebolehnampakan",
       "unavailable": "Butiran tawaran tidak tersedia."
     },
-    "exportCsv": "Eksport CSV Baucar"
+    "exportCsv": "Eksport CSV Baucar",
+    "revealAndCopy": "Dedah & salin kod",
+    "revealAndCopyAria": "Dedah dan salin kod baucar {{code}}",
+    "revealCode": "Dedah kod",
+    "revealWarning": "Mendedahkan kod baucar teks biasa direkodkan secara kekal dalam log audit.",
+    "revealReason": "Sebab audit (pilihan)",
+    "revealing": "Mendedahkan…",
+    "confirmReveal": "Sahkan dedah",
+    "revealError": "Tidak dapat mendedahkan kod baucar",
+    "revealAuditedNotice": "Kod teks biasa didedahkan dan peristiwa audit direkodkan.",
+    "qrTitle": "Kod QR baucar {{code}}",
+    "printQr": "Cetak QR",
+    "qrLockedHint": "Dedahkan kod untuk melihat kod QR dan menyalin nilai teks biasa.",
+    "colKindBalance": "Jenis & baki",
+    "fieldKind": "Jenis",
+    "fieldBalance": "Baki",
+    "fieldUses": "Kegunaan",
+    "usesCount": "{{uses}} / {{max}} kegunaan",
+    "balanceSummary": "Baki: {{remaining}} daripada {{initial}}",
+    "kinds": {
+      "promo": "Promo",
+      "gift_card": "Kad hadiah",
+      "stored_value": "Nilai simpanan"
+    },
+    "tabDetails": "Butiran",
+    "tabRedemptions": "Sejarah penebusan",
+    "redemptionsLoadError": "Tidak dapat memuatkan sejarah penebusan",
+    "noRedemptions": "Baucar ini belum ditebus lagi.",
+    "redemptionDiscount": "Diskaun",
+    "redemptionNet": "Jumlah bersih",
+    "balanceTransition": "Baki: {{before}} → {{after}}",
+    "extendExpiry": "Lanjutkan tarikh luput",
+    "newExpiry": "Tarikh luput baharu",
+    "expiryReason": "Sebab (pilihan)",
+    "expiryRequired": "Pilih tarikh dan masa luput baharu.",
+    "expiryUpdateError": "Tidak dapat mengemas kini tarikh luput baucar",
+    "saveExpiry": "Simpan tarikh luput",
+    "exportError": "Tidak dapat mengeksport CSV baucar",
+    "batchChip": "Kelompok #{{id}}",
+    "selectAllOnPage": "Pilih semua baucar di halaman",
+    "selectVoucherAria": "Pilih baucar {{code}}",
+    "selectedBulkCount": "{{count}} dipilih",
+    "bulkExtend": "Lanjut pukal",
+    "bulkRevoke": "Batal pukal",
+    "clearSelection": "Kosongkan pilihan",
+    "bulkRevokeTitle": "Batal baucar secara pukal",
+    "bulkRevokeBody": "Batalkan {{count}} baucar tersedia yang dipilih? Baucar yang telah ditebus atau dibatalkan akan dilangkau.",
+    "bulkExtendTitle": "Lanjut tarikh luput secara pukal",
+    "bulkExtendBody": "Lanjutkan tarikh luput untuk {{count}} baucar dipilih mengikut hari atau ke tarikh tertentu.",
+    "bulkExtendDays": "Lanjut mengikut hari (1–3650)",
+    "bulkExtendDateOptional": "Atau tetapkan tarikh luput tepat (pilihan)",
+    "bulkExtendDaysRange": "Bilangan hari mesti antara 1 dan 3650."
   },
   "cancel": {
     "title": "Batalkan kempen",
@@ -236,7 +301,19 @@
     "stayNightsLine_other": "{{count}} malam didiskaun · {{discount}} diskaun daripada {{gross}} kasar",
     "channelMix": "Campuran saluran",
     "noRedemptions": "Belum ada penebusan.",
-    "colChannel": "Saluran"
+    "colChannel": "Saluran",
+    "budgetBurn": "Bajet kempen",
+    "budgetUtilization": "{{pct}}% digunakan",
+    "noBudgetCap": "Tiada had bajet",
+    "budgetSpentOfCap": "{{spent}} dibelanjakan daripada had {{cap}}",
+    "budgetSpentOnly": "{{spent}} dibelanjakan (tanpa had)",
+    "dailyTrend": "Tuntutan & diskaun harian",
+    "modeBoth": "Kedua-dua",
+    "modeDiscounts": "Diskaun",
+    "modeRedemptions": "Tuntutan",
+    "seriesDiscounts": "Diskaun",
+    "seriesRedemptions": "Penebusan",
+    "noDailySeries": "Belum ada aktiviti penebusan harian."
   },
   "editor": {
     "titleEdit": "Sunting promosi",
@@ -291,13 +368,35 @@
     "errors": {
       "nameAndCodeRequired": "Nama dan kod tawaran diperlukan.",
       "discountPositive": "Nilai diskaun mestilah lebih besar daripada sifar.",
-      "perGuestMin": "Had setiap tetamu mestilah sekurang-kurangnya satu."
+      "perGuestMin": "Had setiap tetamu mestilah sekurang-kurangnya satu.",
+      "perGuestLimitSingle": "Had setiap tetamu mestilah 1.",
+      "stayLengthRange": "Malam maksimum tidak boleh kurang daripada malam minimum.",
+      "budgetCapPositive": "Had bajet mesti melebihi sifar.",
+      "advanceBookingRange": "Hari tempahan awal mesti sifar atau lebih, dan maks tidak boleh kurang daripada min."
     },
     "simulatorTitle": "Simulator Diskaun Langsung",
     "simulatorSampleSubtotal": "Jumlah kecil penginapan contoh ({{nights}} malam)",
     "simulatorDiscount": "Anggaran diskaun",
     "simulatorFinalTotal": "Jumlah bersih penginapan",
-    "sampleNightlyRate": "Kadar semalam contoh"
+    "sampleNightlyRate": "Kadar semalam contoh",
+    "maxDiscountPercentOnly": "Hanya terpakai untuk diskaun peratusan",
+    "perGuestLimitHelp": "Kini terhad kepada 1 baucar setiap tetamu",
+    "roomTypes": "Jenis bilik layak",
+    "advanceBookingMinDays": "Min tempahan awal (hari)",
+    "advanceBookingMaxDays": "Maks tempahan awal (hari)",
+    "allowedCheckinDays": "Hari daftar masuk dibenarkan (kosong = semua)",
+    "allowedStayDays": "Hari penginapan dibenarkan (kosong = semua)",
+    "sectionBudgetStacking": "Bajet & penggabungan",
+    "sectionBudgetStackingDesc": "Hadkan jumlah diskaun dan tentukan cara kempen digabungkan.",
+    "budgetCap": "Had bajet",
+    "budgetSpent": "Bajet dibelanjakan setakat ini",
+    "stackingMode": "Mod penggabungan",
+    "exclusionGroup": "Kumpulan pengecualian",
+    "autoPauseOnBudget": "Jeda automatik apabila had bajet dicapai",
+    "ratePlans": "Pelan kadar",
+    "allRatePlans": "Semua pelan kadar",
+    "excludedPromotions": "Kempen dikecualikan",
+    "noExcludedPromotions": "Tiada kempen dikecualikan"
   },
   "objectives": {
     "occupancy": "Kependudukan",
@@ -317,5 +416,119 @@
   },
   "discount": {
     "percentOff": "diskaun {{value}}%"
+  },
+  "stackingModes": {
+    "exclusive": "Eksklusif",
+    "stackable_with_loyalty": "Boleh digabung dengan kesetiaan",
+    "stackable": "Boleh digabung"
+  },
+  "weekdays": {
+    "mon": "Isn",
+    "tue": "Sel",
+    "wed": "Rab",
+    "thu": "Kha",
+    "fri": "Jum",
+    "sat": "Sab",
+    "sun": "Aha"
+  },
+  "simulator": {
+    "title": "Simulator kelayakan & harga",
+    "subtitle": "Pratonton kelayakan kempen, penggabungan, dan pecahan diskaun semalam.",
+    "close": "Tutup simulator",
+    "campaign": "Kempen",
+    "allLiveCampaigns": "Semua kempen aktif",
+    "roomType": "Jenis bilik",
+    "checkIn": "Tarikh daftar masuk",
+    "checkOut": "Tarikh daftar keluar",
+    "nightlyRate": "Kadar semalam",
+    "ratePlan": "Pelan kadar (pilihan)",
+    "channel": "Saluran tempahan (pilihan)",
+    "loyaltyTier": "Tahap kesetiaan (pilihan)",
+    "guestOptional": "Tetamu (pilihan)",
+    "any": "Mana-mana",
+    "run": "Jalankan simulasi",
+    "running": "Mensimulasikan…",
+    "errorFallback": "Tidak dapat mensimulasikan kelayakan promosi",
+    "resultHeading": "Keputusan simulasi",
+    "eligible": "Layak",
+    "ineligible": "Tidak layak",
+    "gross": "Kasar",
+    "discount": "Diskaun",
+    "net": "Bersih",
+    "nightlyBreakdown": "Pecahan semalam",
+    "colDate": "Tarikh menginap",
+    "evaluatedCampaigns": "Kempen dinilai",
+    "errors": {
+      "roomTypeRequired": "Pilih jenis bilik untuk simulasi.",
+      "datesOrder": "Tarikh daftar keluar mesti selepas tarikh daftar masuk.",
+      "nightlyRatePositive": "Kadar semalam mesti melebihi sifar."
+    }
+  },
+  "batches": {
+    "generateButton": "Jana kelompok",
+    "dialogTitle": "Jana kelompok baucar",
+    "oneTimeWarning": "Kelompok {{batch}} dicipta ({{count}} kod). Simpan atau muat turun kod teks biasa ini sekarang — ia tidak boleh dilihat secara pukal lagi.",
+    "downloadCsv": "Muat turun CSV kelompok",
+    "copyAll": "Salin semua kod",
+    "codesCopied": "Semua kod kelompok disalin ke papan keratan",
+    "colPlaintextCode": "Kod teks biasa",
+    "colMaskedCode": "Bertopeng",
+    "quantity": "Kuantiti",
+    "quantityHelp": "Antara 1 dan 500 baucar",
+    "prefix": "Awalan kod (pilihan)",
+    "prefixHelp": "1–16 huruf atau nombor (lalai VCH)",
+    "voucherKind": "Jenis baucar",
+    "initialValue": "Nilai awal ({{currency}})",
+    "maxUses": "Maks kegunaan setiap baucar",
+    "notes": "Nota (pilihan)",
+    "generating": "Menjana…",
+    "generateAction": "Jana kelompok",
+    "createError": "Tidak dapat menjana kelompok baucar",
+    "colBatch": "Kelompok",
+    "colCounts": "Pecahan baucar",
+    "issuedBadge": "{{count}} dikeluarkan",
+    "availableBadge": "{{count}} tersedia",
+    "redeemedBadge": "{{count}} ditebus",
+    "revokedBadge": "{{count}} dibatalkan",
+    "empty": "Belum ada kelompok baucar",
+    "emptyHint": "Jana kelompok pukal untuk mengeluarkan kod promo, kad hadiah, atau nilai simpanan.",
+    "mobileMeta": "{{issued}} dikeluarkan · {{available}} tersedia · {{redeemed}} ditebus",
+    "errors": {
+      "quantityRange": "Kuantiti mesti nombor bulat antara 1 dan 500.",
+      "prefixPattern": "Awalan mesti menggunakan 1–16 huruf atau nombor.",
+      "initialValueRequired": "Nilai awal mesti melebihi sifar untuk kad hadiah dan baucar nilai simpanan.",
+      "maxUsesMin": "Maks kegunaan mestilah sekurang-kurangnya 1."
+    }
+  },
+  "redeem": {
+    "openButton": "Sahkan & tebus",
+    "title": "Pengesahan & penebusan kaunter",
+    "subtitle": "Semak kod baucar dan gunakan baki separa atau penuh pada tempahan.",
+    "close": "Tutup alat penebusan",
+    "codeLabel": "Kod baucar",
+    "codeHelp": "Masukkan atau imbas kod baucar tetamu",
+    "bookingLabel": "Tempahan",
+    "bookingHelp": "Cari mengikut nombor tempahan atau nama tetamu",
+    "subtotalOptional": "Subjumlah ujian (pilihan)",
+    "amountOptional": "Jumlah untuk ditebus (pilihan)",
+    "amountHelp": "Biarkan kosong untuk diskaun penuh / baki tersedia",
+    "validateAction": "Sahkan",
+    "validating": "Mengesahkan…",
+    "redeemAction": "Tebus pada tempahan",
+    "redeeming": "Menebus…",
+    "validateError": "Tidak dapat mengesahkan baucar",
+    "redeemError": "Tidak dapat menebus baucar pada tempahan",
+    "validBadge": "Sah",
+    "invalidBadge": "Tidak layak",
+    "estimatedDiscount": "Anggaran diskaun",
+    "netTotal": "Jumlah bersih",
+    "successHeading": "Digunakan pada tempahan {{booking}}",
+    "successSummary": "Diskaun: {{discount}} · Jumlah tempahan: {{total}}",
+    "autoPausedNotice": "Had bajet kempen dicapai — promosi dijeda secara automatik.",
+    "errors": {
+      "codeRequired": "Masukkan kod baucar.",
+      "bookingRequired": "Pilih tempahan sebelum menebus.",
+      "amountPositive": "Jumlah penebusan mesti melebihi sifar."
+    }
   }
 }

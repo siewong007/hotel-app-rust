@@ -48,10 +48,12 @@ const ComplimentaryBookingsTable: React.FC<ComplimentaryBookingsTableProps> = ({
       {
         accessorKey: 'booking_number',
         header: t('comp.colBooking'),
+        meta: { sortKind: 'alphanumeric' },
       },
       {
         accessorKey: 'guest_name',
         header: t('comp.colGuest'),
+        meta: { sortKind: 'text' },
         cell: ({ row }) => {
           const booking = row.original;
           return (
@@ -67,6 +69,7 @@ const ComplimentaryBookingsTable: React.FC<ComplimentaryBookingsTableProps> = ({
       {
         accessorKey: 'room_number',
         header: t('comp.colRoom'),
+        meta: { sortKind: 'alphanumeric' },
         cell: ({ row }) => {
           const booking = row.original;
           return (
@@ -81,8 +84,9 @@ const ComplimentaryBookingsTable: React.FC<ComplimentaryBookingsTableProps> = ({
       },
       {
         id: 'dates',
+        accessorKey: 'check_in_date',
         header: t('comp.colDates'),
-        enableSorting: false,
+        meta: { sortKind: 'date' },
         cell: ({ row }) => {
           const booking = row.original;
           return (

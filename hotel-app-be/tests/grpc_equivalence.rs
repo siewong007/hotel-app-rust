@@ -605,6 +605,7 @@ mod postgres_tests {
                 notes: Some("rm981 equivalence task".to_string()),
                 inspection_notes: None,
                 items_used: None,
+                checklist_json: None,
             },
         )
         .await

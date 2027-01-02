@@ -20,8 +20,10 @@ import {
 } from '@mui/material';
 import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import EditIcon from '@mui/icons-material/Edit';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
+import FactCheckIcon from '@mui/icons-material/FactCheck';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import SearchIcon from '@mui/icons-material/Search';
@@ -45,9 +47,11 @@ import type {
 import {
   isOpenTask,
   isTaskOverdue,
+  normalizeChecklist,
   PRIORITIES,
   PRIORITY_META,
   TASK_TYPES,
+  taskTypeLabel,
 } from '../housekeepingConfig';
 import { useHousekeepingTasks } from '../hooks/useHousekeepingQueries';
 import type { HousekeepingActionContext, HousekeepingActionHandlers } from './RoomTaskCard';
@@ -90,35 +94,35 @@ function TaskActions({
 }) {
   const { t } = useTranslation('housekeeping');
   const busy = ctx.busyTaskId === task.id;
-  if (!ctx.canUpdate) return null;
+  if (!ctx.canUpdate && !ctx.canManage) return null;
   return (
     <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-      {task.status === 'pending' ? (
+      {ctx.canUpdate && task.status === 'pending' ? (
         <Button
           size="small"
           variant="contained"
           startIcon={<PlayArrowIcon />}
           disabled={busy}
-          aria-label={t('card.startAria', { type: statusLabel(t, 'task_type', task.task_type), room: task.room_number })}
+          aria-label={t('card.startAria', { type: taskTypeLabel(t, task.task_type), room: task.room_number })}
           onClick={() => actions.onStartTask(task)}
         >
           {t('card.start')}
         </Button>
       ) : null}
-      {task.status === 'in_progress' ? (
+      {ctx.canUpdate && task.status === 'in_progress' ? (
         <Button
           size="small"
           variant="contained"
           color="success"
           startIcon={<CheckCircleIcon />}
           disabled={busy}
-          aria-label={t('card.completeAria', { type: statusLabel(t, 'task_type', task.task_type), room: task.room_number })}
+          aria-label={t('card.completeAria', { type: taskTypeLabel(t, task.task_type), room: task.room_number })}
           onClick={() => actions.onCompleteTask(task)}
         >
           {t('card.complete')}
         </Button>
       ) : null}
-      {!task.assigned_to && ctx.currentUserId ? (
+      {ctx.canUpdate && !task.assigned_to && ctx.currentUserId ? (
         <Button
           size="small"
           variant="outlined"
@@ -130,7 +134,20 @@ function TaskActions({
           {t('card.assignMe')}
         </Button>
       ) : null}
-      {task.status !== 'completed' && task.status !== 'void' ? (
+      {(ctx.canUpdate || ctx.canManage) && task.status !== 'void' && actions.onInspectTask ? (
+        <Tooltip title={t('inspect.actionTooltip')}>
+          <IconButton
+            size="small"
+            color="primary"
+            aria-label={t('inspect.actionAria', { room: task.room_number })}
+            disabled={busy}
+            onClick={() => actions.onInspectTask?.(task)}
+          >
+            <FactCheckIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      ) : null}
+      {ctx.canUpdate && task.status !== 'completed' && task.status !== 'void' ? (
         <>
           <Tooltip title={t('tasks.editTask')}>
             <IconButton
@@ -154,6 +171,19 @@ function TaskActions({
           </Tooltip>
         </>
       ) : null}
+      {ctx.canManage && actions.onDeleteTask ? (
+        <Tooltip title={t('tasks.deleteTask')}>
+          <IconButton
+            size="small"
+            color="error"
+            aria-label={t('tasks.deleteTaskAria', { room: task.room_number })}
+            disabled={busy}
+            onClick={() => actions.onDeleteTask?.(task)}
+          >
+            <DeleteOutlineIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      ) : null}
     </Stack>
   );
 }
@@ -161,15 +191,32 @@ function TaskActions({
 function TaskChips({ task }: { task: HousekeepingTask }) {
   const { t } = useTranslation('housekeeping');
   const overdue = isTaskOverdue(task);
+  const checklist = normalizeChecklist(task.checklist_json);
+  const doneCount = checklist.filter((item) => item.done).length;
   return (
     <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
-      <Chip size="small" variant="outlined" label={statusLabel(t, 'task_type', task.task_type)} />
+      <Chip size="small" variant="outlined" label={taskTypeLabel(t, task.task_type)} />
       <StatusChip
         status={task.priority}
         domain="priority"
         tone={PRIORITY_META[task.priority as HousekeepingPriority]?.tone ?? 'neutral'}
       />
       <StatusChip status={task.status} domain="housekeeping" />
+      {checklist.length > 0 ? (
+        <Chip
+          size="small"
+          variant="outlined"
+          color={doneCount === checklist.length ? 'success' : 'default'}
+          label={t('details.checklistProgress', { done: doneCount, total: checklist.length })}
+        />
+      ) : null}
+      {task.inspection_passed != null ? (
+        <StatusChip
+          status={task.inspection_passed ? 'passed' : 'failed'}
+          label={task.inspection_passed ? t('inspect.badgePassed') : t('inspect.badgeFailed')}
+          tone={task.inspection_passed ? 'success' : 'error'}
+        />
+      ) : null}
       {overdue ? <Chip size="small" color="error" label={t('tasks.overdue')} /> : null}
     </Stack>
   );
@@ -202,7 +249,7 @@ export default function TasksView({ roomById, actions, quick, onQuickChange, ...
     const needle = search.trim().toLowerCase();
     if (needle) {
       items = items.filter((task) =>
-        `${task.room_number} ${task.room_type} ${task.assigned_to_name ?? ''} ${statusLabel(t, 'task_type', task.task_type)}`
+        `${task.room_number} ${task.room_type} ${task.assigned_to_name ?? ''} ${taskTypeLabel(t, task.task_type)}`
           .toLowerCase()
           .includes(needle),
       );
@@ -270,7 +317,7 @@ export default function TasksView({ roomById, actions, quick, onQuickChange, ...
           <MenuItem value="all">{t('tasks.allTypes')}</MenuItem>
           {TASK_TYPES.map((type: HousekeepingTaskType) => (
             <MenuItem key={type} value={type}>
-              {statusLabel(t, 'task_type', type)}
+              {taskTypeLabel(t, type)}
             </MenuItem>
           ))}
         </Select>
@@ -381,7 +428,7 @@ export default function TasksView({ roomById, actions, quick, onQuickChange, ...
             {
               id: 'task_type',
               header: t('tasks.colTask'),
-              accessorFn: (task) => statusLabel(t, 'task_type', task.task_type),
+              accessorFn: (task) => taskTypeLabel(t, task.task_type),
             },
             {
               accessorKey: 'priority',
@@ -397,7 +444,22 @@ export default function TasksView({ roomById, actions, quick, onQuickChange, ...
             {
               accessorKey: 'status',
               header: t('tasks.colStatus'),
-              cell: ({ row }) => <StatusChip status={row.original.status} domain="housekeeping" />,
+              cell: ({ row }) => (
+                <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                  <StatusChip status={row.original.status} domain="housekeeping" />
+                  {row.original.inspection_passed != null ? (
+                    <StatusChip
+                      status={row.original.inspection_passed ? 'passed' : 'failed'}
+                      label={
+                        row.original.inspection_passed
+                          ? t('inspect.badgePassed')
+                          : t('inspect.badgeFailed')
+                      }
+                      tone={row.original.inspection_passed ? 'success' : 'error'}
+                    />
+                  ) : null}
+                </Stack>
+              ),
             },
             {
               id: 'assigned_to_name',
@@ -428,7 +490,7 @@ export default function TasksView({ roomById, actions, quick, onQuickChange, ...
               header: t('tasks.colUpdated'),
               cell: ({ row }) => formatHotelDateTime(row.original.updated_at),
             },
-            ...(ctx.canUpdate
+            ...(ctx.canUpdate || ctx.canManage
               ? [
                   {
                     id: 'actions',

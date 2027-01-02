@@ -1,8 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfirmProvider } from '../../../components/common/ConfirmProvider';
 import { expectNoCriticalAxeViolations } from '../../../test/axe';
-import type { NightAuditPreview } from '../../../api';
+import { NightAuditService, type NightAuditPreview } from '../../../api';
 
 const preview: NightAuditPreview = {
   audit_date: '2026-09-14',
@@ -36,10 +37,27 @@ import NightAuditPage from './NightAuditPage';
 
 describe('NightAuditPage accessibility', () => {
   it('reports no critical axe violations', async () => {
+    vi.spyOn(NightAuditService, 'getPreflight').mockResolvedValue({
+      audit_date: '2026-09-14',
+      already_run: false,
+      overdue_arrivals: [],
+      overdue_arrivals_count: 0,
+      overdue_departures: [],
+      overdue_departures_count: 0,
+      open_cashier_shifts: [],
+      open_cashier_shifts_count: 0,
+      unposted_balance_count: 0,
+      unposted_nights_count: 0,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     const { container } = render(
-      <ConfirmProvider>
-        <NightAuditPage />
-      </ConfirmProvider>,
+      <QueryClientProvider client={queryClient}>
+        <ConfirmProvider>
+          <NightAuditPage />
+        </ConfirmProvider>
+      </QueryClientProvider>,
     );
     await screen.findAllByText(/Night Audit/i);
     await expectNoCriticalAxeViolations(container);

@@ -18,7 +18,14 @@ mod postgres_tests {
     use hotel_app_be::modules::settings::service as settings_service;
     use sqlx::{PgPool, postgres::PgPoolOptions};
 
-    async fn setup_pg_pool() -> Option<PgPool> {
+    fn pg_serial_lock() -> std::sync::Arc<tokio::sync::Mutex<()>> {
+        static LOCK: std::sync::OnceLock<std::sync::Arc<tokio::sync::Mutex<()>>> =
+            std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    }
+
+    async fn setup_pg_pool() -> Option<(PgPool, tokio::sync::OwnedMutexGuard<()>)> {
         let database_url = match std::env::var("DATABASE_URL") {
             Ok(url) => url,
             Err(_) => {
@@ -26,12 +33,13 @@ mod postgres_tests {
                 return None;
             }
         };
+        let guard = pg_serial_lock().lock_owned().await;
         let pool = PgPoolOptions::new()
             .max_connections(5)
             .connect(&database_url)
             .await
             .expect("failed to connect to PostgreSQL test database");
-        Some(pool)
+        Some((pool, guard))
     }
 
     static STAFF_READY: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
@@ -125,7 +133,7 @@ mod postgres_tests {
 
     #[tokio::test]
     async fn code_setup_crud_public_effective_and_rbac_work() {
-        let Some(pool) = setup_pg_pool().await else {
+        let Some((pool, _guard)) = setup_pg_pool().await else {
             return;
         };
         ensure_staff_users(&pool).await;
@@ -311,7 +319,7 @@ mod postgres_tests {
 
     #[tokio::test]
     async fn support_trigger_and_settings_shim_stay_in_sync() {
-        let Some(pool) = setup_pg_pool().await else {
+        let Some((pool, _guard)) = setup_pg_pool().await else {
             return;
         };
         ensure_staff_users(&pool).await;

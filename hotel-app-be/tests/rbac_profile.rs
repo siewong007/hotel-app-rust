@@ -487,6 +487,8 @@ async fn postgres_role_and_permission_management_reflects_in_permission_checks()
         RoleInput {
             name: "rbac920_crud_role".to_string(),
             description: Some("rbac_profile.rs CRUD fixture".to_string()),
+            display_name: None,
+            priority: None,
         },
     )
     .await
@@ -500,6 +502,8 @@ async fn postgres_role_and_permission_management_reflects_in_permission_checks()
         RoleInput {
             name: "rbac920_crud_role_renamed".to_string(),
             description: Some("rbac_profile.rs CRUD fixture renamed".to_string()),
+            display_name: None,
+            priority: None,
         },
     )
     .await
@@ -581,6 +585,7 @@ async fn postgres_user_role_assignment_changes_effective_permissions() {
         AssignRoleInput {
             user_id: target_id,
             role_id: role_read_id,
+            expires_at: None,
         },
     )
     .await
@@ -607,6 +612,7 @@ async fn postgres_user_role_assignment_changes_effective_permissions() {
         target_id,
         UserRoleIdsInput {
             role_ids: vec![role_read_id, role_manage_id],
+            expires_at: None,
         },
     )
     .await
@@ -1663,6 +1669,7 @@ async fn postgres_actor_cannot_grant_a_role_conferring_permissions_they_lack() {
         AssignRoleInput {
             user_id: actor_id,
             role_id: foreign_role,
+            expires_at: None,
         },
     )
     .await;
@@ -1690,6 +1697,7 @@ async fn postgres_actor_cannot_grant_a_role_conferring_permissions_they_lack() {
         AssignRoleInput {
             user_id: actor_id,
             role_id: subset_role,
+            expires_at: None,
         },
     )
     .await;
@@ -1870,6 +1878,7 @@ async fn postgres_grants_record_the_staff_member_who_made_them() {
         AssignRoleInput {
             user_id: target,
             role_id: role_one,
+            expires_at: None,
         },
     )
     .await
@@ -1890,6 +1899,7 @@ async fn postgres_grants_record_the_staff_member_who_made_them() {
         target,
         UserRoleIdsInput {
             role_ids: vec![role_one, role_two],
+            expires_at: None,
         },
     )
     .await
@@ -1913,6 +1923,7 @@ async fn postgres_grants_record_the_staff_member_who_made_them() {
         target,
         UserRoleIdsInput {
             role_ids: vec![role_two],
+            expires_at: None,
         },
     )
     .await

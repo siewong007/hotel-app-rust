@@ -8,13 +8,13 @@ use chrono::{DateTime, Utc};
 use sqlx::Row;
 use std::collections::HashSet;
 
-use crate::core::db::DbPool;
+use crate::core::db::{DbPool, DbTransaction};
 use crate::core::error::ApiError;
 use crate::models::row_mappers;
 use crate::models::{
-    GuestPortalBookingSummary, GuestPortalGuestView, GuestPortalMembership,
-    GuestPortalPointsActivity, GuestPortalReward, GuestPortalRoomTypeCredit,
-    GuestPortalTierBenefit, GuestPortalTransaction,
+    GuestBookingRequestsResponse, GuestPortalBookingSummary, GuestPortalGuestView,
+    GuestPortalMembership, GuestPortalPointsActivity, GuestPortalReviewResponse, GuestPortalReward,
+    GuestPortalRoomTypeCredit, GuestPortalTierBenefit, GuestPortalTransaction,
 };
 use crate::{core::sql_compat::current_timestamp, param};
 
@@ -842,4 +842,139 @@ impl GuestPortalSessionRepository {
             })
             .collect())
     }
+
+    /// Claim the booking's one-time review slot inside `tx`. Returns `false` if
+    /// `review_submitted_at` is already set or a `guest_reviews` row exists.
+    pub async fn claim_review_slot_tx(
+        tx: &mut DbTransaction<'_>,
+        guest_id: i64,
+        booking_id: i64,
+    ) -> Result<bool, ApiError> {
+        let updated = sqlx::query(
+            "UPDATE bookings \
+             SET review_submitted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP \
+             WHERE id = $1 AND guest_id = $2 AND review_submitted_at IS NULL \
+               AND NOT EXISTS (SELECT 1 FROM guest_reviews WHERE booking_id = $1 AND guest_id = $2)",
+        )
+        .bind(booking_id)
+        .bind(guest_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(ApiError::from)?;
+        Ok(updated.rows_affected() > 0)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn insert_guest_review_tx(
+        tx: &mut DbTransaction<'_>,
+        guest_id: i64,
+        booking_id: i64,
+        overall_rating: rust_decimal::Decimal,
+        cleanliness_rating: Option<rust_decimal::Decimal>,
+        service_rating: Option<rust_decimal::Decimal>,
+        comfort_rating: Option<rust_decimal::Decimal>,
+        location_rating: Option<rust_decimal::Decimal>,
+        value_rating: Option<rust_decimal::Decimal>,
+        title: Option<&str>,
+        content: Option<&str>,
+        pros: Option<&str>,
+        cons: Option<&str>,
+    ) -> Result<GuestPortalReviewResponse, ApiError> {
+        let row = sqlx::query(
+            "INSERT INTO guest_reviews ( \
+                guest_id, booking_id, overall_rating, cleanliness_rating, \
+                service_rating, comfort_rating, location_rating, value_rating, \
+                title, content, pros, cons \
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+             RETURNING id, guest_id, booking_id, \
+                       overall_rating::float8 AS overall_rating, \
+                       cleanliness_rating::float8 AS cleanliness_rating, \
+                       service_rating::float8 AS service_rating, \
+                       comfort_rating::float8 AS comfort_rating, \
+                       location_rating::float8 AS location_rating, \
+                       value_rating::float8 AS value_rating, \
+                       title, content, pros, cons, \
+                       COALESCE(is_published, false) AS is_published, created_at",
+        )
+        .bind(guest_id)
+        .bind(booking_id)
+        .bind(overall_rating)
+        .bind(cleanliness_rating)
+        .bind(service_rating)
+        .bind(comfort_rating)
+        .bind(location_rating)
+        .bind(value_rating)
+        .bind(title)
+        .bind(content)
+        .bind(pros)
+        .bind(cons)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(ApiError::from)?;
+
+        Ok(GuestPortalReviewResponse {
+            id: row.try_get("id").map_err(ApiError::from)?,
+            guest_id: row.try_get("guest_id").map_err(ApiError::from)?,
+            booking_id: row.try_get("booking_id").map_err(ApiError::from)?,
+            overall_rating: row.try_get("overall_rating").map_err(ApiError::from)?,
+            cleanliness_rating: row.try_get("cleanliness_rating").map_err(ApiError::from)?,
+            service_rating: row.try_get("service_rating").map_err(ApiError::from)?,
+            comfort_rating: row.try_get("comfort_rating").map_err(ApiError::from)?,
+            location_rating: row.try_get("location_rating").map_err(ApiError::from)?,
+            value_rating: row.try_get("value_rating").map_err(ApiError::from)?,
+            title: row.try_get("title").map_err(ApiError::from)?,
+            content: row.try_get("content").map_err(ApiError::from)?,
+            pros: row.try_get("pros").map_err(ApiError::from)?,
+            cons: row.try_get("cons").map_err(ApiError::from)?,
+            is_published: row.try_get("is_published").map_err(ApiError::from)?,
+            created_at: row.try_get("created_at").map_err(ApiError::from)?,
+        })
+    }
+
+    pub async fn update_booking_requests_tx(
+        tx: &mut DbTransaction<'_>,
+        guest_id: i64,
+        booking_id: i64,
+        patch: &BookingRequestsPatch<'_>,
+    ) -> Result<GuestBookingRequestsResponse, ApiError> {
+        let row = sqlx::query(
+            "UPDATE bookings \
+             SET special_requests = CASE WHEN $3 THEN $4 ELSE special_requests END, \
+                 check_in_time = CASE WHEN $5 THEN $6 ELSE check_in_time END, \
+                 smoking_preference = CASE WHEN $7 THEN $8 ELSE smoking_preference END, \
+                 updated_at = CURRENT_TIMESTAMP \
+             WHERE id = $1 AND guest_id = $2 \
+             RETURNING id, special_requests, TO_CHAR(check_in_time, 'HH24:MI') AS expected_arrival_time, smoking_preference",
+        )
+        .bind(booking_id)
+        .bind(guest_id)
+        .bind(patch.update_special_requests)
+        .bind(patch.special_requests)
+        .bind(patch.update_arrival_time)
+        .bind(patch.arrival_time)
+        .bind(patch.update_smoking)
+        .bind(patch.smoking_preference)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(ApiError::from)?
+        .ok_or_else(|| ApiError::NotFound("Booking not found".to_string()))?;
+
+        Ok(GuestBookingRequestsResponse {
+            booking_id: row.try_get("id").map_err(ApiError::from)?,
+            special_requests: row.try_get("special_requests").map_err(ApiError::from)?,
+            expected_arrival_time: row
+                .try_get("expected_arrival_time")
+                .map_err(ApiError::from)?,
+            smoking_preference: row.try_get("smoking_preference").map_err(ApiError::from)?,
+        })
+    }
+}
+
+pub struct BookingRequestsPatch<'a> {
+    pub update_special_requests: bool,
+    pub special_requests: Option<&'a str>,
+    pub update_arrival_time: bool,
+    pub arrival_time: Option<chrono::NaiveTime>,
+    pub update_smoking: bool,
+    pub smoking_preference: Option<&'a str>,
 }

@@ -214,3 +214,12 @@ export interface GuestUpdateRequest {
   id_expiry?: string;
   id_country?: string;
 }
+
+export interface LinkGuestInput {
+  guest_id: number;
+  relationship_type?: string;
+  can_book_for?: boolean;
+  can_view_bookings?: boolean;
+  can_modify?: boolean;
+  notes?: string;
+}

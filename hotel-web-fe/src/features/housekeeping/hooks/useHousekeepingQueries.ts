@@ -6,6 +6,7 @@ import { queryKeys } from '../../../api/queryKeys';
 import type {
   AssignableStaffScope,
   CreateHousekeepingTaskRequest,
+  InspectHousekeepingTaskRequest,
   ListHousekeepingTasksQuery,
   UpdateHousekeepingTaskRequest,
 } from '../../../types/housekeeping.types';
@@ -67,6 +68,36 @@ export function useUpdateHousekeepingTask() {
   return useMutation({
     mutationFn: ({ taskId, input }: { taskId: string | number; input: UpdateHousekeepingTaskRequest }) =>
       HousekeepingService.updateTask(taskId, input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.housekeeping.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.rooms.all });
+    },
+  });
+}
+
+export function useDeleteHousekeepingTask() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (taskId: string | number) => HousekeepingService.deleteTask(taskId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.housekeeping.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.rooms.all });
+    },
+  });
+}
+
+export function useInspectHousekeepingTask() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      taskId,
+      input,
+    }: {
+      taskId: string | number;
+      input: InspectHousekeepingTaskRequest;
+    }) => HousekeepingService.inspectTask(taskId, input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.housekeeping.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.rooms.all });

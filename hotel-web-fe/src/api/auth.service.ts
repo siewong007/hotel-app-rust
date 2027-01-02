@@ -133,6 +133,31 @@ export class AuthService {
     }
   }
 
+  static async resendVerification(email: string, turnstileToken?: string): Promise<void> {
+    try {
+      await api.post('auth/resend-verification', {
+        json: { email },
+        headers: {
+          ...(turnstileToken ? { 'cf-turnstile-response': turnstileToken } : {}),
+          [SKIP_API_NOTIFICATION_HEADER]: 'true',
+        },
+      });
+    } catch (error) {
+      throw toApiError(error, t('errors.emailVerificationFailed', undefined, 'auth'));
+    }
+  }
+
+  static async acceptInvite(token: string, password: string): Promise<void> {
+    try {
+      await api.post('auth/accept-invite', {
+        json: { token, password },
+        headers: { [SKIP_API_NOTIFICATION_HEADER]: 'true' },
+      });
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+
   // Health & Status
   static async getHealth(): Promise<{ status: string }> {
     return await api.get('health').json<{ status: string }>();

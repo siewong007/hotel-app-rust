@@ -203,8 +203,8 @@ pub fn validate_mrz_json(lines_json: &str) -> Result<String, JsValue> {
 }
 
 #[wasm_bindgen]
-pub fn validate_mykad_json(nric: &str) -> Result<String, JsValue> {
-    let out = ekyc_validate::validate_mykad(nric);
+pub fn validate_mykad_json(nric: &str, reference_year: Option<i32>) -> Result<String, JsValue> {
+    let out = ekyc_validate::validate_mykad_with_reference_year(nric, reference_year);
     serde_json::to_string(&out)
         .map_err(|e| JsValue::from_str(&format!("failed to serialize MyKad result: {e}")))
 }

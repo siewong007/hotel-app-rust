@@ -51,6 +51,7 @@ import com.hotelapp.staff.core.format.MoneyFormatter
 import com.hotelapp.staff.core.format.MoneyInputParser
 import com.hotelapp.staff.core.format.StatusFormatter
 import com.hotelapp.staff.data.dto.BookingWithDetailsDto
+import com.hotelapp.staff.data.dto.CheckInAdvisoryDto
 import com.hotelapp.staff.data.dto.SettlementLockState
 import java.math.BigDecimal
 
@@ -60,9 +61,11 @@ fun CheckInModalSheet(
     currency: String,
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (String, String, String, String, String, String) -> Unit,
+    onSubmit: (String, String, String, String, String, String, String?) -> Unit,
     effectiveBalanceDue: BigDecimal? = booking.balanceDue,
     canCollectPayment: Boolean = true,
+    advisory: CheckInAdvisoryDto? = null,
+    canOverrideDnr: Boolean = false,
     errorMessage: String? = null,
 ) {
     val colors = HotelTheme.colors
@@ -71,6 +74,8 @@ fun CheckInModalSheet(
     var lastName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var icNumber by remember { mutableStateOf("") }
+    var dnrOverrideReason by remember { mutableStateOf("") }
+    val isDnr = advisory?.isBlacklisted == true
     val balanceDue = effectiveBalanceDue?.takeIf { it > BigDecimal.ZERO }
     val isGroupBooking = !booking.groupNumber.isNullOrBlank()
     val lockState = remember(
@@ -129,6 +134,27 @@ fun CheckInModalSheet(
             )
             AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
                 InlineAlertBanner(message = errorMessage.orEmpty(), tone = colors.danger)
+            }
+            if (isDnr) {
+                InlineAlertBanner(
+                    message = advisory?.message
+                        ?: "Do Not Rent (DNR) alert: guest is blacklisted" +
+                            (advisory?.blacklistReason?.let { " ($it)" } ?: "") + ".",
+                    tone = colors.danger,
+                )
+                if (canOverrideDnr) {
+                    OutlinedTextField(
+                        value = dnrOverrideReason,
+                        onValueChange = { dnrOverrideReason = it },
+                        enabled = !isSubmitting,
+                        label = { Text("DNR Override Reason (required)") },
+                        placeholder = { Text("Manager authorization reason") },
+                        minLines = 2,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = hotelTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -256,11 +282,12 @@ fun CheckInModalSheet(
             }
             val parsedPaymentValid = !canOfferPayment || !collectPayment ||
                 (MoneyInputParser.parsePositiveAmount(paymentAmount) != null)
+            val dnrValid = !isDnr || (canOverrideDnr && dnrOverrideReason.trim().isNotEmpty())
             Spacer(modifier = Modifier.height(4.dp))
             HotelPrimaryButton(
-                text = if (isSubmitting) "Checking In..." else "Confirm Check-In",
+                text = if (isSubmitting) "Checking In..." else if (isDnr && !canOverrideDnr) "Check-In Blocked (DNR)" else "Confirm Check-In",
                 isLoading = isSubmitting,
-                enabled = !isSubmitting && parsedPaymentValid,
+                enabled = !isSubmitting && parsedPaymentValid && dnrValid,
                 icon = Icons.AutoMirrored.Outlined.Login,
                 onClick = {
                     haptics.click()
@@ -271,6 +298,7 @@ fun CheckInModalSheet(
                         icNumber,
                         if (canOfferPayment && collectPayment) paymentAmount else "",
                         paymentMethod,
+                        if (isDnr) dnrOverrideReason.trim() else null,
                     )
                 },
                 modifier = Modifier.fillMaxWidth(),

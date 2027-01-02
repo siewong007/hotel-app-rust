@@ -13,6 +13,8 @@ export const AUDIT_ACTION_LABELS: Record<string, { labelKey: string; color: stri
   payment_created: { labelKey: 'admin:audit.action.payment_created', color: 'var(--hotel-success)' },
   payment_pending_approval: { labelKey: 'admin:audit.action.payment_pending_approval', color: 'var(--hotel-warning)' },
   payment_recorded: { labelKey: 'admin:audit.action.payment_recorded', color: 'var(--hotel-success)' },
+  payment_date_adjusted: { labelKey: 'admin:audit.action.payment_date_adjusted', color: 'var(--hotel-warning)' },
+  payment_date_adjust_denied: { labelKey: 'admin:audit.action.payment_date_adjust_denied', color: 'var(--hotel-danger)' },
   payment_voided: { labelKey: 'admin:audit.action.payment_voided', color: 'var(--hotel-danger)' },
   payment_refunded: { labelKey: 'admin:audit.action.payment_refunded', color: 'var(--hotel-warning)' },
   customer_ledger_voided: { labelKey: 'admin:audit.action.customer_ledger_voided', color: 'var(--hotel-danger)' },

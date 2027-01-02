@@ -4,7 +4,16 @@
     "billBalance": "Baki bil: {{amount}} — {{state}}",
     "billPaid": "Bil dibayar",
     "billToLedger": "Bil ke lejar syarikat",
-    "groupPayRequired": "Bilik ini sebahagian daripada tempahan berkumpulan. Kutip baki tertunggak untuk semua bilik dengan butang Bayar di bahagian kumpulan pada butiran tempahan.",
+    "groupPay": {
+      "amountFixedHint": "Ditetapkan secara automatik daripada semua bilik belum dibayar dalam kumpulan",
+      "button": "Rekod Bayaran Kumpulan",
+      "loadError": "Tidak dapat memuatkan butiran baki kumpulan. Cuba lagi sebelum merekod bayaran.",
+      "multiRoomNotice": "Tempahan berkumpulan {{groupNumber}} — merekod bayaran di sini melangsaikan semua {{count}} bilik belum dibayar sekaligus (jumlah {{amount}}).",
+      "pendingClaim": "Tuntutan pindahan bank untuk kumpulan ini sedang menunggu semakan. Luluskan atau tolak tuntutan itu sebelum merekod bayaran kaunter.",
+      "saveRatesFirst": "Simpan atau batalkan perubahan kadar sebelum merekod bayaran.",
+      "singleUnpaidNotice": "Tempahan berkumpulan {{groupNumber}} — merekod bayaran di sini melangsaikan baki tertunggak sebanyak {{amount}}.",
+      "submit": "Rekod Bayaran Kumpulan ({{amount}})"
+    },
     "blocker": {
       "resolveDeposit": "Selesaikan deposit keselamatan {{amount}}",
       "settleBalance": "Langsaikan baki bil tertunggak sebanyak {{amount}}"
@@ -47,8 +56,13 @@
     "editRates": "Edit Kadar",
     "amountChangeReason": "Sebab ubah jumlah",
     "postedAmountReasonHelp": "Wajib. Jumlah lama, jumlah baharu, sebab dan nama anda disimpan dalam log audit.",
-    "postedMethodDateLocked": "Kaedah dan tarikh kekal seperti direkod. Batalkan bayaran ini dan rekod semula untuk membetulkannya.",
+    "methodChangeReason": "Sebab pertukaran kaedah bayaran",
+    "postedMethodReasonHelp": "Wajib. Kaedah lama, kaedah baharu, sebab dan nama anda disimpan dalam log audit.",
+    "paymentChangeReason": "Sebab perubahan bayaran",
+    "postedPaymentReasonHelp": "Wajib. Amaun/kaedah lama dan baharu, sebab dan nama anda disimpan dalam log audit.",
+    "postedMethodDateLocked": "Tarikh bayaran kekal seperti direkod. Pengurus boleh melaraskan tarikh secara berasingan jika perlu.",
     "errors": {
+      "loadPayments": "Tidak dapat memuatkan sejarah bayaran. Cuba lagi sebelum merekodkan bayaran atau daftar keluar.",
       "voidPayment": "Gagal membatalkan bayaran",
       "processCheckout": "Gagal memproses daftar keluar",
       "recordPayment": "Gagal merekodkan bayaran",
@@ -111,6 +125,27 @@
     "tourismTaxDay": "Cukai Pelancongan — {{date}}",
     "saveRates": "Simpan Kadar",
     "approvedBy": "Diluluskan oleh {{name}} · {{at}}",
+    "dateAdjustedBy": "Tarikh ditukar daripada {{from}} oleh {{name}} · {{notes}}",
+    "adjustDate": {
+      "action": "Tukar tarikh bayaran",
+      "title": "Tukar Tarikh Bayaran",
+      "subtitle": "Masukkan semula kata laluan anda dan berikan nota untuk menukar tarikh perakaunan bayaran ini.",
+      "currentDate": "Tarikh semasa",
+      "newDate": "Tarikh bayaran baharu",
+      "futureDateError": "Tarikh bayaran tidak boleh pada masa hadapan.",
+      "sameDateError": "Pilih tarikh yang berbeza daripada tarikh bayaran semasa.",
+      "notesLabel": "Nota / Sebab",
+      "notesHelper": "Diperlukan. Direkodkan dalam log audit dan dipaparkan kepada kakitangan pada invois ini (tidak dicetak pada resit tetamu).",
+      "passwordLabel": "Kata laluan anda",
+      "totpLabel": "Kod dua faktor (jika diaktifkan)",
+      "totpHelper": "Hanya diperlukan jika 2FA diaktifkan untuk akaun anda.",
+      "closedWarningFrom": "Audit malam untuk {{fromDate}} telah ditutup. Memindahkan bayaran ini keluar akan mengubah jurnal bayaran yang dilaporkan bagi hari tersebut.",
+      "closedWarningTo": "Audit malam untuk {{toDate}} telah ditutup. Memindahkan bayaran ini ke {{toDate}} akan mengubah jurnal bayaran yang dilaporkan bagi hari tersebut.",
+      "closedWarningBoth": "Audit malam telah ditutup untuk kedua-dua {{fromDate}} dan {{toDate}}. Perubahan ini akan mengemas kini jurnal bayaran yang dilaporkan bagi kedua-dua hari tertutup tersebut.",
+      "submit": "Sahkan Perubahan Tarikh",
+      "submitting": "Menyimpan…",
+      "errorFallback": "Gagal menukar tarikh bayaran"
+    },
     "complimentaryDeduction": "Potongan Percuma",
     "discountDeduction": "Diskaun",
     "voidPayment": "Batalkan bayaran",
@@ -678,5 +713,26 @@
     "grandTotal": "Jumlah keseluruhan",
     "print": "Cetak resit kumpulan",
     "loadFailed": "Resit kumpulan tidak dapat dimuatkan."
+  },
+  "ledgerSort": {
+    "fields": {
+      "createdAt": "Dicipta",
+      "postingDate": "Tarikh penginapan / lejar",
+      "dueDate": "Tarikh akhir",
+      "description": "Penerangan",
+      "invoiceNumber": "No. Invois",
+      "roomNumber": "No. Bilik",
+      "status": "Status",
+      "amount": "Amaun",
+      "paidAmount": "Dibayar",
+      "balanceDue": "Baki tertunggak",
+      "companyName": "Syarikat"
+    },
+    "presets": {
+      "newest": "Rekod terkini",
+      "largestBalance": "Baki tertunggak terbesar",
+      "dueSoonest": "Tamat tempoh terdekat",
+      "statusAmount": "Status → Amaun"
+    }
   }
 }

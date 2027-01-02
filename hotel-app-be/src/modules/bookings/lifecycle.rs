@@ -1140,11 +1140,32 @@ pub async fn create_booking_handler(
     Extension(user_id): Extension<i64>,
     Json(input): Json<BookingInput>,
 ) -> Result<Json<Booking>, ApiError> {
+    create_booking_with_dnr_override_handler(pool, user_id, input, None)
+        .await
+        .map(Json)
+}
+
+pub async fn create_booking_with_dnr_override_handler(
+    pool: DbPool,
+    user_id: i64,
+    input: BookingInput,
+    dnr_override_reason: Option<String>,
+) -> Result<Booking, ApiError> {
+    let can_override_dnr = AuthService::check_permission(&pool, user_id, "bookings:manage")
+        .await
+        .unwrap_or(false);
     let mut tx = pool
         .begin()
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
-    let booking = create_booking_tx(&mut tx, user_id, &input).await?;
+    let booking = create_booking_with_dnr_tx(
+        &mut tx,
+        user_id,
+        &input,
+        can_override_dnr,
+        dnr_override_reason.as_deref(),
+    )
+    .await?;
     tx.commit()
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
@@ -1157,7 +1178,7 @@ pub async fn create_booking_handler(
         super::emails::try_queue_booking_confirmation_email(&pool, booking.id).await;
     }
 
-    Ok(Json(booking))
+    Ok(booking)
 }
 
 /// The staff booking insert and everything that must commit with it, on a
@@ -1168,6 +1189,23 @@ pub(crate) async fn create_booking_tx(
     user_id: i64,
     input: &BookingInput,
 ) -> Result<Booking, ApiError> {
+    create_booking_with_dnr_tx(tx, user_id, input, false, None).await
+}
+
+pub(crate) async fn create_booking_with_dnr_tx(
+    tx: &mut DbTransaction<'_>,
+    user_id: i64,
+    input: &BookingInput,
+    can_override_dnr: bool,
+    dnr_override_reason: Option<&str>,
+) -> Result<Booking, ApiError> {
+    let dnr_override = super::helpers::enforce_guest_dnr_tx(
+        tx,
+        input.guest_id,
+        can_override_dnr,
+        dnr_override_reason,
+    )
+    .await?;
     validate_non_negative_booking_charges(
         input.room_rate_override,
         input.extra_bed_charge,
@@ -1230,6 +1268,19 @@ pub(crate) async fn create_booking_tx(
         updated_at: row.get(9),
         notes: None,
         is_smoking: None,
+        floor: None,
+        building: None,
+        wing: None,
+        bed_override: None,
+        is_accessible: None,
+        has_view: None,
+        view_type: None,
+        connecting_room_id: None,
+        last_cleaned_at: None,
+        last_inspected_at: None,
+        status_notes: None,
+        custom_price: None,
+        is_active: None,
     };
     let room_type_id: i64 = row.get(10);
 
@@ -1550,6 +1601,35 @@ pub(crate) async fn create_booking_tx(
         .map_err(|e| ApiError::Database(e.to_string()))?
     };
 
+    if let Some(ref ovr) = dnr_override {
+        sqlx::query(
+            "UPDATE bookings SET dnr_override_by = $2, dnr_override_reason = $3 WHERE id = $1",
+        )
+        .bind(booking.id)
+        .bind(user_id)
+        .bind(&ovr.reason)
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+
+        AuditLog::log_event_tx(
+            tx,
+            AuditEvent {
+                user_id: Some(user_id),
+                action: "booking_dnr_override",
+                resource_type: "booking",
+                resource_id: Some(booking.id),
+                details: Some(serde_json::json!({
+                    "guest_id": input.guest_id,
+                    "dnr_override_reason": ovr.reason,
+                    "context": "create_booking",
+                })),
+                ..Default::default()
+            },
+        )
+        .await?;
+    }
+
     // A reservation holds its room from its arrival day only. A booking that
     // arrives today marks the room reserved (reserved_dirty while it still
     // needs cleaning); a future stay leaves the room alone — it shows on the
@@ -1683,17 +1763,7 @@ pub async fn update_booking_handler(
             .await
             .unwrap_or(false);
 
-    let owns_booking_query =
-        "SELECT EXISTS(SELECT 1 FROM user_guests ug WHERE ug.user_id = $1 AND ug.guest_id = $2)";
-
-    let owns_booking: bool = sqlx::query_scalar::<_, bool>(owns_booking_query)
-        .bind(user_id)
-        .bind(existing_booking.guest_id)
-        .fetch_one(&pool)
-        .await
-        .map_err(|e| ApiError::Database(e.to_string()))?;
-
-    if !has_booking_update && !owns_booking {
+    if !has_booking_update {
         return Err(ApiError::Forbidden(
             "You don't have permission to modify this booking".to_string(),
         ));
@@ -2679,6 +2749,13 @@ pub async fn update_booking_handler(
     )
     .await?;
 
+    if !matches!(booking.status.as_str(), "voided" | "comp_void") {
+        crate::modules::payments::repository::PaymentRepository::refresh_booking_invoice_settlement_tx(
+            &mut tx, booking_id,
+        )
+        .await?;
+    }
+
     tx.commit().await.map_err(ApiError::from)?;
 
     // ------------------------------------------------------------------
@@ -2882,14 +2959,22 @@ pub async fn update_booking_handler(
                 }
             }
             "checked_in" | "auto_checked_in" => {
-                let _ = sqlx::query(
+                if let Err(e) = sqlx::query(
                     "UPDATE rooms SET status = 'occupied' WHERE id = $1 \
                      AND EXISTS(SELECT 1 FROM bookings WHERE id = $2 AND check_in_date <= CURRENT_DATE)",
                 )
                 .bind(new_room_id)
                 .bind(booking_id)
                 .execute(&pool)
-                .await;
+                .await
+                {
+                    log::warn!(
+                        "Failed to mark room {} occupied for booking {}: {}",
+                        new_room_id,
+                        booking_id,
+                        e
+                    );
+                }
             }
             "confirmed" => {
                 // The booking-confirmed trigger for staff edits (e.g. a
@@ -2924,7 +3009,15 @@ pub async fn update_booking_handler(
     // total_amount may have changed (rate override, dates, daily_rates rebuild,
     // tourism tax, extra bed) — re-derive payment_status against the unchanged
     // sum of completed payments so the chip reflects reality.
-    let _ = crate::modules::payments::handlers::recompute_payment_status(&pool, booking_id).await;
+    if let Err(e) =
+        crate::modules::payments::handlers::recompute_payment_status(&pool, booking_id).await
+    {
+        log::warn!(
+            "Failed to recompute payment status for booking {}: {}",
+            booking_id,
+            e
+        );
+    }
 
     Ok(Json(booking))
 }
@@ -4070,6 +4163,17 @@ pub async fn record_checkin_payment_tx(
         tx, today,
     )
     .await?;
+    // Settlement lock: an online booking's room charge only takes its
+    // channel's tender until the channel payout is recorded, after which desk
+    // tenders are open for desk charges (tourism tax, extra beds, upgrades).
+    let tender = crate::modules::payments::settlement_lock::enforce_room_payment(
+        tx,
+        booking_id,
+        pay_type,
+        &payment.payment_method,
+    )
+    .await?;
+
     if pay_type == "booking"
         && let Some(summary) =
             crate::modules::payments::repository::PaymentRepository::workflow_summary_row(
@@ -4083,17 +4187,28 @@ pub async fn record_checkin_payment_tx(
                 "Payment amount cannot exceed the outstanding booking total of {balance}"
             )));
         }
+        // Online channels never settle front-desk charges (tourism tax / extra
+        // bed). Refuse channel tenders that roll desk charges into the OTA row.
+        if matches!(
+            tender,
+            crate::modules::payments::settlement_lock::RoomChargeTender::Channel
+        ) {
+            let desk_charges =
+                (summary.tourism_tax_amount + summary.extra_bed_charge).max(Decimal::ZERO);
+            if desk_charges > Decimal::ZERO {
+                let channel_cap = online_checkin_autopost_amount_tx(tx, booking_id)
+                    .await?
+                    .map(|split| split.post)
+                    .unwrap_or(Decimal::ZERO);
+                if pay_amount > channel_cap + Decimal::new(5, 3) {
+                    return Err(ApiError::BadRequest(format!(
+                        "Online channel payment cannot include front-desk charges (tourism tax / extra bed); maximum channel room payment is {:.2}. Collect desk charges separately with a desk payment method.",
+                        channel_cap.round_dp(2)
+                    )));
+                }
+            }
+        }
     }
-
-    // Settlement lock: an online booking's room charge only takes its
-    // channel's tender; deposits and extras stay open.
-    crate::modules::payments::settlement_lock::enforce_payment(
-        &mut **tx,
-        booking_id,
-        pay_type,
-        &payment.payment_method,
-    )
-    .await?;
 
     // The two schemas diverge: PostgreSQL keys payments by `uuid` + `created_by`
     // and `description`. The bind order is identical — only the column list differs.

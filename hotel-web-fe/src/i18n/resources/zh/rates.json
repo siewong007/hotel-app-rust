@@ -7,7 +7,8 @@
   },
   "tabs": {
     "calendar": "房价日历",
-    "plans": "房价计划"
+    "plans": "房价计划",
+    "restrictions": "日期限制"
   },
   "calendar": {
     "prev": "上一页",
@@ -49,6 +50,9 @@
     "toggleAria": "切换 {{name}}",
     "editAria": "编辑 {{name}}",
     "deleteAria": "删除 {{name}}",
+    "restrictionsAria": "管理 {{name}} 的限制",
+    "restrictionsAction": "限制",
+    "blackoutCount_other": "{{count}} 个不适用日期",
     "editPlan": "编辑计划",
     "deletePlan": "删除计划",
     "colPlan": "计划",
@@ -82,7 +86,10 @@
     "minAdvance": "最少提前预订天数",
     "maxAdvance": "最多提前预订天数",
     "blackout": "不适用日期",
-    "blackoutHint": "逗号分隔的 YYYY-MM-DD；仅创建时可填（API 不返回已存记录）",
+    "blackoutDateLabel": "添加不适用日期",
+    "addBlackout": "添加日期",
+    "noBlackouts": "未设置不适用日期。",
+    "blackoutHint": "该房价计划不适用的日期。",
     "appliesOn": "适用星期",
     "submitEdit": "保存修改",
     "submitCreate": "创建计划"
@@ -133,5 +140,37 @@
     "percentage": "百分比",
     "fixed": "固定值",
     "override": "覆盖"
+  },
+  "restrictions": {
+    "planLabel": "房价计划",
+    "filterFrom": "筛选开始日期",
+    "filterTo": "筛选结束日期",
+    "editorTitle": "设置按日期限制",
+    "dateFrom": "开始日期",
+    "dateTo": "结束日期（可选）",
+    "dateToHint": "留空则仅更新单个日期",
+    "dateOrderError": "结束日期必须不早于开始日期",
+    "maxRangeError": "每次最多更新 366 个日期",
+    "minStay": "最少连住晚数覆盖",
+    "maxStay": "最多连住晚数覆盖",
+    "positiveIntError": "必须至少为 1",
+    "minMaxError": "最少晚数不能大于最多晚数",
+    "stopSell": "停售",
+    "closedToArrival": "禁止入住 (CTA)",
+    "closedToDeparture": "禁止退房 (CTD)",
+    "ctaShort": "CTA",
+    "ctdShort": "CTD",
+    "saveAction": "应用限制",
+    "saveError": "保存房价计划限制失败。",
+    "deleteError": "删除房价计划限制失败。",
+    "loadError": "无法加载房价计划限制。",
+    "empty": "此计划尚未配置按日期限制。",
+    "colDate": "日期",
+    "colFlags": "限制项",
+    "colStay": "最少 / 最多晚数",
+    "noFlags": "仅连住晚数覆盖",
+    "editAria": "编辑 {{date}} 的限制",
+    "deleteAria": "删除 {{date}} 的限制",
+    "mobileStayMeta": "最少/最多晚数：{{min}} / {{max}}"
   }
 }

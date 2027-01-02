@@ -3,10 +3,13 @@ package com.hotelapp.staff.data.repository
 import com.hotelapp.staff.core.network.HotelJson
 import com.hotelapp.staff.core.network.safeApiCall
 import com.hotelapp.staff.data.api.BookingsApi
+import com.hotelapp.staff.data.dto.AddBookingServiceRequestDto
 import com.hotelapp.staff.data.dto.BookingBoardSummaryDto
 import com.hotelapp.staff.data.dto.BookingCancellationRequestDto
 import com.hotelapp.staff.data.dto.BookingDto
 import com.hotelapp.staff.data.dto.BookingGroupDetailDto
+import com.hotelapp.staff.data.dto.BookingServiceItemDto
+import com.hotelapp.staff.data.dto.BookingServicesResponseDto
 import com.hotelapp.staff.data.dto.BookingStatusUpdateDto
 import com.hotelapp.staff.data.dto.BookingTimelineEntryDto
 import com.hotelapp.staff.data.dto.BookingWithDetailsDto
@@ -21,6 +24,8 @@ import com.hotelapp.staff.data.dto.GroupPayRequestDto
 import com.hotelapp.staff.data.dto.NewReservationsResponseDto
 import com.hotelapp.staff.data.dto.PaginatedResponseDto
 import com.hotelapp.staff.data.dto.ReleaseBookingRequestDto
+import com.hotelapp.staff.data.dto.ServiceCatalogItemDto
+import com.hotelapp.staff.data.dto.VoidBookingServiceRequestDto
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.decodeFromJsonElement
 
@@ -56,6 +61,14 @@ interface BookingsRepository {
         Result.failure(UnsupportedOperationException("Group check-out not supported."))
     suspend fun groupCancel(id: Long, reason: String? = null): Result<GroupActionResultDto> =
         Result.failure(UnsupportedOperationException("Group cancel not supported."))
+    suspend fun listServices(activeOnly: Boolean = true): Result<List<ServiceCatalogItemDto>> =
+        Result.success(emptyList())
+    suspend fun bookingServices(bookingId: Long): Result<BookingServicesResponseDto> =
+        Result.success(BookingServicesResponseDto(bookingId = bookingId))
+    suspend fun addBookingService(bookingId: Long, request: AddBookingServiceRequestDto): Result<BookingServiceItemDto> =
+        Result.failure(UnsupportedOperationException("Booking services not supported."))
+    suspend fun voidBookingService(bookingId: Long, itemId: String, reason: String): Result<BookingServiceItemDto> =
+        Result.failure(UnsupportedOperationException("Void booking service not supported."))
 }
 
 class DefaultBookingsRepository(
@@ -141,5 +154,28 @@ class DefaultBookingsRepository(
             id = id,
             body = GroupActionRequestDto(reason = reason?.trim()?.takeIf { it.isNotEmpty() }),
         )
+    }
+
+    override suspend fun listServices(activeOnly: Boolean): Result<List<ServiceCatalogItemDto>> = safeApiCall {
+        api.listServices(activeOnly = activeOnly)
+    }
+
+    override suspend fun bookingServices(bookingId: Long): Result<BookingServicesResponseDto> = safeApiCall {
+        api.bookingServices(bookingId)
+    }
+
+    override suspend fun addBookingService(
+        bookingId: Long,
+        request: AddBookingServiceRequestDto,
+    ): Result<BookingServiceItemDto> = safeApiCall {
+        api.addBookingService(bookingId, request)
+    }
+
+    override suspend fun voidBookingService(
+        bookingId: Long,
+        itemId: String,
+        reason: String,
+    ): Result<BookingServiceItemDto> = safeApiCall {
+        api.voidBookingService(bookingId, itemId, VoidBookingServiceRequestDto(voidReason = reason.trim()))
     }
 }

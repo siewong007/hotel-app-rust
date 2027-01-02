@@ -17,6 +17,10 @@ use super::models::{
     TransactionalTemplateCatalogEntry, UnsubscribeApplyInput,
 };
 use super::service;
+use super::sms::{
+    self, SendSmsRequest, SmsConfigResponse, SmsDeliveryListQuery, SmsDeliveryListResponse,
+    SmsDeliverySummary, TestSmsRequest, UpdateSmsConfigRequest,
+};
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
 use crate::core::middleware::require_permission_helper;
@@ -558,4 +562,52 @@ pub async fn unsubscribe_apply_handler(
         )
         .await?,
     ))
+}
+
+// ----------------------------------------------------------------------
+// Staff: SMS channel config & deliveries
+// ----------------------------------------------------------------------
+
+pub async fn get_sms_config_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+) -> Result<Json<SmsConfigResponse>, ApiError> {
+    require_permission_helper(&pool, &headers, "communications:read").await?;
+    Ok(Json(sms::get_sms_config(&pool).await?))
+}
+
+pub async fn update_sms_config_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<UpdateSmsConfigRequest>,
+) -> Result<Json<SmsConfigResponse>, ApiError> {
+    let actor_id = require_permission_helper(&pool, &headers, "communications:manage").await?;
+    Ok(Json(sms::update_sms_config(&pool, actor_id, input).await?))
+}
+
+pub async fn list_sms_deliveries_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Query(query): Query<SmsDeliveryListQuery>,
+) -> Result<Json<SmsDeliveryListResponse>, ApiError> {
+    require_permission_helper(&pool, &headers, "communications:read").await?;
+    Ok(Json(sms::list_sms_deliveries(&pool, query).await?))
+}
+
+pub async fn send_sms_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<SendSmsRequest>,
+) -> Result<Json<SmsDeliverySummary>, ApiError> {
+    let actor_id = require_permission_helper(&pool, &headers, "communications:manage").await?;
+    Ok(Json(sms::send_sms(&pool, actor_id, input).await?))
+}
+
+pub async fn test_sms_handler(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<TestSmsRequest>,
+) -> Result<Json<SmsDeliverySummary>, ApiError> {
+    let actor_id = require_permission_helper(&pool, &headers, "communications:manage").await?;
+    Ok(Json(sms::send_test_sms(&pool, actor_id, input).await?))
 }

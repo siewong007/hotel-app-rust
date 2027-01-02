@@ -446,14 +446,6 @@ fn birthday_match_pairs(today: NaiveDate) -> ((i32, i32), (i32, i32)) {
     }
 }
 
-fn generate_birthday_voucher_code() -> String {
-    let random = uuid::Uuid::new_v4()
-        .simple()
-        .to_string()
-        .to_ascii_uppercase();
-    format!("BDY{}", &random[..20])
-}
-
 pub async fn tick_birthdays(
     pool: &DbPool,
     last_run: &mut Option<NaiveDate>,
@@ -495,7 +487,7 @@ pub async fn tick_birthdays(
     let ((m1, d1), (m2, d2)) = birthday_match_pairs(today);
 
     let mut issued = 0;
-    loop {
+    'batches: loop {
         let targets = Repo::birthday_targets(
             pool,
             BirthdayTargetParams {
@@ -512,8 +504,9 @@ pub async fn tick_birthdays(
         if targets.is_empty() {
             break;
         }
+        let mut batch_issued = 0;
         for guest in &targets {
-            issued += issue_birthday_voucher(
+            match issue_birthday_voucher(
                 pool,
                 guest,
                 promotion_id,
@@ -522,11 +515,28 @@ pub async fn tick_birthdays(
                 expiry_days,
                 &source_reference,
             )
-            .await?;
+            .await?
+            {
+                BirthdayIssueOutcome::Issued => {
+                    issued += 1;
+                    batch_issued += 1;
+                }
+                BirthdayIssueOutcome::SkippedGuestConflict => {}
+                BirthdayIssueOutcome::CapacityExhausted => break 'batches,
+            }
+        }
+        if batch_issued == 0 {
+            break;
         }
     }
     *last_run = Some(today);
     Ok(issued)
+}
+
+enum BirthdayIssueOutcome {
+    Issued,
+    SkippedGuestConflict,
+    CapacityExhausted,
 }
 
 /// One transaction per guest: voucher + audit + queued email. If the voucher
@@ -540,12 +550,27 @@ async fn issue_birthday_voucher(
     hotel_name: &str,
     expiry_days: i64,
     source_reference: &str,
-) -> Result<usize, ApiError> {
-    let code = generate_birthday_voucher_code();
+) -> Result<BirthdayIssueOutcome, ApiError> {
     let expires_at = Utc::now() + chrono::Duration::days(expiry_days);
     let locale = i18n::mail_locale(pool, guest.language_preference.as_deref()).await;
     let season = email_layout::resolve_active_email_season(pool).await;
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    if !crate::modules::promotions::repository::PromotionRepository::reserve_claim_capacity(
+        &mut tx,
+        promotion_id,
+    )
+    .await?
+    {
+        tx.rollback().await.map_err(ApiError::from)?;
+        log::warn!(
+            "Birthday promotion {promotion_id} has no remaining claim capacity or is closed; \
+             stopping birthday issuance at guest {}",
+            guest.id
+        );
+        return Ok(BirthdayIssueOutcome::CapacityExhausted);
+    }
+    let code =
+        crate::modules::promotions::service::allocate_voucher_code_tx(&mut tx, Some("BDY")).await?;
     let Some(voucher_id) = Repo::insert_birthday_voucher_tx(
         &mut tx,
         promotion_id,
@@ -556,13 +581,13 @@ async fn issue_birthday_voucher(
     )
     .await?
     else {
-        tx.commit().await.map_err(ApiError::from)?;
+        tx.rollback().await.map_err(ApiError::from)?;
         log::warn!(
             "Birthday voucher skipped for guest {}: voucher uniqueness conflict \
              (already issued this year, or promotion {promotion_id} previously issued to this guest)",
             guest.id
         );
-        return Ok(0);
+        return Ok(BirthdayIssueOutcome::SkippedGuestConflict);
     };
 
     let gift = promotion_name
@@ -690,7 +715,7 @@ async fn issue_birthday_voucher(
     )
     .await?;
     tx.commit().await.map_err(ApiError::from)?;
-    Ok(1)
+    Ok(BirthdayIssueOutcome::Issued)
 }
 
 #[cfg(test)]
@@ -722,9 +747,14 @@ mod tests {
 
     #[test]
     fn birthday_codes_have_distinct_prefix() {
-        let code = generate_birthday_voucher_code();
-        assert!(code.starts_with("BDY"));
-        assert_eq!(code.len(), 23);
+        let prefix = crate::modules::promotions::validation::normalize_voucher_prefix("bdy")
+            .expect("BDY prefix should validate");
+        let normalized = crate::modules::promotions::validation::normalize_voucher_code(&format!(
+            "{prefix}-202612-00001"
+        ))
+        .expect("BDY sequence code should normalize");
+        assert!(normalized.starts_with("BDY"));
+        assert_eq!(normalized, "BDY20261200001");
     }
 
     #[test]

@@ -140,6 +140,9 @@
       "GET": {},
       "POST": {}
     },
+    "/api/admin/promotions/simulate": {
+      "POST": {}
+    },
     "/api/admin/promotions/targeting-options": {
       "GET": {}
     },
@@ -151,6 +154,9 @@
       "POST": {}
     },
     "/api/admin/promotions/{id}/cancel": {
+      "POST": {}
+    },
+    "/api/admin/promotions/{id}/clone": {
       "POST": {}
     },
     "/api/admin/promotions/{id}/pause": {
@@ -184,14 +190,68 @@
       "GET": {},
       "POST": {}
     },
+    "/api/admin/vouchers/batches": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/admin/vouchers/bulk-extend": {
+      "POST": {}
+    },
+    "/api/admin/vouchers/bulk-revoke": {
+      "POST": {}
+    },
+    "/api/admin/vouchers/export": {
+      "GET": {}
+    },
+    "/api/admin/vouchers/redeem-booking": {
+      "POST": {}
+    },
     "/api/admin/vouchers/summary": {
       "GET": {}
+    },
+    "/api/admin/vouchers/validate": {
+      "POST": {}
     },
     "/api/admin/vouchers/{id}": {
       "GET": {}
     },
+    "/api/admin/vouchers/{id}/expiry": {
+      "PATCH": {}
+    },
+    "/api/admin/vouchers/{id}/redemptions": {
+      "GET": {}
+    },
+    "/api/admin/vouchers/{id}/reveal": {
+      "POST": {}
+    },
     "/api/admin/vouchers/{id}/revoke": {
       "POST": {}
+    },
+    "/api/allotments": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/allotments/summary": {
+      "GET": {}
+    },
+    "/api/allotments/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
+    "/api/allotments/{id}/pickup": {
+      "POST": {}
+    },
+    "/api/allotments/{id}/release": {
+      "POST": {}
+    },
+    "/api/amenities": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/amenities/{id}": {
+      "DELETE": {},
+      "PATCH": {}
     },
     "/api/analytics/benchmark": {
       "GET": {}
@@ -360,6 +420,9 @@
     "/api/booking/room-types": {
       "GET": {}
     },
+    "/api/booking/services": {
+      "GET": {}
+    },
     "/api/bookings": {
       "GET": {},
       "POST": {}
@@ -386,6 +449,16 @@
       "GET": {}
     },
     "/api/bookings/void": {
+      "POST": {}
+    },
+    "/api/bookings/{booking_id}/services": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/bookings/{booking_id}/services/{item_id}": {
+      "PATCH": {}
+    },
+    "/api/bookings/{booking_id}/services/{item_id}/void": {
       "POST": {}
     },
     "/api/bookings/{id}": {
@@ -485,6 +558,19 @@
     "/api/codes/public": {
       "GET": {}
     },
+    "/api/communications/sms/config": {
+      "GET": {},
+      "PUT": {}
+    },
+    "/api/communications/sms/deliveries": {
+      "GET": {}
+    },
+    "/api/communications/sms/send": {
+      "POST": {}
+    },
+    "/api/communications/sms/test": {
+      "POST": {}
+    },
     "/api/communications/unsubscribe/{token}": {
       "GET": {},
       "POST": {}
@@ -500,6 +586,23 @@
     },
     "/api/complimentary/summary": {
       "GET": {}
+    },
+    "/api/concierge/requests": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/concierge/requests/{id}": {
+      "PATCH": {}
+    },
+    "/api/concierge/summary": {
+      "GET": {}
+    },
+    "/api/concierge/wakeup-calls": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/concierge/wakeup-calls/{id}": {
+      "PATCH": {}
     },
     "/api/data-transfer/export": {
       "GET": {}
@@ -577,6 +680,49 @@
     "/api/ekyc/verifications/{id}/documents/{kind}": {
       "GET": {}
     },
+    "/api/events": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/events/summary": {
+      "GET": {}
+    },
+    "/api/events/venues": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/events/venues/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
+    "/api/events/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
+    "/api/events/{id}/beo": {
+      "GET": {}
+    },
+    "/api/events/{id}/line-items": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/events/{id}/line-items/{item_id}": {
+      "DELETE": {},
+      "PATCH": {}
+    },
+    "/api/events/{id}/post-to-ledger": {
+      "POST": {}
+    },
+    "/api/events/{id}/tasks": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/events/{id}/tasks/{task_id}": {
+      "DELETE": {},
+      "PATCH": {}
+    },
     "/api/guest-portal/auto-checkin": {
       "POST": {}
     },
@@ -624,6 +770,9 @@
     },
     "/api/guest-portal/claim-account": {
       "POST": {}
+    },
+    "/api/guest-portal/events": {
+      "GET": {}
     },
     "/api/guest-portal/logout": {
       "POST": {}
@@ -674,6 +823,15 @@
       "GET": {},
       "POST": {}
     },
+    "/api/guest-portal/me/bookings/{booking_id}/invoice.pdf": {
+      "GET": {}
+    },
+    "/api/guest-portal/me/bookings/{booking_id}/requests": {
+      "PATCH": {}
+    },
+    "/api/guest-portal/me/bookings/{booking_id}/review": {
+      "POST": {}
+    },
     "/api/guest-portal/me/bookings/{id}/cancel": {
       "POST": {}
     },
@@ -720,6 +878,10 @@
     "/api/guest-portal/me/promotions/{id}/claim": {
       "POST": {}
     },
+    "/api/guest-portal/me/service-requests": {
+      "GET": {},
+      "POST": {}
+    },
     "/api/guest-portal/me/support/conversations": {
       "GET": {},
       "POST": {}
@@ -741,6 +903,13 @@
     },
     "/api/guest-portal/me/vouchers": {
       "GET": {}
+    },
+    "/api/guest-portal/me/wakeup-calls": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/guest-portal/me/wakeup-calls/{id}": {
+      "DELETE": {}
     },
     "/api/guest-portal/payment-config": {
       "GET": {}
@@ -851,7 +1020,31 @@
       "POST": {}
     },
     "/api/housekeeping/tasks/{id}": {
+      "DELETE": {},
       "PATCH": {}
+    },
+    "/api/housekeeping/tasks/{id}/inspect": {
+      "POST": {}
+    },
+    "/api/ical/conflicts": {
+      "GET": {}
+    },
+    "/api/ical/export/{token}": {
+      "GET": {}
+    },
+    "/api/ical/feeds": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/ical/feeds/{id}": {
+      "DELETE": {},
+      "PATCH": {}
+    },
+    "/api/ical/feeds/{id}/events": {
+      "GET": {}
+    },
+    "/api/ical/feeds/{id}/sync": {
+      "POST": {}
     },
     "/api/insights/overview": {
       "GET": {}
@@ -909,6 +1102,27 @@
     "/api/ledgers/{id}/with-payments": {
       "GET": {}
     },
+    "/api/lost-and-found": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/lost-and-found/summary": {
+      "GET": {}
+    },
+    "/api/lost-and-found/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
+    "/api/lost-and-found/{id}/claim": {
+      "POST": {}
+    },
+    "/api/lost-and-found/{id}/dispose": {
+      "POST": {}
+    },
+    "/api/lost-and-found/{id}/ship": {
+      "POST": {}
+    },
     "/api/loyalty/enroll": {
       "POST": {}
     },
@@ -936,6 +1150,9 @@
       "GET": {}
     },
     "/api/night-audit": {
+      "GET": {}
+    },
+    "/api/night-audit/preflight": {
       "GET": {}
     },
     "/api/night-audit/preview": {
@@ -989,6 +1206,9 @@
     "/api/payments/{payment_id}": {
       "DELETE": {},
       "PATCH": {}
+    },
+    "/api/payments/{payment_id}/adjust-date": {
+      "POST": {}
     },
     "/api/payments/{payment_id}/void": {
       "POST": {}
@@ -1058,6 +1278,16 @@
     "/api/rate-plans/{id}/with-rates": {
       "GET": {}
     },
+    "/api/rates/plans/{id}/restrictions": {
+      "GET": {},
+      "PUT": {}
+    },
+    "/api/rates/plans/{id}/restrictions/{date}": {
+      "DELETE": {}
+    },
+    "/api/rates/quote": {
+      "GET": {}
+    },
     "/api/rbac/permissions": {
       "GET": {},
       "POST": {}
@@ -1076,6 +1306,9 @@
     "/api/rbac/roles/{role_id}": {
       "DELETE": {},
       "PUT": {}
+    },
+    "/api/rbac/roles/{role_id}/clone": {
+      "POST": {}
     },
     "/api/rbac/roles/{role_id}/permissions": {
       "GET": {},
@@ -1096,7 +1329,13 @@
     "/api/reports/generate": {
       "GET": {}
     },
+    "/api/revenue/forecast": {
+      "GET": {}
+    },
     "/api/revenue/overview": {
+      "GET": {}
+    },
+    "/api/revenue/pace": {
       "GET": {}
     },
     "/api/revenue/rate-calendar": {
@@ -1147,6 +1386,10 @@
       "GET": {},
       "PATCH": {}
     },
+    "/api/room-types/{id}/amenities": {
+      "GET": {},
+      "PUT": {}
+    },
     "/api/room-types/{id}/images": {
       "POST": {}
     },
@@ -1156,6 +1399,19 @@
     },
     "/api/rooms/available": {
       "GET": {}
+    },
+    "/api/rooms/blocks": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/rooms/blocks/{id}": {
+      "DELETE": {}
+    },
+    "/api/rooms/blocks/{id}/release": {
+      "POST": {}
+    },
+    "/api/rooms/bulk-status": {
+      "POST": {}
     },
     "/api/rooms/change-history": {
       "GET": {}
@@ -1178,6 +1434,10 @@
     "/api/rooms/{id}": {
       "DELETE": {},
       "PATCH": {}
+    },
+    "/api/rooms/{id}/amenities": {
+      "GET": {},
+      "PUT": {}
     },
     "/api/rooms/{id}/detailed": {
       "GET": {}
@@ -1209,6 +1469,15 @@
     "/api/search": {
       "GET": {}
     },
+    "/api/services": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/services/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
     "/api/settings": {
       "GET": {}
     },
@@ -1230,6 +1499,35 @@
       "PATCH": {}
     },
     "/api/settings/{key}/reset": {
+      "POST": {}
+    },
+    "/api/shifts/cashier": {
+      "GET": {}
+    },
+    "/api/shifts/cashier/current": {
+      "GET": {}
+    },
+    "/api/shifts/cashier/open": {
+      "POST": {}
+    },
+    "/api/shifts/cashier/{id}/close": {
+      "POST": {}
+    },
+    "/api/shifts/cashier/{id}/verify": {
+      "POST": {}
+    },
+    "/api/shifts/handovers": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/shifts/handovers/{id}": {
+      "DELETE": {},
+      "PATCH": {}
+    },
+    "/api/shifts/handovers/{id}/acknowledge": {
+      "POST": {}
+    },
+    "/api/shifts/handovers/{id}/resolve": {
       "POST": {}
     },
     "/api/support/agents": {
@@ -1300,6 +1598,9 @@
     "/api/teams/{team_id}/members": {
       "POST": {}
     },
+    "/api/teams/{team_id}/members/bulk": {
+      "POST": {}
+    },
     "/api/teams/{team_id}/members/{member_user_id}": {
       "DELETE": {}
     },
@@ -1311,6 +1612,12 @@
     },
     "/api/users": {
       "GET": {},
+      "POST": {}
+    },
+    "/api/users/bulk-roles": {
+      "POST": {}
+    },
+    "/api/users/bulk-status": {
       "POST": {}
     },
     "/api/users/directory": {
@@ -1327,10 +1634,23 @@
       "GET": {},
       "PATCH": {}
     },
+    "/api/users/{user_id}/access-breakdown": {
+      "GET": {}
+    },
+    "/api/users/{user_id}/force-password-reset": {
+      "POST": {}
+    },
+    "/api/users/{user_id}/permissions": {
+      "GET": {},
+      "PUT": {}
+    },
     "/api/users/{user_id}/reactivate": {
       "POST": {}
     },
     "/api/users/{user_id}/resend-invite": {
+      "POST": {}
+    },
+    "/api/users/{user_id}/reset-mfa": {
       "POST": {}
     },
     "/api/users/{user_id}/roles": {
@@ -1352,10 +1672,82 @@
     "/api/users/{user_id}/unlock": {
       "POST": {}
     },
+    "/api/utilities/analytics": {
+      "GET": {}
+    },
+    "/api/utilities/bills": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/utilities/bills/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
+    "/api/utilities/bills/{id}/approve": {
+      "POST": {}
+    },
+    "/api/utilities/bills/{id}/pay": {
+      "POST": {}
+    },
+    "/api/utilities/meters": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/utilities/meters/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
+    "/api/utilities/meters/{id}/readings": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/utilities/readings": {
+      "GET": {}
+    },
+    "/api/utilities/readings/{id}/acknowledge": {
+      "POST": {}
+    },
+    "/api/utilities/tariffs": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/utilities/tariffs/{id}": {
+      "DELETE": {},
+      "PATCH": {}
+    },
+    "/api/waitlist": {
+      "GET": {},
+      "POST": {}
+    },
+    "/api/waitlist/matches": {
+      "GET": {}
+    },
+    "/api/waitlist/{id}": {
+      "DELETE": {},
+      "GET": {},
+      "PATCH": {}
+    },
+    "/api/waitlist/{id}/convert": {
+      "POST": {}
+    },
+    "/api/waitlist/{id}/notify": {
+      "POST": {}
+    },
     "/api/webhooks/paypal": {
       "POST": {}
     },
     "/health": {
+      "GET": {}
+    },
+    "/platform/health": {
+      "GET": {}
+    },
+    "/platform/manifest": {
+      "GET": {}
+    },
+    "/platform/summary": {
       "GET": {}
     },
     "/ws/status": {
@@ -1365,6 +1757,12 @@
   "tags": [
     {
       "name": "admin"
+    },
+    {
+      "name": "allotments"
+    },
+    {
+      "name": "amenities"
     },
     {
       "name": "analytics"
@@ -1415,10 +1813,16 @@
       "name": "complimentary"
     },
     {
+      "name": "concierge"
+    },
+    {
       "name": "data-transfer"
     },
     {
       "name": "ekyc"
+    },
+    {
+      "name": "events"
     },
     {
       "name": "guest-portal"
@@ -1433,6 +1837,9 @@
       "name": "housekeeping"
     },
     {
+      "name": "ical"
+    },
+    {
       "name": "infra"
     },
     {
@@ -1443,6 +1850,9 @@
     },
     {
       "name": "ledgers"
+    },
+    {
+      "name": "lost-and-found"
     },
     {
       "name": "loyalty"
@@ -1478,6 +1888,9 @@
       "name": "rate-plans"
     },
     {
+      "name": "rates"
+    },
+    {
       "name": "rbac"
     },
     {
@@ -1502,7 +1915,13 @@
       "name": "search"
     },
     {
+      "name": "services"
+    },
+    {
       "name": "settings"
+    },
+    {
+      "name": "shifts"
     },
     {
       "name": "support"
@@ -1521,6 +1940,12 @@
     },
     {
       "name": "users"
+    },
+    {
+      "name": "utilities"
+    },
+    {
+      "name": "waitlist"
     },
     {
       "name": "webhooks"

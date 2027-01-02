@@ -102,4 +102,19 @@ describe('VoucherAdminTable', () => {
     renderTable({ vouchers: [], total: 0 });
     expect(screen.getByText('No vouchers found')).toBeTruthy();
   });
+
+  it('never copies masked codes directly and triggers onReveal when masked', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const onReveal = vi.fn();
+    const maskedVoucher = buildVoucher({ code: undefined, code_masked: '••••AB12' });
+    renderTable({ vouchers: [maskedVoucher], onReveal });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal and copy voucher code ••••AB12' }));
+    expect(onReveal).toHaveBeenCalledWith(maskedVoucher);
+    expect(writeText).not.toHaveBeenCalled();
+  });
 });

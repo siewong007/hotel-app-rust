@@ -4,6 +4,7 @@ export interface CheckoutPaymentRecord {
   id: number;
   payment_status: CheckoutPaymentStatus;
   total_amount?: number | string | null;
+  refund_amount?: number | string | null;
   payment_method?: string | null;
   payment_type?: string | null;
   transaction_reference?: string | null;
@@ -22,4 +23,9 @@ export interface CheckoutPaymentRecord {
   /** Staff who approved this guest payment claim, and when. */
   approved_by_name?: string | null;
   approved_at?: string | null;
+  /** Latest manager/admin payment date adjustment (staff-only, from audit_logs). */
+  date_adjusted_from?: string | null;
+  date_adjusted_by_name?: string | null;
+  date_adjusted_at?: string | null;
+  date_adjusted_notes?: string | null;
 }

@@ -332,5 +332,23 @@
     },
     "glareWarning": "Strong flash glare detected on this photo — you can continue or retake without direct reflections.",
     "tooDarkWarning": "This photo looks too dark — you can continue or retake in brighter lighting."
+  },
+  "sort": {
+    "fields": {
+      "submittedAt": "Submitted",
+      "nextArrival": "Next arrival",
+      "riskScore": "Risk score",
+      "riskLevel": "Risk level",
+      "status": "Status",
+      "fullName": "Customer name",
+      "assignedReviewer": "Reviewer",
+      "updatedAt": "Updated",
+      "applicationId": "Application ID"
+    },
+    "presets": {
+      "newest": "Newest submitted",
+      "arrival": "Soonest arrival",
+      "riskAndArrival": "Highest risk → Arrival"
+    }
   }
 }

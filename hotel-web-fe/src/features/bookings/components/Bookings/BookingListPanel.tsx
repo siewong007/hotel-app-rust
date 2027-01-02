@@ -10,13 +10,15 @@ import {
   Typography,
 } from '@mui/material';
 import {
-  SwapVert as SwapVertIcon,
   Bed as BedIcon,
   Login as LoginIcon,
   ExitToApp as CheckOutIcon,
   Payment as PaymentIcon,
   Receipt as ReceiptIcon,
 } from '@mui/icons-material';
+import type { SortingState } from '@tanstack/react-table';
+import { SortControl } from '../../../../components/data-table/SortControl';
+import type { SortFieldOption, SortPreset } from '../../../../utils/sorting';
 import { BookingChannelChip, BillingChip, GroupChip, NightAuditChip } from './BookingMetaChips';
 import type { BookingWithDetails } from '../../../../types';
 import { useCurrency } from '../../../../hooks/useCurrency';
@@ -40,7 +42,7 @@ import {
   statusDotColor,
   type BookingView,
 } from '../../utils/bookingPageUtils';
-import type { SortField } from '../../hooks/useBookings';
+import { DEFAULT_BOOKING_SORT } from '../../hooks/useBookings';
 
 interface BookingListPagination {
   hasMultiplePages: boolean;
@@ -58,8 +60,8 @@ interface BookingListPanelProps {
   bookingView: BookingView;
   /** Row click — the page opens the booking drawer. */
   onOpenBooking: (booking: BookingWithDetails) => void;
-  sortField: SortField;
-  onToggleSort: () => void;
+  sorting: SortingState;
+  onSortingChange: (next: SortingState) => void;
   pagination: BookingListPagination;
   onPageChange: (page: number) => void;
   onCheckIn?: (booking: BookingWithDetails) => void;
@@ -148,8 +150,8 @@ const BookingListPanel: React.FC<BookingListPanelProps> = ({
   totalBookings,
   bookingView,
   onOpenBooking,
-  sortField,
-  onToggleSort,
+  sorting,
+  onSortingChange,
   pagination,
   onPageChange,
   onCheckIn,
@@ -164,9 +166,77 @@ const BookingListPanel: React.FC<BookingListPanelProps> = ({
   const desktopGridColumns = hasRowActions ? MD_GRID_WITH_ACTIONS : MD_GRID_DEFAULT;
   const checkInTime = getHotelSettings().check_in_time;
 
+  const sortFields = React.useMemo<SortFieldOption[]>(
+    () => [
+      { id: 'check_in_date', label: t('sort.fields.checkIn'), kind: 'date' },
+      { id: 'check_out_date', label: t('sort.fields.checkOut'), kind: 'date' },
+      { id: 'room_number', label: t('sort.fields.room'), kind: 'alphanumeric' },
+      { id: 'guest_name', label: t('sort.fields.guest'), kind: 'text' },
+      { id: 'status', label: t('sort.fields.status'), kind: 'status' },
+      { id: 'created_at', label: t('sort.fields.createdAt'), kind: 'date' },
+      { id: 'total_amount', label: t('sort.fields.totalAmount'), kind: 'number' },
+      { id: 'balance_due', label: t('sort.fields.balanceDue'), kind: 'number' },
+      { id: 'folio_number', label: t('sort.fields.folioNumber'), kind: 'alphanumeric' },
+      { id: 'invoice_number', label: t('sort.fields.invoiceNumber'), kind: 'alphanumeric' },
+    ],
+    [t],
+  );
+
+  const sortPresets = React.useMemo<SortPreset[]>(
+    () => [
+      {
+        id: 'latest-check-in',
+        label: t('sort.presets.latestCheckIn'),
+        sorting: DEFAULT_BOOKING_SORT,
+      },
+      {
+        id: 'arriving-soonest',
+        label: t('sort.presets.arrivingSoonest'),
+        sorting: [
+          { id: 'check_in_date', desc: false },
+          { id: 'room_number', desc: false },
+        ],
+      },
+      {
+        id: 'by-room',
+        label: t('sort.presets.byRoom'),
+        sorting: [
+          { id: 'room_number', desc: false },
+          { id: 'check_in_date', desc: false },
+        ],
+      },
+      {
+        id: 'highest-balance',
+        label: t('sort.presets.highestBalance'),
+        sorting: [
+          { id: 'balance_due', desc: true },
+          { id: 'check_in_date', desc: false },
+        ],
+      },
+      {
+        id: 'recently-created',
+        label: t('sort.presets.recentlyCreated'),
+        sorting: [{ id: 'created_at', desc: true }],
+      },
+    ],
+    [t],
+  );
+
   return (
     <>
-      <Box sx={{ px: 2, py: 1.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid', borderColor: 'divider' }}>
+      <Box
+        sx={{
+          px: 2,
+          py: 1.5,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 1,
+          borderBottom: '1px solid',
+          borderColor: 'divider',
+        }}
+      >
         <Typography
           variant="body2"
           sx={{
@@ -175,9 +245,14 @@ const BookingListPanel: React.FC<BookingListPanelProps> = ({
           }}>
           {t('list.count', { count: bookings.length })}
         </Typography>
-        <Button size="small" endIcon={<SwapVertIcon />} onClick={onToggleSort} sx={{ color: 'text.primary' }}>
-          {t('list.sortButton', { field: t(sortField === 'guest_name' ? 'list.sortGuest' : 'list.sortPriority') })}
-        </Button>
+        <SortControl
+          fields={sortFields}
+          sorting={sorting}
+          onChange={onSortingChange}
+          defaultSorting={DEFAULT_BOOKING_SORT}
+          presets={sortPresets}
+          showChips="always"
+        />
       </Box>
 
       {loading ? (

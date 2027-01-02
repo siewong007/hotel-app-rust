@@ -24,6 +24,15 @@ export function useAllEkycVerifications(params?: EkycListParams) {
   });
 }
 
+export function useEkycDashboard(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.ekyc.dashboard(),
+    queryFn: () => EkycService.getAdminDashboard(),
+    enabled,
+    staleTime: queryStaleTime.short,
+  });
+}
+
 export function useEkycApplication(applicationId?: number) {
   return useQuery({
     queryKey: applicationId ? queryKeys.ekyc.application(applicationId) : queryKeys.ekyc.application('none'),

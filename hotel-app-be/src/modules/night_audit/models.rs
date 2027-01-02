@@ -69,12 +69,16 @@ pub struct JournalSection {
     pub total_credit: Decimal,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct RunNightAuditRequest {
     pub audit_date: String,
     pub notes: Option<String>,
     #[serde(default)]
     pub force: bool,
+    #[serde(default)]
+    pub force_reason: Option<String>,
+    #[serde(default)]
+    pub sweep_no_shows: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -151,4 +155,41 @@ pub struct AuditDetailsResponse {
     pub audit_run: NightAuditRunWithUser,
     pub posted_bookings: Vec<PostedBookingDetail>,
     pub journal_sections: Vec<JournalSection>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PreflightBookingItem {
+    pub booking_id: i64,
+    pub booking_number: String,
+    pub guest_name: String,
+    pub room_number: String,
+    pub check_in_date: NaiveDate,
+    pub check_out_date: NaiveDate,
+    pub status: String,
+    pub total_amount: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PreflightCashierShift {
+    pub id: i64,
+    pub shift_date: NaiveDate,
+    pub shift_name: String,
+    pub drawer_code: String,
+    pub cashier_user_id: i64,
+    pub cashier_name: Option<String>,
+    pub opened_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NightAuditPreflight {
+    pub audit_date: String,
+    pub already_run: bool,
+    pub overdue_arrivals: Vec<PreflightBookingItem>,
+    pub overdue_arrivals_count: usize,
+    pub overdue_departures: Vec<PreflightBookingItem>,
+    pub overdue_departures_count: usize,
+    pub open_cashier_shifts: Vec<PreflightCashierShift>,
+    pub open_cashier_shifts_count: usize,
+    pub unposted_balance_count: i64,
+    pub unposted_nights_count: i64,
 }

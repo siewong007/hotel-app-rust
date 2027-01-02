@@ -1495,6 +1495,7 @@ pub async fn create_for_guest(
     if let Some(group_id) = existing {
         return replay(pool, group_id).await;
     }
+    Repository::ensure_guest_not_blacklisted(pool, guest_id).await?;
     let completion = completion_for_guest(pool, guest_id).await?;
     if !completion.complete {
         return Err(profile_incomplete_error(completion));
@@ -1554,6 +1555,14 @@ pub async fn create_anonymous(
     validate_cart_shape(&request.rooms)?;
     consent_validation::validate_locales(&request.consents)?;
     consent_validation::require_consents(&request.consents, consent_validation::BOOKING_REQUIRED)?;
+
+    Repository::ensure_anonymous_not_blacklisted(
+        pool,
+        &guest.email,
+        &guest.nick_name,
+        guest.phone.as_deref(),
+    )
+    .await?;
 
     // Idempotent retry keyed on request id + email (no stable guest id
     // exists for an anonymous booker). The token is hashed at rest, so a
@@ -1675,6 +1684,7 @@ pub async fn add_room_for_guest(
     ip_address: Option<String>,
     user_agent: Option<String>,
 ) -> Result<GroupBookingConfirmation, ApiError> {
+    Repository::ensure_guest_not_blacklisted(pool, guest_id).await?;
     let request_id = validate_client_request_id(&request.client_request_id)?;
     validate_cart_shape(std::slice::from_ref(&request.room))?;
     consent_validation::validate_locales(&request.consents)?;

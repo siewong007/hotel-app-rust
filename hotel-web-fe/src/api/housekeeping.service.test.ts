@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const get = vi.fn();
 const post = vi.fn();
 const patch = vi.fn();
+const del = vi.fn();
 vi.mock('./client', async () => {
   const actual = await vi.importActual<typeof import('./client')>('./client');
   return {
@@ -12,6 +13,7 @@ vi.mock('./client', async () => {
       get: (...args: any[]) => get(...args),
       post: (...args: any[]) => post(...args),
       patch: (...args: any[]) => patch(...args),
+      delete: (...args: any[]) => del(...args),
     },
   };
 });
@@ -56,6 +58,7 @@ describe('HousekeepingService', () => {
     get.mockReset();
     post.mockReset();
     patch.mockReset();
+    del.mockReset();
   });
 
   describe('getBoard', () => {
@@ -180,6 +183,48 @@ describe('HousekeepingService', () => {
       expect(get).toHaveBeenCalledWith('housekeeping/assignable-staff', {
         searchParams: { scope: 'maintenance' },
       });
+    });
+  });
+
+  describe('deleteTask', () => {
+    it('sends DELETE housekeeping/tasks/<id>', async () => {
+      del.mockReturnValue(
+        mockJsonResponse({ success: true, id: 12, message: 'Housekeeping task deleted' }),
+      );
+
+      const res = await HousekeepingService.deleteTask(12);
+
+      expect(del).toHaveBeenCalledWith('housekeeping/tasks/12');
+      expect(res).toEqual({ success: true, id: 12, message: 'Housekeeping task deleted' });
+    });
+  });
+
+  describe('inspectTask', () => {
+    it('posts inspection outcome, notes, and checklist_json to housekeeping/tasks/<id>/inspect', async () => {
+      const inspected = buildTask({
+        id: 14,
+        task_type: 'deep_clean',
+        status: 'completed',
+        inspection_passed: true,
+        inspection_notes: 'Spotless',
+        checklist_json: [{ item: 'Towels', done: true }],
+      });
+      post.mockReturnValue(mockJsonResponse(inspected));
+
+      const res = await HousekeepingService.inspectTask(14, {
+        passed: true,
+        inspection_notes: 'Spotless',
+        checklist_json: [{ item: 'Towels', done: true }],
+      });
+
+      expect(post).toHaveBeenCalledWith('housekeeping/tasks/14/inspect', {
+        json: {
+          passed: true,
+          inspection_notes: 'Spotless',
+          checklist_json: [{ item: 'Towels', done: true }],
+        },
+      });
+      expect(res).toEqual(inspected);
     });
   });
 });

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { errorMessage } from '../../../utils';
 import {
   Box,
@@ -13,10 +14,12 @@ import {
   Paper,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   Button,
   TextField,
   CircularProgress,
+  FormControlLabel,
   Grid,
   Alert,
   Dialog,
@@ -38,9 +41,10 @@ import {
   AccessTime as TimeIcon,
   Person as PersonIcon,
 } from '@mui/icons-material';
-import { NightAuditRun, JournalSection, AuditDetailsResponse } from '../../../api';
+import { NightAuditRun, AuditDetailsResponse, NightAuditService } from '../../../api';
 import { sumMoneyFast } from '../../../wasm/pricingClient';
 import { channelAbbreviation, PendingPreviewView, CompletedReportView } from './NightAuditReportViews';
+import NightAuditPagePreflightCard from './NightAuditPagePreflightCard';
 import { TabPanel, getTabA11yProps } from '../../../components/common/TabPanel';
 import { LogoLoader } from '../../../components';
 import PageHeader from '../../../components/common/PageHeader';
@@ -56,7 +60,6 @@ import {
   type PdfSectionSpec,
 } from '../../../wasm/pdfClient';
 import { downloadCsvBlob, exportSafeCsvBytes } from '../../../wasm/csvClient';
-import { useConfirm } from '../../../components/common/ConfirmProvider';
 import { useAuth } from '../../../auth/AuthContext';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { MobileCardRow } from '../../../components/data-table/MobileCardRow';
@@ -89,7 +92,6 @@ const NightAuditPage: React.FC = () => {
   });
   const monthFormatter = dateFormatter({ month: 'long' });
   const confirmDateFormatter = dateFormatter({ dateStyle: 'long' });
-  const confirm = useConfirm();
   // State
   const [tabValue, setTabValue] = useState(0);
   const [auditDate, setAuditDate] = useState(() => formatLocalDate());
@@ -102,6 +104,11 @@ const NightAuditPage: React.FC = () => {
   const [historyPage, setHistoryPage] = useState(0);
   const [historyPageSize, setHistoryPageSize] = useState(25);
 
+  const preflightQuery = useQuery({
+    queryKey: ['night-audit', 'preflight', auditDate],
+    queryFn: () => NightAuditService.getPreflight(auditDate),
+    enabled: Boolean(auditDate),
+  });
   const previewQuery = useNightAuditPreview(auditDate);
   const historyQuery = useNightAuditRuns({
     page: historyPage + 1,
@@ -120,9 +127,14 @@ const NightAuditPage: React.FC = () => {
   const queryError = previewQuery.error || historyQuery.error;
   const effectiveError = error || (queryError instanceof Error ? queryError.message : null);
 
-  // Confirmation dialog
+  // Confirmation & force-rerun dialogs
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false);
   const [auditNotes, setAuditNotes] = useState('');
+  const [sweepNoShows, setSweepNoShows] = useState(false);
+  const [rerunDialogDate, setRerunDialogDate] = useState<string | null>(null);
+  const [forceReason, setForceReason] = useState('');
+  const [rerunNotes, setRerunNotes] = useState('');
+  const [rerunSweepNoShows, setRerunSweepNoShows] = useState(false);
 
   // Expanded rows in history
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
@@ -491,7 +503,7 @@ const NightAuditPage: React.FC = () => {
 
   const fetchPreview = async () => {
     setError(null);
-    await previewQuery.refetch();
+    await Promise.all([previewQuery.refetch(), preflightQuery.refetch()]);
   };
 
   const fetchHistory = async () => {
@@ -499,19 +511,30 @@ const NightAuditPage: React.FC = () => {
   };
 
   // Run night audit
-  const handleRunAudit = async (force: boolean = false, date: string = auditDate) => {
+  const handleRunAudit = async (
+    force: boolean = false,
+    date: string = auditDate,
+    options?: { notes?: string; forceReason?: string; sweepNoShows?: boolean },
+  ) => {
     try {
       setError(null);
       setConfirmDialogOpen(false);
+      setRerunDialogDate(null);
 
       const response = await runAuditMutation.mutateAsync({
         audit_date: date,
-        notes: auditNotes || undefined,
+        notes: (options?.notes ?? auditNotes) || undefined,
         force,
+        force_reason: force ? (options?.forceReason ?? forceReason).trim() || undefined : undefined,
+        sweep_no_shows: options?.sweepNoShows ?? sweepNoShows,
       });
 
       setSuccess(force ? t('rerun.success') : response.message);
       setAuditNotes('');
+      setSweepNoShows(false);
+      setForceReason('');
+      setRerunNotes('');
+      setRerunSweepNoShows(false);
 
       // Refresh data
       await Promise.all([fetchPreview(), fetchHistory()]);
@@ -529,18 +552,12 @@ const NightAuditPage: React.FC = () => {
     }
   };
 
-  // Rerun a completed audit. History rows pass their own date: the date
-  // picker belongs to the Run tab, and rerunning it from an old report would
-  // run (or reset) a different day than the one on screen.
-  const handleRerunAudit = async (date: string) => {
-    const accepted = await confirm({
-      title: t('rerun.title'),
-      message: t('rerun.message'),
-      confirmText: t('rerun.confirm'),
-      severity: 'warning',
-    });
-    if (!accepted) return;
-    await handleRunAudit(true, date);
+  // Open the force-rerun dialog so the operator supplies the required force_reason.
+  const handleRerunAudit = (date: string) => {
+    setForceReason('');
+    setRerunNotes('');
+    setRerunSweepNoShows(false);
+    setRerunDialogDate(date);
   };
 
   const getStatusChip = (status: string) => {
@@ -631,6 +648,13 @@ const NightAuditPage: React.FC = () => {
             </Grid>
           </CardContent>
         </Card>
+
+        <NightAuditPagePreflightCard
+          preflight={preflightQuery.data}
+          isLoading={preflightQuery.isLoading}
+          isError={preflightQuery.isError}
+          onRetry={() => void preflightQuery.refetch()}
+        />
 
         {loading ? (
           <LogoLoader variant="page" />
@@ -952,7 +976,20 @@ const NightAuditPage: React.FC = () => {
             onChange={(e) => setAuditNotes(e.target.value)}
             fullWidth
             placeholder={t('fields.notesPlaceholder')}
+            sx={{ mb: 2 }}
           />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={sweepNoShows}
+                onChange={(e) => setSweepNoShows(e.target.checked)}
+              />
+            }
+            label={t('fields.sweepNoShows')}
+          />
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', ml: 4 }}>
+            {t('fields.sweepNoShowsHint')}
+          </Typography>
         </DialogContent>
         <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
           <Button onClick={() => setConfirmDialogOpen(false)}>{t('common:actions.cancel')}</Button>
@@ -964,6 +1001,70 @@ const NightAuditPage: React.FC = () => {
             startIcon={running ? <CircularProgress size={16} color="inherit" /> : <RunIcon />}
           >
             {t('actions.runAudit')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Force Rerun Dialog */}
+      <Dialog
+        open={rerunDialogDate !== null}
+        onClose={() => setRerunDialogDate(null)}
+        maxWidth="sm"
+        fullWidth
+        fullScreen={isPhone}
+      >
+        <DialogTitle>{t('rerun.title')}</DialogTitle>
+        <DialogContent>
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            {t('rerun.message')}
+          </Alert>
+          <TextField
+            label={t('fields.forceReason')}
+            placeholder={t('fields.forceReasonPlaceholder')}
+            value={forceReason}
+            onChange={(e) => setForceReason(e.target.value)}
+            required
+            fullWidth
+            helperText={t('fields.forceReasonRequired')}
+            sx={{ mb: 2 }}
+          />
+          <TextField
+            label={t('fields.notesOptional')}
+            multiline
+            rows={2}
+            value={rerunNotes}
+            onChange={(e) => setRerunNotes(e.target.value)}
+            fullWidth
+            placeholder={t('fields.notesPlaceholder')}
+            sx={{ mb: 2 }}
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={rerunSweepNoShows}
+                onChange={(e) => setRerunSweepNoShows(e.target.checked)}
+              />
+            }
+            label={t('fields.sweepNoShows')}
+          />
+        </DialogContent>
+        <DialogActions sx={{ pb: 'calc(12px + var(--sab, 0px))' }}>
+          <Button onClick={() => setRerunDialogDate(null)}>{t('common:actions.cancel')}</Button>
+          <Button
+            variant="contained"
+            color="warning"
+            onClick={() => {
+              if (!rerunDialogDate || !forceReason.trim()) return;
+              void handleRunAudit(true, rerunDialogDate, {
+                notes: rerunNotes,
+                forceReason,
+                sweepNoShows: rerunSweepNoShows,
+              });
+            }}
+            disabled={running || !forceReason.trim()}
+            startIcon={running ? <CircularProgress size={16} color="inherit" /> : <RunIcon />}
+          >
+            {t('rerun.confirm')}
           </Button>
         </DialogActions>
       </Dialog>

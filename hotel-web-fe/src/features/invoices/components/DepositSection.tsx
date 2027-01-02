@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
   Alert,
-  alpha,
   Box,
   Button,
   ButtonBase,
@@ -149,7 +148,7 @@ const ResolutionStrip: React.FC<{
       px: 1.5,
       py: 1.25,
       borderRadius: 1,
-      bgcolor: alpha(toneColor(theme, tone), 0.08),
+      bgcolor: `color-mix(in srgb, ${toneColor(theme, tone)} 8%, transparent)`,
       borderLeft: `3px solid ${toneColor(theme, tone)}`,
     })}
   >
@@ -318,8 +317,8 @@ const ForfeitPanel: React.FC<PanelProps & {
           sx={(theme: Theme) => ({
             p: 1.5,
             borderRadius: 1,
-            bgcolor: alpha(theme.palette.warning.main, 0.08),
-            border: `1px solid ${alpha(theme.palette.warning.main, 0.35)}`,
+            bgcolor: `color-mix(in srgb, ${theme.palette.warning.main} 8%, transparent)`,
+            border: `1px solid color-mix(in srgb, ${theme.palette.warning.main} 35%, transparent)`,
           })}
         >
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
@@ -716,7 +715,7 @@ const DepositSection: React.FC<DepositResolutionSectionProps> = ({
             alignItems: 'center',
             justifyContent: 'center',
             flexShrink: 0,
-            bgcolor: alpha(toneColor(theme, chip.tone), 0.12),
+            bgcolor: `color-mix(in srgb, ${toneColor(theme, chip.tone)} 12%, transparent)`,
             color: toneColor(theme, chip.tone),
           })}
         >
@@ -790,13 +789,13 @@ const DepositSection: React.FC<DepositResolutionSectionProps> = ({
                     selected === option.key ? theme.palette.primary.main : 'divider',
                   bgcolor:
                     selected === option.key
-                      ? alpha(theme.palette.primary.main, 0.06)
+                      ? `color-mix(in srgb, ${theme.palette.primary.main} 6%, transparent)`
                       : 'transparent',
                   opacity: option.enabled && !anyBusy ? 1 : 0.55,
                   cursor: option.enabled && !anyBusy ? 'pointer' : 'not-allowed',
                   transition: theme.transitions.create(['border-color', 'background-color']),
                   '&:hover': option.enabled && !anyBusy
-                    ? { bgcolor: alpha(theme.palette.primary.main, 0.04) }
+                    ? { bgcolor: `color-mix(in srgb, ${theme.palette.primary.main} 4%, transparent)` }
                     : {},
                 })}
               >

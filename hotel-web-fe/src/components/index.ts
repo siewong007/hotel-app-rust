@@ -44,6 +44,9 @@ export { OfflineBanner } from './common/OfflineBanner';
 // Data table primitives
 export { DataTable } from './data-table/DataTable';
 export type { DataTableProps, ColumnDef } from './data-table/DataTable';
+export { SortControl } from './data-table/SortControl';
+export type { SortControlProps } from './data-table/SortControl';
+export type { SortFieldOption, SortPreset, SortFieldKind } from '../utils/sorting';
 export { MobileCardRow } from './data-table/MobileCardRow';
 export type { MobileCardRowProps } from './data-table/MobileCardRow';
 export { TableScroll } from './data-table/TableScroll';

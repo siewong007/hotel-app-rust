@@ -7,10 +7,12 @@ import com.hotelapp.staff.core.storage.HotelLocalStore
 import com.hotelapp.staff.core.storage.LocalDataScope
 import com.hotelapp.staff.core.storage.StoredPendingMutation
 import com.hotelapp.staff.data.dto.CreateMaintenanceTicketRequestDto
+import com.hotelapp.staff.data.dto.RecordUtilityReadingRequestDto
 import com.hotelapp.staff.data.dto.UpdateHousekeepingTaskRequestDto
 import com.hotelapp.staff.data.repository.HousekeepingRepository
 import com.hotelapp.staff.data.repository.MaintenanceRepository
 import com.hotelapp.staff.data.repository.RoomsRepository
+import com.hotelapp.staff.data.repository.UtilitiesRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -128,6 +130,23 @@ class OfflineOpsCoordinator(
         )
     }
 
+    suspend fun enqueueUtilityReadingCreate(
+        meterId: Long,
+        request: RecordUtilityReadingRequestDto,
+        idempotencyKey: String? = null,
+    ) {
+        val resolvedKey = idempotencyKey?.takeIf { it.isNotBlank() }
+            ?: request.idempotencyKey?.takeIf { it.isNotBlank() }
+            ?: UUID.randomUUID().toString()
+        val payload = request.copy(idempotencyKey = resolvedKey)
+        enqueue(
+            kind = PendingMutationKind.UTILITY_READING_CREATE,
+            targetId = meterId,
+            payloadJson = HotelJson.encodeToString(RecordUtilityReadingRequestDto.serializer(), payload),
+            customId = resolvedKey,
+        )
+    }
+
     private suspend fun enqueue(
         kind: PendingMutationKind,
         targetId: Long,
@@ -155,6 +174,7 @@ class OfflineOpsCoordinator(
         housekeepingRepository: HousekeepingRepository,
         roomsRepository: RoomsRepository,
         maintenanceRepository: MaintenanceRepository,
+        utilitiesRepository: UtilitiesRepository? = null,
     ): SyncReplayResult = replayMutex.withLock {
         val pending = localStore.listPendingMutations()
         if (pending.isEmpty()) {
@@ -198,9 +218,14 @@ class OfflineOpsCoordinator(
                 PendingMutationKind.ROOM_STATUS_UPDATE,
                 PendingMutationKind.ROOM_END_CLEANING,
                 PendingMutationKind.ROOM_END_MAINTENANCE -> "room:${item.targetId}"
+                PendingMutationKind.UTILITY_READING_CREATE -> "utility_meter:${item.targetId}"
                 else -> "${kind.name}:${item.targetId}"
             }
             if (targetKey in blockedTargets) {
+                needsRetry = true
+                continue
+            }
+            if (kind == PendingMutationKind.UTILITY_READING_CREATE && utilitiesRepository == null) {
                 needsRetry = true
                 continue
             }
@@ -224,6 +249,14 @@ class OfflineOpsCoordinator(
                     PendingMutationKind.MAINTENANCE_CREATE -> {
                         val req = HotelJson.decodeFromString(CreateMaintenanceTicketRequestDto.serializer(), item.payloadJson)
                         maintenanceRepository.create(req, idempotencyKey = item.id)
+                    }
+                    PendingMutationKind.UTILITY_READING_CREATE -> {
+                        val req = HotelJson.decodeFromString(RecordUtilityReadingRequestDto.serializer(), item.payloadJson)
+                        utilitiesRepository!!.recordReading(
+                            meterId = item.targetId,
+                            request = req.copy(idempotencyKey = req.idempotencyKey ?: item.id),
+                            idempotencyKey = item.id,
+                        )
                     }
                 }
             }

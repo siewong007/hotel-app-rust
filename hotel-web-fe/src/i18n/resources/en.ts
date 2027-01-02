@@ -19,6 +19,7 @@ import enDashboard from './en/dashboard.json';
 import enDataTransfer from './en/dataTransfer.json';
 import enEkyc from './en/ekyc.json';
 import enErrors from './en/errors.json';
+import enEvents from './en/events.json';
 import enFinance from './en/finance.json';
 import enGuestPortal from './en/guestPortal.json';
 import enGuests from './en/guests.json';
@@ -30,6 +31,7 @@ import enLegal from './en/legal.json';
 import enNav from './en/nav.json';
 import enNotifications from './en/notifications.json';
 import enOnlineInventory from './en/onlineInventory.json';
+import enOperations from './en/operations.json';
 import enPromotions from './en/promotions.json';
 import enNightAudit from './en/nightAudit.json';
 import enRates from './en/rates.json';
@@ -38,6 +40,7 @@ import enRooms from './en/rooms.json';
 import enSegments from './en/segments.json';
 import enStatus from './en/status.json';
 import enSupport from './en/support.json';
+import enUtilities from './en/utilities.json';
 import enValidation from './en/validation.json';
 
 export const enResources = {
@@ -51,6 +54,7 @@ export const enResources = {
   dataTransfer: enDataTransfer as TranslationBundle,
   ekyc: enEkyc as TranslationBundle,
   errors: enErrors as TranslationBundle,
+  events: enEvents as TranslationBundle,
   finance: enFinance as TranslationBundle,
   guestPortal: enGuestPortal as TranslationBundle,
   guests: enGuests as TranslationBundle,
@@ -62,6 +66,7 @@ export const enResources = {
   nav: enNav as TranslationBundle,
   notifications: enNotifications as TranslationBundle,
   onlineInventory: enOnlineInventory as TranslationBundle,
+  operations: enOperations as TranslationBundle,
   promotions: enPromotions as TranslationBundle,
   nightAudit: enNightAudit as TranslationBundle,
   rates: enRates as TranslationBundle,
@@ -70,6 +75,7 @@ export const enResources = {
   segments: enSegments as TranslationBundle,
   status: enStatus as TranslationBundle,
   support: enSupport as TranslationBundle,
+  utilities: enUtilities as TranslationBundle,
   validation: enValidation as TranslationBundle,
 };
 

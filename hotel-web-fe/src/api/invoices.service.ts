@@ -1,6 +1,7 @@
 import { api, toApiError } from './client';
 import { t } from '../i18n';
 import type { PaymentWorkflowSummary } from '../types';
+import type { CheckoutPaymentRecord } from '../features/invoices/types';
 import { grpcEnabled } from './grpc/flags';
 import * as grpcPayments from './grpc/payments';
 
@@ -150,6 +151,8 @@ export class InvoicesService {
     payment_date?: string;
     /** Required by the API when a posted bill payment's amount changes. */
     amount_change_reason?: string;
+    /** Required by the API when a posted bill payment's method changes. */
+    method_change_reason?: string;
   }): Promise<any> {
     try {
       const payload: Record<string, any> = {};
@@ -164,9 +167,17 @@ export class InvoicesService {
         const trimmed = data.amount_change_reason.trim();
         if (trimmed) payload.amount_change_reason = trimmed;
       }
+      if (data.method_change_reason !== undefined) {
+        const trimmed = data.method_change_reason.trim();
+        if (trimmed) payload.method_change_reason = trimmed;
+      }
 
       if (grpcEnabled('payments')) {
-        return await grpcPayments.updatePayment(paymentId, payload);
+        const grpcPayload = { ...payload };
+        if (grpcPayload.method_change_reason && !grpcPayload.amount_change_reason) {
+          grpcPayload.amount_change_reason = grpcPayload.method_change_reason;
+        }
+        return await grpcPayments.updatePayment(paymentId, grpcPayload);
       }
       return await api.patch(`payments/${paymentId}`, { json: payload }).json<any>();
     } catch (error) {
@@ -204,6 +215,39 @@ export class InvoicesService {
       throw toApiError(error, t('generic', undefined, 'errors'));
     }
   }
+
+  /**
+   * Adjust the business date of a completed bill payment (Manager/Admin).
+   * Requires `payments:manage`, credential re-verification, and mandatory notes.
+   */
+  static async adjustPaymentDate(
+    paymentId: number,
+    data: AdjustPaymentDateInput,
+  ): Promise<CheckoutPaymentRecord> {
+    try {
+      const payload: Record<string, string> = {
+        payment_date: data.payment_date,
+        notes: data.notes.trim(),
+        password: data.password,
+      };
+      const trimmedTotp = data.totp_code?.trim();
+      if (trimmedTotp) {
+        payload.totp_code = trimmedTotp;
+      }
+      return await api
+        .post(`payments/${paymentId}/adjust-date`, { json: payload })
+        .json<CheckoutPaymentRecord>();
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
+  }
+}
+
+export interface AdjustPaymentDateInput {
+  payment_date: string;
+  notes: string;
+  password: string;
+  totp_code?: string;
 }
 
 export interface PaymentVoidPreview {

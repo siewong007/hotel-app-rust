@@ -12,6 +12,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import BrandMark from '../components/common/BrandMark';
@@ -22,7 +23,9 @@ import {
   getDesktopStatus,
   getTauriCoreApi,
   getTauriEventApi,
+  openDataFolder,
   openLogsFolder,
+  setDesktopWindowTheme,
   setRuntimeApiBaseUrl,
   shouldUseDesktopRuntime,
   upgradeDatabaseFromBackup,
@@ -41,13 +44,47 @@ interface DesktopServiceGateProps {
 }
 
 export function DesktopServiceGate({ children }: DesktopServiceGateProps) {
-  const { t } = useTranslation('common');
+  const { t, tOr } = useTranslation('common');
+  const theme = useTheme();
+  const themeMode = theme.palette.mode;
   const [isDesktop] = useState(() => shouldUseDesktopRuntime());
   const [status, setStatus] = useState<DesktopAppStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRestarting, setIsRestarting] = useState(false);
   const [isUpgrading, setIsUpgrading] = useState(false);
   const [upgradeError, setUpgradeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isDesktop) {
+      return;
+    }
+
+    const syncWindowTheme = () => {
+      const season =
+        typeof document !== 'undefined'
+          ? document.documentElement.dataset.season || 'normal'
+          : 'normal';
+      void setDesktopWindowTheme(themeMode, season).catch(() => {});
+    };
+
+    syncWindowTheme();
+
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') {
+      return;
+    }
+
+    const observer = new MutationObserver(() => {
+      syncWindowTheme();
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-season'],
+    });
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [isDesktop, themeMode]);
 
   useEffect(() => {
     if (!isDesktop) {
@@ -150,11 +187,31 @@ export function DesktopServiceGate({ children }: DesktopServiceGateProps) {
     }
   };
 
+  const reportFolderError = (folderError: unknown, fallbackMessage: string) => {
+    const message = folderError instanceof Error ? folderError.message : fallbackMessage;
+    if (status?.postgres?.needs_upgrade) {
+      setUpgradeError(message);
+    } else {
+      setError(message);
+    }
+  };
+
+  const handleOpenDataFolder = async () => {
+    try {
+      await openDataFolder();
+    } catch (folderError) {
+      reportFolderError(folderError, t('desktop.errors.openFolderFailed'));
+    }
+  };
+
   const handleOpenLogsFolder = async () => {
     try {
       await openLogsFolder();
     } catch (folderError) {
-      setError(folderError instanceof Error ? folderError.message : t('desktop.errors.openFolderFailed'));
+      reportFolderError(
+        folderError,
+        tOr('desktop.errors.openLogsFolderFailed', 'Unable to open logs folder'),
+      );
     }
   };
 
@@ -214,8 +271,11 @@ export function DesktopServiceGate({ children }: DesktopServiceGateProps) {
           {/* Three actions when a backup exists; wrap so longer ms labels
               cannot overflow a narrow window. */}
           <DialogActions sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-            <Button startIcon={<FolderOpenIcon />} onClick={handleOpenLogsFolder} disabled={isUpgrading}>
+            <Button startIcon={<FolderOpenIcon />} onClick={handleOpenDataFolder} disabled={isUpgrading}>
               {t('desktop.openDataFolder')}
+            </Button>
+            <Button startIcon={<FolderOpenIcon />} onClick={handleOpenLogsFolder} disabled={isUpgrading}>
+              {tOr('desktop.openLogsFolder', 'Open logs folder')}
             </Button>
             {latestBackup && (
               <>
@@ -268,12 +328,15 @@ export function DesktopServiceGate({ children }: DesktopServiceGateProps) {
             </Typography>
           )}
 
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ flexWrap: 'wrap' }}>
             <Button startIcon={<RefreshIcon />} variant="contained" onClick={restartBackend} disabled={isRestarting}>
               {t('desktop.restartServices')}
             </Button>
-            <Button startIcon={<FolderOpenIcon />} variant="outlined" onClick={handleOpenLogsFolder}>
+            <Button startIcon={<FolderOpenIcon />} variant="outlined" onClick={handleOpenDataFolder}>
               {t('desktop.openDataFolder')}
+            </Button>
+            <Button startIcon={<FolderOpenIcon />} variant="outlined" onClick={handleOpenLogsFolder}>
+              {tOr('desktop.openLogsFolder', 'Open logs folder')}
             </Button>
           </Stack>
         </Stack>

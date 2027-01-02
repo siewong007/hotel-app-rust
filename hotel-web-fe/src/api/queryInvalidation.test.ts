@@ -11,16 +11,29 @@ describe('domainForApiPath', () => {
     expect(domainForApiPath('/api/bookings/5/check-in')).toBe('bookings');
     expect(domainForApiPath('/api/payments/refund-deposit/3')).toBe('bookings');
     expect(domainForApiPath('/api/invoices/9/send')).toBe('bookings');
+    expect(domainForApiPath('/api/services')).toBe('bookings');
+    expect(domainForApiPath('/api/shifts/handovers')).toBe('bookings');
+    expect(domainForApiPath('/api/concierge/requests')).toBe('bookings');
+    expect(domainForApiPath('/api/waitlist/4')).toBe('bookings');
   });
 
-  it('maps guest, room, ledger, housekeeping, and night-audit paths', () => {
+  it('maps guest, room, ledger, housekeeping, maintenance, and night-audit paths', () => {
     expect(domainForApiPath('/api/guests/12')).toBe('guests');
     expect(domainForApiPath('/api/rooms/4/status')).toBe('rooms');
     expect(domainForApiPath('/api/room-types/2')).toBe('rooms');
+    expect(domainForApiPath('/api/room-type-prices/2')).toBe('rooms');
     expect(domainForApiPath('/api/rates/1')).toBe('rooms');
+    expect(domainForApiPath('/api/allotments/2')).toBe('rooms');
+    expect(domainForApiPath('/api/ical/feeds')).toBe('rooms');
     expect(domainForApiPath('/api/ledgers/7/payments')).toBe('ledgers');
     expect(domainForApiPath('/api/companies/3')).toBe('ledgers');
     expect(domainForApiPath('/api/housekeeping/tasks/1')).toBe('housekeeping');
+    expect(domainForApiPath('/api/lost-and-found/1')).toBe('housekeeping');
+    expect(domainForApiPath('/api/maintenance/tickets/1')).toBe('maintenance');
+    expect(domainForApiPath('/api/utilities/meters/1/readings')).toBe('utilities');
+    expect(domainForApiPath('/api/utilities/bills')).toBe('utilities');
+    expect(domainForApiPath('/api/events/4/line-items')).toBe('events');
+    expect(domainForApiPath('/api/events/venues')).toBe('events');
     expect(domainForApiPath('/api/night-audit/run')).toBe('night-audit');
   });
 
@@ -55,6 +68,24 @@ describe('invalidateDomain', () => {
     expect(invalidated).toContain(queryKeys.companies.all[0]);
     expect(invalidated).toContain(queryKeys.bookings.all[0]);
     expect(invalidated).not.toContain(queryKeys.guests.all[0]);
+  });
+
+  it('invalidates utilities and staff notifications for the utilities domain', () => {
+    const queryClient = new QueryClient();
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    invalidateDomain(queryClient, 'utilities');
+    const invalidated = spy.mock.calls.map((call) => call[0]?.queryKey?.[0]);
+    expect(invalidated).toContain(queryKeys.utilities.all[0]);
+    expect(invalidated).toContain(queryKeys.system.staffNotifications()[0]);
+  });
+
+  it('invalidates events and ledgers for the events domain', () => {
+    const queryClient = new QueryClient();
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    invalidateDomain(queryClient, 'events');
+    const invalidated = spy.mock.calls.map((call) => call[0]?.queryKey?.[0]);
+    expect(invalidated).toContain(queryKeys.events.all[0]);
+    expect(invalidated).toContain(queryKeys.ledgers.all[0]);
   });
 
   it('deduplicates synchronous burst invalidations per QueryClient while keeping clients isolated and allowing subsequent microtasks', async () => {

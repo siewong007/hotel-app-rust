@@ -253,4 +253,20 @@ describe('AdminService', () => {
       expect(result).toEqual(updated);
     });
   });
+
+  describe('cloneRole', () => {
+    it('posts clone payload to rbac/roles/<roleId>/clone', async () => {
+      const input = { name: 'supervisor_copy', display_name: 'Supervisor Copy' };
+      const resp = {
+        role: { id: 9, name: 'supervisor_copy', display_name: 'Supervisor Copy', created_at: 'x' },
+        copied_permissions: 12,
+      };
+      post.mockReturnValue(mockJsonResponse(resp));
+
+      const result = await AdminService.cloneRole(4, input);
+
+      expect(post).toHaveBeenCalledWith('rbac/roles/4/clone', { json: input });
+      expect(result).toEqual(resp);
+    });
+  });
 });

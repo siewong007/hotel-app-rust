@@ -4,14 +4,14 @@ use axum::{
     Json,
     extract::{ConnectInfo, Extension, Query, State, WebSocketUpgrade},
     http::HeaderMap,
-    response::Response,
+    response::{IntoResponse, Response},
 };
 
 use super::availability::{AvailabilityHub, serve_socket};
 use super::models::{
     AnonymousBookingRequest, BookingQuoteRequest, BookingSearchQuery, CreateGuestBookingRequest,
-    GuestBookingConfirmation, GuestBookingOffer, GuestBookingQuote, GuestBookingVoucherOptions,
-    OnlineInventoryAllocation, OnlineInventoryQuery, UpdateOnlineInventoryRequest,
+    GuestBookingOffer, GuestBookingQuote, GuestBookingVoucherOptions, OnlineInventoryAllocation,
+    OnlineInventoryQuery, UpdateOnlineInventoryRequest,
 };
 use super::service;
 use crate::core::db::DbPool;
@@ -143,20 +143,30 @@ pub async fn public_create_booking_handler(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<AnonymousBookingRequest>,
-) -> Result<Json<GuestBookingConfirmation>, ApiError> {
+) -> Response {
     let ip = crate::routes::extract_client_ip(&headers, peer_addr);
-    require_public_capacity(&limiters.public_booking_create_ip, ip, "booking attempts").await?;
-    crate::modules::auth::turnstile::verify_request(&headers, ip, "public_booking_create").await?;
-    Ok(Json(
-        service::create_anonymous(
-            &pool,
-            &hub,
-            request,
-            Some(ip.to_string()),
-            user_agent(&headers),
-        )
-        .await?,
-    ))
+    if let Err(e) =
+        require_public_capacity(&limiters.public_booking_create_ip, ip, "booking attempts").await
+    {
+        return e.into_response();
+    }
+    if let Err(e) =
+        crate::modules::auth::turnstile::verify_request(&headers, ip, "public_booking_create").await
+    {
+        return e.into_response();
+    }
+    match service::create_anonymous(
+        &pool,
+        &hub,
+        request,
+        Some(ip.to_string()),
+        user_agent(&headers),
+    )
+    .await
+    {
+        Ok(confirmation) => Json(confirmation).into_response(),
+        Err(e) => crate::modules::bookings::helpers::into_dnr_aware_response(e),
+    }
 }
 
 pub async fn quote_handler(
@@ -248,42 +258,49 @@ pub async fn create_booking_handler(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<CreateGuestBookingRequest>,
-) -> Result<Json<GuestBookingConfirmation>, ApiError> {
-    let guest_id = guest_portal::require_guest_session(&headers, &pool).await?;
+) -> Response {
+    let guest_id = match guest_portal::require_guest_session(&headers, &pool).await {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
     let ip = crate::routes::extract_client_ip(&headers, peer_addr);
     let (ip_allowed, ip_retry_after) = limiters
         .guest_portal_booking_create_ip
         .check_with_retry(ip)
         .await;
     if !ip_allowed {
-        return Err(ApiError::TooManyRequestsRetryAfter(
+        return ApiError::TooManyRequestsRetryAfter(
             format!(
                 "Too many booking attempts from this connection. Please try again in {ip_retry_after} seconds."
             ),
             ip_retry_after,
-        ));
+        )
+        .into_response();
     }
     let (allowed, retry_after) = limiters
         .guest_portal_booking_create
         .check_with_retry(format!("guest:{guest_id}"))
         .await;
     if !allowed {
-        return Err(ApiError::TooManyRequestsRetryAfter(
+        return ApiError::TooManyRequestsRetryAfter(
             format!("Too many booking attempts. Please try again in {retry_after} seconds."),
             retry_after,
-        ));
-    }
-    Ok(Json(
-        service::create(
-            &pool,
-            &hub,
-            guest_id,
-            request,
-            Some(ip.to_string()),
-            user_agent(&headers),
         )
-        .await?,
-    ))
+        .into_response();
+    }
+    match service::create(
+        &pool,
+        &hub,
+        guest_id,
+        request,
+        Some(ip.to_string()),
+        user_agent(&headers),
+    )
+    .await
+    {
+        Ok(confirmation) => Json(confirmation).into_response(),
+        Err(e) => crate::modules::bookings::helpers::into_dnr_aware_response(e),
+    }
 }
 
 fn websocket_token(headers: &HeaderMap) -> Option<&str> {
@@ -362,20 +379,30 @@ pub async fn public_create_group_booking_handler(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<AnonymousGroupBookingRequest>,
-) -> Result<Json<GroupBookingConfirmation>, ApiError> {
+) -> Response {
     let ip = crate::routes::extract_client_ip(&headers, peer_addr);
-    require_public_capacity(&limiters.public_booking_create_ip, ip, "booking attempts").await?;
-    crate::modules::auth::turnstile::verify_request(&headers, ip, "public_booking_create").await?;
-    Ok(Json(
-        super::group::create_anonymous(
-            &pool,
-            &hub,
-            request,
-            Some(ip.to_string()),
-            user_agent(&headers),
-        )
-        .await?,
-    ))
+    if let Err(e) =
+        require_public_capacity(&limiters.public_booking_create_ip, ip, "booking attempts").await
+    {
+        return e.into_response();
+    }
+    if let Err(e) =
+        crate::modules::auth::turnstile::verify_request(&headers, ip, "public_booking_create").await
+    {
+        return e.into_response();
+    }
+    match super::group::create_anonymous(
+        &pool,
+        &hub,
+        request,
+        Some(ip.to_string()),
+        user_agent(&headers),
+    )
+    .await
+    {
+        Ok(confirmation) => Json(confirmation).into_response(),
+        Err(e) => crate::modules::bookings::helpers::into_dnr_aware_response(e),
+    }
 }
 
 /// `POST /guest-portal/me/booking-group-quote` — signed-in cart quote.
@@ -405,42 +432,49 @@ pub async fn create_group_booking_handler(
     ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(request): Json<GuestGroupBookingRequest>,
-) -> Result<Json<GroupBookingConfirmation>, ApiError> {
-    let guest_id = guest_portal::require_guest_session(&headers, &pool).await?;
+) -> Response {
+    let guest_id = match guest_portal::require_guest_session(&headers, &pool).await {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
     let ip = crate::routes::extract_client_ip(&headers, peer_addr);
     let (ip_allowed, ip_retry_after) = limiters
         .guest_portal_booking_create_ip
         .check_with_retry(ip)
         .await;
     if !ip_allowed {
-        return Err(ApiError::TooManyRequestsRetryAfter(
+        return ApiError::TooManyRequestsRetryAfter(
             format!(
                 "Too many booking attempts from this connection. Please try again in {ip_retry_after} seconds."
             ),
             ip_retry_after,
-        ));
+        )
+        .into_response();
     }
     let (allowed, retry_after) = limiters
         .guest_portal_booking_create
         .check_with_retry(format!("guest:{guest_id}"))
         .await;
     if !allowed {
-        return Err(ApiError::TooManyRequestsRetryAfter(
+        return ApiError::TooManyRequestsRetryAfter(
             format!("Too many booking attempts. Please try again in {retry_after} seconds."),
             retry_after,
-        ));
-    }
-    Ok(Json(
-        super::group::create_for_guest(
-            &pool,
-            &hub,
-            guest_id,
-            request,
-            Some(ip.to_string()),
-            user_agent(&headers),
         )
-        .await?,
-    ))
+        .into_response();
+    }
+    match super::group::create_for_guest(
+        &pool,
+        &hub,
+        guest_id,
+        request,
+        Some(ip.to_string()),
+        user_agent(&headers),
+    )
+    .await
+    {
+        Ok(confirmation) => Json(confirmation).into_response(),
+        Err(e) => crate::modules::bookings::helpers::into_dnr_aware_response(e),
+    }
 }
 
 /// `POST /guest-portal/me/booking-groups/{id}/rooms` — add one room to the

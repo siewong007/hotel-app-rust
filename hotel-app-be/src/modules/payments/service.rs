@@ -5,10 +5,10 @@ use crate::core::error::ApiError;
 use crate::core::i18n;
 use crate::models::AuditEvent;
 use crate::models::{
-    Booking, GuestBankDetails, GuestPaymentConfig, Invoice, InvoicePreview, Payment,
-    PaymentActionResponse, PaymentRequest, PaymentSummary, PaymentWorkflowSummary,
-    PaypalCreateOrderResponse, PendingPaymentEntry, PendingPaymentPage, RecordPaymentRequest,
-    UpdatePaymentRequest,
+    AdjustPaymentDateRequest, Booking, GuestBankDetails, GuestPaymentConfig, Invoice,
+    InvoicePreview, Payment, PaymentActionResponse, PaymentRequest, PaymentSummary,
+    PaymentWorkflowSummary, PaypalCreateOrderResponse, PendingPaymentEntry, PendingPaymentPage,
+    RecordPaymentRequest, UpdatePaymentRequest,
 };
 use crate::modules::communications::email_layout::{self, Cta, GuestEmail};
 use crate::modules::communications::repository::{CommunicationsRepository, DeliveryValues};
@@ -1150,11 +1150,22 @@ pub async fn update_payment(
     recompute_payment_status_tx(&mut tx, booking_id).await?;
 
     let amount_changed = payment_amounts_differ(&before.total_amount, &row.total_amount);
-    // A posted amount correction is a change to the books. The reason is
-    // mandatory, and the audit row is written in this transaction so the
-    // correction cannot commit without the old amount, the new amount, and
-    // who changed it. Pending rows stay editable without a reason.
-    let posted_correction = amount_changed && before.payment_status.as_deref() == Some("completed");
+    let method_changed = !before
+        .payment_method
+        .trim()
+        .eq_ignore_ascii_case(row.payment_method.trim());
+    let is_completed = before.payment_status.as_deref() == Some("completed");
+    let is_deposit_like = matches!(
+        row.payment_type.as_deref().unwrap_or("booking"),
+        "deposit" | "deposit_forfeited"
+    );
+    // A posted amount or payment-method correction on a bill payment is a
+    // change to the books. The reason is mandatory, and the audit row is
+    // written in this transaction so the correction cannot commit without the
+    // old value, the new value, the reason, and who changed it. Pending rows
+    // and open-day deposit method edits stay editable without a reason.
+    let posted_correction = amount_changed && is_completed;
+    let posted_method_correction = method_changed && is_completed && !is_deposit_like;
     let amount_change_reason = if posted_correction {
         Some(required_staff_reason(
             request.amount_change_reason.as_deref(),
@@ -1163,8 +1174,23 @@ pub async fn update_payment(
     } else {
         None
     };
-    if posted_correction && settles_guest_bill(row.payment_type.as_deref()) {
+    let method_change_reason = if posted_method_correction {
+        Some(required_staff_reason(
+            request
+                .method_change_reason
+                .as_deref()
+                .or(request.amount_change_reason.as_deref()),
+            "A payment-method-change reason",
+        )?)
+    } else {
+        None
+    };
+    if (posted_correction || posted_method_correction)
+        && settles_guest_bill(row.payment_type.as_deref())
+    {
         PaymentRepository::refresh_booking_invoice_settlement_tx(&mut tx, booking_id).await?;
+    }
+    if posted_correction && settles_guest_bill(row.payment_type.as_deref()) {
         // Points already awarded on the old amount are reversed here and
         // re-awarded from the corrected amount after commit. In-house stays
         // have nothing to reverse; the award below no-ops until checkout.
@@ -1207,6 +1233,13 @@ pub async fn update_payment(
     if let Some(reason) = amount_change_reason.as_deref() {
         details["amount_change_reason"] = serde_json::json!(reason);
     }
+    if method_changed {
+        details["previous_payment_method"] = serde_json::json!(before.payment_method);
+        details["new_payment_method"] = serde_json::json!(row.payment_method);
+    }
+    if let Some(reason) = method_change_reason.as_deref() {
+        details["method_change_reason"] = serde_json::json!(reason);
+    }
     AuditLog::log_event_tx(
         &mut tx,
         AuditEvent {
@@ -1235,6 +1268,203 @@ pub async fn update_payment(
             err
         );
     }
+
+    Ok(row.into_response())
+}
+
+pub const PAYMENT_DATE_ADJUSTED_ACTION: &str = "payment_date_adjusted";
+pub const PAYMENT_DATE_ADJUST_DENIED_ACTION: &str = "payment_date_adjust_denied";
+
+/// Re-authenticate the signed-in Manager/Admin before adjusting a payment's
+/// business date. Mirrors `data_transfer::step_up::issue_step_up`: verifies
+/// account lockout state, checks password first, and consumes a single-use
+/// TOTP code only after the password factor clears (or on passwordless
+/// accounts). Failures increment failed login counters and record an audit event.
+async fn verify_sensitive_payment_reauth(
+    pool: &DbPool,
+    user_id: i64,
+    username: &str,
+    payment_id: i64,
+    password: &str,
+    totp_code: Option<&str>,
+) -> Result<(), ApiError> {
+    use crate::core::auth::AuthService;
+    use crate::modules::auth::repository::AuthRepository;
+
+    crate::modules::auth::service::ensure_not_locked(pool, user_id, username, None, None).await?;
+
+    let stored_hash = AuthRepository::password_hash(pool, user_id).await?;
+    let (totp_enabled, stored_secret) = AuthRepository::two_factor_state(pool, user_id).await?;
+    let totp_enabled = totp_enabled.unwrap_or(false);
+
+    if stored_hash.is_none() && !totp_enabled {
+        let _ = AuditLog::log_event(
+            pool,
+            AuditEvent {
+                user_id: Some(user_id),
+                action: PAYMENT_DATE_ADJUST_DENIED_ACTION,
+                resource_type: "payment",
+                resource_id: Some(payment_id),
+                details: Some(serde_json::json!({
+                    "reason": "account has no re-authentication credential",
+                })),
+                ..Default::default()
+            },
+        )
+        .await;
+        return Err(ApiError::BadRequest(
+            "Set a password or enable two-factor authentication before changing a payment date."
+                .to_string(),
+        ));
+    }
+
+    let password_ok = match stored_hash.as_deref() {
+        Some(hash) if !password.is_empty() => AuthService::verify_password(password, hash)
+            .await
+            .unwrap_or(false),
+        _ => false,
+    };
+
+    // Only verify and consume the single-use TOTP code when the password factor
+    // already cleared (or the account is passwordless), so a wrong password
+    // never burns a valid TOTP code.
+    let totp_ok = if totp_enabled && (stored_hash.is_none() || password_ok) {
+        match (
+            totp_code.map(str::trim).filter(|c| !c.is_empty()),
+            stored_secret.as_deref(),
+        ) {
+            (Some(code), Some(stored)) => match AuthService::decrypt_stored_totp_secret(stored) {
+                Ok(secret) => {
+                    AuthService::verify_and_consume_totp_code(pool, user_id, &secret, code)
+                        .await
+                        .unwrap_or(false)
+                }
+                Err(error) => {
+                    log::warn!(
+                        "adjust_payment_date: TOTP secret undecryptable for user {user_id}: {error}"
+                    );
+                    false
+                }
+            },
+            _ => false,
+        }
+    } else {
+        false
+    };
+
+    let passed = if stored_hash.is_some() {
+        password_ok && (!totp_enabled || totp_ok)
+    } else {
+        totp_enabled && totp_ok
+    };
+
+    if !passed {
+        let reason = match (stored_hash.is_some(), totp_enabled) {
+            (true, true) => "password or TOTP verification failed",
+            (true, false) => "password verification failed",
+            (false, true) => "TOTP verification failed",
+            (false, false) => "account has no re-authentication credential",
+        };
+        let _ = crate::modules::auth::service::record_failed_login(
+            pool, user_id, username, reason, None, None,
+        )
+        .await;
+        let _ = AuditLog::log_event(
+            pool,
+            AuditEvent {
+                user_id: Some(user_id),
+                action: PAYMENT_DATE_ADJUST_DENIED_ACTION,
+                resource_type: "payment",
+                resource_id: Some(payment_id),
+                details: Some(serde_json::json!({ "reason": reason })),
+                ..Default::default()
+            },
+        )
+        .await;
+        return Err(ApiError::Unauthorized(if totp_enabled {
+            "Re-authentication failed — check your password and two-factor code and try again."
+                .to_string()
+        } else {
+            "Re-authentication failed — check your password and try again.".to_string()
+        }));
+    }
+
+    let _ = AuthRepository::unlock_user(pool, user_id).await;
+    Ok(())
+}
+
+/// Adjust the business date (`created_at`) of a completed bill payment
+/// (`booking`, `service`, `damage`), including on checked-out invoices and
+/// into/out of closed Night Audit days. Requires `payments:manage`, credential
+/// re-verification, and mandatory audit notes.
+pub async fn adjust_payment_date(
+    pool: &DbPool,
+    user_id: i64,
+    username: &str,
+    payment_id: i64,
+    request: AdjustPaymentDateRequest,
+) -> Result<serde_json::Value, ApiError> {
+    // Validate cheap input syntax first so malformed requests never burn a
+    // single-use TOTP code or trigger a password check.
+    let notes = required_staff_reason(Some(request.notes.as_str()), "A date-change note")?;
+    let trimmed_date = request.payment_date.trim();
+    let target_date =
+        chrono::NaiveDate::parse_from_str(trimmed_date, "%Y-%m-%d").map_err(|_| {
+            ApiError::BadRequest(format!(
+                "Invalid payment_date '{trimmed_date}'. Expected YYYY-MM-DD"
+            ))
+        })?;
+
+    verify_sensitive_payment_reauth(
+        pool,
+        user_id,
+        username,
+        payment_id,
+        &request.password,
+        request.totp_code.as_deref(),
+    )
+    .await?;
+
+    let booking_id = PaymentRepository::payment_booking_id(pool, payment_id).await?;
+    let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    lock_group_of_booking_tx(&mut tx, booking_id).await?;
+    PaymentRepository::lock_booking_for_payment_tx(&mut tx, booking_id).await?;
+    let (before, mut row, meta) =
+        PaymentRepository::adjust_payment_date_tx(&mut tx, booking_id, payment_id, target_date)
+            .await?;
+    let actor_name = PaymentRepository::actor_display_name_tx(&mut tx, user_id).await?;
+
+    AuditLog::log_event_tx(
+        &mut tx,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: PAYMENT_DATE_ADJUSTED_ACTION,
+            resource_type: "payment",
+            resource_id: Some(payment_id),
+            details: Some(serde_json::json!({
+                "booking_id": booking_id,
+                "amount": row.total_amount,
+                "payment_method": row.payment_method,
+                "payment_type": row.payment_type,
+                "previous_date": meta.previous_day.to_string(),
+                "new_date": meta.target_day.to_string(),
+                "previous_created_at": before.created_at,
+                "new_created_at": row.created_at,
+                "notes": notes,
+                "moved_from_closed_audit_day": meta.moved_from_closed_audit_day,
+                "moved_to_closed_audit_day": meta.moved_to_closed_audit_day,
+                "last_closed_audit_date": meta.last_closed_audit_date,
+            })),
+            ..Default::default()
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(ApiError::from)?;
+
+    row.date_adjusted_from = Some(meta.previous_day.to_string());
+    row.date_adjusted_by_name = actor_name;
+    row.date_adjusted_at = Some(chrono::Utc::now());
+    row.date_adjusted_notes = Some(notes);
 
     Ok(row.into_response())
 }
@@ -4490,8 +4720,16 @@ async fn unpaid_group_rooms_tx(
                  0), \
              0), \
          b.currency \
-         FROM bookings b WHERE b.booking_group_id = $1 AND b.status NOT IN ('voided', 'comp_void') \
-         AND COALESCE(b.payment_status, 'unpaid') IN ('unpaid', 'unpaid_deposit', 'partial') \
+         FROM bookings b WHERE b.booking_group_id = $1 AND b.status NOT IN ('voided', 'comp_void', 'no_show') \
+         AND NULLIF(BTRIM(COALESCE(b.company_name, '')), '') IS NULL \
+         AND NOT EXISTS ( \
+             SELECT 1 FROM customer_ledgers cl \
+             WHERE cl.booking_id = b.id \
+               AND cl.post_type = 'room_charge' \
+               AND cl.status <> 'void' \
+               AND cl.void_at IS NULL \
+               AND COALESCE(cl.is_reversal, FALSE) = FALSE \
+         ) \
          ORDER BY b.id",
     )
     .bind(group_id)
@@ -4685,6 +4923,29 @@ pub async fn record_group_desk_payment(
     transaction_reference: Option<&str>,
     notes: Option<&str>,
 ) -> Result<GroupPaymentActionResponse, ApiError> {
+    record_group_desk_payment_with_expected(
+        pool,
+        user_id,
+        group_id,
+        payment_method,
+        transaction_reference,
+        notes,
+        None,
+    )
+    .await
+}
+
+/// Variant of [`record_group_desk_payment`] that rejects stale UI previews when
+/// `expected_amount` no longer matches the current unpaid group balance.
+pub async fn record_group_desk_payment_with_expected(
+    pool: &DbPool,
+    user_id: i64,
+    group_id: i64,
+    payment_method: &str,
+    transaction_reference: Option<&str>,
+    notes: Option<&str>,
+    expected_amount: Option<Decimal>,
+) -> Result<GroupPaymentActionResponse, ApiError> {
     use crate::modules::booking_groups::repository::BookingGroupRepository;
 
     let method = payment_method.trim();
@@ -4695,15 +4956,35 @@ pub async fn record_group_desk_payment(
     }
     let mut tx = pool.begin().await.map_err(ApiError::from)?;
     let group = BookingGroupRepository::lock_tx(&mut tx, group_id).await?;
+    let _locked_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM bookings WHERE booking_group_id = $1 ORDER BY id FOR UPDATE",
+    )
+    .bind(group_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(ApiError::from)?;
     let payable = unpaid_group_rooms_tx(&mut tx, group_id).await?;
     if payable.is_empty() {
         return Err(ApiError::BadRequest(
             "This booking has nothing left to pay.".to_string(),
         ));
     }
+    let total_due: Decimal = payable.iter().map(|(_, _, _, due, _)| *due).sum();
+    if let Some(expected) = expected_amount {
+        let tolerance = Decimal::new(5, 3); // 0.005
+        if (total_due - expected).abs() > tolerance {
+            return Err(ApiError::Conflict(format!(
+                "Group remaining balance changed (expected {expected:.2}, current {total_due:.2}). Refresh and try again."
+            )));
+        }
+    }
     // Every room is locked before the reference, the order `record_payment`
-    // takes them in.
-    for (booking_id, _, _, _, _) in &payable {
+    // takes them in. When settling with an online channel's tender, hold back
+    // front-desk charges (tourism tax / extra bed / post-booking upgrades) so
+    // they stay owed for desk collection instead of being rolled into the OTA.
+    let mut desk_remainder_channels: Vec<String> = Vec::new();
+    let mut room_charges: Vec<(i64, String, String, Decimal)> = Vec::with_capacity(payable.len());
+    for (booking_id, booking_number, status, due, _) in &payable {
         PaymentRepository::lock_booking_for_payment_tx(&mut tx, *booking_id).await?;
         ensure_booking_accepts_payment_tx(&mut tx, *booking_id).await?;
         if let Some((payment_method, status)) =
@@ -4714,7 +4995,37 @@ pub async fn record_group_desk_payment(
                 &status,
             )));
         }
-        super::settlement_lock::enforce_payment(&mut *tx, *booking_id, "booking", method).await?;
+        let tender =
+            super::settlement_lock::enforce_room_payment(&mut tx, *booking_id, "booking", method)
+                .await?;
+        let charge_amount = match &tender {
+            super::settlement_lock::RoomChargeTender::Channel => {
+                crate::modules::bookings::online_checkin_autopost_amount_tx(&mut tx, *booking_id)
+                    .await?
+                    .map(|split| split.post.min(*due))
+                    .unwrap_or(Decimal::ZERO)
+            }
+            _ => *due,
+        };
+        if let super::settlement_lock::RoomChargeTender::DeskRemainder { platform } = tender
+            && !desk_remainder_channels.contains(&platform)
+        {
+            desk_remainder_channels.push(platform);
+        }
+        if charge_amount > Decimal::ZERO {
+            room_charges.push((
+                *booking_id,
+                booking_number.clone(),
+                status.clone(),
+                charge_amount,
+            ));
+        }
+    }
+    if room_charges.is_empty() {
+        return Err(ApiError::BadRequest(
+            "Online channel room charges are already settled; collect remaining desk charges (such as tourism tax) with a desk payment method."
+                .to_string(),
+        ));
     }
     let today = crate::core::db::hotel_today(&mut *tx).await?;
     PaymentRepository::ensure_business_date_open_tx(&mut tx, today).await?;
@@ -4742,7 +5053,7 @@ pub async fn record_group_desk_payment(
     let mut award_targets: Vec<(i64, i64)> = Vec::new();
     let mut amount = Decimal::ZERO;
     let mut confirmed_rooms = Vec::new();
-    for (booking_id, booking_number, status, due, _) in &payable {
+    for (booking_id, booking_number, status, due) in &room_charges {
         let request = RecordPaymentRequest {
             booking_id: *booking_id,
             amount: 0.0,
@@ -4769,6 +5080,7 @@ pub async fn record_group_desk_payment(
         .await
         .map_err(ApiError::from)?;
         recompute_payment_status_tx(&mut tx, *booking_id).await?;
+        PaymentRepository::refresh_booking_invoice_settlement_tx(&mut tx, *booking_id).await?;
         let confirmed = crate::modules::bookings::confirm_booking_tx(&mut tx, *booking_id).await?;
         if confirmed {
             crate::modules::bookings::record_booking_history_tx(
@@ -4788,6 +5100,31 @@ pub async fn record_group_desk_payment(
         amount += *due;
         let _ = booking_number;
     }
+    let mut audit_details = serde_json::json!({
+        "payment_ids": payment_ids,
+        "amount": amount.to_string(),
+        "method": method,
+        "source": "staff_group",
+        "group_payment_ref": reference,
+    });
+    if !desk_remainder_channels.is_empty()
+        && let Some(obj) = audit_details.as_object_mut()
+    {
+        obj.insert(
+            "settlement".to_string(),
+            serde_json::json!("desk_remainder"),
+        );
+        obj.insert(
+            "channels".to_string(),
+            serde_json::json!(desk_remainder_channels),
+        );
+        if desk_remainder_channels.len() == 1 {
+            obj.insert(
+                "channel".to_string(),
+                serde_json::json!(desk_remainder_channels[0]),
+            );
+        }
+    }
     AuditLog::log_event_tx(
         &mut tx,
         AuditEvent {
@@ -4795,13 +5132,7 @@ pub async fn record_group_desk_payment(
             action: "payment_recorded",
             resource_type: "booking_group",
             resource_id: Some(group_id),
-            details: Some(serde_json::json!({
-                "payment_ids": payment_ids,
-                "amount": amount.to_string(),
-                "method": method,
-                "source": "staff_group",
-                "group_payment_ref": reference,
-            })),
+            details: Some(audit_details),
             ..Default::default()
         },
     )

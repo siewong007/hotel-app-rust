@@ -39,12 +39,28 @@ const promotionFixture: Promotion = {
 
 const useAdminVoucherMock = vi.fn();
 const useAdminPromotionMock = vi.fn();
+const useVoucherRedemptionsMock = vi.fn();
+const revealMutateMock = vi.fn();
 
 vi.mock('../hooks/usePromotionAdmin', () => ({
   useAdminVoucher: (id: number | null, enabled?: boolean) =>
     useAdminVoucherMock(id, enabled),
   useAdminPromotion: (id: number | null, enabled?: boolean) =>
     useAdminPromotionMock(id, enabled),
+  useVoucherRedemptions: (id: number | null, enabled?: boolean) =>
+    useVoucherRedemptionsMock(id, enabled),
+  useRevealVoucher: () => ({
+    mutate: revealMutateMock,
+    reset: vi.fn(),
+    isPending: false,
+    error: null,
+  }),
+  useUpdateVoucherExpiry: () => ({
+    mutate: vi.fn(),
+    reset: vi.fn(),
+    isPending: false,
+    error: null,
+  }),
 }));
 
 vi.mock('../../rooms/hooks', () => ({
@@ -70,9 +86,14 @@ function renderDrawer(
 }
 
 describe('VoucherDetailsDrawer', () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    revealMutateMock.mockReset();
+    useVoucherRedemptionsMock.mockReset();
+    cleanup();
+  });
 
   it('renders code, status, lifecycle, and offer rules', () => {
+    useVoucherRedemptionsMock.mockReturnValue({ data: { voucher_id: 11, items: [], total: 0 }, isLoading: false, error: null });
     useAdminVoucherMock.mockReturnValue({
       data: voucherFixture,
       isLoading: false,
@@ -129,5 +150,69 @@ describe('VoucherDetailsDrawer', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Confirm revoke' }));
     expect(onRevoke).toHaveBeenCalledWith(11, '••••AB12', 'Duplicate issue');
+  });
+
+  it('reveals plaintext code with audit confirmation and renders QR code + redemption history tab', () => {
+    useAdminVoucherMock.mockReturnValue({
+      data: {
+        ...voucherFixture,
+        voucher_kind: 'stored_value',
+        initial_value: 200,
+        remaining_balance: 150,
+        currency: 'MYR',
+        max_uses: 5,
+        uses_count: 1,
+      },
+      isLoading: false,
+      error: null,
+    });
+    useAdminPromotionMock.mockReturnValue({
+      data: promotionFixture,
+      isLoading: false,
+    });
+    useVoucherRedemptionsMock.mockReturnValue({
+      data: {
+        voucher_id: 11,
+        total: 1,
+        items: [
+          {
+            id: 1,
+            voucher_id: 11,
+            promotion_id: 2,
+            booking_id: 50,
+            booking_number: 'BK-50',
+            guest_id: 9,
+            guest_name: 'Aisha',
+            status: 'applied',
+            gross_subtotal: 300,
+            discount_type: 'fixed_amount',
+            discount_value: 50,
+            discount_amount: 50,
+            net_total: 250,
+            balance_before: 200,
+            balance_after: 150,
+            applied_at: '2026-09-02T10:00:00Z',
+            allocations: [],
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+    revealMutateMock.mockImplementation((_vars: unknown, opts?: { onSuccess?: (v: Voucher) => void }) => {
+      opts?.onSuccess?.({ ...voucherFixture, code: 'STAY-PLAIN-99' });
+    });
+
+    renderDrawer();
+    expect(screen.queryByRole('button', { name: 'Copy voucher code' })).toBeNull();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reveal code' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm reveal' }));
+
+    expect(revealMutateMock).toHaveBeenCalled();
+    expect(screen.getByRole('img', { name: 'Voucher QR code STAY-PLAIN-99' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Redemption history' }));
+    expect(screen.getByText('BK-50')).toBeTruthy();
   });
 });

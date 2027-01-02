@@ -6,6 +6,7 @@ use sqlx::Row;
 
 use super::models::{
     DebtorRow, RateCalendarCell, RateCalendarRoomType, RevenueChannelMix, RevenueDailyPoint,
+    RevenueForecastDay, RevenuePaceChannel, RevenuePacePickup, RevenuePaceRoomType,
     RoomTypePerformance,
 };
 use super::validation::RevenueRange;
@@ -600,5 +601,332 @@ impl RevenueRepository {
             });
         }
         Ok((room_types.into_values().collect(), cells))
+    }
+
+    /// Raw daily On-The-Books counts & room revenue from `from` through `to`
+    /// (inclusive), accounting for active `room_blocks`. Ratios are derived in
+    /// `RevenueService`.
+    pub async fn forecast_daily(
+        pool: &DbPool,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<RevenueForecastDay>, ApiError> {
+        let rows = sqlx::query(
+            r#"
+            WITH dates AS (
+                SELECT generate_series($1::date, $2::date, interval '1 day')::date AS stay_date
+            ),
+            total_rooms AS (
+                SELECT COUNT(*)::bigint AS cnt
+                FROM rooms
+                WHERE is_active = true
+            ),
+            blocked AS (
+                SELECT d.stay_date, COUNT(DISTINCT rb.room_id)::bigint AS cnt
+                FROM dates d
+                JOIN room_blocks rb
+                  ON rb.status = 'active'
+                 AND rb.start_date <= d.stay_date
+                 AND rb.end_date >= d.stay_date
+                JOIN rooms r
+                  ON r.id = rb.room_id
+                 AND r.is_active = true
+                GROUP BY d.stay_date
+            ),
+            sold AS (
+                SELECT gs::date AS stay_date,
+                       COUNT(*)::bigint AS rooms_sold,
+                       COALESCE(SUM(b.subtotal / GREATEST(b.check_out_date - b.check_in_date, 1)), 0)
+                           AS otb_revenue
+                FROM bookings b
+                JOIN rooms r ON r.id = b.room_id
+                CROSS JOIN LATERAL generate_series(
+                    GREATEST(b.check_in_date, $1::date),
+                    LEAST(GREATEST(b.check_out_date - 1, b.check_in_date), $2::date),
+                    interval '1 day'
+                ) AS gs
+                WHERE r.is_active = true
+                  AND b.status NOT IN ('voided', 'comp_void', 'no_show')
+                  AND b.check_in_date <= $2::date
+                  AND b.check_out_date >= $1::date
+                  AND gs::date BETWEEN $1::date AND $2::date
+                GROUP BY gs::date
+            )
+            SELECT d.stay_date AS date,
+                   tr.cnt AS total_rooms,
+                   COALESCE(bl.cnt, 0)::bigint AS blocked_rooms,
+                   COALESCE(s.rooms_sold, 0)::bigint AS rooms_sold,
+                   COALESCE(s.otb_revenue, 0) AS otb_revenue
+            FROM dates d
+            CROSS JOIN total_rooms tr
+            LEFT JOIN blocked bl ON bl.stay_date = d.stay_date
+            LEFT JOIN sold s ON s.stay_date = d.stay_date
+            ORDER BY d.stay_date
+            "#,
+        )
+        .bind(from)
+        .bind(to)
+        .fetch_all(pool)
+        .await
+        .map_err(ApiError::from)?;
+
+        Ok(rows
+            .iter()
+            .map(|row| {
+                let total_rooms: i64 = row.get("total_rooms");
+                let blocked_rooms: i64 = row.get("blocked_rooms");
+                let sellable_rooms = (total_rooms - blocked_rooms).max(0);
+                RevenueForecastDay {
+                    date: row.get("date"),
+                    total_rooms,
+                    blocked_rooms,
+                    sellable_rooms,
+                    rooms_sold: row.get("rooms_sold"),
+                    occupancy_pct: Decimal::ZERO,
+                    otb_revenue: row.get::<Decimal, _>("otb_revenue").round_dp(2),
+                    adr: Decimal::ZERO,
+                    revpar: Decimal::ZERO,
+                }
+            })
+            .collect())
+    }
+
+    /// Pickup and pace totals for future stay nights in `[from, to]`,
+    /// broken down by 7-day / 30-day creation windows, room type, and channel.
+    pub async fn pace_summary(
+        pool: &DbPool,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<
+        (
+            RevenuePacePickup,
+            RevenuePacePickup,
+            RevenuePacePickup,
+            Vec<RevenuePaceRoomType>,
+            Vec<RevenuePaceChannel>,
+        ),
+        ApiError,
+    > {
+        let totals_row = sqlx::query(
+            r#"
+            WITH stay_nights AS (
+                SELECT
+                    b.id AS booking_id,
+                    b.created_at,
+                    (b.subtotal / GREATEST(b.check_out_date - b.check_in_date, 1))
+                        AS nightly_revenue
+                FROM bookings b
+                CROSS JOIN LATERAL generate_series(
+                    GREATEST(b.check_in_date, $1::date),
+                    LEAST(GREATEST(b.check_out_date - 1, b.check_in_date), $2::date),
+                    interval '1 day'
+                ) AS gs
+                WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')
+                  AND b.check_in_date <= $2::date
+                  AND b.check_out_date >= $1::date
+                  AND gs::date BETWEEN $1::date AND $2::date
+            )
+            SELECT
+                COUNT(DISTINCT booking_id)::bigint AS otb_bookings,
+                COUNT(*)::bigint AS otb_room_nights,
+                COALESCE(SUM(nightly_revenue), 0) AS otb_revenue,
+                COUNT(DISTINCT booking_id) FILTER (
+                    WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+                )::bigint AS pickup_7d_bookings,
+                COUNT(*) FILTER (
+                    WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+                )::bigint AS pickup_7d_room_nights,
+                COALESCE(SUM(nightly_revenue) FILTER (
+                    WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+                ), 0) AS pickup_7d_revenue,
+                COUNT(DISTINCT booking_id) FILTER (
+                    WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                )::bigint AS pickup_30d_bookings,
+                COUNT(*) FILTER (
+                    WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                )::bigint AS pickup_30d_room_nights,
+                COALESCE(SUM(nightly_revenue) FILTER (
+                    WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                ), 0) AS pickup_30d_revenue
+            FROM stay_nights
+            "#,
+        )
+        .bind(from)
+        .bind(to)
+        .fetch_one(pool)
+        .await
+        .map_err(ApiError::from)?;
+
+        let otb = RevenuePacePickup {
+            bookings: totals_row.get("otb_bookings"),
+            room_nights: totals_row.get("otb_room_nights"),
+            revenue: totals_row.get::<Decimal, _>("otb_revenue").round_dp(2),
+        };
+        let pickup_7d = RevenuePacePickup {
+            bookings: totals_row.get("pickup_7d_bookings"),
+            room_nights: totals_row.get("pickup_7d_room_nights"),
+            revenue: totals_row
+                .get::<Decimal, _>("pickup_7d_revenue")
+                .round_dp(2),
+        };
+        let pickup_30d = RevenuePacePickup {
+            bookings: totals_row.get("pickup_30d_bookings"),
+            room_nights: totals_row.get("pickup_30d_room_nights"),
+            revenue: totals_row
+                .get::<Decimal, _>("pickup_30d_revenue")
+                .round_dp(2),
+        };
+
+        let rt_rows = sqlx::query(
+            r#"
+            WITH stay_nights AS (
+                SELECT
+                    b.id AS booking_id,
+                    b.created_at,
+                    r.room_type_id,
+                    (b.subtotal / GREATEST(b.check_out_date - b.check_in_date, 1))
+                        AS nightly_revenue
+                FROM bookings b
+                JOIN rooms r ON r.id = b.room_id
+                CROSS JOIN LATERAL generate_series(
+                    GREATEST(b.check_in_date, $1::date),
+                    LEAST(GREATEST(b.check_out_date - 1, b.check_in_date), $2::date),
+                    interval '1 day'
+                ) AS gs
+                WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')
+                  AND b.check_in_date <= $2::date
+                  AND b.check_out_date >= $1::date
+                  AND gs::date BETWEEN $1::date AND $2::date
+            )
+            SELECT
+                rt.id AS room_type_id,
+                rt.name AS room_type_name,
+                COUNT(DISTINCT sn.booking_id)::bigint AS otb_bookings,
+                COUNT(sn.booking_id)::bigint AS otb_room_nights,
+                COALESCE(SUM(sn.nightly_revenue), 0) AS otb_revenue,
+                COUNT(DISTINCT sn.booking_id) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+                )::bigint AS pickup_7d_bookings,
+                COUNT(sn.booking_id) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+                )::bigint AS pickup_7d_room_nights,
+                COALESCE(SUM(sn.nightly_revenue) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+                ), 0) AS pickup_7d_revenue,
+                COUNT(DISTINCT sn.booking_id) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                )::bigint AS pickup_30d_bookings,
+                COUNT(sn.booking_id) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                )::bigint AS pickup_30d_room_nights,
+                COALESCE(SUM(sn.nightly_revenue) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                ), 0) AS pickup_30d_revenue
+            FROM room_types rt
+            LEFT JOIN stay_nights sn ON sn.room_type_id = rt.id
+            WHERE rt.is_active = true
+            GROUP BY rt.id, rt.name
+            ORDER BY otb_revenue DESC, rt.name
+            "#,
+        )
+        .bind(from)
+        .bind(to)
+        .fetch_all(pool)
+        .await
+        .map_err(ApiError::from)?;
+
+        let by_room_type = rt_rows
+            .iter()
+            .map(|row| RevenuePaceRoomType {
+                room_type_id: row.get("room_type_id"),
+                room_type_name: row.get("room_type_name"),
+                otb_bookings: row.get("otb_bookings"),
+                otb_room_nights: row.get("otb_room_nights"),
+                otb_revenue: row.get::<Decimal, _>("otb_revenue").round_dp(2),
+                pickup_7d_bookings: row.get("pickup_7d_bookings"),
+                pickup_7d_room_nights: row.get("pickup_7d_room_nights"),
+                pickup_7d_revenue: row.get::<Decimal, _>("pickup_7d_revenue").round_dp(2),
+                pickup_30d_bookings: row.get("pickup_30d_bookings"),
+                pickup_30d_room_nights: row.get("pickup_30d_room_nights"),
+                pickup_30d_revenue: row.get::<Decimal, _>("pickup_30d_revenue").round_dp(2),
+            })
+            .collect();
+
+        let ch_rows = sqlx::query(
+            r#"
+            WITH stay_nights AS (
+                SELECT
+                    b.id AS booking_id,
+                    b.created_at,
+                    b.booking_channel_id,
+                    (b.subtotal / GREATEST(b.check_out_date - b.check_in_date, 1))
+                        AS nightly_revenue
+                FROM bookings b
+                CROSS JOIN LATERAL generate_series(
+                    GREATEST(b.check_in_date, $1::date),
+                    LEAST(GREATEST(b.check_out_date - 1, b.check_in_date), $2::date),
+                    interval '1 day'
+                ) AS gs
+                WHERE b.status NOT IN ('voided', 'comp_void', 'no_show')
+                  AND b.check_in_date <= $2::date
+                  AND b.check_out_date >= $1::date
+                  AND gs::date BETWEEN $1::date AND $2::date
+            )
+            SELECT
+                sn.booking_channel_id AS channel_id,
+                COALESCE(bc.name, 'Direct') AS channel_name,
+                COALESCE(bc.channel_type, 'direct') AS channel_type,
+                COUNT(DISTINCT sn.booking_id)::bigint AS otb_bookings,
+                COUNT(*)::bigint AS otb_room_nights,
+                COALESCE(SUM(sn.nightly_revenue), 0) AS otb_revenue,
+                COUNT(DISTINCT sn.booking_id) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+                )::bigint AS pickup_7d_bookings,
+                COUNT(*) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+                )::bigint AS pickup_7d_room_nights,
+                COALESCE(SUM(sn.nightly_revenue) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+                ), 0) AS pickup_7d_revenue,
+                COUNT(DISTINCT sn.booking_id) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                )::bigint AS pickup_30d_bookings,
+                COUNT(*) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                )::bigint AS pickup_30d_room_nights,
+                COALESCE(SUM(sn.nightly_revenue) FILTER (
+                    WHERE sn.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                ), 0) AS pickup_30d_revenue
+            FROM stay_nights sn
+            LEFT JOIN booking_channels bc ON bc.id = sn.booking_channel_id
+            GROUP BY sn.booking_channel_id, bc.name, bc.channel_type
+            ORDER BY otb_revenue DESC, channel_name
+            "#,
+        )
+        .bind(from)
+        .bind(to)
+        .fetch_all(pool)
+        .await
+        .map_err(ApiError::from)?;
+
+        let by_channel = ch_rows
+            .iter()
+            .map(|row| RevenuePaceChannel {
+                channel_id: row.get("channel_id"),
+                channel_name: row.get("channel_name"),
+                channel_type: row.get("channel_type"),
+                otb_bookings: row.get("otb_bookings"),
+                otb_room_nights: row.get("otb_room_nights"),
+                otb_revenue: row.get::<Decimal, _>("otb_revenue").round_dp(2),
+                pickup_7d_bookings: row.get("pickup_7d_bookings"),
+                pickup_7d_room_nights: row.get("pickup_7d_room_nights"),
+                pickup_7d_revenue: row.get::<Decimal, _>("pickup_7d_revenue").round_dp(2),
+                pickup_30d_bookings: row.get("pickup_30d_bookings"),
+                pickup_30d_room_nights: row.get("pickup_30d_room_nights"),
+                pickup_30d_revenue: row.get::<Decimal, _>("pickup_30d_revenue").round_dp(2),
+            })
+            .collect();
+
+        Ok((otb, pickup_7d, pickup_30d, by_room_type, by_channel))
     }
 }

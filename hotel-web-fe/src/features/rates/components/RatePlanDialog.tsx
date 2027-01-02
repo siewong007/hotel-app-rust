@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   Checkbox,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -11,13 +12,16 @@ import {
   FormGroup,
   FormLabel,
   MenuItem,
+  Stack,
   TextField,
+  Typography,
 } from '@mui/material';
 
 import { ResponsiveTabs } from '../../../components';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 
 import { useTranslation } from '../../../i18n/useTranslation';
+import { formatHotelDate } from '../../../utils/date';
 import { ADJUSTMENT_TYPES, DOW_FLAGS, PLAN_TYPES } from '../constants';
 import type { RatePlan, RatePlanInput } from '../types';
 import ModernDatePicker from '../../../components/common/ModernDatePicker';
@@ -49,7 +53,7 @@ interface FormState {
   min_advance_booking: string;
   max_advance_booking: string;
   priority: string;
-  blackout_dates: string;
+  blackout_dates: string[];
 }
 
 const emptyForm = (): FormState => ({
@@ -67,7 +71,7 @@ const emptyForm = (): FormState => ({
   min_advance_booking: '0',
   max_advance_booking: '',
   priority: '0',
-  blackout_dates: '',
+  blackout_dates: [],
 });
 
 const fromPlan = (plan: RatePlan): FormState => ({
@@ -89,6 +93,7 @@ const fromPlan = (plan: RatePlan): FormState => ({
   max_advance_booking:
     plan.max_advance_booking !== null ? String(plan.max_advance_booking) : '',
   priority: String(plan.priority),
+  blackout_dates: [...(plan.blackout_dates ?? [])].sort(),
 });
 
 const num = (value: string): number | undefined => {
@@ -107,16 +112,33 @@ export const RatePlanDialog = ({
   const { t } = useTranslation('rates');
   const isPhone = useIsPhone();
   const [form, setForm] = useState<FormState>(emptyForm);
+  const [blackoutDraft, setBlackoutDraft] = useState('');
   const [phoneSection, setPhoneSection] = useState<'settings' | 'bands'>('settings');
   useResetOnChange([open, plan], () => {
     if (open) {
       setForm(plan ? fromPlan(plan) : emptyForm());
+      setBlackoutDraft('');
       setPhoneSection('settings');
     }
   });
 
   const set = (patch: Partial<FormState>) =>
     setForm((current) => ({ ...current, ...patch }));
+
+  const addBlackoutDate = () => {
+    const trimmed = blackoutDraft.trim();
+    if (!trimmed) return;
+    if (!form.blackout_dates.includes(trimmed)) {
+      set({ blackout_dates: [...form.blackout_dates, trimmed].sort() });
+    }
+    setBlackoutDraft('');
+  };
+
+  const removeBlackoutDate = (date: string) => {
+    set({
+      blackout_dates: form.blackout_dates.filter((d) => d !== date),
+    });
+  };
 
   const valid =
     form.name.trim().length > 0 &&
@@ -141,18 +163,11 @@ export const RatePlanDialog = ({
       min_advance_booking: num(form.min_advance_booking),
       max_advance_booking: num(form.max_advance_booking),
       priority: num(form.priority),
+      blackout_dates: form.blackout_dates,
       ...Object.fromEntries(
         DOW_FLAGS.map(([flag]) => [flag, form.days[flag] ?? true]),
       ),
     };
-    // blackout_dates is create-only: the API stores but never returns it, so
-    // editing would blind-overwrite.
-    if (!plan && form.blackout_dates.trim()) {
-      input.blackout_dates = form.blackout_dates
-        .split(',')
-        .map((date) => date.trim())
-        .filter(Boolean);
-    }
     onSubmit(input);
   };
 
@@ -276,16 +291,44 @@ export const RatePlanDialog = ({
             }
             fullWidth
           />
-          {!plan && (
-            <TextField
-              label={t('planDialog.blackout')}
-              value={form.blackout_dates}
-              onChange={(event) => set({ blackout_dates: event.target.value })}
-              helperText={t('planDialog.blackoutHint')}
-              fullWidth
-              sx={{ gridColumn: '1 / -1' }}
-            />
-          )}
+          <Box sx={{ gridColumn: '1 / -1', display: 'grid', gap: 1 }}>
+            <FormLabel component="legend">{t('planDialog.blackout')}</FormLabel>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
+              <Box sx={{ flex: 1, maxWidth: { sm: 260 } }}>
+                <ModernDatePicker
+                  label={t('planDialog.blackoutDateLabel')}
+                  value={blackoutDraft}
+                  onChange={setBlackoutDraft}
+                />
+              </Box>
+              <Button
+                variant="outlined"
+                onClick={addBlackoutDate}
+                disabled={!blackoutDraft.trim()}
+              >
+                {t('planDialog.addBlackout')}
+              </Button>
+            </Stack>
+            <Typography variant="caption" color="text.secondary">
+              {t('planDialog.blackoutHint')}
+            </Typography>
+            {form.blackout_dates.length > 0 ? (
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, pt: 0.5 }}>
+                {form.blackout_dates.map((date) => (
+                  <Chip
+                    key={date}
+                    size="small"
+                    label={formatHotelDate(date, date)}
+                    onDelete={() => removeBlackoutDate(date)}
+                  />
+                ))}
+              </Box>
+            ) : (
+              <Typography variant="caption" color="text.secondary">
+                {t('planDialog.noBlackouts')}
+              </Typography>
+            )}
+          </Box>
         </Box>
         <FormLabel component="legend" sx={{ mt: 2, mb: 0.5 }}>
           {t('planDialog.appliesOn')}

@@ -3,7 +3,7 @@ import { GuestsService } from '../../../api';
 import { queryStaleTime } from '../../../api/queryConfig';
 import { invalidateGuestDependencies } from '../../../api/queryInvalidation';
 import { queryKeys } from '../../../api/queryKeys';
-import type { GuestCreateRequest, GuestListSegment, GuestUpdateRequest, GuestType, TourismType } from '../../../types';
+import type { GuestCreateRequest, GuestListSegment, GuestUpdateRequest, GuestType, LinkGuestInput, TourismType } from '../../../types';
 
 type GuestListParams = {
   search?: string;
@@ -155,6 +155,30 @@ export function useTransferGuestPortalAccount() {
     mutationFn: ({ guestId, username }: { guestId: number; username: string }) =>
       GuestsService.transferPortalAccount(guestId, username),
     onSuccess: () => invalidateGuestDependencies(queryClient),
+  });
+}
+
+export function useLinkGuest() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: LinkGuestInput) => GuestsService.linkGuest(input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.guests.mine() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.guests.mineWithCredits() });
+      invalidateGuestDependencies(queryClient);
+    },
+  });
+}
+
+export function useUnlinkGuest() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (guestId: number) => GuestsService.unlinkGuest(guestId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.guests.mine() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.guests.mineWithCredits() });
+      invalidateGuestDependencies(queryClient);
+    },
   });
 }
 

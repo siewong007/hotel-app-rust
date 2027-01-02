@@ -1,9 +1,16 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useContext, useState } from 'react';
 import { BookingsService, GuestsService } from '../../../api';
-import type { BookingUpdateRequest, BookingWithDetails, CheckInRequest } from '../../../types';
+import { isGuestBlacklistedError } from '../../../api/bookings.service';
+import { AuthContext } from '../../../auth/AuthContext';
+import type {
+  BookingUpdateRequest,
+  BookingWithDetails,
+  CheckInAdvisory,
+  CheckInRequest,
+} from '../../../types';
 import { getHotelSettings } from '../../../utils/hotelSettings';
 import type { ApiNotificationSeverity } from '../../../utils/apiNotifications';
-import { isPositiveMoney, subtractMoney, toMoneyNumber } from '../../../utils/money';
+import { isPositiveMoney, subtractMoney, sumMoney, toMoneyNumber } from '../../../utils/money';
 import { errorMessage } from '../../../utils/errorMessage';
 import { useTranslation } from '../../../i18n/useTranslation';
 
@@ -20,6 +27,8 @@ export function useReservedCheckInWorkflow({
   showSnackbar,
 }: UseReservedCheckInWorkflowArgs) {
   const { t } = useTranslation('rooms');
+  const auth = useContext(AuthContext);
+  const canOverrideDnr = auth ? auth.hasPermission('bookings:manage') : false;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [booking, setBooking] = useState<BookingWithDetails | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -35,6 +44,9 @@ export function useReservedCheckInWorkflow({
   // guests who already have these on file don't need to re-enter them.
   const [icNumber, setIcNumber] = useState('');
   const [phone, setPhone] = useState('');
+  const [advisory, setAdvisory] = useState<CheckInAdvisory | null>(null);
+  const [dnrOverrideReason, setDnrOverrideReason] = useState('');
+  const [dnrBlockedMessage, setDnrBlockedMessage] = useState<string | null>(null);
 
   const openWithBooking = useCallback((
     nextBooking: BookingWithDetails,
@@ -47,17 +59,34 @@ export function useReservedCheckInWorkflow({
         ? Math.max(0, toMoneyNumber(nextBooking.balance_due))
         : Math.max(0, subtractMoney(totalAmount, toMoneyNumber(nextBooking.total_paid)));
     const alreadyPaid = nextBooking.payment_status === 'paid' || !isPositiveMoney(remainingDue);
+    const isOnline = (nextBooking.source || '').trim().toLowerCase() === 'online';
+    const deskCharges = sumMoney([
+      toMoneyNumber(nextBooking.tourism_tax_amount),
+      toMoneyNumber(nextBooking.extra_bed_charge),
+    ]);
+    const defaultAmount = alreadyPaid
+      ? 0
+      : isOnline && isPositiveMoney(deskCharges)
+        ? Math.min(remainingDue, deskCharges)
+        : remainingDue;
 
     setBooking(nextBooking);
     setPaymentChoice('pay_later');
-    setPaymentMethod(nextBooking.payment_method || fallbackPaymentMethod);
-    setAmountPaid(alreadyPaid ? 0 : remainingDue);
+    setPaymentMethod(
+      isOnline && isPositiveMoney(deskCharges)
+        ? fallbackPaymentMethod
+        : (nextBooking.payment_method || fallbackPaymentMethod),
+    );
+    setAmountPaid(defaultAmount);
     setDepositChoice('receive');
     setDepositAmount(settingsDeposit);
     setDepositMethod('Cash');
     setWaiveReason('');
     setIcNumber('');
     setPhone(nextBooking.guest_phone || '');
+    setAdvisory(null);
+    setDnrOverrideReason('');
+    setDnrBlockedMessage(null);
     setDialogOpen(true);
 
     // Back-fill the identity document and phone from the guest profile (the
@@ -73,6 +102,11 @@ export function useReservedCheckInWorkflow({
         .catch(() => {
           /* leave fields empty for manual entry */
         });
+    }
+    if (typeof BookingsService?.getCheckInAdvisory === 'function') {
+      BookingsService.getCheckInAdvisory(String(nextBooking.id))
+        .then((res) => setAdvisory(res))
+        .catch(() => setAdvisory(null));
     }
   }, []);
 
@@ -116,7 +150,8 @@ export function useReservedCheckInWorkflow({
       // (Don't push payment_status — recording the payments row is what flips the
       // derived status; an override would be overwritten by the backend anyway.)
       const bookingUpdate: BookingUpdateRequest = {};
-      if (paymentChoice === 'pay_now') {
+      const isOnlineBooking = (booking.source || '').trim().toLowerCase() === 'online';
+      if (paymentChoice === 'pay_now' && !isOnlineBooking) {
         bookingUpdate.payment_method = paymentMethod;
       }
       if (depositChoice === 'receive') {
@@ -136,6 +171,7 @@ export function useReservedCheckInWorkflow({
           ic_number: icNumber.trim(),
           ...(phone.trim() ? { phone: phone.trim() } : {}),
         },
+        ...(dnrOverrideReason.trim() ? { dnr_override_reason: dnrOverrideReason.trim() } : {}),
       };
       const isAlreadyPaid =
         booking.payment_status === 'paid' ||
@@ -158,7 +194,13 @@ export function useReservedCheckInWorkflow({
       setPhone('');
       await reload();
     } catch (error) {
-      showSnackbar(errorMessage(error, t('errors.checkIn')), 'error');
+      const dnr = isGuestBlacklistedError(error);
+      if (dnr.isBlacklisted) {
+        setDnrBlockedMessage(dnr.message);
+        showSnackbar(dnr.message, 'error');
+      } else {
+        showSnackbar(errorMessage(error, t('errors.checkIn')), 'error');
+      }
     } finally {
       setProcessing(false);
     }
@@ -168,6 +210,7 @@ export function useReservedCheckInWorkflow({
     depositAmount,
     depositChoice,
     depositMethod,
+    dnrOverrideReason,
     icNumber,
     paymentChoice,
     paymentMethod,
@@ -200,6 +243,11 @@ export function useReservedCheckInWorkflow({
     setIcNumber,
     phone,
     setPhone,
+    advisory,
+    canOverrideDnr,
+    dnrOverrideReason,
+    setDnrOverrideReason,
+    dnrBlockedMessage,
     openWithBooking,
     close,
     cancel,

@@ -5,7 +5,8 @@ use axum::{
 };
 
 use super::models::{
-    RateCalendar, RateCalendarQuery, Receivables, RevenueOverview, RevenueOverviewQuery,
+    ForecastDaysQuery, RateCalendar, RateCalendarQuery, Receivables, RevenueForecast,
+    RevenueOverview, RevenueOverviewQuery, RevenuePace,
 };
 use super::service::RevenueService;
 use crate::core::db::DbPool;
@@ -36,4 +37,22 @@ pub async fn rate_calendar(
 ) -> Result<Json<RateCalendar>, ApiError> {
     require_permission_helper(&pool, &headers, "revenue:read").await?;
     Ok(Json(RevenueService::rate_calendar(&pool, query).await?))
+}
+
+pub async fn forecast(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Query(query): Query<ForecastDaysQuery>,
+) -> Result<Json<RevenueForecast>, ApiError> {
+    require_permission_helper(&pool, &headers, "revenue:read").await?;
+    Ok(Json(RevenueService::forecast(&pool, query).await?))
+}
+
+pub async fn pace(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Query(query): Query<ForecastDaysQuery>,
+) -> Result<Json<RevenuePace>, ApiError> {
+    require_permission_helper(&pool, &headers, "revenue:read").await?;
+    Ok(Json(RevenueService::pace(&pool, query).await?))
 }

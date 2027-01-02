@@ -1,0 +1,269 @@
+{
+  "kicker": "Front Office & MICE",
+  "title": "Events & Banquets",
+  "subtitle": "Coordinate function venues, conflict-checked event bookings, BEO packages, run-sheet tasks, and ledger billing.",
+  "tabs": {
+    "events": "Events & Schedule",
+    "venues": "Venues"
+  },
+  "views": {
+    "table": "Table",
+    "schedule": "Schedule"
+  },
+  "kpi": {
+    "totalEvents": "Total Events",
+    "upcomingEvents": "Upcoming Events",
+    "confirmedInProgress": "Confirmed & Active",
+    "totalRevenue": "Total Event Revenue",
+    "totalPaid": "Collected Payments",
+    "activeVenues": "Active Venues"
+  },
+  "eventTypes": {
+    "conference": "Conference",
+    "wedding": "Wedding",
+    "banquet": "Banquet",
+    "meeting": "Meeting",
+    "seminar": "Seminar",
+    "private_party": "Private Party",
+    "hotel_hosted": "Hotel Hosted",
+    "other": "Other"
+  },
+  "setupStyles": {
+    "theater": "Theater",
+    "banquet": "Banquet",
+    "classroom": "Classroom",
+    "boardroom": "Boardroom",
+    "cocktail": "Cocktail",
+    "custom": "Custom"
+  },
+  "statuses": {
+    "inquiry": "Inquiry",
+    "tentative": "Tentative",
+    "confirmed": "Confirmed",
+    "in_progress": "In Progress",
+    "completed": "Completed",
+    "cancelled": "Cancelled"
+  },
+  "venueTypes": {
+    "ballroom": "Ballroom",
+    "conference_room": "Conference Room",
+    "meeting_room": "Meeting Room",
+    "boardroom": "Boardroom",
+    "banquet_hall": "Banquet Hall",
+    "rooftop": "Rooftop",
+    "outdoor": "Outdoor",
+    "other": "Other"
+  },
+  "venueStatuses": {
+    "active": "Active",
+    "maintenance": "Maintenance",
+    "inactive": "Inactive"
+  },
+  "lineItemCategories": {
+    "venue": "Venue",
+    "catering": "Catering",
+    "av_equipment": "AV Equipment",
+    "decor": "Decor",
+    "staffing": "Staffing",
+    "other": "Other"
+  },
+  "taskDepartments": {
+    "banquet": "Banquet",
+    "av": "AV",
+    "housekeeping": "Housekeeping",
+    "front_desk": "Front Desk",
+    "kitchen": "Kitchen",
+    "security": "Security"
+  },
+  "taskStatuses": {
+    "pending": "Pending",
+    "in_progress": "In Progress",
+    "completed": "Completed",
+    "cancelled": "Cancelled"
+  },
+  "folioTypes": {
+    "city_ledger": "City Ledger",
+    "master_folio": "Master Folio"
+  },
+  "events": {
+    "add": "New Event",
+    "edit": "Edit Event",
+    "empty": "No events found",
+    "searchPlaceholder": "Search event code, title, or organizer…",
+    "allStatuses": "All statuses",
+    "allTypes": "All event types",
+    "allVenues": "All venues",
+    "conflictTitle": "Venue Schedule Conflict (409)",
+    "setupTeardown": "Setup {{setup}}m · Teardown {{teardown}}m",
+    "attendeesLabel": "{{expected}} expected",
+    "guaranteedLabel": "{{guaranteed}} guaranteed",
+    "publicEventBadge": "Public Portal",
+    "postedToLedger": "Posted to Ledger #{{id}}",
+    "postToLedger": "Post to Ledger",
+    "postToLedgerTitle": "Post Event to Ledger",
+    "alreadyPosted": "Already posted to Ledger #{{id}}",
+    "printBeo": "Print BEO",
+    "scheduleEmpty": "No scheduled events for the current filters.",
+    "cols": {
+      "codeTitle": "Event / Code",
+      "venue": "Venue",
+      "schedule": "Schedule",
+      "attendees": "Attendees & Style",
+      "total": "Total / Paid",
+      "status": "Status"
+    },
+    "fields": {
+      "eventCode": "Event Code",
+      "title": "Event Title",
+      "eventType": "Event Type",
+      "venue": "Venue",
+      "startAt": "Start Time",
+      "endAt": "End Time",
+      "setupMinutes": "Setup Buffer (min)",
+      "teardownMinutes": "Teardown Buffer (min)",
+      "expectedAttendees": "Expected Attendees",
+      "guaranteedAttendees": "Guaranteed Attendees",
+      "setupStyle": "Setup Style",
+      "status": "Status",
+      "organizerName": "Organizer Name",
+      "organizerEmail": "Organizer Email",
+      "organizerPhone": "Organizer Phone",
+      "company": "Company",
+      "guest": "Guest",
+      "allotment": "Room Allotment",
+      "venueFee": "Venue Fee",
+      "depositAmount": "Deposit Amount",
+      "paidAmount": "Paid Amount",
+      "currency": "Currency",
+      "isPublicGuestEvent": "Show in Guest Portal",
+      "publicDescription": "Public Event Description",
+      "avNotes": "AV & Technical Notes",
+      "dietaryNotes": "Dietary & F&B Notes",
+      "internalNotes": "Internal Staff Notes"
+    }
+  },
+  "detail": {
+    "overview": "Details",
+    "lineItems": "Line Items",
+    "tasks": "Run-Sheet Tasks",
+    "beo": "BEO Preview",
+    "venueFee": "Venue Fee",
+    "packagesTotal": "Packages",
+    "taxAmount": "Tax",
+    "totalAmount": "Total",
+    "depositAmount": "Deposit",
+    "paidAmount": "Paid",
+    "balanceDue": "Balance Due",
+    "quickStatus": "Update Status",
+    "folioType": "Folio Type",
+    "dueDate": "Due Date",
+    "postingNotes": "Posting Notes",
+    "ledgerNumber": "Ledger #{{id}}"
+  },
+  "lineItems": {
+    "add": "Add Line Item",
+    "edit": "Edit Line Item",
+    "empty": "No package line items yet",
+    "subtotal": "Subtotal",
+    "tax": "Tax",
+    "total": "Total",
+    "liveTotal": "Line Total Preview: {{amount}}",
+    "cols": {
+      "category": "Category",
+      "description": "Description",
+      "qty": "Qty",
+      "unitPrice": "Unit Price",
+      "tax": "Tax",
+      "total": "Total"
+    },
+    "fields": {
+      "category": "Category",
+      "description": "Description",
+      "quantity": "Quantity",
+      "unitPrice": "Unit Price",
+      "taxAmount": "Tax Amount",
+      "totalPrice": "Total Price (optional override)",
+      "notes": "Notes"
+    }
+  },
+  "tasks": {
+    "add": "Add Task",
+    "edit": "Edit Task",
+    "empty": "No run-sheet tasks yet",
+    "markComplete": "Mark completed",
+    "reopen": "Reopen task",
+    "cols": {
+      "title": "Task",
+      "department": "Department",
+      "dueAt": "Due Time",
+      "assignee": "Assignee",
+      "status": "Status"
+    },
+    "fields": {
+      "title": "Task Title",
+      "department": "Department",
+      "dueAt": "Due Time",
+      "assignedTo": "Assigned Staff",
+      "status": "Status",
+      "notes": "Notes"
+    }
+  },
+  "beo": {
+    "title": "Banquet Event Order (BEO)",
+    "eventCode": "Event Code",
+    "venueDetails": "Venue & Room Setup",
+    "organizerDetails": "Organizer & Contact",
+    "linkedRecords": "Linked Accounts & Room Block",
+    "lineItemsSummary": "Charges & Package Breakdown",
+    "financialSummary": "Financial Summary",
+    "runSheet": "Department Run-Sheet",
+    "operationalNotes": "Operational Notes",
+    "noNotes": "No special operational notes.",
+    "preparedBy": "Banquet & Events Office",
+    "printedAt": "Generated {{date}}",
+    "setupWindow": "Setup {{setup}} min before · Teardown {{teardown}} min after",
+    "guaranteedCount": "Guaranteed: {{count}}",
+    "expectedCount": "Expected: {{count}}",
+    "vip": "VIP"
+  },
+  "venues": {
+    "add": "Add Venue",
+    "edit": "Edit Venue",
+    "empty": "No event venues configured",
+    "searchPlaceholder": "Search venue code, name, or location…",
+    "allTypes": "All venue types",
+    "allStatuses": "All statuses",
+    "capacities": "Capacities by Setup Style",
+    "amenitiesPlaceholder": "Stage, Projector, Sound System, Wi-Fi",
+    "cols": {
+      "codeName": "Venue / Code",
+      "typeLocation": "Type & Location",
+      "area": "Area",
+      "rates": "Rates (Hr / Half / Full)",
+      "capacities": "Capacities",
+      "status": "Status"
+    },
+    "fields": {
+      "code": "Venue Code",
+      "name": "Venue Name",
+      "venueType": "Venue Type",
+      "floor": "Floor",
+      "location": "Location",
+      "areaSqm": "Area (sqm)",
+      "hourlyRate": "Hourly Rate",
+      "halfDayRate": "Half-Day Rate",
+      "fullDayRate": "Full-Day Rate",
+      "amenities": "Amenities (comma-separated)",
+      "status": "Status",
+      "notes": "Notes"
+    }
+  },
+  "errors": {
+    "loadFailed": "Failed to load events data",
+    "saveFailed": "Failed to save event record",
+    "deleteFailed": "Failed to delete event record",
+    "actionFailed": "Failed to complete event action",
+    "requiredFields": "Please complete all required fields with valid values.",
+    "endBeforeStart": "End time must be after start time."
+  }
+}

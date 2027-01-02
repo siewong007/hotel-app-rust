@@ -14,8 +14,8 @@ use crate::core::db::DbPool;
 use crate::core::error::ApiError;
 use crate::core::middleware::{RequirePermission, RequireStaffPermission};
 use crate::models::{
-    ApplicableRateQuery, BulkRoomRateInput, RatePlanInput, RatePlanUpdateInput, RoomRateInput,
-    RoomRateUpdateInput,
+    ApplicableRateQuery, BulkRateRestrictionsInput, BulkRoomRateInput, ListRateRestrictionsQuery,
+    RatePlanInput, RatePlanUpdateInput, RateStayQuoteQuery, RoomRateInput, RoomRateUpdateInput,
 };
 
 crate::define_permissions! {
@@ -226,4 +226,51 @@ pub async fn get_applicable_rate(
     Query(query): Query<ApplicableRateQuery>,
 ) -> Result<impl IntoResponse, RateError> {
     Ok(Json(svc::applicable_rate(&pool, query).await?))
+}
+
+/// List per-date restrictions for a rate plan.
+pub async fn list_rate_plan_restrictions(
+    _auth: RequireStaffPermission<RoomsRead>,
+    State(pool): State<DbPool>,
+    Path(rate_plan_id): Path<i64>,
+    Query(query): Query<ListRateRestrictionsQuery>,
+) -> Result<impl IntoResponse, RateError> {
+    Ok(Json(
+        svc::list_restrictions(&pool, rate_plan_id, query).await?,
+    ))
+}
+
+/// Bulk-upsert per-date restrictions for a rate plan.
+pub async fn upsert_rate_plan_restrictions(
+    State(pool): State<DbPool>,
+    Path(rate_plan_id): Path<i64>,
+    auth: RequirePermission<RoomsWrite>,
+    Json(input): Json<BulkRateRestrictionsInput>,
+) -> Result<impl IntoResponse, RateError> {
+    let restrictions = svc::upsert_restrictions(&pool, auth.user_id(), rate_plan_id, input).await?;
+    Ok(Json(json!({
+        "message": "Rate plan restrictions updated",
+        "restrictions": restrictions,
+    })))
+}
+
+/// Delete a per-date restriction for a rate plan.
+pub async fn delete_rate_plan_restriction(
+    State(pool): State<DbPool>,
+    Path((rate_plan_id, date)): Path<(i64, String)>,
+    auth: RequirePermission<RoomsWrite>,
+) -> Result<impl IntoResponse, RateError> {
+    svc::delete_restriction(&pool, auth.user_id(), rate_plan_id, &date).await?;
+    Ok(Json(json!({
+        "message": "Rate plan restriction deleted",
+    })))
+}
+
+/// Stay-level rate quote enforcing restrictions and blackout dates.
+pub async fn quote_stay_rate(
+    _auth: RequireStaffPermission<RoomsRead>,
+    State(pool): State<DbPool>,
+    Query(query): Query<RateStayQuoteQuery>,
+) -> Result<impl IntoResponse, RateError> {
+    Ok(Json(svc::quote_stay(&pool, query).await?))
 }

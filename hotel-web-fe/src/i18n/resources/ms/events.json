@@ -1,0 +1,269 @@
+{
+  "kicker": "Kaunter Hadapan & MICE",
+  "title": "Acara & Jamuan",
+  "subtitle": "Selaras dewan acara, tempahan tanpa pertindihan masa, pakej BEO, tugasan operasi dan pengebilan lejar.",
+  "tabs": {
+    "events": "Acara & Jadual",
+    "venues": "Dewan & Lokasi"
+  },
+  "views": {
+    "table": "Jadual",
+    "schedule": "Kalendar"
+  },
+  "kpi": {
+    "totalEvents": "Jumlah Acara",
+    "upcomingEvents": "Acara Akan Datang",
+    "confirmedInProgress": "Disahkan & Aktif",
+    "totalRevenue": "Jumlah Hasil Acara",
+    "totalPaid": "Bayaran Dikutip",
+    "activeVenues": "Dewan Aktif"
+  },
+  "eventTypes": {
+    "conference": "Persidangan",
+    "wedding": "Perkahwinan",
+    "banquet": "Jamuan",
+    "meeting": "Mesyuarat",
+    "seminar": "Seminar",
+    "private_party": "Majlis Peribadi",
+    "hotel_hosted": "Anjuran Hotel",
+    "other": "Lain-lain"
+  },
+  "setupStyles": {
+    "theater": "Teater",
+    "banquet": "Jamuan",
+    "classroom": "Bilik Darjah",
+    "boardroom": "Bilik Lembaga",
+    "cocktail": "Koktel",
+    "custom": "Tersuai"
+  },
+  "statuses": {
+    "inquiry": "Pertanyaan",
+    "tentative": "Tentatif",
+    "confirmed": "Disahkan",
+    "in_progress": "Sedang Berlangsung",
+    "completed": "Selesai",
+    "cancelled": "Dibatalkan"
+  },
+  "venueTypes": {
+    "ballroom": "Dewan Besar",
+    "conference_room": "Bilik Persidangan",
+    "meeting_room": "Bilik Mesyuarat",
+    "boardroom": "Bilik Lembaga",
+    "banquet_hall": "Dewan Jamuan",
+    "rooftop": "Bumbung",
+    "outdoor": "Luar",
+    "other": "Lain-lain"
+  },
+  "venueStatuses": {
+    "active": "Aktif",
+    "maintenance": "Penyelenggaraan",
+    "inactive": "Tidak Aktif"
+  },
+  "lineItemCategories": {
+    "venue": "Dewan",
+    "catering": "Katering",
+    "av_equipment": "Peralatan AV",
+    "decor": "Dekorasi",
+    "staffing": "Kakitangan",
+    "other": "Lain-lain"
+  },
+  "taskDepartments": {
+    "banquet": "Jamuan",
+    "av": "AV",
+    "housekeeping": "Pengemasan",
+    "front_desk": "Kaunter Hadapan",
+    "kitchen": "Dapur",
+    "security": "Keselamatan"
+  },
+  "taskStatuses": {
+    "pending": "Menunggu",
+    "in_progress": "Dalam Proses",
+    "completed": "Selesai",
+    "cancelled": "Dibatalkan"
+  },
+  "folioTypes": {
+    "city_ledger": "Lejar Bandar",
+    "master_folio": "Folio Induk"
+  },
+  "events": {
+    "add": "Acara Baharu",
+    "edit": "Sunting Acara",
+    "empty": "Tiada acara ditemui",
+    "searchPlaceholder": "Cari kod acara, tajuk atau penganjur…",
+    "allStatuses": "Semua status",
+    "allTypes": "Semua jenis acara",
+    "allVenues": "Semua dewan",
+    "conflictTitle": "Konflik Jadual Dewan (409)",
+    "setupTeardown": "Persiapan {{setup}}m · Kemas {{teardown}}m",
+    "attendeesLabel": "{{expected}} dijangka",
+    "guaranteedLabel": "{{guaranteed}} dijamin",
+    "publicEventBadge": "Portal Tetamu",
+    "postedToLedger": "Dipos ke Lejar #{{id}}",
+    "postToLedger": "Pos ke Lejar",
+    "postToLedgerTitle": "Pos Acara ke Lejar",
+    "alreadyPosted": "Telah dipos ke Lejar #{{id}}",
+    "printBeo": "Cetak BEO",
+    "scheduleEmpty": "Tiada acara dijadualkan untuk penapis semasa.",
+    "cols": {
+      "codeTitle": "Acara / Kod",
+      "venue": "Dewan",
+      "schedule": "Jadual",
+      "attendees": "Hadirin & Susunan",
+      "total": "Jumlah / Dibayar",
+      "status": "Status"
+    },
+    "fields": {
+      "eventCode": "Kod Acara",
+      "title": "Tajuk Acara",
+      "eventType": "Jenis Acara",
+      "venue": "Dewan",
+      "startAt": "Masa Mula",
+      "endAt": "Masa Tamat",
+      "setupMinutes": "Masa Persiapan (min)",
+      "teardownMinutes": "Masa Kemas (min)",
+      "expectedAttendees": "Jangkaan Hadirin",
+      "guaranteedAttendees": "Hadirin Dijamin",
+      "setupStyle": "Gaya Susunan",
+      "status": "Status",
+      "organizerName": "Nama Penganjur",
+      "organizerEmail": "E-mel Penganjur",
+      "organizerPhone": "Telefon Penganjur",
+      "company": "Syarikat",
+      "guest": "Tetamu",
+      "allotment": "Peruntukan Bilik",
+      "venueFee": "Yuran Dewan",
+      "depositAmount": "Jumlah Deposit",
+      "paidAmount": "Jumlah Dibayar",
+      "currency": "Mata Wang",
+      "isPublicGuestEvent": "Papar dalam Portal Tetamu",
+      "publicDescription": "Penerangan Acara Awam",
+      "avNotes": "Nota AV & Teknikal",
+      "dietaryNotes": "Nota Pemakanan & F&B",
+      "internalNotes": "Nota Dalaman Kakitangan"
+    }
+  },
+  "detail": {
+    "overview": "Butiran",
+    "lineItems": "Item Barisan",
+    "tasks": "Tugasan Operasi",
+    "beo": "Pratonton BEO",
+    "venueFee": "Yuran Dewan",
+    "packagesTotal": "Pakej",
+    "taxAmount": "Cukai",
+    "totalAmount": "Jumlah",
+    "depositAmount": "Deposit",
+    "paidAmount": "Dibayar",
+    "balanceDue": "Baki Perlu Dibayar",
+    "quickStatus": "Kemaskini Status",
+    "folioType": "Jenis Folio",
+    "dueDate": "Tarikh Akhir",
+    "postingNotes": "Nota Pengeposan",
+    "ledgerNumber": "Lejar #{{id}}"
+  },
+  "lineItems": {
+    "add": "Tambah Item",
+    "edit": "Sunting Item",
+    "empty": "Tiada item pakej lagi",
+    "subtotal": "Subjumlah",
+    "tax": "Cukai",
+    "total": "Jumlah",
+    "liveTotal": "Pratonton Jumlah: {{amount}}",
+    "cols": {
+      "category": "Kategori",
+      "description": "Penerangan",
+      "qty": "Kuan",
+      "unitPrice": "Harga Unit",
+      "tax": "Cukai",
+      "total": "Jumlah"
+    },
+    "fields": {
+      "category": "Kategori",
+      "description": "Penerangan",
+      "quantity": "Kuantiti",
+      "unitPrice": "Harga Unit",
+      "taxAmount": "Jumlah Cukai",
+      "totalPrice": "Harga Jumlah (pilihan)",
+      "notes": "Nota"
+    }
+  },
+  "tasks": {
+    "add": "Tambah Tugasan",
+    "edit": "Sunting Tugasan",
+    "empty": "Tiada tugasan operasi lagi",
+    "markComplete": "Tanda selesai",
+    "reopen": "Buka semula",
+    "cols": {
+      "title": "Tugasan",
+      "department": "Jabatan",
+      "dueAt": "Masa Akhir",
+      "assignee": "Petugas",
+      "status": "Status"
+    },
+    "fields": {
+      "title": "Tajuk Tugasan",
+      "department": "Jabatan",
+      "dueAt": "Masa Akhir",
+      "assignedTo": "Kakitangan Bertugas",
+      "status": "Status",
+      "notes": "Nota"
+    }
+  },
+  "beo": {
+    "title": "Pesanan Acara Jamuan (BEO)",
+    "eventCode": "Kod Acara",
+    "venueDetails": "Dewan & Susunan Bilik",
+    "organizerDetails": "Penganjur & Perhubungan",
+    "linkedRecords": "Akaun & Blok Bilik Dipautkan",
+    "lineItemsSummary": "Pecahan Caj & Pakej",
+    "financialSummary": "Ringkasan Kewangan",
+    "runSheet": "Jadual Operasi Jabatan",
+    "operationalNotes": "Nota Operasi",
+    "noNotes": "Tiada nota operasi khas.",
+    "preparedBy": "Pejabat Jamuan & Acara",
+    "printedAt": "Dijana pada {{date}}",
+    "setupWindow": "Persiapan {{setup}} min sebelum · Kemas {{teardown}} min selepas",
+    "guaranteedCount": "Dijamin: {{count}}",
+    "expectedCount": "Dijangka: {{count}}",
+    "vip": "VIP"
+  },
+  "venues": {
+    "add": "Tambah Dewan",
+    "edit": "Sunting Dewan",
+    "empty": "Tiada dewan acara dikonfigurasikan",
+    "searchPlaceholder": "Cari kod dewan, nama atau lokasi…",
+    "allTypes": "Semua jenis dewan",
+    "allStatuses": "Semua status",
+    "capacities": "Kapasiti Mengikut Susunan",
+    "amenitiesPlaceholder": "Pentas, Projektor, Sistem Bunyi, Wi-Fi",
+    "cols": {
+      "codeName": "Dewan / Kod",
+      "typeLocation": "Jenis & Lokasi",
+      "area": "Keluasan",
+      "rates": "Kadar (Jam / Separuh / Penuh)",
+      "capacities": "Kapasiti",
+      "status": "Status"
+    },
+    "fields": {
+      "code": "Kod Dewan",
+      "name": "Nama Dewan",
+      "venueType": "Jenis Dewan",
+      "floor": "Aras",
+      "location": "Lokasi",
+      "areaSqm": "Keluasan (m²)",
+      "hourlyRate": "Kadar Sejam",
+      "halfDayRate": "Kadar Separuh Hari",
+      "fullDayRate": "Kadar Sehari Penuh",
+      "amenities": "Kemudahan (dipisahkan koma)",
+      "status": "Status",
+      "notes": "Nota"
+    }
+  },
+  "errors": {
+    "loadFailed": "Gagal memuatkan data acara",
+    "saveFailed": "Gagal menyimpan rekod acara",
+    "deleteFailed": "Gagal memadam rekod acara",
+    "actionFailed": "Gagal menyelesaikan tindakan acara",
+    "requiredFields": "Sila lengkapkan semua medan wajib dengan nilai yang sah.",
+    "endBeforeStart": "Masa tamat mestilah selepas masa mula."
+  }
+}

@@ -178,6 +178,8 @@ export interface BookingCreateRequest {
   cleaning_preference?: boolean | null;
   company_id?: number;
   company_name?: string;
+  /** Manager override reason when booking a blacklisted (DNR) guest (`bookings:manage`). */
+  dnr_override_reason?: string;
 }
 
 export interface BookingUpdateRequest {
@@ -286,6 +288,8 @@ export interface CheckInRequest {
   guest_update?: GuestUpdateRequest;
   booking_update?: BookingUpdateRequest;
   payment_record?: CheckInPaymentRecord;
+  /** Manager override reason when checking in a blacklisted (DNR) guest (`bookings:manage`). */
+  dnr_override_reason?: string;
 }
 
 export interface PreCheckInUpdateRequest {
@@ -306,6 +310,9 @@ export interface CheckInAdvisory {
   prior_company_bookings: number;
   suggested_company_id?: number | null;
   suggested_company_name?: string | null;
+  is_blacklisted?: boolean;
+  blacklist_reason?: string | null;
+  vip_status?: string | null;
 }
 
 export interface BookingTimelineEntry {
@@ -365,4 +372,74 @@ export interface RateCodesResponse {
 
 export interface MarketCodesResponse {
   market_codes: string[];
+}
+
+export type ServiceFolioWindow = 'guest' | 'company';
+
+export interface ServiceCatalogItem {
+  id: number;
+  code?: string | null;
+  name: string;
+  category: string;
+  department_code: string;
+  description?: string | null;
+  unit_price: string | number;
+  unit_type?: string | null;
+  tax_rate: string | number;
+  is_taxable: boolean;
+  is_active: boolean;
+  is_guest_selectable: boolean;
+  sort_order: number;
+  image_url?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BookingServiceItem {
+  id: string;
+  booking_id: number;
+  service_id: number;
+  service_code?: string | null;
+  service_name: string;
+  service_category: string;
+  department_code: string;
+  quantity: number;
+  unit_price: string | number;
+  tax_amount: string | number;
+  total_price: string | number;
+  folio_window: ServiceFolioWindow | string;
+  service_date: string;
+  status: string;
+  notes?: string | null;
+  delivered_by?: number | null;
+  created_by?: number | null;
+  created_at: string;
+  voided_at?: string | null;
+  voided_by?: number | null;
+  void_reason?: string | null;
+}
+
+export interface BookingServicesTotals {
+  guest_subtotal: string | number;
+  guest_tax: string | number;
+  company_subtotal: string | number;
+  company_tax: string | number;
+  grand_total: string | number;
+}
+
+export interface BookingServicesResponse {
+  booking_id: number;
+  items: BookingServiceItem[];
+  totals: BookingServicesTotals;
+}
+
+export interface AddBookingServiceInput {
+  service_id: number;
+  quantity?: number;
+  unit_price_override?: number;
+  folio_window?: ServiceFolioWindow;
+  service_date?: string;
+  status?: string;
+  notes?: string;
+  delivered_by?: number;
 }

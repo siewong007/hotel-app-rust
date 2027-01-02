@@ -3,7 +3,8 @@
   "tabs": {
     "campaigns": "電子郵件行銷活動",
     "templates": "範本",
-    "suppressions": "拒收名單"
+    "suppressions": "拒收名單",
+    "sms": "簡訊通路"
   },
   "campaigns": {
     "title": "行銷活動",
@@ -112,6 +113,70 @@
       "guest_portal": "賓客入口",
       "staff": "員工",
       "unsubscribe_link": "取消訂閱連結"
+    }
+  },
+  "sms": {
+    "providers": {
+      "disabled": "已停用",
+      "webhook": "Webhook",
+      "twilio": "Twilio"
+    },
+    "config": {
+      "title": "簡訊服務商設定",
+      "description": "設定透過 Webhook 或 Twilio 發送外寄簡訊。",
+      "loadError": "無法載入簡訊設定。",
+      "provider": "服務商",
+      "webhookUrl": "Webhook URL",
+      "webhookPlaceholder": "https://hooks.example.com/sms",
+      "webhookHelp": "接收 JSON 簡訊內容的 HTTPS 端點。",
+      "twilioSid": "Twilio Account SID",
+      "twilioFrom": "Twilio 發送號碼",
+      "twilioToken": "Twilio Auth Token",
+      "twilioTokenSaved": "已設定 Auth Token（留空可保留現有權杖）。",
+      "twilioTokenUnset": "尚未儲存 Auth Token。",
+      "save": "儲存設定",
+      "saving": "儲存中…",
+      "saved": "簡訊設定已儲存。",
+      "saveError": "儲存簡訊設定失敗。"
+    },
+    "send": {
+      "title": "發送與測試簡訊",
+      "description": "發送外寄簡訊或快速發送測試訊息。",
+      "recipientPhone": "收件者電話",
+      "phonePlaceholder": "+60123456789",
+      "templateCode": "範本代碼（選填）",
+      "templatePlaceholder": "例如：booking_confirmed",
+      "messageBody": "簡訊內容",
+      "messagePlaceholder": "輸入簡訊內容（測試簡訊可留空）…",
+      "sendTest": "發送測試簡訊",
+      "sendNow": "發送簡訊",
+      "sending": "發送中…",
+      "sentSuccess": "簡訊已發送至 {{recipient}}。",
+      "skippedNotice": "簡訊已略過：{{reason}}",
+      "failedError": "發送簡訊失敗。"
+    },
+    "deliveries": {
+      "title": "簡訊發送紀錄",
+      "totalCount": "共 {{count}} 筆發送紀錄",
+      "filterStatus": "狀態",
+      "allStatuses": "所有狀態",
+      "filterProvider": "服務商",
+      "allProviders": "所有服務商",
+      "refresh": "重新整理",
+      "loadError": "無法載入簡訊發送紀錄。",
+      "emptyTitle": "尚無簡訊發送紀錄",
+      "emptyBody": "已發送及測試的簡訊紀錄將會顯示於此。",
+      "tableAria": "簡訊發送紀錄",
+      "colRecipient": "收件者",
+      "colProvider": "服務商",
+      "colStatus": "狀態",
+      "colTemplate": "範本",
+      "colAttempts": "嘗試次數",
+      "colError": "錯誤",
+      "colTimestamp": "時間戳記",
+      "prevPage": "上一頁",
+      "nextPage": "下一頁",
+      "pageInfo": "第 {{page}} / {{total}} 頁"
     }
   }
 }

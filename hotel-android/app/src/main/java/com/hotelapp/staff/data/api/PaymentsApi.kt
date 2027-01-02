@@ -11,10 +11,12 @@ import com.hotelapp.staff.data.dto.RecordPaymentRequestDto
 import com.hotelapp.staff.data.dto.RefundDepositRequestDto
 import com.hotelapp.staff.data.dto.RejectPaymentRequestDto
 import com.hotelapp.staff.data.dto.RequestPaymentReceiptRequestDto
+import com.hotelapp.staff.data.dto.VoidPaymentRequestDto
 import kotlinx.serialization.json.JsonElement
 import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.HTTP
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
@@ -75,5 +77,11 @@ interface PaymentsApi {
     suspend fun forfeitDeposit(
         @Path("bookingId") bookingId: Long,
         @Body body: ForfeitDepositRequestDto,
+    ): JsonElement
+
+    @HTTP(method = "DELETE", path = "/api/payments/{paymentId}", hasBody = true)
+    suspend fun deletePayment(
+        @Path("paymentId") paymentId: Long,
+        @Body body: VoidPaymentRequestDto,
     ): JsonElement
 }

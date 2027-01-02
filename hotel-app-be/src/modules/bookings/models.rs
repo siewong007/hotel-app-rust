@@ -48,6 +48,8 @@ pub struct BookingPaginationParams {
     pub sort_by: Option<String>,
     /// Sort direction: asc | desc.
     pub sort_order: Option<String>,
+    /// Multi-column sort clauses: `field:dir,field2:dir`. Overrides `sort_by`/`sort_order` when non-empty.
+    pub sort: Option<String>,
 }
 
 /// Lightweight booking statistics.

@@ -24,7 +24,12 @@
     "year": "Year",
     "month": "Month",
     "notesOptional": "Notes (Optional)",
-    "notesPlaceholder": "Add any notes about this audit run..."
+    "notesPlaceholder": "Add any notes about this audit run...",
+    "sweepNoShows": "Mark overdue arrivals as no-show",
+    "sweepNoShowsHint": "Automatically transition confirmed arrivals past check-in to no-show during this run.",
+    "forceReason": "Reason for rerun",
+    "forceReasonPlaceholder": "Explain why this completed audit is being rerun...",
+    "forceReasonRequired": "A reason is required when forcing a rerun."
   },
   "status": {
     "alreadyCompleted": "Audit Already Completed",
@@ -170,5 +175,22 @@
     "totals": "Totals : {{amount}}",
     "total": "Total",
     "footer": "Generated: {{time}} | Page {{page}} of {{total}}"
+  },
+  "preflight": {
+    "title": "Pre-Flight Readiness",
+    "subtitle": "Operational checks before closing the business day",
+    "ready": "Ready",
+    "attentionNeeded": "Attention needed",
+    "loadError": "Could not load pre-flight readiness checks.",
+    "overdueArrivals": "Overdue arrivals",
+    "overdueDepartures": "Overdue departures",
+    "openShifts": "Open cashier shifts",
+    "unpostedBalances": "Unposted balances",
+    "unpostedNights_one": "{{count}} unposted night",
+    "unpostedNights_other": "{{count}} unposted nights",
+    "showDetails": "Show details",
+    "hideDetails": "Hide details",
+    "bookingLine": "{{booking}} · {{guest}} (Room {{room}}) · {{date}}",
+    "shiftLine": "{{shift}} · Drawer {{drawer}} · {{cashier}} (opened {{openedAt}})"
   }
 }

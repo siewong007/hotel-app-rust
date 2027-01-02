@@ -1653,6 +1653,377 @@ pub async fn token_capture_paypal(
         .await
 }
 
+fn validate_review_rating(value: f64, field: &str) -> Result<rust_decimal::Decimal, ApiError> {
+    if !value.is_finite() || !(1.0..=5.0).contains(&value) {
+        return Err(ApiError::BadRequest(format!(
+            "{field} must be between 1.0 and 5.0"
+        )));
+    }
+    let rounded = (value * 100.0).round() / 100.0;
+    rust_decimal::Decimal::from_f64_retain(rounded)
+        .map(|d| d.round_dp(2))
+        .ok_or_else(|| ApiError::BadRequest(format!("Invalid {field}")))
+}
+
+fn validate_optional_review_rating(
+    value: Option<f64>,
+    field: &str,
+) -> Result<Option<rust_decimal::Decimal>, ApiError> {
+    value.map(|v| validate_review_rating(v, field)).transpose()
+}
+
+fn sanitize_review_text(
+    raw: Option<&str>,
+    field: &str,
+    max_chars: usize,
+    is_title: bool,
+) -> Result<Option<String>, ApiError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let cleaned = if is_title {
+        Sanitizer::sanitize_text(raw)
+    } else {
+        Sanitizer::sanitize_notes(raw)
+    };
+    let trimmed = cleaned.trim().to_string();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.chars().count() > max_chars {
+        return Err(ApiError::BadRequest(format!(
+            "{field} must be {max_chars} characters or fewer"
+        )));
+    }
+    Ok(Some(trimmed))
+}
+
+fn parse_arrival_time(raw: &str) -> Result<chrono::NaiveTime, ApiError> {
+    let trimmed = raw.trim();
+    chrono::NaiveTime::parse_from_str(trimmed, "%H:%M")
+        .or_else(|_| chrono::NaiveTime::parse_from_str(trimmed, "%H:%M:%S"))
+        .map_err(|_| {
+            ApiError::BadRequest("expected_arrival_time must be in HH:MM format".to_string())
+        })
+}
+
+/// POST /guest-portal/me/bookings/{booking_id}/review
+pub async fn submit_my_booking_review(
+    pool: &DbPool,
+    guest_id: i64,
+    booking_id: i64,
+    input: crate::models::SubmitGuestReviewRequest,
+) -> Result<crate::models::GuestPortalReviewResponse, ApiError> {
+    let booking = resolve_owned_booking(pool, guest_id, booking_id).await?;
+    if !matches!(
+        booking.status.as_str(),
+        "checked_in" | "auto_checked_in" | "late_checkout" | "checked_out" | "completed"
+    ) {
+        return Err(ApiError::BadRequest(
+            "Reviews can only be submitted after check-in or check-out.".to_string(),
+        ));
+    }
+
+    let overall_rating = validate_review_rating(input.overall_rating, "overall_rating")?;
+    let cleanliness_rating =
+        validate_optional_review_rating(input.cleanliness_rating, "cleanliness_rating")?;
+    let service_rating = validate_optional_review_rating(input.service_rating, "service_rating")?;
+    let comfort_rating = validate_optional_review_rating(input.comfort_rating, "comfort_rating")?;
+    let location_rating =
+        validate_optional_review_rating(input.location_rating, "location_rating")?;
+    let value_rating = validate_optional_review_rating(input.value_rating, "value_rating")?;
+
+    let title = sanitize_review_text(input.title.as_deref(), "title", 255, true)?;
+    let content = sanitize_review_text(input.content.as_deref(), "content", 4000, false)?;
+    let pros = sanitize_review_text(input.pros.as_deref(), "pros", 2000, false)?;
+    let cons = sanitize_review_text(input.cons.as_deref(), "cons", 2000, false)?;
+
+    let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    if !GuestPortalSessionRepository::claim_review_slot_tx(&mut tx, guest_id, booking_id).await? {
+        return Err(ApiError::Conflict(
+            "A review has already been submitted for this booking.".to_string(),
+        ));
+    }
+
+    let review = GuestPortalSessionRepository::insert_guest_review_tx(
+        &mut tx,
+        guest_id,
+        booking_id,
+        overall_rating,
+        cleanliness_rating,
+        service_rating,
+        comfort_rating,
+        location_rating,
+        value_rating,
+        title.as_deref(),
+        content.as_deref(),
+        pros.as_deref(),
+        cons.as_deref(),
+    )
+    .await?;
+
+    AuditLog::log_event_tx(
+        &mut tx,
+        AuditEvent {
+            user_id: None,
+            action: "guest_review_submitted",
+            resource_type: "guest_review",
+            resource_id: Some(review.id),
+            details: Some(serde_json::json!({
+                "guest_id": guest_id,
+                "booking_id": booking_id,
+                "booking_number": booking.booking_number,
+                "overall_rating": review.overall_rating,
+            })),
+            ..Default::default()
+        },
+    )
+    .await?;
+
+    let mut notified_staff = false;
+    if overall_rating <= rust_decimal::Decimal::from(2) {
+        let subject = format!("review:{}", review.id);
+        let notif_title = format!(
+            "Low guest review ({:.1}/5) for {}",
+            review.overall_rating, booking.booking_number
+        );
+        let notif_body = content
+            .as_deref()
+            .or(title.as_deref())
+            .map(|s| s.chars().take(240).collect::<String>())
+            .unwrap_or_else(|| {
+                format!(
+                    "Guest submitted a low rating ({:.1}/5) for booking {}.",
+                    review.overall_rating, booking.booking_number
+                )
+            });
+        notified_staff = crate::modules::system::notifications::notify_staff_tx(
+            &mut tx,
+            crate::modules::system::notifications::StaffNotificationDraft {
+                audience_permission: "bookings:read",
+                kind: "low_guest_review",
+                subject: Some(&subject),
+                title: &notif_title,
+                body: Some(&notif_body),
+            },
+        )
+        .await?;
+    }
+
+    tx.commit().await.map_err(ApiError::from)?;
+    if notified_staff {
+        crate::modules::system::notifications::publish_notifications_changed(pool);
+    }
+    crate::modules::system::notifications::publish_domain_changed(pool, "guests");
+    Ok(review)
+}
+
+/// GET /guest-portal/me/bookings/{booking_id}/invoice.pdf
+pub async fn get_my_booking_invoice_pdf(
+    pool: &DbPool,
+    guest_id: i64,
+    booking_id: i64,
+) -> Result<(String, Vec<u8>), ApiError> {
+    let _booking = resolve_owned_booking(pool, guest_id, booking_id).await?;
+    let services: Vec<_> =
+        crate::modules::services::repository::ServiceRepository::list_for_booking(pool, booking_id)
+            .await?
+            .into_iter()
+            .filter(|item| item.status != "void")
+            .collect();
+
+    if services.is_empty() {
+        return crate::modules::payments::service::render_invoice_pdf_bytes(pool, 0, booking_id)
+            .await;
+    }
+
+    let preview =
+        crate::modules::payments::service::get_invoice_preview(pool, 0, booking_id).await?;
+    let inv = &preview.invoice;
+    let hotel = crate::modules::communications::email_layout::hotel_display_name();
+    let cur = inv.currency.as_str();
+    let mut rows = vec![
+        ("Invoice Number".to_string(), inv.invoice_number.clone()),
+        ("Status".to_string(), inv.status.clone()),
+        ("Issue Date".to_string(), inv.issue_date.to_string()),
+    ];
+    if let Some(check_in) = inv.check_in_date {
+        rows.push(("Check-in".to_string(), check_in.to_string()));
+    }
+    if let Some(check_out) = inv.check_out_date {
+        rows.push(("Check-out".to_string(), check_out.to_string()));
+    }
+    if let Some(nights) = inv.number_of_nights {
+        rows.push(("Nights".to_string(), nights.to_string()));
+    }
+    if let Some(room) = inv.room_number.as_deref() {
+        let label = match inv.room_type.as_deref() {
+            Some(rt) => format!("{room} ({rt})"),
+            None => room.to_string(),
+        };
+        rows.push(("Room".to_string(), label));
+    }
+    rows.push(("Subtotal".to_string(), format!("{cur} {:.2}", inv.subtotal)));
+    if inv.tax_amount > rust_decimal::Decimal::ZERO {
+        rows.push(("Tax".to_string(), format!("{cur} {:.2}", inv.tax_amount)));
+    }
+    if inv.discount_amount > rust_decimal::Decimal::ZERO {
+        rows.push((
+            "Discount".to_string(),
+            format!("-{cur} {:.2}", inv.discount_amount),
+        ));
+    }
+    rows.push((
+        "Total".to_string(),
+        format!("{cur} {:.2}", inv.total_amount),
+    ));
+    rows.push(("Paid".to_string(), format!("{cur} {:.2}", inv.paid_amount)));
+    rows.push((
+        "Balance Due".to_string(),
+        format!("{cur} {:.2}", inv.balance_due),
+    ));
+
+    let folio = crate::modules::payments::receipt_pdf::FolioPdf {
+        hotel,
+        heading: format!("Invoice {}", inv.invoice_number),
+        subtitle: inv.billing_name.clone(),
+        rows,
+        qr_payload: Some(format!("invoice:{}:{}", inv.invoice_number, inv.booking_id)),
+    };
+    let service_lines: Vec<crate::modules::payments::receipt_pdf::FolioServiceLine> = services
+        .into_iter()
+        .map(
+            |item| crate::modules::payments::receipt_pdf::FolioServiceLine {
+                label: format!(
+                    "{} x{} ({})",
+                    item.service_name, item.quantity, item.folio_window
+                ),
+                amount: format!("{cur} {:.2}", item.total_price),
+            },
+        )
+        .collect();
+
+    let bytes = tokio::task::spawn_blocking(move || {
+        crate::modules::payments::receipt_pdf::render_folio_pdf_with_services(
+            &folio,
+            &service_lines,
+        )
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("invoice PDF task failed: {e}")))?
+    .map_err(ApiError::Internal)?;
+
+    let safe_num: String = inv
+        .invoice_number
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    Ok((format!("invoice-{safe_num}.pdf"), bytes))
+}
+
+/// PATCH /guest-portal/me/bookings/{booking_id}/requests
+pub async fn update_my_booking_requests(
+    pool: &DbPool,
+    guest_id: i64,
+    booking_id: i64,
+    input: crate::models::UpdateGuestBookingRequestsInput,
+) -> Result<crate::models::GuestBookingRequestsResponse, ApiError> {
+    if input.special_requests.is_none()
+        && input.expected_arrival_time.is_none()
+        && input.smoking_preference.is_none()
+    {
+        return Err(ApiError::BadRequest(
+            "Provide at least one request field to update.".to_string(),
+        ));
+    }
+
+    let booking = resolve_owned_booking(pool, guest_id, booking_id).await?;
+    if !matches!(
+        booking.status.as_str(),
+        "pending"
+            | "pending_payment"
+            | "pending_confirmation"
+            | "confirmed"
+            | "checked_in"
+            | "auto_checked_in"
+    ) {
+        return Err(ApiError::Conflict(format!(
+            "Stay requests cannot be updated for a {} booking.",
+            booking.status
+        )));
+    }
+
+    let update_special_requests = input.special_requests.is_some();
+    let special_requests = sanitize_review_text(
+        input.special_requests.as_deref(),
+        "special_requests",
+        2000,
+        false,
+    )?;
+
+    let update_arrival_time = input.expected_arrival_time.is_some();
+    let arrival_time = input
+        .expected_arrival_time
+        .as_deref()
+        .map(parse_arrival_time)
+        .transpose()?;
+
+    let update_smoking = input.smoking_preference.is_some();
+    let smoking_preference = if update_smoking {
+        crate::modules::guest_booking::validation::validate_smoking_preference(
+            input.smoking_preference.as_deref(),
+        )?
+        .map(|pref| pref.as_str().to_string())
+    } else {
+        None
+    };
+
+    let mut tx = pool.begin().await.map_err(ApiError::from)?;
+    let updated = GuestPortalSessionRepository::update_booking_requests_tx(
+        &mut tx,
+        guest_id,
+        booking_id,
+        &super::session_repository::BookingRequestsPatch {
+            update_special_requests,
+            special_requests: special_requests.as_deref(),
+            update_arrival_time,
+            arrival_time,
+            update_smoking,
+            smoking_preference: smoking_preference.as_deref(),
+        },
+    )
+    .await?;
+
+    AuditLog::log_event_tx(
+        &mut tx,
+        AuditEvent {
+            user_id: None,
+            action: "guest_booking_requests_updated",
+            resource_type: "booking",
+            resource_id: Some(booking_id),
+            details: Some(serde_json::json!({
+                "guest_id": guest_id,
+                "booking_number": booking.booking_number,
+                "updated_special_requests": update_special_requests,
+                "updated_expected_arrival_time": update_arrival_time,
+                "updated_smoking_preference": update_smoking,
+            })),
+            ..Default::default()
+        },
+    )
+    .await?;
+
+    tx.commit().await.map_err(ApiError::from)?;
+    crate::modules::system::notifications::publish_domain_changed(pool, "bookings");
+    Ok(updated)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -158,3 +158,42 @@ describe('NightAuditService.getAuditDetails', () => {
     expect(result).toEqual(payload);
   });
 });
+
+describe('NightAuditService.getPreflight', () => {
+  beforeEach(() => {
+    get.mockReset();
+    post.mockReset();
+  });
+
+  it('GETs night-audit/preflight with optional date searchParams', async () => {
+    const payload = {
+      audit_date: '2026-01-15',
+      already_run: false,
+      overdue_arrivals: [],
+      overdue_arrivals_count: 1,
+      overdue_departures: [],
+      overdue_departures_count: 0,
+      open_cashier_shifts: [],
+      open_cashier_shifts_count: 0,
+      unposted_balance_count: 2,
+      unposted_nights_count: 3,
+    };
+    get.mockReturnValue(mockJsonResponse(payload));
+
+    const result = await NightAuditService.getPreflight('2026-01-15');
+
+    expect(get).toHaveBeenCalledWith('night-audit/preflight', {
+      searchParams: { date: '2026-01-15' },
+    });
+    expect(result).toEqual(payload);
+  });
+
+  it('GETs night-audit/preflight without searchParams when date is omitted', async () => {
+    const payload = { audit_date: '2026-01-15', already_run: false };
+    get.mockReturnValue(mockJsonResponse(payload));
+
+    await NightAuditService.getPreflight();
+
+    expect(get).toHaveBeenCalledWith('night-audit/preflight', undefined);
+  });
+});

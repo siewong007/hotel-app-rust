@@ -165,6 +165,7 @@ fn query_for(search: &str) -> EkycListQuery {
         search: Some(search.to_string()),
         sort_by: Some("next_arrival".to_string()),
         sort_order: Some("asc".to_string()),
+        sort: None,
         page: Some(1),
         page_size: Some(50),
     }

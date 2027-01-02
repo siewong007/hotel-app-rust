@@ -48,6 +48,7 @@ export interface EkycListParams {
   search?: string;
   sort_by?: string;
   sort_order?: 'asc' | 'desc';
+  sort?: string;
   page?: number;
   page_size?: number;
 }
@@ -240,6 +241,10 @@ export class EkycService {
 
   static async getAllEkycVerifications(params?: EkycListParams): Promise<EkycListResponse> {
     return await api.get(`ekyc/admin/applications${paramsToSearch(params)}`).json();
+  }
+
+  static async getAdminDashboard(): Promise<EkycDashboardMetrics> {
+    return await api.get('ekyc/admin/dashboard').json<EkycDashboardMetrics>();
   }
 
   static async getEkycApplication(applicationId: number): Promise<EkycApplicationDetail> {

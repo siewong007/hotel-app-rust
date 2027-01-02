@@ -208,3 +208,64 @@ export interface PreferenceUpdateInput {
   policy_version?: string;
 }
 
+/** Mirrors `modules/communications/sms.rs`. */
+export type SmsProviderType = 'disabled' | 'webhook' | 'twilio';
+
+export interface SmsConfigResponse {
+  provider: SmsProviderType | string;
+  webhook_url: string;
+  twilio_account_sid: string | null;
+  twilio_from_number: string | null;
+  twilio_auth_token_configured: boolean;
+}
+
+export interface UpdateSmsConfigRequest {
+  provider: SmsProviderType;
+  webhook_url?: string | null;
+  twilio_account_sid?: string | null;
+  twilio_auth_token?: string | null;
+  twilio_from_number?: string | null;
+}
+
+export interface SendSmsRequest {
+  recipient_phone: string;
+  message_body: string;
+  template_code?: string | null;
+  guest_id?: number | null;
+  booking_id?: number | null;
+}
+
+export interface TestSmsRequest {
+  recipient_phone: string;
+  message_body?: string | null;
+}
+
+export interface SmsDeliveryListParams {
+  status?: string;
+  provider?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export interface SmsDeliverySummary {
+  id: number;
+  guest_id: number | null;
+  booking_id: number | null;
+  recipient_masked: string;
+  template_code: string | null;
+  provider: string;
+  provider_message_id: string | null;
+  status: string;
+  error_message: string | null;
+  attempts: number;
+  sent_at: string | null;
+  created_at: string;
+}
+
+export interface SmsDeliveryListResponse {
+  items: SmsDeliverySummary[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+

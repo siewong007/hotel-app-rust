@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RevenueOverview } from '../types';
@@ -25,6 +25,10 @@ vi.mock('../hooks/useRevenueOverview', () => ({
 
 vi.mock('../components/RevenueTrendChart', () => ({
   default: () => <div data-testid="trend-chart" />,
+}));
+
+vi.mock('../components/RevenueForecastPaceView', () => ({
+  default: () => <div data-testid="forecast-pace-view" />,
 }));
 
 import RevenueOverviewPage from './RevenueOverviewPage';
@@ -89,6 +93,12 @@ describe('RevenueOverviewPage', () => {
     mocks.overview.data = { ...data, daily: [], channels: [] };
     renderPage();
     expect(screen.getByText('No stays in this range')).toBeTruthy();
+  });
+
+  it('switches to the OTB Forecast & Pace tab', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'OTB Forecast & Pace' }));
+    expect(screen.getByTestId('forecast-pace-view')).toBeTruthy();
   });
 
   it('reports no critical axe violations', async () => {

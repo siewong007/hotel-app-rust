@@ -108,9 +108,10 @@ describe('origin/proxy parity', () => {
     expect(script).toContain("'proto'");
   });
 
-  test('package-portable.mjs stages sidecar under stripped runtime name', () => {
+  test('package-portable.mjs stages sidecar under stripped runtime name and bundles assets', () => {
     const script = read('hotel-desktop/scripts/package-portable.mjs');
     expect(script).toContain('const runtimeSidecarName = `hotel-app-be${exeSuffix}`');
     expect(script).toContain('[stagingDir, runtimeSidecarName]');
+    expect(script).toContain("[srcTauriRoot, 'assets']");
   });
 });

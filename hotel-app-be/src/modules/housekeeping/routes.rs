@@ -15,14 +15,18 @@ use crate::core::middleware::{require_any_permission_helper, require_permission_
 use crate::models::{
     AssignableStaffMember, AssignableStaffQuery, CreateHousekeepingTaskRequest,
     HousekeepingBoardResponse, HousekeepingTask, HousekeepingTaskListResponse,
-    ListHousekeepingTasksQuery, UpdateHousekeepingTaskRequest,
+    InspectHousekeepingTaskRequest, ListHousekeepingTasksQuery, UpdateHousekeepingTaskRequest,
 };
 
 pub fn routes() -> Router<DbPool> {
     Router::new()
         .route("/housekeeping/tasks", get(list_tasks))
         .route("/housekeeping/tasks", post(create_task))
-        .route("/housekeeping/tasks/{id}", patch(update_task))
+        .route(
+            "/housekeeping/tasks/{id}",
+            patch(update_task).delete(delete_task),
+        )
+        .route("/housekeeping/tasks/{id}/inspect", post(inspect_task))
         .route("/housekeeping/board", get(board))
         .route("/housekeeping/assignable-staff", get(assignable_staff))
         // Task completion can flip a room to available — let availability
@@ -58,6 +62,31 @@ async fn update_task(
 ) -> Result<Json<HousekeepingTask>, ApiError> {
     let user_id = require_permission_helper(&pool, &headers, "housekeeping:update").await?;
     handlers::update_task_handler(State(pool), Extension(user_id), Path(task_id), Json(input)).await
+}
+
+async fn delete_task(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Path(task_id): Path<i64>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let user_id = require_permission_helper(&pool, &headers, "housekeeping:manage").await?;
+    handlers::delete_task_handler(State(pool), Extension(user_id), Path(task_id)).await
+}
+
+async fn inspect_task(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Path(task_id): Path<i64>,
+    Json(input): Json<InspectHousekeepingTaskRequest>,
+) -> Result<Json<HousekeepingTask>, ApiError> {
+    let user_id = require_any_permission_helper(
+        &pool,
+        &headers,
+        &["housekeeping:update", "housekeeping:manage"],
+    )
+    .await?;
+    handlers::inspect_task_handler(State(pool), Extension(user_id), Path(task_id), Json(input))
+        .await
 }
 
 async fn board(

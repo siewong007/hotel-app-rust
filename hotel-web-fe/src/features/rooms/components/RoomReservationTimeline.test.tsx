@@ -5,6 +5,8 @@ import { expectNoAxeViolations } from '../../../test/axe';
 import { queryData, queryLoading, queryError } from '../../../test/queryMocks';
 import { addLocalDays, formatLocalDate } from '../../../utils/date';
 import type { BookingWithDetails, Room } from '../../../types';
+import type { RoomBlockWithDetails } from '../../../types/room.types';
+import { fireEvent } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => ({
   rooms: {
@@ -19,6 +21,13 @@ const mocks = vi.hoisted(() => ({
     error: null as Error | null,
     refetch: vi.fn(),
   },
+  roomBlocks: {
+    data: [] as RoomBlockWithDetails[],
+    isPending: false,
+    error: null as Error | null,
+    refetch: vi.fn(),
+  },
+  releaseRoomBlock: vi.fn(),
   lastBookingFilters: undefined as unknown,
 }));
 
@@ -31,6 +40,8 @@ vi.mock('../../bookings/hooks/useBookingQueries', () => ({
 
 vi.mock('../hooks/useRoomQueries', () => ({
   useRooms: () => mocks.rooms,
+  useRoomBlocks: () => mocks.roomBlocks,
+  useReleaseRoomBlock: () => ({ mutateAsync: mocks.releaseRoomBlock, isPending: false }),
 }));
 
 import RoomReservationTimeline from './RoomReservationTimeline';
@@ -120,6 +131,8 @@ afterAll(() => {
 function setPopulated() {
   mocks.rooms = { ...queryData(rooms), refetch: vi.fn().mockResolvedValue(undefined) } as never;
   mocks.bookings = { ...queryData(bookings), refetch: vi.fn().mockResolvedValue(undefined) } as never;
+  mocks.roomBlocks = { ...queryData([]), refetch: vi.fn().mockResolvedValue(undefined) } as never;
+  mocks.releaseRoomBlock.mockReset();
 }
 
 describe('RoomReservationTimeline', () => {
@@ -173,5 +186,44 @@ describe('RoomReservationTimeline', () => {
     const { container } = renderPage(<RoomReservationTimeline />, { route: '/timeline' });
     await screen.findByText('101');
     await expectNoAxeViolations(container);
+  });
+
+  it('overlays active OOO/OOS room_blocks on room rows and lets authorized staff release them', async () => {
+    const numericRooms = rooms.map((r) => ({ ...r, id: r.room_number }));
+    mocks.rooms = { ...queryData(numericRooms), refetch: vi.fn().mockResolvedValue(undefined) } as never;
+    mocks.bookings = { ...queryData([]), refetch: vi.fn().mockResolvedValue(undefined) } as never;
+    mocks.roomBlocks = {
+      ...queryData([
+        {
+          id: 77,
+          room_id: 102,
+          room_number: '102',
+          room_type: 'Deluxe Twin',
+          block_type: 'out_of_order',
+          start_date: '2026-10-12',
+          end_date: '2026-10-14',
+          reason: 'AC compressor repair',
+          status: 'active',
+          created_by_name: 'Eng Lee',
+          created_at: '2026-10-12T08:00:00Z',
+          updated_at: '2026-10-12T08:00:00Z',
+        },
+      ]),
+      refetch: vi.fn().mockResolvedValue(undefined),
+    } as never;
+    mocks.releaseRoomBlock.mockResolvedValue({});
+
+    renderPage(<RoomReservationTimeline />, { route: '/timeline' });
+
+    const blockBar = await screen.findByRole('button', {
+      name: /OOO: AC compressor repair \(2026-10-12 – 2026-10-14\)/,
+    });
+    fireEvent.click(blockBar);
+
+    expect(await screen.findByText(/Reason: AC compressor repair/)).toBeTruthy();
+    const releaseBtn = await screen.findByRole('button', { name: 'Unblock / Release' });
+    fireEvent.click(releaseBtn);
+
+    expect(mocks.releaseRoomBlock).toHaveBeenCalledWith(77);
   });
 });

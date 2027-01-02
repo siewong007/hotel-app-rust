@@ -97,3 +97,35 @@ pub struct TeamMemberInput {
 pub struct TeamRoleIdsInput {
     pub role_ids: Vec<i64>,
 }
+
+fn default_bulk_member_action() -> String {
+    "add".to_string()
+}
+
+/// Input for `POST /api/teams/{team_id}/members/bulk`
+#[derive(Debug, Deserialize)]
+pub struct BulkTeamMembersInput {
+    #[serde(default = "default_bulk_member_action")]
+    pub action: String,
+    #[serde(default)]
+    pub members: Option<Vec<TeamMemberInput>>,
+    #[serde(default)]
+    pub user_ids: Option<Vec<i64>>,
+    #[serde(default)]
+    pub is_lead: bool,
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BulkTeamMemberFailure {
+    pub user_id: i64,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BulkTeamMembersResult {
+    pub action: String,
+    pub succeeded: Vec<i64>,
+    pub failed: Vec<BulkTeamMemberFailure>,
+}

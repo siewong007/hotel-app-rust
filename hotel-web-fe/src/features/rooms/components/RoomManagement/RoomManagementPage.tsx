@@ -13,6 +13,12 @@ import {
   Paper,
   Skeleton,
   Stack,
+  Checkbox,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  TextField,
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import {
@@ -32,6 +38,8 @@ import {
   Build as BuildIcon,
 } from '@mui/icons-material';
 import { BookingsService, RoomsService } from '../../../../api';
+import type { BulkRoomStatusResult, RoomExtended } from '../../../../api/rooms.service';
+import { errorMessage } from '../../../../utils/errorMessage';
 import { useAuth } from '../../../../auth/AuthContext';
 
 import { Room, Guest, Booking, BookingWithDetails, RoomHistory, RoomStatusUpdateInput } from '../../../../types';
@@ -44,6 +52,7 @@ import {
   useRoomManagementFilters,
   useRoomNotes,
   useUpcomingBookingsDialog,
+  DEFAULT_ROOM_SORT,
 } from '../../hooks';
 import { getHotelSettings } from '../../../../utils/hotelSettings';
 import { formatLocalDate, parseLocalDate } from '../../../../utils/date';
@@ -72,6 +81,8 @@ import GuestDetailsDialog from './components/GuestDetailsDialog';
 import RoomManagementHeader from './components/RoomManagementHeader';
 import RoomCard from './components/RoomCard';
 import RoomContextMenu from './components/RoomContextMenu';
+import RoomBlocksPanel from './components/RoomBlocksPanel';
+import RoomBlockModal from './components/RoomBlockModal';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -181,8 +192,15 @@ const RoomManagementPage: React.FC = () => {
     toggleAttrFilter,
     floorFilter,
     setFloorFilter,
+    wings = [],
+    wingFilter = 'all',
+    setWingFilter,
     roomSearch,
     setRoomSearch,
+    sorting = DEFAULT_ROOM_SORT,
+    setSorting,
+    resetSorting,
+    isDefaultSort = true,
     prioritySort,
     togglePrioritySort,
     floors,
@@ -253,6 +271,144 @@ const RoomManagementPage: React.FC = () => {
   const [updateCheckoutBooking, setUpdateCheckoutBooking] = useState<BookingWithDetails | null>(null);
   const [overdueCheckoutDialogOpen, setOverdueCheckoutDialogOpen] = useState(false);
   const [complimentaryDialogOpen, setComplimentaryDialogOpen] = useState(false);
+  const [roomBlockModalOpen, setRoomBlockModalOpen] = useState(false);
+  const [roomBlockInitialRoomId, setRoomBlockInitialRoomId] = useState<number | null>(null);
+
+  const [viewMode, setViewMode] = useState<'grid' | 'rack'>('grid');
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedRoomIds, setSelectedRoomIds] = useState<Set<string>>(new Set());
+  const [bulkStatus, setBulkStatus] = useState<string>('available');
+  const [bulkNotes, setBulkNotes] = useState('');
+  const [bulkSubmitting, setBulkSubmitting] = useState(false);
+  const [bulkResult, setBulkResult] = useState<BulkRoomStatusResult | null>(null);
+
+  const canUpdateRooms = hasPermission('rooms:update');
+  const canManageAmenities = hasPermission('rooms:manage');
+
+  const handleToggleRoomSelection = useCallback((roomId: string) => {
+    setSelectedRoomIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(roomId)) {
+        next.delete(roomId);
+      } else {
+        next.add(roomId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSelectAllVisible = useCallback(() => {
+    setSelectedRoomIds(new Set(filteredRooms.map((r) => String(r.id))));
+  }, [filteredRooms]);
+
+  const handleClearSelection = useCallback(() => {
+    setSelectedRoomIds(new Set());
+  }, []);
+
+  const handleToggleSelectionMode = useCallback(() => {
+    setSelectionMode((prev) => {
+      if (prev) {
+        setSelectedRoomIds(new Set());
+        setBulkResult(null);
+      }
+      return !prev;
+    });
+  }, []);
+
+  const handleApplyBulkStatus = useCallback(async () => {
+    const ids = Array.from(selectedRoomIds)
+      .map((id) => Number(id))
+      .filter((id) => Number.isFinite(id));
+    if (ids.length === 0) return;
+
+    setBulkSubmitting(true);
+    setBulkResult(null);
+    try {
+      const result = await RoomsService.bulkRoomStatus({
+        room_ids: ids,
+        status: bulkStatus,
+        notes: bulkNotes.trim() || undefined,
+      });
+      setBulkResult(result);
+      showSnackbar(
+        t('bulk.toastSummary', {
+          succeeded: result.succeeded.length,
+          failed: result.failed.length,
+        }),
+        result.failed.length > 0 ? 'warning' : 'success',
+      );
+      if (result.succeeded.length > 0) {
+        await loadData();
+      }
+    } catch (err) {
+      showSnackbar(errorMessage(err, t('bulk.failed')), 'error');
+    } finally {
+      setBulkSubmitting(false);
+    }
+  }, [bulkNotes, bulkStatus, loadData, selectedRoomIds, showSnackbar, t]);
+
+  const rackRows = useMemo(() => {
+    const floorMap = new Map<string, { floorValue: number | null; rooms: Room[] }>();
+    for (const room of filteredRooms) {
+      const ext = room as RoomExtended;
+      const floorVal = ext.floor ?? null;
+      const key = floorVal == null ? 'unassigned' : `f-${floorVal}`;
+      const existing = floorMap.get(key);
+      if (existing) {
+        existing.rooms.push(room);
+      } else {
+        floorMap.set(key, { floorValue: floorVal, rooms: [room] });
+      }
+    }
+
+    const floorDesc = sorting[0]?.id === 'floor' && sorting[0]?.desc;
+    const wingDesc = sorting[0]?.id === 'wing' && sorting[0]?.desc;
+
+    return Array.from(floorMap.values())
+      .sort((a, b) => {
+        if (a.floorValue == null && b.floorValue == null) return 0;
+        if (a.floorValue == null) return 1;
+        if (b.floorValue == null) return -1;
+        return floorDesc ? b.floorValue - a.floorValue : a.floorValue - b.floorValue;
+      })
+      .map((group) => {
+        const wingMap = new Map<string, Room[]>();
+        for (const room of group.rooms) {
+          const wingName = (room as RoomExtended).wing?.trim() || '';
+          const list = wingMap.get(wingName);
+          if (list) {
+            list.push(room);
+          } else {
+            wingMap.set(wingName, [room]);
+          }
+        }
+        const wingColumns = Array.from(wingMap.entries())
+          .sort(([wa], [wb]) => {
+            if (!wa && !wb) return 0;
+            if (!wa) return 1;
+            if (!wb) return -1;
+            return wingDesc ? wb.localeCompare(wa) : wa.localeCompare(wb);
+          })
+          .map(([wingName, wingRooms]) => ({
+            wingName,
+            // filteredRooms is already ordered by the active multi-sort stack
+            rooms: wingRooms,
+          }));
+
+        return {
+          floorValue: group.floorValue,
+          wingColumns,
+        };
+      });
+  }, [filteredRooms, sorting]);
+
+  const roomNumberById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const r of rooms) {
+      map.set(Number(r.id), r.room_number);
+    }
+    return map;
+  }, [rooms]);
 
   // Notes and status editing state
   const [roomStatusDialogOpen, setRoomStatusDialogOpen] = useState(false);
@@ -740,8 +896,19 @@ const RoomManagementPage: React.FC = () => {
         floors={floors}
         floorFilter={floorFilter}
         onFloorFilterChange={setFloorFilter}
+        wings={wings}
+        wingFilter={wingFilter}
+        onWingFilterChange={setWingFilter}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        selectionMode={selectionMode}
+        onToggleSelectionMode={canUpdateRooms ? handleToggleSelectionMode : undefined}
         roomSearch={roomSearch}
         onRoomSearchChange={setRoomSearch}
+        sorting={sorting}
+        onSortingChange={setSorting}
+        isDefaultSort={isDefaultSort}
+        onResetSort={resetSorting}
         prioritySort={prioritySort}
         onTogglePrioritySort={togglePrioritySort}
       />
@@ -805,6 +972,189 @@ const RoomManagementPage: React.FC = () => {
           p: { xs: 1.25, md: 2 },
         }}
       >
+      {selectionMode && canUpdateRooms && (
+        <Paper
+          variant="outlined"
+          sx={{
+            mb: 2,
+            p: 1.5,
+            bgcolor: 'background.paper',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 1.5,
+          }}
+        >
+          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+            {t('bulk.selectedCount', { count: selectedRoomIds.size })}
+          </Typography>
+          <Button size="small" variant="text" onClick={handleSelectAllVisible}>
+            {t('bulk.selectAllVisible')}
+          </Button>
+          <Button size="small" variant="text" onClick={handleClearSelection} disabled={selectedRoomIds.size === 0}>
+            {t('bulk.clearSelection')}
+          </Button>
+          <FormControl size="small" sx={{ minWidth: 170 }}>
+            <InputLabel>{t('bulk.targetStatus')}</InputLabel>
+            <Select
+              value={bulkStatus}
+              label={t('bulk.targetStatus')}
+              onChange={(e) => setBulkStatus(e.target.value)}
+            >
+              <MenuItem value="available">{getLocalizedStatusLabel(t, 'available')}</MenuItem>
+              <MenuItem value="dirty">{getLocalizedStatusLabel(t, 'dirty')}</MenuItem>
+              <MenuItem value="cleaning">{getLocalizedStatusLabel(t, 'cleaning')}</MenuItem>
+              <MenuItem value="maintenance">{getLocalizedStatusLabel(t, 'maintenance')}</MenuItem>
+              <MenuItem value="out_of_order">{getLocalizedStatusLabel(t, 'out_of_order')}</MenuItem>
+            </Select>
+          </FormControl>
+          <TextField
+            size="small"
+            value={bulkNotes}
+            onChange={(e) => setBulkNotes(e.target.value)}
+            placeholder={t('bulk.notesPlaceholder')}
+            sx={{ minWidth: 200, flex: { sm: '1 1 200px' } }}
+          />
+          <Button
+            size="small"
+            variant="contained"
+            disabled={selectedRoomIds.size === 0 || bulkSubmitting}
+            onClick={handleApplyBulkStatus}
+          >
+            {bulkSubmitting ? t('bulk.applying') : t('bulk.applyAction', { count: selectedRoomIds.size })}
+          </Button>
+        </Paper>
+      )}
+      {bulkResult && (
+        <Alert
+          severity={bulkResult.failed.length > 0 ? 'warning' : 'success'}
+          onClose={() => setBulkResult(null)}
+          sx={{ mb: 2 }}
+        >
+          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+            {t('bulk.resultSummary', {
+              succeeded: bulkResult.succeeded.length,
+              failed: bulkResult.failed.length,
+            })}
+          </Typography>
+          {bulkResult.failed.length > 0 && (
+            <Stack spacing={0.25} sx={{ mt: 0.5 }}>
+              {bulkResult.failed.map((f) => (
+                <Typography key={f.room_id} variant="caption">
+                  {t('bulk.failedItem', {
+                    room: roomNumberById.get(f.room_id) ?? String(f.room_id),
+                    error: f.error,
+                  })}
+                </Typography>
+              ))}
+            </Stack>
+          )}
+        </Alert>
+      )}
+      {viewMode === 'rack' ? (
+        <Stack spacing={2}>
+          {rackRows.map((row) => (
+            <Paper key={row.floorValue ?? 'unassigned'} variant="outlined" sx={{ p: 1.5, bgcolor: 'background.paper' }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1.25 }}>
+                {row.floorValue == null
+                  ? t('rack.unassignedFloor')
+                  : t('header.floorN', { floor: row.floorValue })}
+              </Typography>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: {
+                    xs: '1fr',
+                    md: `repeat(${Math.min(Math.max(row.wingColumns.length, 1), 3)}, minmax(0, 1fr))`,
+                  },
+                  gap: 1.5,
+                }}
+              >
+                {row.wingColumns.map((col) => (
+                  <Box
+                    key={`${row.floorValue ?? 'unassigned'}-${col.wingName || 'unassigned-wing'}`}
+                    sx={{
+                      p: 1.25,
+                      borderRadius: 1.5,
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      bgcolor: 'background.default',
+                    }}
+                  >
+                    <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, display: 'block', mb: 1 }}>
+                      {col.wingName
+                        ? t('header.wingN', { wing: col.wingName })
+                        : t('rack.unassignedWing')}
+                      {' · '}
+                      {t('header.roomsCount', { count: col.rooms.length })}
+                    </Typography>
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+                        gap: 1,
+                      }}
+                    >
+                      {col.rooms.map((room) => {
+                        const info = getRoomStatusInfo(room);
+                        const cardFill = getRoomCardFill(info.computedStatus);
+                        const isSelected = selectedRoomIds.has(String(room.id));
+                        const cardEl = (
+                          <RoomCard
+                            key={room.id}
+                            room={room}
+                            computedStatus={info.computedStatus}
+                            statusLabel={getLocalizedStatusShortLabel(t, info.computedStatus)}
+                            booking={info.booking}
+                            reservedBooking={info.reservedBooking}
+                            hasReservationForToday={info.hasReservationForToday}
+                            isOccupied={info.isOccupied}
+                            isReservedToday={info.isReservedToday}
+                            isAwaitingPayment={info.isAwaitingPayment}
+                            isComplimentary={info.isComplimentary}
+                            overdueDays={overdueDaysByRoom.get(room.id)}
+                            cardFill={cardFill}
+                            onMenuOpen={handleMenuOpen}
+                            onEditNotes={handleEditNotes}
+                            onEditBookingNotes={handleEditBookingNotes}
+                            onCheckOut={handleCheckOut}
+                            onChangeRoom={handleChangeRoom}
+                            onCheckIn={handleCheckIn}
+                            onNewBooking={openUnifiedBooking}
+                            onMarkAvailable={handleMarkAvailable}
+                          />
+                        );
+                        if (!selectionMode) return cardEl;
+                        return (
+                          <Box key={room.id} sx={{ position: 'relative' }}>
+                            <Checkbox
+                              size="small"
+                              checked={isSelected}
+                              onChange={() => handleToggleRoomSelection(String(room.id))}
+                              onClick={(e) => e.stopPropagation()}
+                              slotProps={{ input: { 'aria-label': t('bulk.selectRoomAria', { room: room.room_number }) } }}
+                              sx={{
+                                position: 'absolute',
+                                top: 4,
+                                right: 4,
+                                zIndex: 2,
+                                bgcolor: 'background.paper',
+                                borderRadius: 1,
+                                p: 0.25,
+                              }}
+                            />
+                            {cardEl}
+                          </Box>
+                        );
+                      })}
+                    </Box>
+                  </Box>
+                ))}
+              </Box>
+            </Paper>
+          ))}
+        </Stack>
+      ) : (
       <Box 
         sx={{ 
           display: 'grid', 
@@ -821,7 +1171,8 @@ const RoomManagementPage: React.FC = () => {
         {filteredRooms.map((room) => {
           const info = getRoomStatusInfo(room);
           const cardFill = getRoomCardFill(info.computedStatus);
-          return (
+          const isSelected = selectedRoomIds.has(String(room.id));
+          const cardEl = (
             <RoomCard
               key={room.id}
               room={room}
@@ -846,9 +1197,40 @@ const RoomManagementPage: React.FC = () => {
               onMarkAvailable={handleMarkAvailable}
             />
           );
+          if (!selectionMode) return cardEl;
+          return (
+            <Box key={room.id} sx={{ position: 'relative' }}>
+              <Checkbox
+                size="small"
+                checked={isSelected}
+                onChange={() => handleToggleRoomSelection(String(room.id))}
+                onClick={(e) => e.stopPropagation()}
+                slotProps={{ input: { 'aria-label': t('bulk.selectRoomAria', { room: room.room_number }) } }}
+                sx={{
+                  position: 'absolute',
+                  top: 4,
+                  right: 4,
+                  zIndex: 2,
+                  bgcolor: 'background.paper',
+                  borderRadius: 1,
+                  p: 0.25,
+                }}
+              />
+              {cardEl}
+            </Box>
+          );
         })}
       </Box>
+      )}
       </Paper>
+      <RoomBlocksPanel
+        canManage={hasPermission('rooms:update')}
+        onOpenCreateBlock={(roomId) => {
+          setRoomBlockInitialRoomId(roomId ?? null);
+          setRoomBlockModalOpen(true);
+        }}
+        onBlocksChanged={loadData}
+      />
       {/* Context Menu */}
       <RoomContextMenu
         menuPosition={menuPosition}
@@ -1013,6 +1395,11 @@ const RoomManagementPage: React.FC = () => {
         onClose={() => setRoomDetailsDialogOpen(false)}
         room={selectedRoom}
         formatCurrency={formatCurrency}
+        allRooms={rooms}
+        canUpdateRoom={canUpdateRooms}
+        canManageAmenities={canManageAmenities}
+        onSelectRoom={(nextRoom) => setSelectedRoom(nextRoom)}
+        onRoomsChanged={loadData}
       />
       {/* Edit Room Notes Dialog */}
       <RoomNotesDialog
@@ -1085,6 +1472,13 @@ const RoomManagementPage: React.FC = () => {
         onPhoneChange={reservedCheckIn.setPhone}
         processing={reservedCheckIn.processing}
         onCheckIn={reservedCheckIn.checkIn}
+        vipStatus={reservedCheckIn.advisory?.vip_status}
+        isBlacklisted={Boolean(reservedCheckIn.advisory?.is_blacklisted)}
+        blacklistReason={reservedCheckIn.advisory?.blacklist_reason}
+        canOverrideDnr={reservedCheckIn.canOverrideDnr}
+        dnrOverrideReason={reservedCheckIn.dnrOverrideReason}
+        onDnrOverrideReasonChange={reservedCheckIn.setDnrOverrideReason}
+        dnrBlockedMessage={reservedCheckIn.dnrBlockedMessage}
       />
       {/* Guest Details Dialog with Tabs */}
       <GuestDetailsDialog
@@ -1127,6 +1521,13 @@ const RoomManagementPage: React.FC = () => {
         onReasonChange={setComplimentaryReason}
         processing={markingComplimentary}
         onConfirm={handleConfirmMarkComplimentary}
+      />
+      <RoomBlockModal
+        open={roomBlockModalOpen}
+        onClose={() => setRoomBlockModalOpen(false)}
+        rooms={rooms}
+        initialRoomId={roomBlockInitialRoomId}
+        onSuccess={loadData}
       />
     </Box>
   );

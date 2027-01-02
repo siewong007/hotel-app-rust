@@ -300,6 +300,11 @@ pub fn row_to_invoice(row: &DbRow) -> Invoice {
 use crate::models::{RatePlan, RoomRate, RoomRateWithDetails};
 
 pub fn row_to_rate_plan(row: &DbRow) -> RatePlan {
+    let blackout_dates = row
+        .try_get::<Option<sqlx::types::Json<Vec<String>>>, _>("blackout_dates")
+        .ok()
+        .flatten()
+        .map(|j| j.0);
     RatePlan {
         id: row.try_get("id").unwrap_or_default(),
         name: row.try_get("name").unwrap_or_default(),
@@ -321,6 +326,7 @@ pub fn row_to_rate_plan(row: &DbRow) -> RatePlan {
         max_nights: row.try_get("max_nights").ok(),
         min_advance_booking: row.try_get("min_advance_booking").unwrap_or(0),
         max_advance_booking: row.try_get("max_advance_booking").ok(),
+        blackout_dates,
         is_active: get_bool(row, "is_active"),
         priority: row.try_get("priority").unwrap_or(0),
         created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
@@ -512,6 +518,12 @@ pub fn row_to_room_type(row: &DbRow) -> RoomType {
         allows_extra_bed: get_bool(row, "allows_extra_bed"),
         max_extra_beds: row.try_get("max_extra_beds").unwrap_or(0),
         extra_bed_charge: get_decimal(row, "extra_bed_charge"),
+        keycard_deposit_amount: get_decimal(row, "keycard_deposit_amount"),
+        service_charge_percentage: get_decimal(row, "service_charge_percentage"),
+        size_sqm: get_opt_decimal(row, "size_sqm"),
+        size_sqft: get_opt_decimal(row, "size_sqft"),
+        floor_range: row.try_get("floor_range").ok(),
+        features: row.try_get("features").ok(),
         is_active: get_bool(row, "is_active"),
         sort_order: row.try_get("sort_order").unwrap_or(0),
         images: row
@@ -519,6 +531,9 @@ pub fn row_to_room_type(row: &DbRow) -> RoomType {
             .ok()
             .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
             .unwrap_or_default(),
+        image_captions: row
+            .try_get::<serde_json::Value, _>("image_captions")
+            .unwrap_or_else(|_| serde_json::json!({})),
         created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
         updated_at: row.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
     }

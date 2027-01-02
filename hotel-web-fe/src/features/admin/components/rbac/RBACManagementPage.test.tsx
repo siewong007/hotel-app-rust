@@ -152,8 +152,10 @@ vi.mock('./hooks/useRBACData', () => ({
 }));
 
 vi.mock('./hooks/useRBACQueries', () => ({
+  useTeams: () => ({ data: [], isLoading: false }),
   useCreateRole: () => mocks.mutations.createRole,
   useUpdateRole: () => mocks.mutations.updateRole,
+  useCloneRole: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteRole: () => mocks.mutations.deleteRole,
   useDeletePermission: () => mocks.mutations.deletePermission,
   useReplaceRolePermissions: () => mocks.mutations.replaceRolePermissions,
@@ -171,6 +173,10 @@ vi.mock('./PageAccessTab', () => ({
 
 vi.mock('./UsersTab', () => ({
   UsersTab: () => <div data-testid="users-tab" />,
+}));
+
+vi.mock('./TeamsTab', () => ({
+  TeamsTab: () => <div data-testid="teams-tab" />,
 }));
 
 import RBACManagementPage from './RBACManagementPage';
@@ -485,5 +491,29 @@ describe('RBACManagementPage custom permissions', () => {
     } finally {
       phone.isPhone = false;
     }
+  });
+
+  it('toggles category accordions and permission switches via Enter and Space keys and switches to Teams tab', () => {
+    render(<RBACManagementPage />);
+    // Accordion button for Bookings category
+    const bookingsAccordion = screen.getByRole('button', { name: 'Bookings' });
+    expect(bookingsAccordion.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(bookingsAccordion, { key: 'Enter' });
+    expect(bookingsAccordion.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.keyDown(bookingsAccordion, { key: ' ' });
+    expect(bookingsAccordion.getAttribute('aria-expanded')).toBe('true');
+
+    // Keyboard toggle on a permission switch (Bookkeeper role so built-in switches are editable)
+    fireEvent.click(screen.getByRole('button', { name: /Bookkeeper/i }));
+    const permSwitch = switchForPerm('bookings:create');
+    expect(permSwitch.getAttribute('aria-checked')).toBe('false');
+    fireEvent.keyDown(permSwitch, { key: ' ' });
+    expect(permSwitch.getAttribute('aria-checked')).toBe('true');
+    fireEvent.keyDown(permSwitch, { key: 'Enter' });
+    expect(permSwitch.getAttribute('aria-checked')).toBe('false');
+
+    // Switch to Teams tab
+    fireEvent.click(screen.getByRole('button', { name: /Teams/i }));
+    expect(screen.getByTestId('teams-tab')).toBeTruthy();
   });
 });

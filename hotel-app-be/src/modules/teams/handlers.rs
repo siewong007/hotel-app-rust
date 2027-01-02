@@ -72,6 +72,17 @@ pub async fn add_member_handler(
     Ok(Json(serde_json::json!({ "success": true })))
 }
 
+pub async fn bulk_members_handler(
+    State(pool): State<DbPool>,
+    Path(team_id): Path<i64>,
+    actor_user_id: i64,
+    Json(input): Json<BulkTeamMembersInput>,
+) -> Result<Json<BulkTeamMembersResult>, ApiError> {
+    Ok(Json(
+        service::bulk_members(&pool, actor_user_id, team_id, input).await?,
+    ))
+}
+
 pub async fn remove_member_handler(
     State(pool): State<DbPool>,
     Path((team_id, member_user_id)): Path<(i64, i64)>,

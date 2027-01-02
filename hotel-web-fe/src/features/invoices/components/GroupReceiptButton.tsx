@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import {
-  Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
+  Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle,
   Divider, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography,
 } from '@mui/material';
 import { PictureAsPdf as PictureAsPdfIcon, Print as PrintIcon, ReceiptLong as ReceiptIcon } from '@mui/icons-material';
+import { LogoLoader } from '../../../components';
 import { useQuery } from '@tanstack/react-query';
 import { fetchBookingGroup } from '../../bookings/api';
 import { fetchGroupReceipt, type GroupReceipt } from '../api/groupReceipt';
@@ -134,7 +135,7 @@ const GroupReceiptButton: React.FC<Props> = ({ bookingId, hotelSettings }) => {
           )}
         </DialogTitle>
         <DialogContent dividers>
-          {receiptQuery.isLoading && <Box sx={{ textAlign: 'center', py: 3 }}><CircularProgress size={28} /></Box>}
+          {receiptQuery.isLoading && <Box sx={{ textAlign: 'center', py: 3 }}><LogoLoader variant="inline" /></Box>}
           {receiptQuery.isError && <Alert severity="error">{t('groupReceipt.loadFailed')}</Alert>}
           {receipt && (
             isPhone ? (

@@ -20,10 +20,14 @@ use axum::{
 };
 
 const USER_READ_PERMISSIONS: &[&str] = &["users:read", "users:manage"];
+const USER_OR_ROLE_READ_PERMISSIONS: &[&str] =
+    &["users:read", "users:manage", "roles:read", "roles:manage"];
 const USER_CREATE_PERMISSIONS: &[&str] = &["users:create", "users:manage"];
 const USER_UPDATE_PERMISSIONS: &[&str] = &["users:update", "users:manage"];
 const USER_DELETE_PERMISSIONS: &[&str] = &["users:delete", "users:manage"];
 const USER_ROLE_MANAGE_PERMISSIONS: &[&str] = &["users:update", "users:manage"];
+const USER_PERMISSION_MANAGE_PERMISSIONS: &[&str] = &["users:manage", "permissions:manage"];
+const USER_MANAGE_ONLY_PERMISSIONS: &[&str] = &["users:manage"];
 
 /// Create user administration routes
 pub fn routes() -> Router<DbPool> {
@@ -33,14 +37,21 @@ pub fn routes() -> Router<DbPool> {
         .route("/users", post(create_user))
         .route("/users/directory", get(get_directory))
         .route("/users/invite", post(invite_user))
+        .route("/users/bulk-roles", post(bulk_roles))
+        .route("/users/bulk-status", post(bulk_status))
         .route("/users/{user_id}", get(get_user))
         .route("/users/{user_id}", patch(update_user))
         .route("/users/{user_id}", delete(delete_user))
-        // Lifecycle
+        // Lifecycle & security recovery
         .route("/users/{user_id}/suspend", post(suspend_user))
         .route("/users/{user_id}/reactivate", post(reactivate_user))
         .route("/users/{user_id}/unlock", post(unlock_user))
         .route("/users/{user_id}/resend-invite", post(resend_invite))
+        .route("/users/{user_id}/reset-mfa", post(reset_mfa))
+        .route(
+            "/users/{user_id}/force-password-reset",
+            post(force_password_reset),
+        )
         // Sessions
         .route("/users/{user_id}/sessions", get(get_user_sessions))
         .route("/users/{user_id}/sessions", delete(revoke_all_sessions))
@@ -48,10 +59,18 @@ pub fn routes() -> Router<DbPool> {
             "/users/{user_id}/sessions/{session_id}",
             delete(revoke_user_session),
         )
-        // Role membership
+        // Role & permission membership / inspector
         .route("/users/roles", post(assign_role))
         .route("/users/{user_id}/roles", put(replace_user_roles))
         .route("/users/{user_id}/roles/{role_id}", delete(remove_role))
+        .route(
+            "/users/{user_id}/permissions",
+            get(get_user_permissions).put(replace_user_permissions),
+        )
+        .route(
+            "/users/{user_id}/access-breakdown",
+            get(get_user_access_breakdown),
+        )
         // Last, so it covers every route above.
         .route_layer(axum::middleware::from_fn(limit_staff_admin))
 }
@@ -238,4 +257,79 @@ async fn replace_user_roles(
         Json(input),
     )
     .await
+}
+
+async fn get_user_permissions(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    path: Path<i64>,
+) -> Result<Json<Vec<models::UserPermissionDetail>>, ApiError> {
+    require_any_permission_helper(&pool, &headers, USER_OR_ROLE_READ_PERMISSIONS).await?;
+    crate::modules::rbac::handlers::get_user_permissions_handler(State(pool), path).await
+}
+
+async fn replace_user_permissions(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    path: Path<i64>,
+    Json(input): Json<models::ReplaceUserPermissionsInput>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let actor_user_id =
+        require_any_permission_helper(&pool, &headers, USER_PERMISSION_MANAGE_PERMISSIONS).await?;
+    crate::modules::rbac::handlers::replace_user_permissions_handler(
+        State(pool),
+        Extension(actor_user_id),
+        path,
+        Json(input),
+    )
+    .await
+}
+
+async fn get_user_access_breakdown(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    path: Path<i64>,
+) -> Result<Json<models::UserAccessBreakdown>, ApiError> {
+    require_any_permission_helper(&pool, &headers, USER_OR_ROLE_READ_PERMISSIONS).await?;
+    crate::modules::rbac::handlers::get_user_access_breakdown_handler(State(pool), path).await
+}
+
+async fn reset_mfa(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    path: Path<i64>,
+) -> Result<Json<models::UserResponse>, ApiError> {
+    let actor_user_id =
+        require_any_permission_helper(&pool, &headers, USER_MANAGE_ONLY_PERMISSIONS).await?;
+    handlers::reset_mfa_handler(State(pool), Extension(actor_user_id), path).await
+}
+
+async fn force_password_reset(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    path: Path<i64>,
+) -> Result<Json<models::UserResponse>, ApiError> {
+    let actor_user_id =
+        require_any_permission_helper(&pool, &headers, USER_UPDATE_PERMISSIONS).await?;
+    handlers::force_password_reset_handler(State(pool), Extension(actor_user_id), path).await
+}
+
+async fn bulk_roles(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<models::BulkUserRolesInput>,
+) -> Result<Json<models::BulkUserOpResult>, ApiError> {
+    let actor_user_id =
+        require_any_permission_helper(&pool, &headers, USER_ROLE_MANAGE_PERMISSIONS).await?;
+    handlers::bulk_roles_handler(State(pool), Extension(actor_user_id), Json(input)).await
+}
+
+async fn bulk_status(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    Json(input): Json<models::BulkUserStatusInput>,
+) -> Result<Json<models::BulkUserOpResult>, ApiError> {
+    let actor_user_id =
+        require_any_permission_helper(&pool, &headers, USER_UPDATE_PERMISSIONS).await?;
+    handlers::bulk_status_handler(State(pool), Extension(actor_user_id), Json(input)).await
 }

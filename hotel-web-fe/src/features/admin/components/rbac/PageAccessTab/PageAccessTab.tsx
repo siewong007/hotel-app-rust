@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, Box, Button, Chip, InputAdornment, TextField, Typography } from '@mui/material';
 import { Edit as EditIcon, Search as SearchIcon } from '@mui/icons-material';
-import type { Permission, Role, RouteAccessPolicy } from '../../../../../types';
+import type { Permission, Role, RouteAccessPolicy, User } from '../../../../../types';
 import { useAuth } from '../../../../../auth/AuthContext';
 import { useIsPhone } from '../../../../../hooks/useIsPhone';
 import { useTranslation } from '../../../../../i18n';
@@ -9,6 +9,7 @@ import { useRouteLabels } from '../../../../../navigation/routeLabels';
 import { emitApiNotification } from '../../../../../utils/apiNotifications';
 import type { RolePermissionMap } from '../types';
 import PageAccessDialog from './PageAccessDialog';
+import RouteAccessSimulator from './RouteAccessSimulator';
 import {
   buildPageAccessRows,
   draftFrom,
@@ -24,6 +25,7 @@ interface PageAccessTabProps {
   routePolicies: RouteAccessPolicy[];
   roles: Role[];
   permissions: Permission[];
+  users?: User[];
   rolePermissionMap: RolePermissionMap;
   onPolicySaved: (policy: RouteAccessPolicy) => void;
 }
@@ -32,6 +34,7 @@ const PageAccessTab: React.FC<PageAccessTabProps> = ({
   routePolicies,
   roles,
   permissions,
+  users = [],
   rolePermissionMap,
   onPolicySaved,
 }) => {
@@ -125,6 +128,14 @@ const PageAccessTab: React.FC<PageAccessTabProps> = ({
         {t('rbac.pageAccess.intro')}
       </Typography>
       {!canEdit && <Alert severity="info">{t('rbac.pageAccess.readOnly')}</Alert>}
+      {users.length > 0 && (
+        <RouteAccessSimulator
+          users={users}
+          rows={rows}
+          permissions={permissions}
+          getPageLabel={pageLabel}
+        />
+      )}
       <TextField
         size="small"
         value={query}

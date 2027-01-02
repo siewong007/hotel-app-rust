@@ -14,8 +14,8 @@ const desktopRoot = resolve(scriptDir, '..');
 const srcTauriRoot = join(desktopRoot, 'src-tauri');
 const releaseDir = join(srcTauriRoot, 'target', 'release');
 // The tauri build leaves the externalBin sidecar under src-tauri/binaries and
-// the resource trees under src-tauri/{pgsql,database} — only the app binary
-// lands in target/release.
+// the resource trees under src-tauri/{pgsql,database,assets} — only the app
+// binary lands in target/release.
 const sidecarDir = join(srcTauriRoot, 'binaries');
 const outDir = join(releaseDir, 'bundle');
 
@@ -39,7 +39,7 @@ if (!existsSync(releaseDir)) {
 // Payload = everything the app resolves relative to its own executable,
 // archived flat: the Tauri binary (target/release), the backend sidecar
 // (src-tauri/binaries, tauri's externalBin staging dir), and the bundled
-// resource trees (src-tauri/pgsql, src-tauri/database).
+// resource trees (src-tauri/pgsql, src-tauri/database, src-tauri/assets).
 const sidecars = existsSync(sidecarDir)
   ? readdirSync(sidecarDir).filter(
       (entry) => /^hotel-app-be-.+?\.exe$/.test(entry) || /^hotel-app-be-[^.]+$/.test(entry),
@@ -56,7 +56,7 @@ if (sidecars.length === 0) {
   console.error(`No hotel-app-be-<triple> sidecar found in ${sidecarDir} — was the sidecar copied?`);
   process.exit(1);
 }
-const missingResources = ['pgsql', 'database'].filter(
+const missingResources = ['pgsql', 'database', 'assets'].filter(
   (name) => !existsSync(join(srcTauriRoot, name)),
 );
 if (missingResources.length > 0) {
@@ -104,6 +104,7 @@ try {
     [stagingDir, runtimeSidecarName],
     [srcTauriRoot, 'pgsql'],
     [srcTauriRoot, 'database'],
+    [srcTauriRoot, 'assets'],
   ];
   const tarArgs =
     archiveExt === 'zip' ? ['-a', '-c', '-f', outPath] : ['-c', '-z', '-f', outPath];

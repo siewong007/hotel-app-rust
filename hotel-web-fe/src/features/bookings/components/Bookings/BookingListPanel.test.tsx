@@ -57,8 +57,8 @@ const renderPanel = (bookings: BookingWithDetails[] = [booking]) => {
     totalBookings: bookings.length,
     bookingView: 'all' as const,
     onOpenBooking: vi.fn(),
-    sortField: 'check_in_date' as const,
-    onToggleSort: vi.fn(),
+    sorting: [{ id: 'check_in_date', desc: true }],
+    onSortingChange: vi.fn(),
     pagination: {
       hasMultiplePages: false,
       startItem: 1,
@@ -146,13 +146,17 @@ describe('BookingListPanel phone rows', () => {
     expect(screen.getByText('F-1001')).toBeDefined();
   });
 
-  it('sort button still toggles the sort field via onToggleSort', () => {
+  it('sort control opens bottom sheet and applies multi-sort presets on phone', async () => {
     mocks.isPhone = true;
     const props = renderPanel();
 
-    fireEvent.click(screen.getByRole('button', { name: /Sort: Priority/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sort (1)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Arriving soonest' }));
 
-    expect(props.onToggleSort).toHaveBeenCalledTimes(1);
+    expect(props.onSortingChange).toHaveBeenCalledWith([
+      { id: 'check_in_date', desc: false },
+      { id: 'room_number', desc: false },
+    ]);
   });
 
   it('desktop quick-action buttons fire callbacks without opening the booking drawer', () => {
@@ -187,8 +191,8 @@ describe('BookingListPanel phone rows', () => {
         totalBookings={4}
         bookingView="all"
         onOpenBooking={onOpenBooking}
-        sortField="check_in_date"
-        onToggleSort={vi.fn()}
+        sorting={[{ id: 'check_in_date', desc: true }]}
+        onSortingChange={vi.fn()}
         pagination={{
           hasMultiplePages: false,
           startItem: 1,

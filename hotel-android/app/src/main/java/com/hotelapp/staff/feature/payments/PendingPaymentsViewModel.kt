@@ -3,8 +3,10 @@ package com.hotelapp.staff.feature.payments
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hotelapp.staff.core.network.RealtimeSocketClient
+import com.hotelapp.staff.core.sync.OfflineOpsCoordinator
 import com.hotelapp.staff.data.dto.PaymentReceiptFile
 import com.hotelapp.staff.data.dto.PendingPaymentEntryDto
+import com.hotelapp.staff.data.dto.PendingPaymentPageDto
 import com.hotelapp.staff.data.repository.PaymentsRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -23,6 +25,7 @@ data class PendingPaymentsUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
+    val isShowingCachedData: Boolean = false,
     val isMutating: Boolean = false,
     val hasMore: Boolean = true,
     val hasLoadedOnce: Boolean = false,
@@ -40,6 +43,7 @@ data class PendingPaymentsUiState(
 class PendingPaymentsViewModel(
     private val repository: PaymentsRepository,
     realtimeSocketClient: RealtimeSocketClient,
+    private val offlineOps: OfflineOpsCoordinator? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PendingPaymentsUiState())
@@ -201,6 +205,9 @@ class PendingPaymentsViewModel(
             }
             repository.pendingPayments(page = page, perPage = 25)
                 .onSuccess { res ->
+                    if (page == 1L) {
+                        offlineOps?.saveCache(CACHE_KEY, PendingPaymentPageDto.serializer(), res)
+                    }
                     _uiState.update { cur ->
                         val merged = if (replace) res.items else (cur.items + res.items).distinctBy { it.id }
                         val moreAvailable = res.items.isNotEmpty() &&
@@ -210,6 +217,7 @@ class PendingPaymentsViewModel(
                             isLoading = false,
                             isRefreshing = false,
                             isLoadingMore = false,
+                            isShowingCachedData = false,
                             hasMore = moreAvailable,
                             hasLoadedOnce = true,
                             items = merged,
@@ -220,13 +228,32 @@ class PendingPaymentsViewModel(
                     }
                 }
                 .onFailure { err ->
+                    val cached = if (replace && _uiState.value.items.isEmpty()) {
+                        offlineOps?.loadCache(CACHE_KEY, PendingPaymentPageDto.serializer())
+                    } else null
                     _uiState.update { cur ->
-                        cur.copy(
-                            isLoading = false,
-                            isRefreshing = false,
-                            isLoadingMore = false,
-                            error = if (silent && cur.hasLoadedOnce) cur.error else (err.message ?: "Unable to load pending payments."),
-                        )
+                        if (cached != null) {
+                            cur.copy(
+                                isLoading = false,
+                                isRefreshing = false,
+                                isLoadingMore = false,
+                                isShowingCachedData = true,
+                                hasMore = false,
+                                hasLoadedOnce = true,
+                                items = cached.items,
+                                page = 1L,
+                                total = cached.total,
+                                error = null,
+                            )
+                        } else {
+                            cur.copy(
+                                isLoading = false,
+                                isRefreshing = false,
+                                isLoadingMore = false,
+                                isShowingCachedData = cur.items.isNotEmpty() && cur.isShowingCachedData,
+                                error = if (silent && cur.hasLoadedOnce) cur.error else (err.message ?: "Unable to load pending payments."),
+                            )
+                        }
                     }
                 }
         }
@@ -235,5 +262,9 @@ class PendingPaymentsViewModel(
         } else {
             loadMoreJob = launched
         }
+    }
+
+    companion object {
+        private const val CACHE_KEY = "pending_payments_v1"
     }
 }

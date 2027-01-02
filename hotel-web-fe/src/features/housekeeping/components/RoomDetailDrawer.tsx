@@ -13,7 +13,9 @@ import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
 import BuildIcon from '@mui/icons-material/Build';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CloseIcon from '@mui/icons-material/Close';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
+import FactCheckIcon from '@mui/icons-material/FactCheck';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import Alert from '@mui/material/Alert';
@@ -24,17 +26,20 @@ import { COARSE_HIT_AREA_SX } from '../../../components/common/touchTarget';
 import { formatHotelDate, formatHotelDateTime } from '../../../utils/date';
 import { statusLabel } from '../../../i18n/statusLabel';
 import { useTranslation } from '../../../i18n/useTranslation';
-import type { HousekeepingBoardRoom } from '../../../types/housekeeping.types';
+import type { HousekeepingBoardRoom, HousekeepingPriority } from '../../../types/housekeeping.types';
 import {
   isOpenTask,
   isTaskOverdue,
+  normalizeChecklist,
+  normalizeItemsUsed,
   PRIORITY_META,
   roomStatusMeta,
+  taskTypeLabel,
 } from '../housekeepingConfig';
 import { useHousekeepingTasks } from '../hooks/useHousekeepingQueries';
 import { useRoomDetailedStatus, useRoomHistory } from '../../rooms/hooks/useRoomQueries';
 import type { HousekeepingActionContext, HousekeepingActionHandlers } from './RoomTaskCard';
-import type { HousekeepingPriority } from '../../../types/housekeeping.types';
+import { ChecklistEditor } from './TaskDetailsEditors';
 
 interface RoomDetailDrawerProps extends HousekeepingActionContext {
   room: HousekeepingBoardRoom | null;
@@ -160,6 +165,8 @@ export default function RoomDetailDrawer({
               {openTasks.map((task) => {
                 const busy = busyTaskId === task.id;
                 const overdue = isTaskOverdue(task);
+                const checklist = normalizeChecklist(task.checklist_json);
+                const itemsUsed = normalizeItemsUsed(task.items_used);
                 return (
                   <Box
                     key={task.id}
@@ -172,7 +179,7 @@ export default function RoomDetailDrawer({
                   >
                     <Stack spacing={0.75}>
                       <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                        <Chip size="small" variant="outlined" label={statusLabel(t, 'task_type', task.task_type)} />
+                        <Chip size="small" variant="outlined" label={taskTypeLabel(t, task.task_type)} />
                         <StatusChip
                           status={task.priority}
                           domain="priority"
@@ -186,6 +193,17 @@ export default function RoomDetailDrawer({
                         ) : (
                           <Chip size="small" variant="outlined" label={t('card.unassigned')} />
                         )}
+                        {task.inspection_passed != null ? (
+                          <StatusChip
+                            status={task.inspection_passed ? 'passed' : 'failed'}
+                            label={
+                              task.inspection_passed
+                                ? t('inspect.badgePassed')
+                                : t('inspect.badgeFailed')
+                            }
+                            tone={task.inspection_passed ? 'success' : 'error'}
+                          />
+                        ) : null}
                       </Stack>
                       {task.scheduled_date ? (
                         <Typography
@@ -201,9 +219,32 @@ export default function RoomDetailDrawer({
                           {task.notes}
                         </Typography>
                       ) : null}
-                      {ctx.canUpdate ? (
+                      {checklist.length > 0 ? (
+                        <ChecklistEditor
+                          items={checklist}
+                          allowAddRemove={false}
+                          disabled={busy || !ctx.canUpdate || !actions.onUpdateChecklist}
+                          onChange={(next) => actions.onUpdateChecklist?.(task, next)}
+                        />
+                      ) : null}
+                      {itemsUsed.length > 0 ? (
+                        <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                          {itemsUsed.map((entry, idx) => (
+                            <Chip
+                              key={`${entry.sku}-${idx}`}
+                              size="small"
+                              variant="outlined"
+                              label={t('details.itemChip', {
+                                item: entry.name || entry.sku,
+                                qty: entry.qty,
+                              })}
+                            />
+                          ))}
+                        </Stack>
+                      ) : null}
+                      {ctx.canUpdate || ctx.canManage ? (
                         <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                          {task.status === 'pending' ? (
+                          {ctx.canUpdate && task.status === 'pending' ? (
                             <Button
                               size="small"
                               variant="contained"
@@ -214,7 +255,7 @@ export default function RoomDetailDrawer({
                               {t('card.start')}
                             </Button>
                           ) : null}
-                          {task.status === 'in_progress' ? (
+                          {ctx.canUpdate && task.status === 'in_progress' ? (
                             <Button
                               size="small"
                               variant="contained"
@@ -226,24 +267,52 @@ export default function RoomDetailDrawer({
                               {t('card.complete')}
                             </Button>
                           ) : null}
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            disabled={busy}
-                            onClick={() => actions.onEditTask(task)}
-                          >
-                            {t('common:actions.edit')}
-                          </Button>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            color="inherit"
-                            startIcon={<EventBusyIcon />}
-                            disabled={busy}
-                            onClick={() => actions.onVoidTask(task)}
-                          >
-                            {t('common:actions.void')}
-                          </Button>
+                          {(ctx.canUpdate || ctx.canManage) && actions.onInspectTask ? (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="primary"
+                              startIcon={<FactCheckIcon />}
+                              disabled={busy}
+                              onClick={() => actions.onInspectTask?.(task)}
+                            >
+                              {t('inspect.actionButton')}
+                            </Button>
+                          ) : null}
+                          {ctx.canUpdate ? (
+                            <>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                disabled={busy}
+                                onClick={() => actions.onEditTask(task)}
+                              >
+                                {t('common:actions.edit')}
+                              </Button>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="inherit"
+                                startIcon={<EventBusyIcon />}
+                                disabled={busy}
+                                onClick={() => actions.onVoidTask(task)}
+                              >
+                                {t('common:actions.void')}
+                              </Button>
+                            </>
+                          ) : null}
+                          {ctx.canManage && actions.onDeleteTask ? (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="error"
+                              startIcon={<DeleteOutlineIcon />}
+                              disabled={busy}
+                              onClick={() => actions.onDeleteTask?.(task)}
+                            >
+                              {t('common:actions.delete')}
+                            </Button>
+                          ) : null}
                         </Stack>
                       ) : null}
                     </Stack>
@@ -324,16 +393,31 @@ export default function RoomDetailDrawer({
                 {t('drawer.recentTasks')}
               </Typography>
               {recentTasks.map((task) => (
-                <Stack key={task.id} direction="row" sx={{ justifyContent: 'space-between', gap: 2 }}>
-                  <Typography variant="body2">
-                    {statusLabel(t, 'task_type', task.task_type)} · {statusLabel(t, 'housekeeping', task.status)}
-                    {task.assigned_to_name ? ` · ${task.assigned_to_name}` : ''}
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                    {task.completed_at
-                      ? formatHotelDateTime(task.completed_at)
-                      : formatHotelDateTime(task.updated_at)}
-                  </Typography>
+                <Stack key={task.id} direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="body2">
+                      {taskTypeLabel(t, task.task_type)} · {statusLabel(t, 'housekeeping', task.status)}
+                      {task.assigned_to_name ? ` · ${task.assigned_to_name}` : ''}
+                    </Typography>
+                    {task.inspection_passed != null ? (
+                      <Typography variant="caption" color="text.secondary">
+                        {task.inspection_passed ? t('inspect.badgePassed') : t('inspect.badgeFailed')}
+                        {task.inspected_by_name ? ` · ${task.inspected_by_name}` : ''}
+                      </Typography>
+                    ) : null}
+                  </Box>
+                  <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
+                    <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                      {task.completed_at
+                        ? formatHotelDateTime(task.completed_at)
+                        : formatHotelDateTime(task.updated_at)}
+                    </Typography>
+                    {(ctx.canUpdate || ctx.canManage) && task.status !== 'void' && actions.onInspectTask ? (
+                      <Button size="small" onClick={() => actions.onInspectTask?.(task)}>
+                        {t('inspect.actionButton')}
+                      </Button>
+                    ) : null}
+                  </Stack>
                 </Stack>
               ))}
             </Stack>

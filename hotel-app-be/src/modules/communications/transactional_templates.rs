@@ -37,7 +37,7 @@ pub struct TransactionalTemplateSpec {
     pub allowed_variables: &'static [&'static str],
 }
 
-/// Complete catalog of built-in transactional email templates (10 total).
+/// Complete catalog of built-in transactional email templates (11 total).
 pub const TRANSACTIONAL_CATALOG: &[TransactionalTemplateSpec] = &[
     TransactionalTemplateSpec {
         code: "email_verification",
@@ -175,6 +175,21 @@ pub const TRANSACTIONAL_CATALOG: &[TransactionalTemplateSpec] = &[
             "gift_name",
             "voucher_code",
             "valid_until",
+            "portal_url",
+        ],
+    },
+    TransactionalTemplateSpec {
+        code: "post_stay_review",
+        name: "Post-Stay Review",
+        description: "Sent after check-out inviting guests to share feedback on their stay.",
+        allowed_variables: &[
+            "guest_name",
+            "hotel_name",
+            "booking_number",
+            "room_type_name",
+            "check_in_date",
+            "check_out_date",
+            "review_url",
             "portal_url",
         ],
     },
@@ -547,6 +562,40 @@ pub fn compiled_default_source(
             locale.message("email.birthday.heading").to_string(),
             locale.message("email.birthday.cta").to_string(),
         )),
+        "post_stay_review" => Some(match locale.as_str() {
+            "ms" => (
+                "Bagaimana penginapan anda di {{hotel_name}}? · {{booking_number}}".to_string(),
+                "<p>Salam sejahtera {{guest_name}},</p><p>Terima kasih kerana memilih <strong>{{hotel_name}}</strong> untuk penginapan anda baru-baru ini (<strong>{{booking_number}}</strong>, {{room_type_name}}, {{check_in_date}} – {{check_out_date}}).</p><p>Kami amat menghargai maklum balas anda untuk membantu kami meningkatkan perkhidmatan kami.</p>".to_string(),
+                "Salam sejahtera {{guest_name}},\nTerima kasih kerana memilih {{hotel_name}} untuk penginapan anda ({{booking_number}}, {{room_type_name}}, {{check_in_date}} - {{check_out_date}}).\nKongsi ulasan anda di: {{review_url}}".to_string(),
+                "Kongsi ulasan ringkas tentang penginapan {{booking_number}} anda di {{hotel_name}}.".to_string(),
+                "Terima kasih kerana menginap bersama kami".to_string(),
+                "Tulis ulasan".to_string(),
+            ),
+            "zh" => (
+                "您在{{hotel_name}}的入住体验如何？· {{booking_number}}".to_string(),
+                "<p>尊敬的 {{guest_name}}：</p><p>感谢您近期选择入住<strong>{{hotel_name}}</strong>（预订号：<strong>{{booking_number}}</strong>，{{room_type_name}}，{{check_in_date}} – {{check_out_date}}）。</p><p>我们非常期待您的宝贵反馈，您的意见将帮助我们持续提升服务品质。</p>".to_string(),
+                "尊敬的 {{guest_name}}：\n感谢您近期选择入住{{hotel_name}}（预订号：{{booking_number}}，{{room_type_name}}，{{check_in_date}} - {{check_out_date}}）。\n欢迎在此分享您的评价：{{review_url}}".to_string(),
+                "诚邀您对近期在{{hotel_name}}的住宿（{{booking_number}}）分享评价。".to_string(),
+                "感谢您的入住".to_string(),
+                "撰写评价".to_string(),
+            ),
+            "zh-TW" => (
+                "您在{{hotel_name}}的住宿體驗如何？· {{booking_number}}".to_string(),
+                "<p>親愛的 {{guest_name}} 您好：</p><p>感謝您近期選擇入住<strong>{{hotel_name}}</strong>（預訂編號：<strong>{{booking_number}}</strong>，{{room_type_name}}，{{check_in_date}} – {{check_out_date}}）。</p><p>我們非常期待您的寶貴意見，您的回饋將協助我們持續提升服務品質。</p>".to_string(),
+                "親愛的 {{guest_name}} 您好：\n感謝您近期選擇入住{{hotel_name}}（預訂編號：{{booking_number}}，{{room_type_name}}，{{check_in_date}} - {{check_out_date}}）。\n歡迎在此分享您的評價：{{review_url}}".to_string(),
+                "誠邀您對近期在{{hotel_name}}的住宿（{{booking_number}}）分享評價。".to_string(),
+                "感謝您的入住".to_string(),
+                "填寫評價".to_string(),
+            ),
+            _ => (
+                "How was your stay at {{hotel_name}}? · {{booking_number}}".to_string(),
+                "<p>Dear {{guest_name}},</p><p>Thank you for choosing <strong>{{hotel_name}}</strong> for your recent stay (<strong>{{booking_number}}</strong>, {{room_type_name}}, {{check_in_date}} – {{check_out_date}}).</p><p>We would love to hear about your experience. Your feedback helps us serve you better.</p>".to_string(),
+                "Dear {{guest_name}},\nThank you for choosing {{hotel_name}} for your recent stay ({{booking_number}}, {{room_type_name}}, {{check_in_date}} - {{check_out_date}}).\nWe would love to hear about your experience. Please share your review at: {{review_url}}".to_string(),
+                "Share a quick review of your recent stay {{booking_number}} at {{hotel_name}}.".to_string(),
+                "Thank you for staying with us".to_string(),
+                "Leave a review".to_string(),
+            ),
+        }),
         _ => None,
     }
 }
@@ -604,6 +653,10 @@ pub fn sample_vars(locale: Locale) -> HashMap<String, String> {
         ("balance".to_string(), "MYR 210.00".to_string()),
         ("invoice_number".to_string(), "INV-2026-0088".to_string()),
         ("portal_url".to_string(), portal.clone()),
+        (
+            "review_url".to_string(),
+            email_layout::absolute_url("/portal/review"),
+        ),
         ("cta_url".to_string(), portal.clone()),
         ("verify_url".to_string(), verify_url),
         ("checkin_url".to_string(), checkin_url),
@@ -933,12 +986,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_covers_all_ten_transactional_templates_and_all_four_locales() {
-        assert_eq!(TRANSACTIONAL_CATALOG.len(), 10);
+    fn catalog_covers_all_eleven_transactional_templates_and_all_four_locales() {
+        assert_eq!(TRANSACTIONAL_CATALOG.len(), 11);
         for &tag in SUPPORTED_LOCALES {
             let locale = Locale::parse(tag).unwrap();
             let catalog = catalog_for_locale(locale);
-            assert_eq!(catalog.len(), 10, "missing catalog entry for locale {tag}");
+            assert_eq!(catalog.len(), 11, "missing catalog entry for locale {tag}");
             for entry in catalog {
                 let draft = preview_template_draft(
                     &entry.code,

@@ -82,6 +82,11 @@ async fn seed_shared(pool: &PgPool) {
          OVERRIDING SYSTEM VALUE VALUES ({GUEST}, 'Settle Lock Guest', 'Settle', 'Lock', 'settle-lock-guest@hotel.local', 'local') \
          ON CONFLICT (id) DO NOTHING"
     )).await;
+    exec(
+        pool,
+        &format!("UPDATE guests SET tourism_type = 'local' WHERE id = {GUEST}"),
+    )
+    .await;
 }
 
 /// Seed booking `id` with `source` and the channel named `channel` (or none).
@@ -222,6 +227,7 @@ async fn pending_room_payment_cannot_be_retendered() {
         notes: None,
         payment_date: None,
         amount_change_reason: None,
+        method_change_reason: None,
     };
     assert_bad_request(
         payments::update_payment(&pool, ACTOR, payment_id, update("Cash")).await,
@@ -566,4 +572,118 @@ async fn online_checkin_autopost_records_only_the_channel_amount() {
     assert_eq!(autopost(&pool, lowered).await.unwrap().1, dec("100"));
 
     cleanup(&pool, &[created, edited, untouched, lowered]).await;
+}
+
+#[tokio::test]
+async fn online_checkin_and_group_pay_separate_tourism_tax_from_ota_payment() {
+    let Some((pool, _guard)) = setup().await else {
+        return;
+    };
+    let room_a = 955_061;
+    let room_b = 955_062;
+    for id in [room_a, room_b] {
+        seed_booking(&pool, id, "online", Some("Agoda"), Some("Agoda.com")).await;
+        // The tourism-tax trigger derives is_tourist from the guest, so the
+        // shared local guest would reset tourism_tax_amount to 0.
+        exec(
+            &pool,
+            &format!(
+                "UPDATE guests SET tourism_type = 'foreign' \
+                 WHERE id = (SELECT guest_id FROM bookings WHERE id = {id})"
+            ),
+        )
+        .await;
+        exec(
+            &pool,
+            &format!(
+                "UPDATE bookings SET total_amount = 104.17, room_rate = 104.17, subtotal = 104.17, \
+                 is_tourist = TRUE, tourism_tax_amount = 10.00 WHERE id = {id}"
+            ),
+        )
+        .await;
+        exec(
+            &pool,
+            &format!(
+                "UPDATE guests SET ic_number = 'P1234567'                  WHERE id = (SELECT guest_id FROM bookings WHERE id = {id})"
+            ),
+        )
+        .await;
+        exec(
+            &pool,
+            &format!(
+                "UPDATE rooms SET status = 'available'                  WHERE id = (SELECT room_id FROM bookings WHERE id = {id})"
+            ),
+        )
+        .await;
+    }
+
+    // 1. Explicit check-in payment with OTA tender cannot roll RM10 tourism tax into Agoda.
+    let mut tx = pool.begin().await.unwrap();
+    let rolled_into_ota = hotel_app_be::modules::bookings::record_checkin_payment_tx(
+        &mut tx,
+        room_a,
+        &hotel_app_be::modules::bookings::models::CheckInPaymentRecord {
+            amount: 114.17,
+            payment_method: "Agoda.com".to_string(),
+            payment_type: Some("booking".to_string()),
+            notes: Some("Attempted combined OTA + tax".to_string()),
+        },
+        ACTOR,
+    )
+    .await;
+    tx.rollback().await.unwrap();
+    match rolled_into_ota {
+        Err(ApiError::BadRequest(msg)) => {
+            assert!(
+                msg.contains("front-desk charges"),
+                "unexpected message: {msg}"
+            );
+        }
+        other => {
+            panic!("OTA check-in payment that rolls in tourism tax must be refused, got {other:?}")
+        }
+    }
+
+    // 2. Check-in with Cash for RM10 tourism tax auto-posts RM104.17 Agoda + RM10.00 Cash separately.
+    hotel_app_be::modules::bookings::service::manual_checkin(
+        &pool,
+        ACTOR,
+        room_a,
+        Some(hotel_app_be::modules::bookings::models::CheckInRequest {
+            guest_update: None,
+            booking_update: None,
+            payment_record: Some(
+                hotel_app_be::modules::bookings::models::CheckInPaymentRecord {
+                    amount: 10.0,
+                    payment_method: "Cash".to_string(),
+                    payment_type: Some("booking".to_string()),
+                    notes: Some("Tourism tax collected at check-in".to_string()),
+                },
+            ),
+        }),
+    )
+    .await
+    .expect("online checkin with separate cash tourism tax must succeed");
+
+    let rows: Vec<(String, Decimal)> = sqlx::query_as(
+        "SELECT payment_method, amount FROM payments          WHERE booking_id = $1 AND payment_type = 'booking' AND status = 'completed'          ORDER BY id",
+    )
+    .bind(room_a)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            ("Agoda.com".to_string(), dec("104.17")),
+            ("Cash".to_string(), dec("10.00")),
+        ]
+    );
+
+    cleanup(&pool, &[room_a, room_b]).await;
+    exec(
+        &pool,
+        &format!("UPDATE guests SET tourism_type = 'local' WHERE id = {GUEST}"),
+    )
+    .await;
 }

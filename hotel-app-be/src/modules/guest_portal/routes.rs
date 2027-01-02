@@ -62,6 +62,18 @@ pub fn routes() -> Router<DbPool> {
             post(handlers::cancel_my_booking),
         )
         .route(
+            "/guest-portal/me/bookings/{booking_id}/review",
+            post(handlers::submit_my_booking_review),
+        )
+        .route(
+            "/guest-portal/me/bookings/{booking_id}/invoice.pdf",
+            get(handlers::get_my_booking_invoice_pdf),
+        )
+        .route(
+            "/guest-portal/me/bookings/{booking_id}/requests",
+            patch(handlers::update_my_booking_requests),
+        )
+        .route(
             "/guest-portal/me/booking-groups/{id}/cancel",
             post(handlers::cancel_my_booking_group),
         )

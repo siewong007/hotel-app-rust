@@ -180,6 +180,37 @@ pub fn derive_meta(
             action_label_key: Some("openMaintenance"),
             requires_action: true,
         },
+        "utility_anomaly" => {
+            let action_url = match clean_subject {
+                Some(id) if id.bytes().all(|b| b.is_ascii_digit()) => {
+                    Some(format!("/utilities?tab=anomalies&reading_id={id}"))
+                }
+                _ => Some("/utilities?tab=anomalies".to_string()),
+            };
+            NotificationMeta {
+                priority: "high",
+                category: "maintenance",
+                action_url,
+                action_label_key: Some("inspectUtilityAnomaly"),
+                requires_action: true,
+            }
+        }
+        "utility_bill_overdue" => {
+            let action_url = match clean_subject {
+                Some(code) => Some(format!(
+                    "/utilities?tab=bills&search={}",
+                    encode_query_value(code)
+                )),
+                None => Some("/utilities?tab=bills".to_string()),
+            };
+            NotificationMeta {
+                priority: "urgent",
+                category: "maintenance",
+                action_url,
+                action_label_key: Some("reviewUtilityBill"),
+                requires_action: true,
+            }
+        }
         "online_booking_created" => {
             let action_url = match clean_subject {
                 Some(booking_number) => Some(format!(
@@ -564,5 +595,35 @@ mod tests {
         );
         assert_eq!(webhook_conflict.action_label_key, Some("reviewPayment"));
         assert!(webhook_conflict.requires_action);
+
+        let util_anomaly = derive_meta(
+            "maintenance:read",
+            "utility_anomaly",
+            Some("404"),
+            "Utility anomaly on Main Power",
+        );
+        assert_eq!(util_anomaly.priority, "high");
+        assert_eq!(util_anomaly.category, "maintenance");
+        assert_eq!(
+            util_anomaly.action_url.as_deref(),
+            Some("/utilities?tab=anomalies&reading_id=404")
+        );
+        assert_eq!(util_anomaly.action_label_key, Some("inspectUtilityAnomaly"));
+        assert!(util_anomaly.requires_action);
+
+        let util_bill = derive_meta(
+            "maintenance:read",
+            "utility_bill_overdue",
+            Some("UTIL-20261216-ABCD"),
+            "Utility bill UTIL-20261216-ABCD overdue",
+        );
+        assert_eq!(util_bill.priority, "urgent");
+        assert_eq!(util_bill.category, "maintenance");
+        assert_eq!(
+            util_bill.action_url.as_deref(),
+            Some("/utilities?tab=bills&search=UTIL-20261216-ABCD")
+        );
+        assert_eq!(util_bill.action_label_key, Some("reviewUtilityBill"));
+        assert!(util_bill.requires_action);
     }
 }

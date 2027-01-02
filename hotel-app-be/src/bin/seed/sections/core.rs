@@ -149,14 +149,14 @@ INSERT INTO public.room_types (
 OVERRIDING SYSTEM VALUE VALUES
     (800201, 'Economy Single', 'ECO', 'Compact solo-traveller room', 1, 90.00, 18.0, 'Single', 1, false, 0, 0.00, 30.00, 10.00, 5, '[]'::jsonb),
     (800202, 'Premier Suite',  'PRE', 'Top-floor suite with lounge access', 4, 550.00, 68.0, 'King', 1, true, 1, 90.00, 50.00, 10.00, 0,
-     '["/salim-inn/rooms/family-suite.jpg","/salim-inn/rooms/deluxe-king.jpg","/salim-inn/gallery/bathroom-blue.jpg","/salim-inn/gallery/bathroom-towels.jpg"]'::jsonb),
+     '["/salim-inn/rooms/family-suite-v2.jpg","/salim-inn/rooms/deluxe-king.jpg","/salim-inn/gallery/bathroom-blue.jpg","/salim-inn/gallery/bathroom-towels.jpg"]'::jsonb),
     -- Inactive type kept for filter/dropdown coverage.
     (800203, 'Retired Pod',    'POD', 'Former capsule pilot, offline', 1, 60.00, 10.0, 'Single', 1, false, 0, 0.00, 0.00, 0.00, 99, '[]'::jsonb);
 
 UPDATE public.room_types SET is_active = false WHERE id = 800203;
 UPDATE public.room_types SET images = '["/salim-inn/gallery/guest-room.jpg"]'::jsonb WHERE code = 'STD';
 UPDATE public.room_types SET images = '["/salim-inn/rooms/deluxe-king.jpg","/salim-inn/gallery/bathroom-blue.jpg"]'::jsonb WHERE code = 'DLX';
-UPDATE public.room_types SET images = '["/salim-inn/rooms/family-suite.jpg","/salim-inn/rooms/superior-twin.jpg","/salim-inn/gallery/bathroom-towels.jpg"]'::jsonb WHERE code = 'STE';
+UPDATE public.room_types SET images = '["/salim-inn/rooms/family-suite-v2.jpg","/salim-inn/rooms/superior-twin.jpg","/salim-inn/gallery/bathroom-towels.jpg"]'::jsonb WHERE code = 'STE';
 UPDATE public.room_types SET images = '["/salim-inn/rooms/family-room.jpg","/salim-inn/rooms/superior-twin.jpg"]'::jsonb WHERE code = 'FAM';
 
 INSERT INTO public.room_type_amenities (room_type_id, amenity_id, is_complimentary)

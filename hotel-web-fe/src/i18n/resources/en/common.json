@@ -194,6 +194,7 @@
     "noBackup": "No automatic backup is available, so the app cannot upgrade safely. To recover, install a desktop build matching PostgreSQL {{fromVersion}} to read the existing data, or migrate the data directory manually with pg_upgrade. Your existing data has been left untouched.",
     "upgrading": "Upgrading database. This may take a few minutes; do not close the app.",
     "openDataFolder": "Open data folder",
+    "openLogsFolder": "Open logs folder",
     "retryNoUpgrade": "Retry without upgrading",
     "restoreBackup": "Restore from backup",
     "starting": "Starting desktop services",
@@ -226,7 +227,8 @@
       "subscribeFailed": "Unable to subscribe to desktop service events",
       "restartFailed": "Unable to restart backend service",
       "upgradeFailed": "Database upgrade failed",
-      "openFolderFailed": "Unable to open data folder"
+      "openFolderFailed": "Unable to open data folder",
+      "openLogsFolderFailed": "Unable to open logs folder"
     },
     "updates": {
       "title": "App updates",
@@ -259,5 +261,33 @@
     "checking": "Checking…",
     "upToDate": "You're on the latest website version ({{version}}).",
     "checkFailed": "Could not check for website updates."
+  },
+  "sort": {
+    "button": "Sort",
+    "buttonCount": "Sort ({{count}})",
+    "title": "Sort order",
+    "presets": "Quick presets",
+    "addLevel": "Add sort",
+    "clear": "Clear",
+    "reset": "Reset",
+    "empty": "Default order",
+    "field": "Field",
+    "direction": "Direction",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "remove": "Remove sort",
+    "priority": "Priority {{rank}}",
+    "headerHint": "Click to sort · Shift+click to multi-sort",
+    "flipDirection": "Flip sort direction",
+    "sortBy": "Sort by",
+    "thenBy": "Then by",
+    "dir": {
+      "text": { "asc": "A → Z", "desc": "Z → A" },
+      "date": { "asc": "Oldest first", "desc": "Newest first" },
+      "number": { "asc": "Low → High", "desc": "High → Low" },
+      "alphanumeric": { "asc": "A → Z / 1 → 9", "desc": "Z → A / 9 → 1" },
+      "status": { "asc": "Ascending", "desc": "Descending" },
+      "default": { "asc": "Ascending", "desc": "Descending" }
+    }
   }
 }

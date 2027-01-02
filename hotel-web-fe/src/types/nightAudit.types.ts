@@ -97,6 +97,42 @@ export interface RunNightAuditRequest {
   audit_date: string;
   notes?: string;
   force?: boolean;
+  force_reason?: string;
+  sweep_no_shows?: boolean;
+}
+
+export interface PreflightBookingItem {
+  booking_id: number;
+  booking_number: string;
+  guest_name: string;
+  room_number: string;
+  check_in_date: string;
+  check_out_date: string;
+  status: string;
+  total_amount: number | string;
+}
+
+export interface PreflightCashierShift {
+  id: number;
+  shift_date: string;
+  shift_name: string;
+  drawer_code: string;
+  cashier_user_id: number;
+  cashier_name: string | null;
+  opened_at: string;
+}
+
+export interface NightAuditPreflight {
+  audit_date: string;
+  already_run: boolean;
+  overdue_arrivals: PreflightBookingItem[];
+  overdue_arrivals_count: number;
+  overdue_departures: PreflightBookingItem[];
+  overdue_departures_count: number;
+  open_cashier_shifts: PreflightCashierShift[];
+  open_cashier_shifts_count: number;
+  unposted_balance_count: number;
+  unposted_nights_count: number;
 }
 
 export interface BookingPostedStatus {

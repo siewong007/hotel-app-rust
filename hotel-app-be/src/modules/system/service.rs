@@ -20,6 +20,10 @@ pub fn mark_process_started() {
     let _ = *PROCESS_STARTED;
 }
 
+pub fn process_uptime_secs() -> u64 {
+    PROCESS_STARTED.elapsed().as_secs()
+}
+
 const RECENT_FAILURES_LIMIT: i64 = 25;
 
 pub fn build_version_metadata() -> (&'static str, Option<&'static str>, Option<&'static str>) {

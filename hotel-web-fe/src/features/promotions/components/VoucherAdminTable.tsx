@@ -2,9 +2,11 @@ import BlockIcon from '@mui/icons-material/Block';
 import CheckIcon from '@mui/icons-material/Check';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import {
   Box,
+  Checkbox,
   Chip,
   IconButton,
   Stack,
@@ -18,11 +20,13 @@ import { DataTable, type ColumnDef } from '../../../components/data-table/DataTa
 import { useTranslation } from '../../../i18n';
 import type { Voucher } from '../types';
 import {
+  formatCurrencyAmount,
   formatPromotionDate,
   guestDisplayName,
   relativeExpiryLabel,
   voucherCodeLabel,
   voucherDisplayStatus,
+  voucherKindLabel,
   voucherSourceLabel,
 } from '../utils';
 import { VoucherStatusChip } from './VoucherStatusChip';
@@ -35,7 +39,10 @@ interface VoucherAdminTableProps {
   isLoading: boolean;
   canManage: boolean;
   isRevoking: boolean;
+  selectedIds?: number[];
+  onSelectionChange?: (ids: number[]) => void;
   onView: (voucher: Voucher) => void;
+  onReveal?: (voucher: Voucher) => void;
   onRevoke: (voucherId: number, displayCode: string) => void;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
@@ -43,28 +50,49 @@ interface VoucherAdminTableProps {
 
 const SKELETON_ROWS = 5;
 
-function CodeCell({ voucher }: { voucher: Voucher }) {
+function CodeCell({
+  voucher,
+  canManage,
+  onReveal,
+}: {
+  voucher: Voucher;
+  canManage: boolean;
+  onReveal?: (voucher: Voucher) => void;
+}) {
   const { t } = useTranslation('promotions');
   const [copied, setCopied] = useState(false);
   const label = voucherCodeLabel(voucher);
+  const rawCode = voucher.code?.trim() || null;
 
   const copy = async (event: React.MouseEvent) => {
     event.stopPropagation();
+    if (!rawCode) {
+      if (canManage && onReveal) {
+        onReveal(voucher);
+      }
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(label);
+      await navigator.clipboard.writeText(rawCode);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      // Clipboard unavailable (non-secure context) — nothing useful to show.
+      // Clipboard unavailable (non-secure context).
     }
   };
+
+  const tooltipTitle = rawCode
+    ? copied
+      ? t('vouchers.copied')
+      : t('vouchers.copyCode')
+    : t('vouchers.revealAndCopy');
 
   return (
     <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
       <Chip
         size="small"
         variant="outlined"
-        label={label}
+        label={rawCode ?? label}
         sx={{
           height: 24,
           fontFamily: 'monospace',
@@ -72,19 +100,29 @@ function CodeCell({ voucher }: { voucher: Voucher }) {
           '& .MuiChip-label': { px: 0.75 },
         }}
       />
-      <Tooltip title={copied ? t('vouchers.copied') : t('vouchers.copyCode')}>
-        <IconButton
-          size="small"
-          aria-label={copied ? t('vouchers.copied') : t('vouchers.copyCodeAria', { code: label })}
-          onClick={copy}
-        >
-          {copied ? (
-            <CheckIcon fontSize="small" color="success" />
-          ) : (
-            <ContentCopyIcon sx={{ fontSize: 16 }} />
-          )}
-        </IconButton>
-      </Tooltip>
+      {rawCode || (canManage && onReveal) ? (
+        <Tooltip title={tooltipTitle}>
+          <IconButton
+            size="small"
+            aria-label={
+              rawCode
+                ? copied
+                  ? t('vouchers.copied')
+                  : t('vouchers.copyCodeAria', { code: rawCode })
+                : t('vouchers.revealAndCopyAria', { code: label })
+            }
+            onClick={copy}
+          >
+            {copied ? (
+              <CheckIcon fontSize="small" color="success" />
+            ) : rawCode ? (
+              <ContentCopyIcon sx={{ fontSize: 16 }} />
+            ) : (
+              <KeyOutlinedIcon sx={{ fontSize: 16 }} />
+            )}
+          </IconButton>
+        </Tooltip>
+      ) : null}
     </Stack>
   );
 }
@@ -112,12 +150,20 @@ function ExpiryCell({ voucher }: { voucher: Voucher }) {
 
 function VoucherCardItem({
   voucher,
+  canManage,
+  onReveal,
   onView,
 }: {
   voucher: Voucher;
+  canManage: boolean;
+  onReveal?: (voucher: Voucher) => void;
   onView: (voucher: Voucher) => void;
 }) {
-  const { t } = useTranslation('promotions');
+  const { t, tOr } = useTranslation('promotions');
+  const hasBalance =
+    voucher.voucher_kind === 'gift_card' ||
+    voucher.voucher_kind === 'stored_value' ||
+    voucher.initial_value != null;
   return (
     <Box
       onClick={() => onView(voucher)}
@@ -139,7 +185,7 @@ function VoucherCardItem({
         direction="row"
         sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}
       >
-        <CodeCell voucher={voucher} />
+        <CodeCell voucher={voucher} canManage={canManage} onReveal={onReveal} />
         <VoucherStatusChip voucher={voucher} />
       </Stack>
       <Stack spacing={0.25} sx={{ mt: 1.25 }}>
@@ -147,8 +193,22 @@ function VoucherCardItem({
           {guestDisplayName(voucher, t)}
         </Typography>
         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-          {voucher.promotion_name}
+          {voucher.promotion_name} · {voucherKindLabel(voucher.voucher_kind, tOr)}
         </Typography>
+        {hasBalance && voucher.remaining_balance != null ? (
+          <Typography variant="caption" sx={{ color: 'primary.main', fontWeight: 600 }}>
+            {t('vouchers.balanceSummary', {
+              remaining: formatCurrencyAmount(
+                voucher.remaining_balance,
+                voucher.currency || 'USD',
+              ),
+              initial: formatCurrencyAmount(
+                voucher.initial_value ?? voucher.remaining_balance,
+                voucher.currency || 'USD',
+              ),
+            })}
+          </Typography>
+        ) : null}
         <Typography
           variant="caption"
           sx={{
@@ -173,20 +233,88 @@ export function VoucherAdminTable({
   isLoading,
   canManage,
   isRevoking,
+  selectedIds = [],
+  onSelectionChange,
   onView,
+  onReveal,
   onRevoke,
   onPageChange,
   onPageSizeChange,
 }: VoucherAdminTableProps) {
   const { t, tOr } = useTranslation('promotions');
 
+  const selectable = canManage && Boolean(onSelectionChange);
+  const pageIds = useMemo(() => vouchers.map((v) => v.id), [vouchers]);
+  const allOnPageSelected =
+    pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+  const someOnPageSelected =
+    !allOnPageSelected && pageIds.some((id) => selectedIds.includes(id));
+
+  const toggleAllOnPage = () => {
+    if (!onSelectionChange) return;
+    if (allOnPageSelected) {
+      onSelectionChange(selectedIds.filter((id) => !pageIds.includes(id)));
+    } else {
+      const merged = new Set([...selectedIds, ...pageIds]);
+      onSelectionChange(Array.from(merged));
+    }
+  };
+
+  const toggleOne = (id: number) => {
+    if (!onSelectionChange) return;
+    if (selectedIds.includes(id)) {
+      onSelectionChange(selectedIds.filter((item) => item !== id));
+    } else {
+      onSelectionChange([...selectedIds, id]);
+    }
+  };
+
   const columns = useMemo<ColumnDef<Voucher>[]>(
     () => [
+      ...(selectable
+        ? [
+            {
+              id: 'select',
+              header: () => (
+                <Checkbox
+                  size="small"
+                  checked={allOnPageSelected}
+                  indeterminate={someOnPageSelected}
+                  onChange={toggleAllOnPage}
+                  slotProps={{ input: { 'aria-label': t('vouchers.selectAllOnPage') } }}
+                />
+              ),
+              enableSorting: false,
+              meta: { stopRowClick: true },
+              cell: ({ row }: { row: { original: Voucher } }) => (
+                <Checkbox
+                  size="small"
+                  checked={selectedIds.includes(row.original.id)}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={() => toggleOne(row.original.id)}
+                  slotProps={{
+                    input: {
+                      'aria-label': t('vouchers.selectVoucherAria', {
+                        code: voucherCodeLabel(row.original),
+                      }),
+                    },
+                  }}
+                />
+              ),
+            } as ColumnDef<Voucher>,
+          ]
+        : []),
       {
         id: 'code',
         header: t('vouchers.colVoucher'),
         accessorFn: (row) => voucherCodeLabel(row),
-        cell: ({ row }) => <CodeCell voucher={row.original} />,
+        cell: ({ row }) => (
+          <CodeCell
+            voucher={row.original}
+            canManage={canManage}
+            onReveal={onReveal}
+          />
+        ),
       },
       {
         accessorKey: 'promotion_name',
@@ -201,6 +329,45 @@ export function VoucherAdminTable({
             </Typography>
           </>
         ),
+      },
+      {
+        id: 'kind_balance',
+        header: t('vouchers.colKindBalance'),
+        accessorFn: (row) => row.voucher_kind ?? 'promo',
+        cell: ({ row }) => {
+          const v = row.original;
+          const kind = v.voucher_kind ?? 'promo';
+          const showBalance =
+            kind === 'gift_card' ||
+            kind === 'stored_value' ||
+            v.initial_value != null;
+          const uses = v.uses_count ?? 0;
+          const maxUses = v.max_uses ?? 1;
+          return (
+            <Stack spacing={0.25}>
+              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={voucherKindLabel(kind, tOr)}
+                />
+                {maxUses > 1 ? (
+                  <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                    {t('vouchers.usesCount', { uses, max: maxUses })}
+                  </Typography>
+                ) : null}
+              </Stack>
+              {showBalance && v.remaining_balance != null ? (
+                <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                  {formatCurrencyAmount(v.remaining_balance, v.currency || 'USD')}
+                  {v.initial_value != null
+                    ? ` / ${formatCurrencyAmount(v.initial_value, v.currency || 'USD')}`
+                    : ''}
+                </Typography>
+              ) : null}
+            </Stack>
+          );
+        },
       },
       {
         id: 'guest',
@@ -280,7 +447,7 @@ export function VoucherAdminTable({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canManage, isRevoking, onRevoke, onView, t],
+    [allOnPageSelected, canManage, isRevoking, onReveal, onRevoke, onView, selectable, selectedIds, someOnPageSelected, t],
   );
 
   return (
@@ -303,7 +470,14 @@ export function VoucherAdminTable({
           />
         }
         mobileCardFlush
-        renderMobileCard={(voucher) => <VoucherCardItem voucher={voucher} onView={onView} />}
+        renderMobileCard={(voucher) => (
+          <VoucherCardItem
+            voucher={voucher}
+            canManage={canManage}
+            onReveal={onReveal}
+            onView={onView}
+          />
+        )}
       />
       <TablePagination
         component="div"

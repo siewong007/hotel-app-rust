@@ -51,6 +51,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +79,7 @@ import com.hotelapp.staff.core.format.DateFormatter
 import com.hotelapp.staff.core.format.MoneyFormatter
 import com.hotelapp.staff.core.format.StatusFormatter
 import com.hotelapp.staff.core.network.RealtimeSocketClient
+import com.hotelapp.staff.core.sync.OfflineOpsCoordinator
 import com.hotelapp.staff.data.dto.BookingBoardSummaryDto
 import com.hotelapp.staff.data.dto.GuestRelationsOverviewDto
 import com.hotelapp.staff.data.dto.HotelOccupancySummaryDto
@@ -96,13 +99,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
+@Serializable
+data class DashboardCachedSnapshot(
+    val bookingSummary: BookingBoardSummaryDto? = null,
+    val occupancySummary: HotelOccupancySummaryDto? = null,
+    val newReservations: NewReservationsResponseDto? = null,
+    val nightAuditPreview: NightAuditPreviewDto? = null,
+    val guestRelationsOverview: GuestRelationsOverviewDto? = null,
+    val pendingPaymentsCount: Long? = null,
+    val pendingEkycCount: Long? = null,
+)
+
 data class DashboardUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isShowingCachedData: Boolean = false,
     val bookingSummary: BookingBoardSummaryDto? = null,
     val occupancySummary: HotelOccupancySummaryDto? = null,
     val newReservations: NewReservationsResponseDto? = null,
@@ -126,6 +142,7 @@ class DashboardViewModel(
     private val onWidgetSnapshotReady: (suspend (OpsWidgetSnapshot) -> Unit)? = null,
     private val hotelTimezoneProvider: () -> String = { "Asia/Kuala_Lumpur" },
     private val sessionProvider: () -> StaffSession = { session },
+    private val offlineOps: OfflineOpsCoordinator? = null,
 ) : ViewModel() {
 
     private fun currentHasAnyFeed(): Boolean {
@@ -222,14 +239,30 @@ class DashboardViewModel(
                 guestRelRes?.exceptionOrNull(),
             ).firstOrNull()?.message
 
+            val attemptedResults = listOfNotNull(
+                bookingRes,
+                newRes,
+                occRes,
+                nightAuditRes,
+                guestRelRes,
+                pendingPayRes,
+                ekycDashRes,
+            )
+            val anyLiveSuccess = attemptedResults.any { it.isSuccess }
+            val allAttemptedFailed = attemptedResults.isNotEmpty() && attemptedResults.all { it.isFailure }
+
+            val cachedSnapshot = if (allAttemptedFailed && !hasLoadedData) {
+                offlineOps?.loadCache(CACHE_KEY, DashboardCachedSnapshot.serializer())
+            } else null
+
             _uiState.update { current ->
-                val updatedBookings = bookingRes?.getOrNull() ?: current.bookingSummary
-                val updatedNewRes = newRes?.getOrNull() ?: current.newReservations
-                val updatedOcc = occRes?.getOrNull() ?: current.occupancySummary
-                val updatedNightAudit = nightAuditRes?.getOrNull() ?: current.nightAuditPreview
-                val updatedGuestRel = guestRelRes?.getOrNull() ?: current.guestRelationsOverview
-                val updatedPayCount = pendingPayRes?.getOrNull()?.total ?: current.pendingPaymentsCount
-                val updatedEkycCount = ekycDashRes?.getOrNull()?.pendingReview ?: current.pendingEkycCount
+                val updatedBookings = bookingRes?.getOrNull() ?: current.bookingSummary ?: cachedSnapshot?.bookingSummary
+                val updatedNewRes = newRes?.getOrNull() ?: current.newReservations ?: cachedSnapshot?.newReservations
+                val updatedOcc = occRes?.getOrNull() ?: current.occupancySummary ?: cachedSnapshot?.occupancySummary
+                val updatedNightAudit = nightAuditRes?.getOrNull() ?: current.nightAuditPreview ?: cachedSnapshot?.nightAuditPreview
+                val updatedGuestRel = guestRelRes?.getOrNull() ?: current.guestRelationsOverview ?: cachedSnapshot?.guestRelationsOverview
+                val updatedPayCount = pendingPayRes?.getOrNull()?.total ?: current.pendingPaymentsCount ?: cachedSnapshot?.pendingPaymentsCount
+                val updatedEkycCount = ekycDashRes?.getOrNull()?.pendingReview ?: current.pendingEkycCount ?: cachedSnapshot?.pendingEkycCount
                 val anyDataNow = updatedBookings != null ||
                     updatedNewRes != null ||
                     updatedOcc != null ||
@@ -241,6 +274,12 @@ class DashboardViewModel(
                 current.copy(
                     isLoading = false,
                     isRefreshing = false,
+                    isShowingCachedData = when {
+                        anyLiveSuccess -> false
+                        cachedSnapshot != null -> true
+                        allAttemptedFailed && anyDataNow -> current.isShowingCachedData || anyDataNow
+                        else -> false
+                    },
                     bookingSummary = updatedBookings,
                     newReservations = updatedNewRes,
                     occupancySummary = updatedOcc,
@@ -249,7 +288,29 @@ class DashboardViewModel(
                     pendingPaymentsCount = updatedPayCount,
                     pendingEkycCount = updatedEkycCount,
                     error = if (!anyDataNow) firstError else null,
-                    refreshWarning = if (anyDataNow && !silent) firstError else if (firstError == null) null else current.refreshWarning,
+                    refreshWarning = when {
+                        cachedSnapshot != null -> null
+                        anyDataNow && !silent -> firstError
+                        firstError == null -> null
+                        else -> current.refreshWarning
+                    },
+                )
+            }
+
+            if (anyLiveSuccess) {
+                val snap = _uiState.value
+                offlineOps?.saveCache(
+                    CACHE_KEY,
+                    DashboardCachedSnapshot.serializer(),
+                    DashboardCachedSnapshot(
+                        bookingSummary = snap.bookingSummary,
+                        occupancySummary = snap.occupancySummary,
+                        newReservations = snap.newReservations,
+                        nightAuditPreview = snap.nightAuditPreview,
+                        guestRelationsOverview = snap.guestRelationsOverview,
+                        pendingPaymentsCount = snap.pendingPaymentsCount,
+                        pendingEkycCount = snap.pendingEkycCount,
+                    ),
                 )
             }
 
@@ -286,6 +347,10 @@ class DashboardViewModel(
                 )
             }
         }
+    }
+
+    companion object {
+        private const val CACHE_KEY = "dashboard_snapshot_v1"
     }
 }
 
@@ -399,6 +464,15 @@ fun DashboardScreen(
                     }
                 }
 
+                if (state.isShowingCachedData) {
+                    item {
+                        InlineAlertBanner(
+                            message = "Showing cached dashboard data — pull to refresh when online.",
+                            tone = colors.warning,
+                        )
+                    }
+                }
+
                 val bannerMessage = state.error ?: state.refreshWarning
                 if (!bannerMessage.isNullOrBlank()) {
                     item {
@@ -435,6 +509,7 @@ fun DashboardScreen(
                                 text = "Your Operational Workspace",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.textPrimary,
+                                modifier = Modifier.semantics { heading() },
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(

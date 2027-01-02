@@ -104,3 +104,66 @@ export interface RouteAccessPolicyInput {
   nav_excluded_roles: string[];
   is_navigation: boolean;
 }
+
+export interface Team {
+  id: number;
+  code: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TeamSummary extends Team {
+  member_count: number;
+  role_count: number;
+}
+
+export interface TeamMember {
+  user_id: number;
+  username: string;
+  full_name: string | null;
+  email: string;
+  is_lead: boolean;
+  joined_at: string;
+  expires_at: string | null;
+  added_by: number | null;
+}
+
+export interface TeamRole {
+  role_id: number;
+  name: string;
+  display_name: string;
+  priority: number;
+  granted_at: string;
+  granted_by: number | null;
+}
+
+export interface TeamDetail {
+  team: Team;
+  members: TeamMember[];
+  roles: TeamRole[];
+}
+
+export interface TeamCreateInput {
+  code: string;
+  name: string;
+  description?: string | null;
+}
+
+export interface TeamUpdateInput {
+  name?: string | null;
+  description?: string | null;
+  is_active?: boolean;
+}
+
+export interface TeamMemberInput {
+  user_id: number;
+  is_lead?: boolean;
+  expires_at?: string | null;
+}
+
+export interface TeamRoleIdsInput {
+  role_ids: number[];
+}

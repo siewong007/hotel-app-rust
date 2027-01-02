@@ -257,3 +257,50 @@ export interface RoomWithOccupancy extends Room {
   current_booking_id?: number;
   current_guest_id?: number;
 }
+
+// ==================== ROOM BLOCKS (OOO / OOS / HOLDS) ====================
+
+export type RoomBlockType =
+  | 'out_of_order'
+  | 'out_of_service'
+  | 'renovation'
+  | 'management_hold';
+
+export type RoomBlockStatus = 'active' | 'released';
+
+export interface RoomBlockWithDetails {
+  id: number;
+  room_id: number;
+  room_number: string;
+  room_type: string;
+  block_type: RoomBlockType | string;
+  start_date: string;
+  end_date: string;
+  reason: string;
+  maintenance_ticket_id?: number | null;
+  status: RoomBlockStatus | string;
+  created_by?: number | null;
+  created_by_name?: string | null;
+  released_by?: number | null;
+  released_by_name?: string | null;
+  released_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateRoomBlockInput {
+  room_id: number;
+  block_type: RoomBlockType;
+  start_date: string;
+  end_date: string;
+  reason: string;
+  maintenance_ticket_id?: number;
+}
+
+export interface ListRoomBlocksQuery {
+  room_id?: number;
+  status?: RoomBlockStatus;
+  block_type?: RoomBlockType;
+  from_date?: string;
+  to_date?: string;
+}

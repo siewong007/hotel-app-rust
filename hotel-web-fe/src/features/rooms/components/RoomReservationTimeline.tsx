@@ -22,6 +22,7 @@ import {
   IconButton,
   Popover,
   Divider,
+  Tooltip,
 } from '@mui/material';
 import {
   ChevronLeft,
@@ -35,19 +36,23 @@ import {
   CardGiftcard,
   Notes,
   AttachMoney,
+  Block as BlockIcon,
+  LockOpen as UnblockIcon,
 } from '@mui/icons-material';
 import { LogoLoader } from '../../../components';
 import { BottomSheet } from '../../../components/common/BottomSheet';
 import { Link } from '../../../router';
 import { Room, BookingWithDetails } from '../../../types';
+import type { RoomBlockWithDetails } from '../../../types/room.types';
 import {
   getLocalizedStatusLabel,
   getUnifiedStatusColor,
 } from '../config';
+import { useAuth } from '../../../auth/AuthContext';
 import { useCurrency } from '../../../hooks/useCurrency';
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useBookingsWithDetails } from '../../bookings/hooks/useBookingQueries';
-import { useRooms } from '../hooks/useRoomQueries';
+import { useReleaseRoomBlock, useRoomBlocks, useRooms } from '../hooks/useRoomQueries';
 import { addLocalDays, formatLocalDate, parseLocalDate, toHotelDateString } from '../../../utils/date';
 import { formatHoldRange, selectSoonestHoldingBooking } from '../utils/roomManagementUtils';
 import { useTranslation } from '../../../i18n/useTranslation';
@@ -66,6 +71,8 @@ const DAY_W = 88;
 const ROW_H = 76;
 const LANE_H = 58;
 const ROW_PAD_Y = 8;
+const HATCHED_LEGEND_BG =
+  'repeating-linear-gradient(135deg, color-mix(in srgb, var(--hotel-error) 22%, transparent) 0 6px, transparent 6px 12px)';
 
 // ── Concept B "sketchy" palette ───────────────────────────────────────────
 const PALETTE = {
@@ -153,10 +160,38 @@ const EMPTY_ROOM_LAYOUT: { bars: TimelineBookingBar[]; laneCount: number } = {
   laneCount: 1,
 };
 
+interface TimelineRoomBlockBar {
+  block: RoomBlockWithDetails;
+  startCol: number;
+  endCol: number;
+}
+
+const EMPTY_TIMELINE_BLOCK_BARS: TimelineRoomBlockBar[] = [];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function calendarDayOffset(baseDate: Date, targetIso: string): number {
+  const parsed = parseLocalDate(targetIso.split('T')[0]);
+  const baseUtc = Date.UTC(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+  const targetUtc = Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+  return Math.round((targetUtc - baseUtc) / DAY_MS);
+}
+
 const gridRoomKey = (id: string | number): string | null => {
   const n = Number(id);
   return Number.isFinite(n) ? String(n) : null;
 };
+
+function blockTypeShortCode(blockType: string): string {
+  switch (blockType) {
+    case 'out_of_order':
+      return 'OOO';
+    case 'out_of_service':
+      return 'OOS';
+    default:
+      return blockType.toUpperCase();
+  }
+}
 
 interface TimelineRoomRowProps {
   room: Room;
@@ -165,6 +200,7 @@ interface TimelineRoomRowProps {
   isPhone: boolean;
   roomBookings: TimelineBooking[];
   roomBookingBars: TimelineBookingBar[];
+  roomBlockBars: TimelineRoomBlockBar[];
   laneCount: number;
   holdRange: string | undefined;
   reservedHoldLabel: string | undefined;
@@ -174,6 +210,7 @@ interface TimelineRoomRowProps {
   onBarMouseEnter: (e: React.MouseEvent<HTMLElement>, booking: TimelineBooking) => void;
   onBarMouseLeave: () => void;
   onBarClick: (e: React.MouseEvent<HTMLElement>, booking: TimelineBooking) => void;
+  onBlockClick: (e: React.MouseEvent<HTMLElement>, block: RoomBlockWithDetails) => void;
 }
 
 const TimelineRoomRow: React.FC<TimelineRoomRowProps> = React.memo(({
@@ -183,6 +220,7 @@ const TimelineRoomRow: React.FC<TimelineRoomRowProps> = React.memo(({
   isPhone,
   roomBookings,
   roomBookingBars,
+  roomBlockBars,
   laneCount,
   holdRange,
   reservedHoldLabel,
@@ -192,6 +230,7 @@ const TimelineRoomRow: React.FC<TimelineRoomRowProps> = React.memo(({
   onBarMouseEnter,
   onBarMouseLeave,
   onBarClick,
+  onBlockClick,
 }) => {
   const { t } = useTranslation('rooms');
   const { format: formatCurrency } = useCurrency();
@@ -277,6 +316,87 @@ const TimelineRoomRow: React.FC<TimelineRoomRowProps> = React.memo(({
           }}
         />
       )}
+
+      {/* Room block overlay bars (OOO/OOS) */}
+      {roomBlockBars.map(({ block, startCol, endCol }) => {
+        const span = endCol - startCol;
+        const left = roomCol + startCol * dayW + 3;
+        const width = span * dayW - 6;
+        const typeLabel = blockTypeShortCode(block.block_type);
+        const tooltipText = block.reason
+          ? `${typeLabel}: ${block.reason} (${block.start_date} – ${block.end_date})`
+          : `${typeLabel} (${block.start_date} – ${block.end_date})`;
+
+        return (
+          <Tooltip key={`block-${block.id}`} title={tooltipText} arrow>
+            <Box
+              component="button"
+              type="button"
+              onClick={(e) => onBlockClick(e, block)}
+              aria-label={tooltipText}
+              sx={{
+                position: 'absolute',
+                left,
+                top: ROW_PAD_Y,
+                height: Math.max(LANE_H - 10, rowHeight - ROW_PAD_Y * 2),
+                width,
+                border: '2px dashed var(--hotel-error)',
+                borderRadius: '5px',
+                backgroundImage:
+                  'repeating-linear-gradient(135deg, color-mix(in srgb, var(--hotel-error) 22%, transparent) 0 8px, color-mix(in srgb, var(--hotel-error) 6%, transparent) 8px 16px)',
+                bgcolor: 'transparent',
+                color: 'var(--hotel-error)',
+                px: 0.75,
+                py: 0.5,
+                cursor: 'pointer',
+                zIndex: 5,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.5,
+                overflow: 'hidden',
+                textAlign: 'left',
+                font: 'inherit',
+                '&:hover': { filter: 'brightness(0.95)' },
+              }}
+            >
+              <BlockIcon sx={{ fontSize: 16, flexShrink: 0 }} />
+              {width >= 48 && (
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography
+                    sx={{
+                      fontFamily: "'Caveat', cursive",
+                      fontSize: 16,
+                      fontWeight: 800,
+                      lineHeight: 1.05,
+                      color: 'var(--hotel-error)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {typeLabel}
+                  </Typography>
+                  {width > 95 && block.reason && (
+                    <Typography
+                      sx={{
+                        fontFamily: "'Caveat', cursive",
+                        fontSize: 13,
+                        lineHeight: 1.05,
+                        color: PALETTE.ink,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {block.reason}
+                    </Typography>
+                  )}
+                </Box>
+              )}
+            </Box>
+          </Tooltip>
+        );
+      })}
 
       {/* Booking bars */}
       {roomBookingBars.map((b) => {
@@ -378,6 +498,8 @@ const TimelineRoomRow: React.FC<TimelineRoomRowProps> = React.memo(({
 
 const RoomReservationTimeline: React.FC = () => {
   const { t } = useTranslation('rooms');
+  const { hasPermission } = useAuth();
+  const canManageBlocks = hasPermission('rooms:update');
   const { format: formatCurrency } = useCurrency();
   const isPhone = useIsPhone();
   const roomCol = isPhone ? 120 : ROOM_COL;
@@ -416,20 +538,28 @@ const RoomReservationTimeline: React.FC = () => {
   }, [daysToShow, startDate]);
   const roomsQuery = useRooms();
   const bookingsQuery = useBookingsWithDetails(timelineBookingFilters);
+  const roomBlocksQuery = useRoomBlocks({ status: 'active' });
+  const releaseBlockMutation = useReleaseRoomBlock();
 
   // Hover popover (rich booking details)
   const [popoverAnchor, setPopoverAnchor] = useState<HTMLElement | null>(null);
   const [hoveredBooking, setHoveredBooking] = useState<TimelineBooking | null>(null);
+  const [blockPopoverAnchor, setBlockPopoverAnchor] = useState<HTMLElement | null>(null);
+  const [selectedBlock, setSelectedBlock] = useState<RoomBlockWithDetails | null>(null);
   const popoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadData = useCallback(async () => {
     setError(null);
     try {
-      await Promise.all([roomsQuery.refetch(), bookingsQuery.refetch()]);
+      await Promise.all([
+        roomsQuery.refetch(),
+        bookingsQuery.refetch(),
+        roomBlocksQuery.refetch(),
+      ]);
     } catch (err) {
       setError(errorMessage(err, t('timeline.errorLoad')));
     }
-  }, [bookingsQuery, roomsQuery, t]);
+  }, [bookingsQuery, roomBlocksQuery, roomsQuery, t]);
 
   useEffect(() => {
     const interval = setInterval(loadData, 30000);
@@ -655,9 +785,53 @@ const RoomReservationTimeline: React.FC = () => {
   // Tap opens details immediately — hover delays are unreliable on touch.
   const handleBarClick = useCallback((e: React.MouseEvent<HTMLElement>, booking: TimelineBooking) => {
     if (popoverTimeoutRef.current) clearTimeout(popoverTimeoutRef.current);
+    setBlockPopoverAnchor(null);
+    setSelectedBlock(null);
     setPopoverAnchor(e.currentTarget);
     setHoveredBooking(booking);
   }, []);
+
+  const handleBlockClick = useCallback((e: React.MouseEvent<HTMLElement>, block: RoomBlockWithDetails) => {
+    if (popoverTimeoutRef.current) clearTimeout(popoverTimeoutRef.current);
+    setPopoverAnchor(null);
+    setHoveredBooking(null);
+    setBlockPopoverAnchor(e.currentTarget);
+    setSelectedBlock(block);
+  }, []);
+
+  const handleCloseBlockPopover = useCallback(() => {
+    setBlockPopoverAnchor(null);
+    setSelectedBlock(null);
+  }, []);
+
+  const handleReleaseSelectedBlock = useCallback(async () => {
+    if (!selectedBlock) return;
+    try {
+      await releaseBlockMutation.mutateAsync(selectedBlock.id);
+      handleCloseBlockPopover();
+    } catch (err) {
+      setError(errorMessage(err, t('timeline.unblockFailed')));
+    }
+  }, [handleCloseBlockPopover, releaseBlockMutation, selectedBlock, t]);
+
+  const blockBarsByRoomId = useMemo(() => {
+    const map = new Map<string, TimelineRoomBlockBar[]>();
+    for (const block of roomBlocksQuery.data ?? []) {
+      if (block.status !== 'active') continue;
+      const roomKey = gridRoomKey(block.room_id);
+      if (!roomKey) continue;
+      const rawStart = calendarDayOffset(startDate, block.start_date);
+      const rawEnd = calendarDayOffset(startDate, block.end_date) + 1; // end_date is inclusive
+      const startCol = Math.max(0, rawStart);
+      const endCol = Math.min(daysToShow, rawEnd);
+      if (endCol <= startCol) continue;
+      const list = map.get(roomKey);
+      const bar: TimelineRoomBlockBar = { block, startCol, endCol };
+      if (list) list.push(bar);
+      else map.set(roomKey, [bar]);
+    }
+    return map;
+  }, [daysToShow, roomBlocksQuery.data, startDate]);
 
   const totalGridWidth = roomCol + dayW * daysToShow;
   const todayKey = toHotelDateString(new Date());
@@ -695,11 +869,12 @@ const RoomReservationTimeline: React.FC = () => {
   }).format(startDate);
 
   // Status pill colors for legend (matches statusBarColors above).
-  const LEGEND = useMemo<Array<{ label: string; color: string }>>(() => [
+  const LEGEND = useMemo<Array<{ label: string; color: string; hatched?: boolean }>>(() => [
     { label: getLocalizedStatusLabel(t, 'occupied'), color: 'var(--hotel-warning)' },
     { label: getLocalizedStatusLabel(t, 'reserved'), color: 'var(--hotel-info)' },
     { label: getLocalizedStatusLabel(t, 'pending'), color: 'var(--hotel-chart-4)' },
     { label: t('timeline.legendComplimentary'), color: 'var(--hotel-success)' },
+    { label: t('timeline.legendBlocked'), color: 'var(--hotel-error-bg)', hatched: true },
   ], [t]);
 
   return (
@@ -802,7 +977,7 @@ const RoomReservationTimeline: React.FC = () => {
 
             {!showAgenda && (
               <Box sx={{ display: 'flex', gap: 0.75, ml: 1, flexWrap: 'wrap' }}>
-                {LEGEND.map(({ label, color }) => (
+                {LEGEND.map(({ label, color, hatched }) => (
                   <Box
                     key={label}
                     sx={{
@@ -811,8 +986,9 @@ const RoomReservationTimeline: React.FC = () => {
                       px: 1.25,
                       py: 0.25,
                       borderRadius: '20px',
-                      border: `1.5px solid ${PALETTE.ink}`,
+                      border: hatched ? '1.5px dashed var(--hotel-error)' : `1.5px solid ${PALETTE.ink}`,
                       bgcolor: color,
+                      backgroundImage: hatched ? HATCHED_LEGEND_BG : undefined,
                       color: PALETTE.ink,
                     }}
                   >
@@ -1076,6 +1252,9 @@ const RoomReservationTimeline: React.FC = () => {
                 const { bars: roomBookingBars, laneCount } = roomGridKey
                   ? (roomLayoutsById.get(roomGridKey) ?? EMPTY_ROOM_LAYOUT)
                   : EMPTY_ROOM_LAYOUT;
+                const roomBlockBars = roomGridKey
+                  ? (blockBarsByRoomId.get(roomGridKey) ?? EMPTY_TIMELINE_BLOCK_BARS)
+                  : EMPTY_TIMELINE_BLOCK_BARS;
                 const holdRange = holdRangeByRoomId.get(String(room.id));
                 const reservedHoldLabel = holdRange
                   ? t('timeline.reservedRange', { range: holdRange })
@@ -1089,6 +1268,7 @@ const RoomReservationTimeline: React.FC = () => {
                     isPhone={isPhone}
                     roomBookings={roomBookings}
                     roomBookingBars={roomBookingBars}
+                    roomBlockBars={roomBlockBars}
                     laneCount={laneCount}
                     holdRange={holdRange}
                     reservedHoldLabel={reservedHoldLabel}
@@ -1098,6 +1278,7 @@ const RoomReservationTimeline: React.FC = () => {
                     onBarMouseEnter={handleBarMouseEnter}
                     onBarMouseLeave={handleBarMouseLeave}
                     onBarClick={handleBarClick}
+                    onBlockClick={handleBlockClick}
                   />
                 );
               })}
@@ -1384,6 +1565,99 @@ const RoomReservationTimeline: React.FC = () => {
             }}
           >
             {detailsBody}
+          </Popover>
+        );
+      })()}
+
+      {/* ── Room block detail sheet (phone) / popover (desktop) ── */}
+      {(() => {
+        if (!selectedBlock) return null;
+        const typeLabel = blockTypeShortCode(selectedBlock.block_type);
+        const blockBody = (
+          <Box sx={{ p: { xs: 0, sm: 2 }, minWidth: 240 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                <BlockIcon sx={{ fontSize: 18, color: 'var(--hotel-error)' }} />
+                <Typography sx={{ fontWeight: 700, fontSize: 16 }}>
+                  {t('timeline.blockTitle', { room: selectedBlock.room_number, type: typeLabel })}
+                </Typography>
+              </Box>
+              <Chip size="small" color="error" variant="outlined" label={statusLabel(t, 'room', selectedBlock.block_type)} />
+            </Box>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              {selectedBlock.start_date} → {selectedBlock.end_date}
+            </Typography>
+            {selectedBlock.reason && (
+              <Typography variant="body2" sx={{ mb: 0.75 }}>
+                {t('timeline.blockReasonWithValue', { reason: selectedBlock.reason })}
+              </Typography>
+            )}
+            {selectedBlock.created_by_name && (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                {t('detailsDrawer.historyBy', { actor: selectedBlock.created_by_name })}
+              </Typography>
+            )}
+            {canManageBlocks && !isPhone && (
+              <Button
+                fullWidth
+                size="small"
+                variant="outlined"
+                color="error"
+                startIcon={<UnblockIcon />}
+                disabled={releaseBlockMutation.isPending}
+                onClick={handleReleaseSelectedBlock}
+                sx={{ mt: 1 }}
+              >
+                {releaseBlockMutation.isPending ? t('timeline.unblocking') : t('timeline.unblockAction')}
+              </Button>
+            )}
+          </Box>
+        );
+
+        if (isPhone) {
+          return (
+            <BottomSheet
+              open
+              onClose={handleCloseBlockPopover}
+              title={t('timeline.blockTitle', { room: selectedBlock.room_number, type: typeLabel })}
+              footer={
+                canManageBlocks ? (
+                  <Button
+                    fullWidth
+                    variant="outlined"
+                    color="error"
+                    startIcon={<UnblockIcon />}
+                    disabled={releaseBlockMutation.isPending}
+                    onClick={handleReleaseSelectedBlock}
+                  >
+                    {releaseBlockMutation.isPending ? t('timeline.unblocking') : t('timeline.unblockAction')}
+                  </Button>
+                ) : undefined
+              }
+            >
+              {blockBody}
+            </BottomSheet>
+          );
+        }
+
+        return (
+          <Popover
+            open={Boolean(blockPopoverAnchor)}
+            anchorEl={blockPopoverAnchor}
+            onClose={handleCloseBlockPopover}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+            transformOrigin={{ vertical: 'top', horizontal: 'center' }}
+            sx={{
+              '& .MuiPopover-paper': {
+                border: `2px solid ${PALETTE.ink}`,
+                borderRadius: '6px',
+                boxShadow: `4px 4px 0 ${PALETTE.ink}`,
+                maxWidth: 340,
+                bgcolor: PALETTE.panelBg,
+              },
+            }}
+          >
+            {blockBody}
           </Popover>
         );
       })()}

@@ -93,4 +93,14 @@ pub fn routes() -> Router<DbPool> {
             "/communications/unsubscribe/{token}",
             get(handlers::unsubscribe_view_handler).post(handlers::unsubscribe_apply_handler),
         )
+        .route(
+            "/communications/sms/config",
+            get(handlers::get_sms_config_handler).put(handlers::update_sms_config_handler),
+        )
+        .route(
+            "/communications/sms/deliveries",
+            get(handlers::list_sms_deliveries_handler),
+        )
+        .route("/communications/sms/send", post(handlers::send_sms_handler))
+        .route("/communications/sms/test", post(handlers::test_sms_handler))
 }

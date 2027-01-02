@@ -13,7 +13,9 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as R403RouteImport } from './routes/403'
 import { Route as R423RouteImport } from './routes/423'
+import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
 import { Route as AdminPortalRouteImport } from './routes/admin-portal'
+import { Route as AllotmentsRouteImport } from './routes/allotments'
 import { Route as AuditLogRouteImport } from './routes/audit-log'
 import { Route as BookingsRouteImport } from './routes/bookings'
 import { Route as CampaignsRouteImport } from './routes/campaigns'
@@ -22,10 +24,12 @@ import { Route as CommunicationsRouteImport } from './routes/communications'
 import { Route as CompanyLedgerRouteImport } from './routes/company-ledger'
 import { Route as CompleteProfileRouteImport } from './routes/complete-profile'
 import { Route as ComplimentaryRouteImport } from './routes/complimentary'
+import { Route as ConciergeRouteImport } from './routes/concierge'
 import { Route as DataTransferRouteImport } from './routes/data-transfer'
 import { Route as EkycRouteImport } from './routes/ekyc'
 import { Route as EkycAdminRouteImport } from './routes/ekyc-admin'
 import { Route as EnrollTwoFactorRouteImport } from './routes/enroll-two-factor'
+import { Route as EventsRouteImport } from './routes/events'
 import { Route as GuestConfigRouteImport } from './routes/guest-config'
 import { Route as GuestPortalRouteImport } from './routes/guest-portal'
 import { Route as HelpRouteImport } from './routes/help'
@@ -33,6 +37,7 @@ import { Route as HousekeepingRouteImport } from './routes/housekeeping'
 import { Route as InsightsRouteImport } from './routes/insights'
 import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as LostAndFoundRouteImport } from './routes/lost-and-found'
 import { Route as LoyaltyRouteImport } from './routes/loyalty'
 import { Route as MyRewardsRouteImport } from './routes/my-rewards'
 import { Route as NightAuditRouteImport } from './routes/night-audit'
@@ -50,11 +55,15 @@ import { Route as RevenueRouteImport } from './routes/revenue'
 import { Route as RoomConfigRouteImport } from './routes/room-config'
 import { Route as RoomManagementRouteImport } from './routes/room-management'
 import { Route as SegmentsRouteImport } from './routes/segments'
+import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as ShiftsRouteImport } from './routes/shifts'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as SystemHealthRouteImport } from './routes/system-health'
 import { Route as TimelineRouteImport } from './routes/timeline'
+import { Route as UtilitiesRouteImport } from './routes/utilities'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
+import { Route as WaitlistRouteImport } from './routes/waitlist'
 import { Route as BookingsBookingIdRouteImport } from './routes/bookings.$bookingId'
 import { Route as ChannelsChannelIdRouteImport } from './routes/channels.$channelId'
 import { Route as GuestCheckinIndexRouteImport } from './routes/guest-checkin/index'
@@ -96,9 +105,19 @@ const R423Route = R423RouteImport.update({
   path: '/423',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AcceptInviteRoute = AcceptInviteRouteImport.update({
+  id: '/accept-invite',
+  path: '/accept-invite',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminPortalRoute = AdminPortalRouteImport.update({
   id: '/admin-portal',
   path: '/admin-portal',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AllotmentsRoute = AllotmentsRouteImport.update({
+  id: '/allotments',
+  path: '/allotments',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuditLogRoute = AuditLogRouteImport.update({
@@ -141,6 +160,11 @@ const ComplimentaryRoute = ComplimentaryRouteImport.update({
   path: '/complimentary',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConciergeRoute = ConciergeRouteImport.update({
+  id: '/concierge',
+  path: '/concierge',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DataTransferRoute = DataTransferRouteImport.update({
   id: '/data-transfer',
   path: '/data-transfer',
@@ -159,6 +183,11 @@ const EkycAdminRoute = EkycAdminRouteImport.update({
 const EnrollTwoFactorRoute = EnrollTwoFactorRouteImport.update({
   id: '/enroll-two-factor',
   path: '/enroll-two-factor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EventsRoute = EventsRouteImport.update({
+  id: '/events',
+  path: '/events',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GuestConfigRoute = GuestConfigRouteImport.update({
@@ -194,6 +223,11 @@ const JobsRoute = JobsRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LostAndFoundRoute = LostAndFoundRouteImport.update({
+  id: '/lost-and-found',
+  path: '/lost-and-found',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoyaltyRoute = LoyaltyRouteImport.update({
@@ -281,9 +315,19 @@ const SegmentsRoute = SegmentsRouteImport.update({
   path: '/segments',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ServicesRoute = ServicesRouteImport.update({
+  id: '/services',
+  path: '/services',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShiftsRoute = ShiftsRouteImport.update({
+  id: '/shifts',
+  path: '/shifts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SupportRoute = SupportRouteImport.update({
@@ -301,9 +345,19 @@ const TimelineRoute = TimelineRouteImport.update({
   path: '/timeline',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UtilitiesRoute = UtilitiesRouteImport.update({
+  id: '/utilities',
+  path: '/utilities',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VerifyEmailRoute = VerifyEmailRouteImport.update({
   id: '/verify-email',
   path: '/verify-email',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WaitlistRoute = WaitlistRouteImport.update({
+  id: '/waitlist',
+  path: '/waitlist',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BookingsBookingIdRoute = BookingsBookingIdRouteImport.update({
@@ -416,7 +470,9 @@ export interface FileRoutesByFullPath {
   '/$': typeof SplatRoute
   '/403': typeof R403Route
   '/423': typeof R423Route
+  '/accept-invite': typeof AcceptInviteRoute
   '/admin-portal': typeof AdminPortalRoute
+  '/allotments': typeof AllotmentsRoute
   '/audit-log': typeof AuditLogRoute
   '/bookings': typeof BookingsRouteWithChildren
   '/campaigns': typeof CampaignsRoute
@@ -425,10 +481,12 @@ export interface FileRoutesByFullPath {
   '/company-ledger': typeof CompanyLedgerRoute
   '/complete-profile': typeof CompleteProfileRoute
   '/complimentary': typeof ComplimentaryRoute
+  '/concierge': typeof ConciergeRoute
   '/data-transfer': typeof DataTransferRoute
   '/ekyc': typeof EkycRoute
   '/ekyc-admin': typeof EkycAdminRoute
   '/enroll-two-factor': typeof EnrollTwoFactorRoute
+  '/events': typeof EventsRoute
   '/guest-config': typeof GuestConfigRoute
   '/guest-portal': typeof GuestPortalRoute
   '/help': typeof HelpRouteWithChildren
@@ -436,6 +494,7 @@ export interface FileRoutesByFullPath {
   '/insights': typeof InsightsRoute
   '/jobs': typeof JobsRoute
   '/login': typeof LoginRoute
+  '/lost-and-found': typeof LostAndFoundRoute
   '/loyalty': typeof LoyaltyRoute
   '/my-rewards': typeof MyRewardsRoute
   '/night-audit': typeof NightAuditRoute
@@ -453,11 +512,15 @@ export interface FileRoutesByFullPath {
   '/room-config': typeof RoomConfigRoute
   '/room-management': typeof RoomManagementRoute
   '/segments': typeof SegmentsRoute
+  '/services': typeof ServicesRoute
   '/settings': typeof SettingsRoute
+  '/shifts': typeof ShiftsRoute
   '/support': typeof SupportRoute
   '/system-health': typeof SystemHealthRoute
   '/timeline': typeof TimelineRoute
+  '/utilities': typeof UtilitiesRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/waitlist': typeof WaitlistRoute
   '/bookings/$bookingId': typeof BookingsBookingIdRoute
   '/channels/$channelId': typeof ChannelsChannelIdRoute
   '/guest-checkin/confirm': typeof GuestCheckinConfirmRoute
@@ -484,7 +547,9 @@ export interface FileRoutesByTo {
   '/$': typeof SplatRoute
   '/403': typeof R403Route
   '/423': typeof R423Route
+  '/accept-invite': typeof AcceptInviteRoute
   '/admin-portal': typeof AdminPortalRoute
+  '/allotments': typeof AllotmentsRoute
   '/audit-log': typeof AuditLogRoute
   '/bookings': typeof BookingsRouteWithChildren
   '/campaigns': typeof CampaignsRoute
@@ -493,10 +558,12 @@ export interface FileRoutesByTo {
   '/company-ledger': typeof CompanyLedgerRoute
   '/complete-profile': typeof CompleteProfileRoute
   '/complimentary': typeof ComplimentaryRoute
+  '/concierge': typeof ConciergeRoute
   '/data-transfer': typeof DataTransferRoute
   '/ekyc': typeof EkycRoute
   '/ekyc-admin': typeof EkycAdminRoute
   '/enroll-two-factor': typeof EnrollTwoFactorRoute
+  '/events': typeof EventsRoute
   '/guest-config': typeof GuestConfigRoute
   '/guest-portal': typeof GuestPortalRoute
   '/help': typeof HelpRouteWithChildren
@@ -504,6 +571,7 @@ export interface FileRoutesByTo {
   '/insights': typeof InsightsRoute
   '/jobs': typeof JobsRoute
   '/login': typeof LoginRoute
+  '/lost-and-found': typeof LostAndFoundRoute
   '/loyalty': typeof LoyaltyRoute
   '/my-rewards': typeof MyRewardsRoute
   '/night-audit': typeof NightAuditRoute
@@ -521,11 +589,15 @@ export interface FileRoutesByTo {
   '/room-config': typeof RoomConfigRoute
   '/room-management': typeof RoomManagementRoute
   '/segments': typeof SegmentsRoute
+  '/services': typeof ServicesRoute
   '/settings': typeof SettingsRoute
+  '/shifts': typeof ShiftsRoute
   '/support': typeof SupportRoute
   '/system-health': typeof SystemHealthRoute
   '/timeline': typeof TimelineRoute
+  '/utilities': typeof UtilitiesRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/waitlist': typeof WaitlistRoute
   '/bookings/$bookingId': typeof BookingsBookingIdRoute
   '/channels/$channelId': typeof ChannelsChannelIdRoute
   '/guest-checkin/confirm': typeof GuestCheckinConfirmRoute
@@ -553,7 +625,9 @@ export interface FileRoutesById {
   '/$': typeof SplatRoute
   '/403': typeof R403Route
   '/423': typeof R423Route
+  '/accept-invite': typeof AcceptInviteRoute
   '/admin-portal': typeof AdminPortalRoute
+  '/allotments': typeof AllotmentsRoute
   '/audit-log': typeof AuditLogRoute
   '/bookings': typeof BookingsRouteWithChildren
   '/campaigns': typeof CampaignsRoute
@@ -562,10 +636,12 @@ export interface FileRoutesById {
   '/company-ledger': typeof CompanyLedgerRoute
   '/complete-profile': typeof CompleteProfileRoute
   '/complimentary': typeof ComplimentaryRoute
+  '/concierge': typeof ConciergeRoute
   '/data-transfer': typeof DataTransferRoute
   '/ekyc': typeof EkycRoute
   '/ekyc-admin': typeof EkycAdminRoute
   '/enroll-two-factor': typeof EnrollTwoFactorRoute
+  '/events': typeof EventsRoute
   '/guest-config': typeof GuestConfigRoute
   '/guest-portal': typeof GuestPortalRoute
   '/help': typeof HelpRouteWithChildren
@@ -573,6 +649,7 @@ export interface FileRoutesById {
   '/insights': typeof InsightsRoute
   '/jobs': typeof JobsRoute
   '/login': typeof LoginRoute
+  '/lost-and-found': typeof LostAndFoundRoute
   '/loyalty': typeof LoyaltyRoute
   '/my-rewards': typeof MyRewardsRoute
   '/night-audit': typeof NightAuditRoute
@@ -590,11 +667,15 @@ export interface FileRoutesById {
   '/room-config': typeof RoomConfigRoute
   '/room-management': typeof RoomManagementRoute
   '/segments': typeof SegmentsRoute
+  '/services': typeof ServicesRoute
   '/settings': typeof SettingsRoute
+  '/shifts': typeof ShiftsRoute
   '/support': typeof SupportRoute
   '/system-health': typeof SystemHealthRoute
   '/timeline': typeof TimelineRoute
+  '/utilities': typeof UtilitiesRoute
   '/verify-email': typeof VerifyEmailRoute
+  '/waitlist': typeof WaitlistRoute
   '/bookings/$bookingId': typeof BookingsBookingIdRoute
   '/channels/$channelId': typeof ChannelsChannelIdRoute
   '/guest-checkin/confirm': typeof GuestCheckinConfirmRoute
@@ -623,7 +704,9 @@ export interface FileRouteTypes {
     | '/$'
     | '/403'
     | '/423'
+    | '/accept-invite'
     | '/admin-portal'
+    | '/allotments'
     | '/audit-log'
     | '/bookings'
     | '/campaigns'
@@ -632,10 +715,12 @@ export interface FileRouteTypes {
     | '/company-ledger'
     | '/complete-profile'
     | '/complimentary'
+    | '/concierge'
     | '/data-transfer'
     | '/ekyc'
     | '/ekyc-admin'
     | '/enroll-two-factor'
+    | '/events'
     | '/guest-config'
     | '/guest-portal'
     | '/help'
@@ -643,6 +728,7 @@ export interface FileRouteTypes {
     | '/insights'
     | '/jobs'
     | '/login'
+    | '/lost-and-found'
     | '/loyalty'
     | '/my-rewards'
     | '/night-audit'
@@ -660,11 +746,15 @@ export interface FileRouteTypes {
     | '/room-config'
     | '/room-management'
     | '/segments'
+    | '/services'
     | '/settings'
+    | '/shifts'
     | '/support'
     | '/system-health'
     | '/timeline'
+    | '/utilities'
     | '/verify-email'
+    | '/waitlist'
     | '/bookings/$bookingId'
     | '/channels/$channelId'
     | '/guest-checkin/confirm'
@@ -691,7 +781,9 @@ export interface FileRouteTypes {
     | '/$'
     | '/403'
     | '/423'
+    | '/accept-invite'
     | '/admin-portal'
+    | '/allotments'
     | '/audit-log'
     | '/bookings'
     | '/campaigns'
@@ -700,10 +792,12 @@ export interface FileRouteTypes {
     | '/company-ledger'
     | '/complete-profile'
     | '/complimentary'
+    | '/concierge'
     | '/data-transfer'
     | '/ekyc'
     | '/ekyc-admin'
     | '/enroll-two-factor'
+    | '/events'
     | '/guest-config'
     | '/guest-portal'
     | '/help'
@@ -711,6 +805,7 @@ export interface FileRouteTypes {
     | '/insights'
     | '/jobs'
     | '/login'
+    | '/lost-and-found'
     | '/loyalty'
     | '/my-rewards'
     | '/night-audit'
@@ -728,11 +823,15 @@ export interface FileRouteTypes {
     | '/room-config'
     | '/room-management'
     | '/segments'
+    | '/services'
     | '/settings'
+    | '/shifts'
     | '/support'
     | '/system-health'
     | '/timeline'
+    | '/utilities'
     | '/verify-email'
+    | '/waitlist'
     | '/bookings/$bookingId'
     | '/channels/$channelId'
     | '/guest-checkin/confirm'
@@ -759,7 +858,9 @@ export interface FileRouteTypes {
     | '/$'
     | '/403'
     | '/423'
+    | '/accept-invite'
     | '/admin-portal'
+    | '/allotments'
     | '/audit-log'
     | '/bookings'
     | '/campaigns'
@@ -768,10 +869,12 @@ export interface FileRouteTypes {
     | '/company-ledger'
     | '/complete-profile'
     | '/complimentary'
+    | '/concierge'
     | '/data-transfer'
     | '/ekyc'
     | '/ekyc-admin'
     | '/enroll-two-factor'
+    | '/events'
     | '/guest-config'
     | '/guest-portal'
     | '/help'
@@ -779,6 +882,7 @@ export interface FileRouteTypes {
     | '/insights'
     | '/jobs'
     | '/login'
+    | '/lost-and-found'
     | '/loyalty'
     | '/my-rewards'
     | '/night-audit'
@@ -796,11 +900,15 @@ export interface FileRouteTypes {
     | '/room-config'
     | '/room-management'
     | '/segments'
+    | '/services'
     | '/settings'
+    | '/shifts'
     | '/support'
     | '/system-health'
     | '/timeline'
+    | '/utilities'
     | '/verify-email'
+    | '/waitlist'
     | '/bookings/$bookingId'
     | '/channels/$channelId'
     | '/guest-checkin/confirm'
@@ -828,7 +936,9 @@ export interface RootRouteChildren {
   SplatRoute: typeof SplatRoute
   R403Route: typeof R403Route
   R423Route: typeof R423Route
+  AcceptInviteRoute: typeof AcceptInviteRoute
   AdminPortalRoute: typeof AdminPortalRoute
+  AllotmentsRoute: typeof AllotmentsRoute
   AuditLogRoute: typeof AuditLogRoute
   BookingsRoute: typeof BookingsRouteWithChildren
   CampaignsRoute: typeof CampaignsRoute
@@ -837,10 +947,12 @@ export interface RootRouteChildren {
   CompanyLedgerRoute: typeof CompanyLedgerRoute
   CompleteProfileRoute: typeof CompleteProfileRoute
   ComplimentaryRoute: typeof ComplimentaryRoute
+  ConciergeRoute: typeof ConciergeRoute
   DataTransferRoute: typeof DataTransferRoute
   EkycRoute: typeof EkycRoute
   EkycAdminRoute: typeof EkycAdminRoute
   EnrollTwoFactorRoute: typeof EnrollTwoFactorRoute
+  EventsRoute: typeof EventsRoute
   GuestConfigRoute: typeof GuestConfigRoute
   GuestPortalRoute: typeof GuestPortalRoute
   HelpRoute: typeof HelpRouteWithChildren
@@ -848,6 +960,7 @@ export interface RootRouteChildren {
   InsightsRoute: typeof InsightsRoute
   JobsRoute: typeof JobsRoute
   LoginRoute: typeof LoginRoute
+  LostAndFoundRoute: typeof LostAndFoundRoute
   LoyaltyRoute: typeof LoyaltyRoute
   MyRewardsRoute: typeof MyRewardsRoute
   NightAuditRoute: typeof NightAuditRoute
@@ -865,11 +978,15 @@ export interface RootRouteChildren {
   RoomConfigRoute: typeof RoomConfigRoute
   RoomManagementRoute: typeof RoomManagementRoute
   SegmentsRoute: typeof SegmentsRoute
+  ServicesRoute: typeof ServicesRoute
   SettingsRoute: typeof SettingsRoute
+  ShiftsRoute: typeof ShiftsRoute
   SupportRoute: typeof SupportRoute
   SystemHealthRoute: typeof SystemHealthRoute
   TimelineRoute: typeof TimelineRoute
+  UtilitiesRoute: typeof UtilitiesRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
+  WaitlistRoute: typeof WaitlistRoute
   GuestCheckinConfirmRoute: typeof GuestCheckinConfirmRoute
   GuestCheckinFormRoute: typeof GuestCheckinFormRoute
   GuestCheckinVerifyRoute: typeof GuestCheckinVerifyRoute
@@ -919,11 +1036,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof R423RouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/accept-invite': {
+      id: '/accept-invite'
+      path: '/accept-invite'
+      fullPath: '/accept-invite'
+      preLoaderRoute: typeof AcceptInviteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin-portal': {
       id: '/admin-portal'
       path: '/admin-portal'
       fullPath: '/admin-portal'
       preLoaderRoute: typeof AdminPortalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/allotments': {
+      id: '/allotments'
+      path: '/allotments'
+      fullPath: '/allotments'
+      preLoaderRoute: typeof AllotmentsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/audit-log': {
@@ -982,6 +1113,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ComplimentaryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/concierge': {
+      id: '/concierge'
+      path: '/concierge'
+      fullPath: '/concierge'
+      preLoaderRoute: typeof ConciergeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/data-transfer': {
       id: '/data-transfer'
       path: '/data-transfer'
@@ -1008,6 +1146,13 @@ declare module '@tanstack/react-router' {
       path: '/enroll-two-factor'
       fullPath: '/enroll-two-factor'
       preLoaderRoute: typeof EnrollTwoFactorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/events': {
+      id: '/events'
+      path: '/events'
+      fullPath: '/events'
+      preLoaderRoute: typeof EventsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/guest-config': {
@@ -1057,6 +1202,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lost-and-found': {
+      id: '/lost-and-found'
+      path: '/lost-and-found'
+      fullPath: '/lost-and-found'
+      preLoaderRoute: typeof LostAndFoundRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/loyalty': {
@@ -1178,11 +1330,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SegmentsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/services': {
+      id: '/services'
+      path: '/services'
+      fullPath: '/services'
+      preLoaderRoute: typeof ServicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shifts': {
+      id: '/shifts'
+      path: '/shifts'
+      fullPath: '/shifts'
+      preLoaderRoute: typeof ShiftsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/support': {
@@ -1206,11 +1372,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TimelineRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/utilities': {
+      id: '/utilities'
+      path: '/utilities'
+      fullPath: '/utilities'
+      preLoaderRoute: typeof UtilitiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/verify-email': {
       id: '/verify-email'
       path: '/verify-email'
       fullPath: '/verify-email'
       preLoaderRoute: typeof VerifyEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/waitlist': {
+      id: '/waitlist'
+      path: '/waitlist'
+      fullPath: '/waitlist'
+      preLoaderRoute: typeof WaitlistRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/bookings/$bookingId': {
@@ -1395,7 +1575,9 @@ const rootRouteChildren: RootRouteChildren = {
   SplatRoute: SplatRoute,
   R403Route: R403Route,
   R423Route: R423Route,
+  AcceptInviteRoute: AcceptInviteRoute,
   AdminPortalRoute: AdminPortalRoute,
+  AllotmentsRoute: AllotmentsRoute,
   AuditLogRoute: AuditLogRoute,
   BookingsRoute: BookingsRouteWithChildren,
   CampaignsRoute: CampaignsRoute,
@@ -1404,10 +1586,12 @@ const rootRouteChildren: RootRouteChildren = {
   CompanyLedgerRoute: CompanyLedgerRoute,
   CompleteProfileRoute: CompleteProfileRoute,
   ComplimentaryRoute: ComplimentaryRoute,
+  ConciergeRoute: ConciergeRoute,
   DataTransferRoute: DataTransferRoute,
   EkycRoute: EkycRoute,
   EkycAdminRoute: EkycAdminRoute,
   EnrollTwoFactorRoute: EnrollTwoFactorRoute,
+  EventsRoute: EventsRoute,
   GuestConfigRoute: GuestConfigRoute,
   GuestPortalRoute: GuestPortalRoute,
   HelpRoute: HelpRouteWithChildren,
@@ -1415,6 +1599,7 @@ const rootRouteChildren: RootRouteChildren = {
   InsightsRoute: InsightsRoute,
   JobsRoute: JobsRoute,
   LoginRoute: LoginRoute,
+  LostAndFoundRoute: LostAndFoundRoute,
   LoyaltyRoute: LoyaltyRoute,
   MyRewardsRoute: MyRewardsRoute,
   NightAuditRoute: NightAuditRoute,
@@ -1432,11 +1617,15 @@ const rootRouteChildren: RootRouteChildren = {
   RoomConfigRoute: RoomConfigRoute,
   RoomManagementRoute: RoomManagementRoute,
   SegmentsRoute: SegmentsRoute,
+  ServicesRoute: ServicesRoute,
   SettingsRoute: SettingsRoute,
+  ShiftsRoute: ShiftsRoute,
   SupportRoute: SupportRoute,
   SystemHealthRoute: SystemHealthRoute,
   TimelineRoute: TimelineRoute,
+  UtilitiesRoute: UtilitiesRoute,
   VerifyEmailRoute: VerifyEmailRoute,
+  WaitlistRoute: WaitlistRoute,
   GuestCheckinConfirmRoute: GuestCheckinConfirmRoute,
   GuestCheckinFormRoute: GuestCheckinFormRoute,
   GuestCheckinVerifyRoute: GuestCheckinVerifyRoute,

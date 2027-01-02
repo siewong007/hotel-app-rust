@@ -40,6 +40,28 @@ import type {
   PaymentActionResponse,
   PaypalCreateOrderResponse,
 } from '../../../types';
+import type {
+  GuestBookingRequestsResponse,
+  GuestCreateServiceRequestInput,
+  GuestCreateWakeupCallInput,
+  GuestPortalReviewResponse,
+  GuestServiceRequest,
+  GuestWakeupCall,
+  SubmitGuestReviewRequest,
+  UpdateGuestBookingRequestsInput,
+} from '../../../types/guestPortal.types';
+export type {
+  GuestBookingRequestsResponse,
+  GuestConciergePriority,
+  GuestConciergeRequestType,
+  GuestCreateServiceRequestInput,
+  GuestCreateWakeupCallInput,
+  GuestPortalReviewResponse,
+  GuestServiceRequest,
+  GuestWakeupCall,
+  SubmitGuestReviewRequest,
+  UpdateGuestBookingRequestsInput,
+} from '../../../types/guestPortal.types';
 
 export interface PortalPageParams {
   page?: number;
@@ -325,6 +347,108 @@ export class GuestPortalDashboardService {
       .post('guest-portal/me/ekyc/submit', {
         headers: authHeaders(token),
         json: payload,
+      })
+      .json();
+  }
+
+  static async downloadBookingInvoicePdf(
+    bookingId: number,
+    token?: string,
+  ): Promise<Blob> {
+    return await api
+      .get(`guest-portal/me/bookings/${bookingId}/invoice.pdf`, {
+        headers: authHeaders(token),
+      })
+      .blob();
+  }
+
+  static async updateBookingRequests(
+    bookingId: number,
+    input: UpdateGuestBookingRequestsInput,
+    token?: string,
+  ): Promise<GuestBookingRequestsResponse> {
+    return await api
+      .patch(`guest-portal/me/bookings/${bookingId}/requests`, {
+        headers: authHeaders(token),
+        json: input,
+      })
+      .json();
+  }
+
+  static async submitBookingReview(
+    bookingId: number,
+    input: SubmitGuestReviewRequest,
+    token?: string,
+  ): Promise<GuestPortalReviewResponse> {
+    return await api
+      .post(`guest-portal/me/bookings/${bookingId}/review`, {
+        headers: authHeaders(token),
+        json: input,
+      })
+      .json();
+  }
+
+  static async listServiceRequests(
+    params?: { booking_id?: number; status?: string },
+    token?: string,
+  ): Promise<GuestServiceRequest[]> {
+    const searchParams: Record<string, string | number> = {};
+    if (params?.booking_id !== undefined) searchParams.booking_id = params.booking_id;
+    if (params?.status) searchParams.status = params.status;
+    return await api
+      .get('guest-portal/me/service-requests', {
+        headers: authHeaders(token),
+        searchParams,
+      })
+      .json();
+  }
+
+  static async createServiceRequest(
+    input: GuestCreateServiceRequestInput,
+    token?: string,
+  ): Promise<GuestServiceRequest> {
+    return await api
+      .post('guest-portal/me/service-requests', {
+        headers: authHeaders(token),
+        json: input,
+      })
+      .json();
+  }
+
+  static async listWakeupCalls(
+    params?: { booking_id?: number; include_cancelled?: boolean },
+    token?: string,
+  ): Promise<GuestWakeupCall[]> {
+    const searchParams: Record<string, string | number | boolean> = {};
+    if (params?.booking_id !== undefined) searchParams.booking_id = params.booking_id;
+    if (params?.include_cancelled !== undefined) searchParams.include_cancelled = params.include_cancelled;
+    return await api
+      .get('guest-portal/me/wakeup-calls', {
+        headers: authHeaders(token),
+        searchParams,
+      })
+      .json();
+  }
+
+  static async createWakeupCall(
+    input: GuestCreateWakeupCallInput,
+    token?: string,
+  ): Promise<GuestWakeupCall> {
+    return await api
+      .post('guest-portal/me/wakeup-calls', {
+        headers: authHeaders(token),
+        json: input,
+      })
+      .json();
+  }
+
+  static async cancelWakeupCall(
+    wakeupId: number,
+    token?: string,
+  ): Promise<{ success?: boolean }> {
+    return await api
+      .delete(`guest-portal/me/wakeup-calls/${wakeupId}`, {
+        headers: authHeaders(token),
       })
       .json();
   }

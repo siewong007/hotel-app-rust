@@ -20,9 +20,16 @@ fn noop_update<'a>(images: &'a Option<Vec<String>>) -> rq::RoomTypeUpdate<'a> {
         allows_extra_bed: None,
         max_extra_beds: None,
         extra_bed_charge: None,
+        keycard_deposit_amount: None,
+        service_charge_percentage: None,
+        size_sqm: None,
+        size_sqft: None,
+        floor_range: &None,
+        features: &None,
         is_active: None,
         sort_order: None,
         images,
+        image_captions: &None,
     }
 }
 

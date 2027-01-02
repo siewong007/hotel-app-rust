@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { BookingWithDetails, CustomerLedger, CustomerLedgerPayment } from '../../../types';
 import { GuestsService, RoomsService } from '../../../api';
@@ -42,35 +42,64 @@ export function useCheckoutInvoiceData(
   const [guestPhone, setGuestPhone] = useState('');
   const [guestIcNumber, setGuestIcNumber] = useState('');
   const [payments, setPayments] = useState<CheckoutPaymentRecord[]>([]);
+  const [paymentsLoaded, setPaymentsLoaded] = useState(false);
+  const [paymentsLoadError, setPaymentsLoadError] = useState(false);
   const [depositRefunded, setDepositRefunded] = useState(false);
   const [editableDailyRates, setEditableDailyRates] = useState<Record<string, number>>({});
+  const requestSeqRef = useRef(0);
+  const activeScopeRef = useRef<string | null>(null);
+  const lastScopeRef = useRef<string | null>(null);
 
   const ledgerId = ledger?.id;
+  const bookingId = booking?.id ?? null;
+  const currentScopeKey = open && bookingId != null ? `${bookingId}:${ledgerId ?? 'booking'}` : null;
+
   const reloadPayments = useCallback(async () => {
-    if (!booking) return;
+    if (bookingId == null) return;
+    const scopeKey = `${bookingId}:${ledgerId ?? 'booking'}`;
+    if (activeScopeRef.current !== scopeKey) return;
+    const reqId = ++requestSeqRef.current;
+    const isCurrent = () => requestSeqRef.current === reqId && activeScopeRef.current === scopeKey;
+    setPaymentsLoadError(false);
+
     // City-ledger receipts: payments live on the customer ledger, not the
     // booking. Source them from there so the modal reflects what was actually
     // collected (and the resulting balance due) for company-billed stays.
     if (ledgerId) {
+      const queryKey = queryKeys.ledgers.payments(ledgerId);
       try {
+        await queryClient.cancelQueries({ queryKey });
+        if (!isCurrent()) return;
         const ledgerPayments = await queryClient.fetchQuery({
-          queryKey: queryKeys.ledgers.payments(ledgerId),
+          queryKey,
           queryFn: () => LedgerService.getLedgerPayments(ledgerId),
           staleTime: 0,
         });
+        if (!isCurrent()) return;
         setPayments((ledgerPayments || []).map(ledgerPaymentToRecord));
+        setDepositRefunded(false);
+        setPaymentsLoadError(false);
+        setPaymentsLoaded(true);
       } catch {
+        if (!isCurrent()) return;
         setPayments([]);
+        setDepositRefunded(false);
+        setPaymentsLoaded(false);
+        setPaymentsLoadError(true);
       }
-      setDepositRefunded(false);
       return;
     }
+
+    const queryKey = queryKeys.invoices.payments(bookingId);
     try {
+      await queryClient.cancelQueries({ queryKey });
+      if (!isCurrent()) return;
       const existing = await queryClient.fetchQuery({
-        queryKey: queryKeys.invoices.payments(booking.id),
-        queryFn: () => InvoicesService.getBookingPayments(booking.id),
+        queryKey,
+        queryFn: () => InvoicesService.getBookingPayments(bookingId),
         staleTime: 0,
       });
+      if (!isCurrent()) return;
       // Keep every row — voided payments included. The folio groups already
       // filter by status at render time (completedPayments/refundedPayments
       // in the modal), and voided deposit rows are what deposit resolution
@@ -87,13 +116,38 @@ export function useCheckoutInvoiceData(
         (p) => p.payment_status === 'refunded'
       );
       setDepositRefunded(hasRefund);
+      setPaymentsLoadError(false);
+      setPaymentsLoaded(true);
     } catch {
+      if (!isCurrent()) return;
       setPayments([]);
+      setDepositRefunded(false);
+      setPaymentsLoaded(false);
+      setPaymentsLoadError(true);
     }
-  }, [booking, queryClient, ledgerId]);
+  }, [bookingId, queryClient, ledgerId]);
 
   useEffect(() => {
-    if (!open || !booking) return;
+    if (!open || !booking || !currentScopeKey) {
+      lastScopeRef.current = null;
+      activeScopeRef.current = null;
+      requestSeqRef.current += 1;
+      setPayments([]);
+      setDepositRefunded(false);
+      setPaymentsLoaded(false);
+      setPaymentsLoadError(false);
+      return;
+    }
+
+    let cancelled = false;
+    activeScopeRef.current = currentScopeKey;
+    if (lastScopeRef.current !== currentScopeKey) {
+      lastScopeRef.current = currentScopeKey;
+      setPayments([]);
+      setDepositRefunded(false);
+      setPaymentsLoaded(false);
+      setPaymentsLoadError(false);
+    }
 
     const settings = getHotelSettings();
     setHotelSettings(settings);
@@ -107,9 +161,12 @@ export function useCheckoutInvoiceData(
       queryFn: () => RoomsService.getAllRooms(),
       staleTime: queryStaleTime.standard,
     }).then(rooms => {
+      if (cancelled) return;
       const room = rooms.find(r => r.id.toString() === booking.room_id.toString());
       setRoomPrice(room ? toMoneyNumber(room.price_per_night) : 0);
-    }).catch(() => setRoomPrice(0));
+    }).catch(() => {
+      if (!cancelled) setRoomPrice(0);
+    });
 
     // Guest contact block for the invoice header -- one guest, by id. This used
     // to download the entire guest table (1,731 rows / ~1,093 kB measured) to
@@ -119,6 +176,7 @@ export function useCheckoutInvoiceData(
       queryFn: () => GuestsService.getGuest(booking.guest_id),
       staleTime: queryStaleTime.standard,
     }).then(guest => {
+      if (cancelled) return;
       if (guest) {
         setGuestCompanyName(guest.company_name || '');
         setGuestPhone(guest.phone || '');
@@ -138,6 +196,7 @@ export function useCheckoutInvoiceData(
         setGuestIcNumber('');
       }
     }).catch(() => {
+      if (cancelled) return;
       setGuestCompanyName('');
       setGuestAddress('');
       setGuestPhone('');
@@ -166,8 +225,14 @@ export function useCheckoutInvoiceData(
     }
 
     // Load payments
-    reloadPayments();
-  }, [open, booking, queryClient, reloadPayments]);
+    void reloadPayments();
+
+    return () => {
+      cancelled = true;
+      activeScopeRef.current = null;
+      requestSeqRef.current += 1;
+    };
+  }, [open, booking, currentScopeKey, queryClient, reloadPayments]);
 
   // Listen for hotel settings changes
   useEffect(() => {
@@ -186,6 +251,8 @@ export function useCheckoutInvoiceData(
     guestPhone,
     guestIcNumber,
     payments,
+    paymentsLoaded,
+    paymentsLoadError,
     setPayments,
     depositRefunded,
     setDepositRefunded,

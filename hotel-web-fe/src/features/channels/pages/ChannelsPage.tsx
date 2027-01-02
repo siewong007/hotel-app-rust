@@ -25,10 +25,11 @@ import { downloadPdfBlob, renderTableReportPdf } from '../../../wasm/pdfClient';
 import { ChannelDialog } from '../components/ChannelDialog';
 import { ChannelMatrix } from '../components/ChannelMatrix';
 import { ChannelTable } from '../components/ChannelTable';
+import { IcalSyncTab } from '../components/IcalSyncTab';
 import { useChannelMatrix, useChannelMutations, useChannels } from '../hooks/useChannels';
 import type { BookingChannel } from '../types';
 
-type ChannelsTab = 'channels' | 'matrix';
+type ChannelsTab = 'channels' | 'matrix' | 'ical';
 
 const ChannelsPage = () => {
   const { t } = useTranslation('channels');
@@ -36,6 +37,7 @@ const ChannelsPage = () => {
   const confirm = useConfirm();
   const navigate = useNavigate();
   const canWrite = hasPermission('channels:write') || hasPermission('channels:manage');
+  const canManageIcal = hasPermission('channels:manage');
 
   const [tab, setTab] = useState<ChannelsTab>('channels');
   const [dialog, setDialog] = useState<{ open: boolean; channel: BookingChannel | null }>({
@@ -52,6 +54,7 @@ const ChannelsPage = () => {
     () => [
       { value: 'channels', label: t('tabs.channels') },
       { value: 'matrix', label: t('tabs.matrix') },
+      { value: 'ical', label: t('tabs.ical') },
     ],
     [t],
   );
@@ -217,6 +220,8 @@ const ChannelsPage = () => {
           {matrix.data && <ChannelMatrix matrix={matrix.data} />}
         </Paper>
       )}
+
+      {tab === 'ical' && <IcalSyncTab canManage={canManageIcal} />}
 
       <ChannelDialog
         open={dialog.open}

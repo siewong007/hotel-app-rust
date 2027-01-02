@@ -532,4 +532,31 @@ describe('AuthService', () => {
       expect(result).toEqual(codes);
     });
   });
+
+  describe('resendVerification & acceptInvite', () => {
+    it('posts email to auth/resend-verification with skip-notification header', async () => {
+      post.mockReturnValue(Promise.resolve(undefined));
+
+      await AuthService.resendVerification('guest@example.com', 'ts_token');
+
+      expect(post).toHaveBeenCalledWith('auth/resend-verification', {
+        json: { email: 'guest@example.com' },
+        headers: {
+          'cf-turnstile-response': 'ts_token',
+          ...SKIP_NOTIFICATION_HEADERS,
+        },
+      });
+    });
+
+    it('posts token and password to auth/accept-invite with skip-notification header', async () => {
+      post.mockReturnValue(Promise.resolve(undefined));
+
+      await AuthService.acceptInvite('inv_abc', 'NewPass123!');
+
+      expect(post).toHaveBeenCalledWith('auth/accept-invite', {
+        json: { token: 'inv_abc', password: 'NewPass123!' },
+        headers: SKIP_NOTIFICATION_HEADERS,
+      });
+    });
+  });
 });

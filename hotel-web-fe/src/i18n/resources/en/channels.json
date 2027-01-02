@@ -3,7 +3,8 @@
   "subtitle": "Distribution channels, selling prices, and commission",
   "tabs": {
     "channels": "Channels",
-    "matrix": "Pricing matrix"
+    "matrix": "Pricing matrix",
+    "ical": "iCal / OTA sync"
   },
   "actions": {
     "newChannel": "New channel"
@@ -218,5 +219,101 @@
     },
     "hint": "Sell {{selling}} · est. commission {{commission}} · est. net {{net}}",
     "hintManaged": "Channel-managed sell · est. net {{net}}"
+  },
+  "ical": {
+    "tableAria": "iCal calendar feeds",
+    "scopeRoom": "Room {{room}}",
+    "scopeAllRooms": "All rooms",
+    "lastSyncedMeta": "Last synced {{time}}",
+    "filters": {
+      "all": "All",
+      "import": "Import",
+      "export": "Export"
+    },
+    "directions": {
+      "export": "Export (.ics)",
+      "import": "Import (.ics)"
+    },
+    "actions": {
+      "refresh": "Refresh",
+      "newExport": "Create export feed",
+      "newImport": "Add import feed",
+      "sync": "Sync now",
+      "syncing": "Syncing…",
+      "viewEvents": "Events",
+      "viewEventsAria": "View events for {{name}}",
+      "disable": "Disable",
+      "enable": "Enable",
+      "deleteAria": "Delete {{name}}"
+    },
+    "columns": {
+      "name": "Feed",
+      "direction": "Direction",
+      "status": "Status",
+      "lastSynced": "Last synced",
+      "actions": "Actions"
+    },
+    "fields": {
+      "direction": "Direction",
+      "name": "Feed name",
+      "namePlaceholder": "e.g. Airbnb Room 101",
+      "externalUrl": "External .ics URL",
+      "externalUrlPlaceholder": "https://example.com/calendar.ics",
+      "externalUrlHelp": "Public or channel-provided HTTPS .ics calendar link.",
+      "channel": "Channel (optional)",
+      "roomType": "Room type (optional)",
+      "room": "Room (optional)",
+      "anyScope": "Any / all"
+    },
+    "dialog": {
+      "newExportTitle": "Create export iCal feed",
+      "newImportTitle": "Add external iCal import feed",
+      "exportHint": "A unique capability URL will be generated once after creation. Share it with your OTA channel."
+    },
+    "exportBanner": {
+      "title": "Export feed created — {{name}}",
+      "body": "Copy this one-time .ics feed URL now. It will not be shown again.",
+      "copy": "Copy URL",
+      "copied": "Copied"
+    },
+    "conflicts": {
+      "alertTitle": "{{count}} iCal booking conflict(s) detected",
+      "itemLine": "{{feed}} · {{room}} ({{dates}}) overlaps booking {{booking}}"
+    },
+    "events": {
+      "title": "Imported events — {{name}}",
+      "loadError": "Could not load feed events.",
+      "emptyTitle": "No imported events",
+      "emptyBody": "Sync this feed to fetch external calendar reservations.",
+      "colSummary": "Event",
+      "colDates": "Dates",
+      "colStatus": "Status",
+      "colConflict": "Conflict",
+      "colSyncedAt": "Synced",
+      "conflictBooking": "Booking #{{id}}",
+      "conflictLabel": "Conflict",
+      "noConflict": "Clear"
+    },
+    "empty": {
+      "title": "No iCal feeds yet",
+      "body": "Create an export .ics link or import an external OTA calendar to keep availability in sync."
+    },
+    "confirm": {
+      "deleteTitle": "Delete iCal feed?",
+      "deleteMessage": "Remove {{name}}? Imported events and the export link will stop working immediately."
+    },
+    "messages": {
+      "feedCreated": "iCal feed \"{{name}}\" created.",
+      "feedDeleted": "iCal feed \"{{name}}\" deleted.",
+      "syncCompleted": "{{name}}: parsed {{parsed}} event(s), {{conflicts}} conflict(s)."
+    },
+    "errors": {
+      "loadFailed": "Could not load iCal feeds.",
+      "createFailed": "Failed to create iCal feed.",
+      "updateFailed": "Failed to update iCal feed.",
+      "deleteFailed": "Failed to delete iCal feed.",
+      "syncFailed": "Failed to sync iCal feed.",
+      "copyFailed": "Could not copy URL to clipboard."
+    }
   }
 }

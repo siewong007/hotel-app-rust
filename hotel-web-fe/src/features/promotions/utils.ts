@@ -99,6 +99,14 @@ export function voucherSourceLabel(
   return tOr(`promotions:vouchers.source.${source}`, formatStatusLabel(source));
 }
 
+export function voucherKindLabel(
+  kind: string | undefined,
+  tOr: UseTranslationResult['tOr'],
+): string {
+  const resolved = kind || 'promo';
+  return tOr(`promotions:vouchers.kinds.${resolved}`, formatStatusLabel(resolved));
+}
+
 /** Why a promotion can't issue a voucher right now — mirrors the backend
  *  `ensure_admin_issueable` check so the dialog never offers dead options. */
 export function promotionClaimIssue(

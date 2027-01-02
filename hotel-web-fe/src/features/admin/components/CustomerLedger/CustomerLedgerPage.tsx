@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState, useMemo, useRef } from 'react';
+import type { SortingState } from '@tanstack/react-table';
 import {
   Box,
   Typography,
@@ -92,6 +93,7 @@ import {
 import type { Company } from '../../../../types';
 import { useCurrency } from '../../../../hooks/useCurrency';
 import { useIsPhone } from '../../../../hooks/useIsPhone';
+import { useUrlSort } from '../../../../hooks/useUrlSort';
 import { useTranslation } from '../../../../i18n';
 import { useSearchParams } from '../../../../router';
 import { getHotelSettings, HotelSettings } from '../../../../utils/hotelSettings';
@@ -156,6 +158,21 @@ const normalizeReceiptNumber = (value?: string): string | undefined =>
 // no memoization.
 const isVoidedLedger = (ledger: CustomerLedger) =>
   Boolean(ledger.void_at) || ledger.status === 'void';
+
+const LEDGER_SORT_ALLOWED = [
+  'created_at',
+  'posting_date',
+  'due_date',
+  'description',
+  'invoice_number',
+  'room_number',
+  'status',
+  'amount',
+  'paid_amount',
+  'balance_due',
+  'company_name',
+] as const;
+const DEFAULT_LEDGER_SORT: SortingState = [{ id: 'created_at', desc: true }];
 
 const getLedgerBalanceDue = (ledger: CustomerLedger) =>
   isVoidedLedger(ledger) ? 0 : toMoneyNumber(ledger.balance_due);
@@ -370,6 +387,14 @@ const CustomerLedgerPage: React.FC = () => {
   const [entriesStatusFilter, setEntriesStatusFilter] = useState<EntryStatusFilter>('all');
   const [entriesPage, setEntriesPage] = useState(0);
   const [entriesPageSize, setEntriesPageSize] = useState(25);
+  const resetEntriesPageOnSort = useCallback(() => {
+    setEntriesPage(0);
+  }, [setEntriesPage]);
+  const { sorting: entriesSorting, setSorting: setEntriesSorting } = useUrlSort({
+    allowed: LEDGER_SORT_ALLOWED,
+    defaultSort: DEFAULT_LEDGER_SORT,
+    onSortChange: resetEntriesPageOnSort,
+  });
   const routedLedgerTab = pageSearchParams.get('tab') || '';
   const routedLedgerSearch = pageSearchParams.get('search') || '';
   const routedLedgerId = pageSearchParams.get('ledger_id') || '';
@@ -1393,6 +1418,7 @@ const CustomerLedgerPage: React.FC = () => {
     entriesStatusFilter,
     entriesPage,
     entriesPageSize,
+    entriesSorting,
     setEntriesPage,
     // Phone runs master→detail: an empty selection shows the company list,
     // so the workspace must not auto-pick a company and undo "back to list".
@@ -1952,6 +1978,9 @@ const CustomerLedgerPage: React.FC = () => {
                   onPageChange={setEntriesPage}
                   pageSize={entriesPageSize}
                   onPageSizeChange={(size) => { setEntriesPageSize(size); setEntriesPage(0); }}
+                  sorting={entriesSorting}
+                  onSortingChange={setEntriesSorting}
+                  defaultSorting={DEFAULT_LEDGER_SORT}
                   loadingInvoice={loadingLedgerInvoice}
                   onRecordPayment={handleOpenPaymentDialog}
                   onViewInvoice={handleViewLedgerInvoice}

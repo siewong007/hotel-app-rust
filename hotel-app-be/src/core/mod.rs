@@ -26,6 +26,7 @@ pub mod rate_limiter;
 pub mod rbac_cache;
 pub mod schema_catalog;
 pub mod settings_cache;
+pub mod sorting;
 pub mod sql_compat;
 pub mod tax_schedule_cache;
 

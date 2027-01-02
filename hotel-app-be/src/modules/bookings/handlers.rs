@@ -66,6 +66,21 @@ pub async fn create_booking_handler(
     booking_service::create_booking_handler(State(pool), Extension(user_id), Json(input)).await
 }
 
+pub async fn create_booking_with_dnr_override_handler(
+    pool: DbPool,
+    user_id: i64,
+    input: BookingInput,
+    dnr_override_reason: Option<String>,
+) -> Result<Booking, ApiError> {
+    booking_service::create_booking_with_dnr_override_handler(
+        pool,
+        user_id,
+        input,
+        dnr_override_reason,
+    )
+    .await
+}
+
 pub async fn get_booking_handler(
     State(pool): State<DbPool>,
     Extension(user_id): Extension<i64>,
@@ -130,6 +145,23 @@ pub async fn manual_checkin_handler(
 ) -> Result<Json<Booking>, ApiError> {
     let booking = booking_service::manual_checkin(&pool, user_id, booking_id, checkin_data).await?;
     Ok(Json(booking))
+}
+
+pub async fn manual_checkin_with_dnr_override_handler(
+    pool: &DbPool,
+    user_id: i64,
+    booking_id: i64,
+    checkin_data: Option<CheckInRequest>,
+    dnr_override_reason: Option<String>,
+) -> Result<Booking, ApiError> {
+    booking_service::manual_checkin_with_dnr_override(
+        pool,
+        user_id,
+        booking_id,
+        checkin_data,
+        dnr_override_reason,
+    )
+    .await
 }
 
 pub async fn auto_checkin_eligibility_handler(
@@ -250,11 +282,36 @@ pub async fn update_guest_credits_handler(
     .await
 }
 
+pub async fn update_guest_credits_with_actor_handler(
+    State(pool): State<DbPool>,
+    Extension(user_id): Extension<i64>,
+    Path((guest_id, room_type_id)): Path<(i64, i64)>,
+    Json(input): Json<UpdateGuestCreditsRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    booking_service::update_guest_credits_for_actor(
+        &pool,
+        Some(user_id),
+        guest_id,
+        room_type_id,
+        input,
+    )
+    .await
+}
+
 pub async fn delete_guest_credits_handler(
     State(pool): State<DbPool>,
     Path((guest_id, room_type_id)): Path<(i64, i64)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     booking_service::delete_guest_credits_handler(State(pool), Path((guest_id, room_type_id))).await
+}
+
+pub async fn delete_guest_credits_with_actor_handler(
+    State(pool): State<DbPool>,
+    Extension(user_id): Extension<i64>,
+    Path((guest_id, room_type_id)): Path<(i64, i64)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    booking_service::delete_guest_credits_for_actor(&pool, Some(user_id), guest_id, room_type_id)
+        .await
 }
 
 pub async fn reactivate_booking_handler(

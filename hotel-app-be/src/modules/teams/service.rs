@@ -437,3 +437,98 @@ pub async fn replace_team_roles(
     crate::core::rbac_cache::invalidate_all(pool).await;
     Ok(next.len())
 }
+
+pub async fn bulk_members(
+    pool: &DbPool,
+    actor_user_id: i64,
+    team_id: i64,
+    input: BulkTeamMembersInput,
+) -> Result<BulkTeamMembersResult, ApiError> {
+    let action = input.action.trim().to_ascii_lowercase();
+    if action != "add" && action != "remove" {
+        return Err(ApiError::BadRequest(format!(
+            "Invalid bulk team member action '{}' — expected add or remove",
+            input.action
+        )));
+    }
+
+    if TeamRepository::find(pool, team_id).await?.is_none() {
+        return Err(ApiError::NotFound("Team not found".to_string()));
+    }
+    ensure_can_manage_membership(pool, actor_user_id, team_id).await?;
+
+    let items: Vec<TeamMemberInput> = if let Some(members) = input.members {
+        members
+    } else if let Some(user_ids) = input.user_ids {
+        user_ids
+            .into_iter()
+            .map(|user_id| TeamMemberInput {
+                user_id,
+                is_lead: input.is_lead,
+                expires_at: input.expires_at,
+            })
+            .collect()
+    } else {
+        return Err(ApiError::BadRequest(
+            "Either members or user_ids must be provided".to_string(),
+        ));
+    };
+
+    if items.is_empty() {
+        return Err(ApiError::BadRequest(
+            "members must contain at least one user".to_string(),
+        ));
+    }
+    if items.len() > 200 {
+        return Err(ApiError::BadRequest(
+            "members cannot exceed 200 users per bulk request".to_string(),
+        ));
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    let deduped: Vec<TeamMemberInput> = items
+        .into_iter()
+        .filter(|m| seen.insert(m.user_id))
+        .collect();
+
+    let mut succeeded = Vec::new();
+    let mut failed = Vec::new();
+    for member in deduped {
+        let user_id = member.user_id;
+        let outcome = if action == "add" {
+            add_member(pool, actor_user_id, team_id, member).await
+        } else {
+            remove_member(pool, actor_user_id, team_id, user_id).await
+        };
+        match outcome {
+            Ok(()) => succeeded.push(user_id),
+            Err(e) => failed.push(BulkTeamMemberFailure {
+                user_id,
+                error: e.to_string(),
+            }),
+        }
+    }
+
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(actor_user_id),
+            action: "team_members_bulk_updated",
+            resource_type: "team",
+            resource_id: Some(team_id),
+            details: Some(serde_json::json!({
+                "action": action,
+                "succeeded": succeeded,
+                "failed_count": failed.len(),
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(BulkTeamMembersResult {
+        action,
+        succeeded,
+        failed,
+    })
+}

@@ -64,6 +64,10 @@ pub struct BookingGroupMember {
     pub discount_amount: Decimal,
     pub tax_amount: Decimal,
     pub tourism_tax_amount: Decimal,
+    pub extra_bed_charge: Decimal,
+    pub balance_due: Decimal,
+    pub is_company_billed: bool,
+    pub channel_payout_recorded: bool,
     pub total_amount: Decimal,
 }
 

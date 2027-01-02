@@ -10,8 +10,9 @@ use crate::core::error::ApiError;
 use crate::core::tax_schedule_cache;
 use crate::models::row_mappers;
 use crate::models::{
-    AuditDetailsResponse, JournalEntry, JournalSection, NightAuditPreview, NightAuditRunWithUser,
-    PostedBookingDetail, RevenueBreakdownItem, RoomSnapshot, UnpostedBooking,
+    AuditDetailsResponse, JournalEntry, JournalSection, NightAuditPreflight, NightAuditPreview,
+    NightAuditRunWithUser, PostedBookingDetail, PreflightBookingItem, PreflightCashierShift,
+    RevenueBreakdownItem, RoomSnapshot, UnpostedBooking,
 };
 use crate::utils::report_labels::payment_journal_account_label;
 
@@ -1665,4 +1666,176 @@ pub(crate) fn void_reversal_entry(
             description: Some(description),
         }
     }
+}
+
+pub async fn preflight(
+    pool: &DbPool,
+    audit_date: NaiveDate,
+) -> Result<NightAuditPreflight, ApiError> {
+    let already_run = is_audit_completed(pool, audit_date).await;
+
+    let arrival_rows = sqlx::query(
+        r#"
+        SELECT b.id AS booking_id,
+               b.booking_number,
+               COALESCE(g.nick_name, COALESCE(g.first_name, '') || ' ' || COALESCE(g.last_name, '')) AS guest_name,
+               r.room_number,
+               b.check_in_date,
+               b.check_out_date,
+               b.status,
+               COALESCE(b.total_amount, 0) AS total_amount
+        FROM bookings b
+        JOIN guests g ON b.guest_id = g.id
+        JOIN rooms r ON b.room_id = r.id
+        WHERE b.status = 'confirmed'
+          AND b.check_in_date <= $1
+        ORDER BY b.check_in_date ASC, r.room_number ASC
+        "#,
+    )
+    .bind(audit_date)
+    .fetch_all(pool)
+    .await
+    .map_err(ApiError::from)?;
+
+    let departure_rows = sqlx::query(
+        r#"
+        SELECT b.id AS booking_id,
+               b.booking_number,
+               COALESCE(g.nick_name, COALESCE(g.first_name, '') || ' ' || COALESCE(g.last_name, '')) AS guest_name,
+               r.room_number,
+               b.check_in_date,
+               b.check_out_date,
+               b.status,
+               COALESCE(b.total_amount, 0) AS total_amount
+        FROM bookings b
+        JOIN guests g ON b.guest_id = g.id
+        JOIN rooms r ON b.room_id = r.id
+        WHERE b.status IN ('checked_in', 'auto_checked_in', 'late_checkout')
+          AND b.check_out_date <= $1
+        ORDER BY b.check_out_date ASC, r.room_number ASC
+        "#,
+    )
+    .bind(audit_date)
+    .fetch_all(pool)
+    .await
+    .map_err(ApiError::from)?;
+
+    let shift_rows = sqlx::query(
+        r#"
+        SELECT cs.id, cs.shift_date, cs.shift_name, cs.drawer_code,
+               cs.cashier_user_id, u.full_name AS cashier_name, cs.opened_at
+        FROM cashier_shifts cs
+        LEFT JOIN users u ON u.id = cs.cashier_user_id
+        WHERE cs.status = 'open'
+        ORDER BY cs.opened_at ASC
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(ApiError::from)?;
+
+    let unposted_balance_count: i64 = sqlx::query_scalar(
+        r#"
+        SELECT COUNT(*)
+        FROM bookings b
+        WHERE b.status IN ('checked_in', 'auto_checked_in', 'late_checkout', 'checked_out', 'completed')
+          AND b.check_in_date <= $1
+          AND COALESCE(b.payment_status, 'unpaid') <> 'paid'
+          AND COALESCE(b.total_amount, 0) > 0
+        "#,
+    )
+    .bind(audit_date)
+    .fetch_one(pool)
+    .await
+    .map_err(ApiError::from)?;
+
+    let unposted_nights_count: i64 = sqlx::query_scalar(
+        r#"
+        SELECT COUNT(*)
+        FROM bookings b
+        WHERE (
+            (b.status IN ('checked_in', 'auto_checked_in', 'late_checkout', 'checked_out', 'completed')
+             AND b.check_in_date <= $1 AND b.check_out_date > $1)
+            OR (b.status IN ('checked_out', 'completed') AND b.check_in_date = $1 AND b.check_out_date = $1)
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM night_audit_posted_nights napn
+            WHERE napn.booking_id = b.id AND napn.audit_date = $1
+        )
+        "#,
+    )
+    .bind(audit_date)
+    .fetch_one(pool)
+    .await
+    .map_err(ApiError::from)?;
+
+    let map_booking = |row: &crate::core::db::DbRow| PreflightBookingItem {
+        booking_id: row.get("booking_id"),
+        booking_number: row.get("booking_number"),
+        guest_name: row.get("guest_name"),
+        room_number: row.get("room_number"),
+        check_in_date: row.get("check_in_date"),
+        check_out_date: row.get("check_out_date"),
+        status: row.get("status"),
+        total_amount: row_mappers::get_decimal(row, "total_amount"),
+    };
+
+    let overdue_arrivals: Vec<PreflightBookingItem> =
+        arrival_rows.iter().map(map_booking).collect();
+    let overdue_departures: Vec<PreflightBookingItem> =
+        departure_rows.iter().map(map_booking).collect();
+    let open_cashier_shifts: Vec<PreflightCashierShift> = shift_rows
+        .iter()
+        .map(|row| PreflightCashierShift {
+            id: row.get("id"),
+            shift_date: row.get("shift_date"),
+            shift_name: row.get("shift_name"),
+            drawer_code: row.get("drawer_code"),
+            cashier_user_id: row.get("cashier_user_id"),
+            cashier_name: row.try_get("cashier_name").ok().flatten(),
+            opened_at: row.get("opened_at"),
+        })
+        .collect();
+
+    Ok(NightAuditPreflight {
+        audit_date: audit_date.to_string(),
+        already_run,
+        overdue_arrivals_count: overdue_arrivals.len(),
+        overdue_arrivals,
+        overdue_departures_count: overdue_departures.len(),
+        overdue_departures,
+        open_cashier_shifts_count: open_cashier_shifts.len(),
+        open_cashier_shifts,
+        unposted_balance_count,
+        unposted_nights_count,
+    })
+}
+
+pub async fn is_auto_no_show_enabled(pool: &DbPool) -> Result<bool, ApiError> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT COALESCE((SELECT LOWER(TRIM(value)) = 'true' FROM system_settings WHERE key = 'night_audit_auto_no_show'), false)",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(ApiError::from)
+}
+
+pub async fn sweep_overdue_no_shows(
+    pool: &DbPool,
+    audit_date: NaiveDate,
+) -> Result<Vec<(i64, String, i64, i64, NaiveDate)>, ApiError> {
+    sqlx::query_as(
+        r#"
+        UPDATE bookings
+        SET status = 'no_show',
+            updated_at = CURRENT_TIMESTAMP
+        WHERE status = 'confirmed'
+          AND check_in_date <= $1
+        RETURNING id, booking_number, room_id, guest_id, check_in_date
+        "#,
+    )
+    .bind(audit_date)
+    .fetch_all(pool)
+    .await
+    .map_err(ApiError::from)
 }

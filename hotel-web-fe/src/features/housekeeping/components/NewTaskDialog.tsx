@@ -20,12 +20,15 @@ import { useTranslation } from '../../../i18n/useTranslation';
 import type {
   CreateHousekeepingTaskRequest,
   HousekeepingBoardRoom,
+  HousekeepingChecklistItem,
+  HousekeepingItemUsed,
   HousekeepingPriority,
   HousekeepingTaskType,
 } from '../../../types/housekeeping.types';
-import { PRIORITIES, TASK_TYPES } from '../housekeepingConfig';
+import { PRIORITIES, TASK_TYPES, taskTypeLabel } from '../housekeepingConfig';
 import { useAssignableStaff } from '../hooks/useHousekeepingQueries';
 import { useResetOnChange } from '../../../hooks/useResetOnChange';
+import { ChecklistEditor, ItemsUsedEditor } from './TaskDetailsEditors';
 
 interface NewTaskDialogProps {
   open: boolean;
@@ -44,6 +47,8 @@ interface FormState {
   assignedTo: string;
   scheduledDate: string;
   notes: string;
+  checklist: HousekeepingChecklistItem[];
+  itemsUsed: HousekeepingItemUsed[];
 }
 
 const initialState = (room?: HousekeepingBoardRoom | null): FormState => ({
@@ -53,6 +58,8 @@ const initialState = (room?: HousekeepingBoardRoom | null): FormState => ({
   assignedTo: '',
   scheduledDate: '',
   notes: '',
+  checklist: [],
+  itemsUsed: [],
 });
 
 export default function NewTaskDialog({
@@ -93,6 +100,8 @@ export default function NewTaskDialog({
         assigned_to: form.assignedTo ? Number(form.assignedTo) : undefined,
         scheduled_date: form.scheduledDate || undefined,
         notes: form.notes.trim() || undefined,
+        ...(form.checklist.length > 0 ? { checklist_json: form.checklist } : {}),
+        ...(form.itemsUsed.length > 0 ? { items_used: form.itemsUsed } : {}),
       });
       onClose();
     } catch (err) {
@@ -136,7 +145,7 @@ export default function NewTaskDialog({
               >
                 {TASK_TYPES.map((type) => (
                   <MenuItem key={type} value={type}>
-                    {statusLabel(t, 'task_type', type)}
+                    {taskTypeLabel(t, type)}
                   </MenuItem>
                 ))}
               </Select>
@@ -195,6 +204,16 @@ export default function NewTaskDialog({
             fullWidth
             disabled={saving}
             placeholder={t('newTask.notesPlaceholder')}
+          />
+          <ChecklistEditor
+            items={form.checklist}
+            onChange={(checklist) => patch({ checklist })}
+            disabled={saving}
+          />
+          <ItemsUsedEditor
+            items={form.itemsUsed}
+            onChange={(itemsUsed) => patch({ itemsUsed })}
+            disabled={saving}
           />
         </Stack>
       </DialogContent>

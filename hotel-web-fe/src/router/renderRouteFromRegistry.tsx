@@ -37,6 +37,7 @@ export function renderRouteContent(route: AppRouteDefinition) {
       <ProtectedRoute
         routeId={route.policyId ?? route.id}
         requiresPolicy
+        fallbackRule={route.fallbackRule}
       >
         {content}
       </ProtectedRoute>

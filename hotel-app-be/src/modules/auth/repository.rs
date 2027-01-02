@@ -1223,6 +1223,9 @@ mod tests {
             locked_until: None,
             failed_login_attempts: 0,
             is_super_admin: false,
+            must_change_password: false,
+            password_reset_required_at: None,
+            passkey_count: 0,
         }
     }
 

@@ -320,17 +320,19 @@ pub struct GuestGrpc {
 
 impl GuestGrpc {
     pub fn new(pool: DbPool) -> Self {
+        let idem = std::sync::Arc::new(IdempotencyCache::with_pool(pool.clone()));
         Self {
             pool,
-            idem: std::sync::Arc::new(IdempotencyCache::default()),
+            idem,
             data_change_hub: None,
         }
     }
 
     pub fn with_hub(pool: DbPool, data_change_hub: DataChangeHub) -> Self {
+        let idem = std::sync::Arc::new(IdempotencyCache::with_pool(pool.clone()));
         Self {
             pool,
-            idem: std::sync::Arc::new(IdempotencyCache::default()),
+            idem,
             data_change_hub: Some(data_change_hub),
         }
     }

@@ -157,6 +157,38 @@
     "timeline": {
       "label": "Garis Masa",
       "breadcrumb": "Garis Masa Tempahan"
+    },
+    "services": {
+      "label": "Perkhidmatan",
+      "breadcrumb": "Perkhidmatan & Tambahan"
+    },
+    "shifts": {
+      "label": "Syif",
+      "breadcrumb": "Syif & Juruwang"
+    },
+    "lost-and-found": {
+      "label": "Hilang & Ditemui",
+      "breadcrumb": "Hilang & Ditemui"
+    },
+    "concierge": {
+      "label": "Koncierj",
+      "breadcrumb": "Koncierj & Panggilan Bangun"
+    },
+    "waitlist": {
+      "label": "Senarai Menunggu",
+      "breadcrumb": "Senarai Menunggu Tempahan"
+    },
+    "allotments": {
+      "label": "Peruntukan",
+      "breadcrumb": "Peruntukan Bilik"
+    },
+    "events": {
+      "label": "Acara & Jamuan",
+      "breadcrumb": "Acara & Jamuan"
+    },
+    "utilities": {
+      "label": "Utiliti",
+      "breadcrumb": "Pengurusan Utiliti"
     }
   },
   "userMenu": {

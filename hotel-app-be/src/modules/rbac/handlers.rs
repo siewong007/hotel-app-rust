@@ -24,6 +24,18 @@ pub async fn create_role_handler(
     Ok(Json(svc::create_role(&pool, actor_user_id, input).await?))
 }
 
+pub async fn clone_role_handler(
+    State(pool): State<DbPool>,
+    Extension(actor_user_id): Extension<i64>,
+    Path(role_id): Path<i64>,
+    input: Option<Json<CloneRoleInput>>,
+) -> Result<Json<ClonedRoleResponse>, ApiError> {
+    let input = input.map(|Json(v)| v).unwrap_or_default();
+    Ok(Json(
+        svc::clone_role(&pool, actor_user_id, role_id, input).await?,
+    ))
+}
+
 pub async fn get_permissions_handler(
     State(pool): State<DbPool>,
 ) -> Result<Json<Vec<Permission>>, ApiError> {
@@ -138,6 +150,36 @@ pub async fn replace_user_roles_handler(
         "message": "User roles replaced successfully",
         "role_count": role_count
     })))
+}
+
+pub async fn get_user_permissions_handler(
+    State(pool): State<DbPool>,
+    Path(user_id): Path<i64>,
+) -> Result<Json<Vec<UserPermissionDetail>>, ApiError> {
+    Ok(Json(
+        svc::get_user_permissions_overrides(&pool, user_id).await?,
+    ))
+}
+
+pub async fn replace_user_permissions_handler(
+    State(pool): State<DbPool>,
+    Extension(actor_user_id): Extension<i64>,
+    Path(user_id): Path<i64>,
+    Json(input): Json<ReplaceUserPermissionsInput>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let permissions = svc::replace_user_permissions(&pool, actor_user_id, user_id, input).await?;
+    Ok(Json(serde_json::json!({
+        "message": "User permissions updated successfully",
+        "permission_count": permissions.len(),
+        "permissions": permissions,
+    })))
+}
+
+pub async fn get_user_access_breakdown_handler(
+    State(pool): State<DbPool>,
+    Path(user_id): Path<i64>,
+) -> Result<Json<UserAccessBreakdown>, ApiError> {
+    Ok(Json(svc::get_user_access_breakdown(&pool, user_id).await?))
 }
 
 pub async fn get_role_permissions_handler(

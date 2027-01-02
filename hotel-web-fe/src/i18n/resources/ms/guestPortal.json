@@ -163,7 +163,8 @@
       "creditNightsTitle": "Pilih malam yang dilindungi kredit anda",
       "creditNightsHint": "Kami bermula dengan malam paling murah. Tandakan atau nyahtanda malam untuk memindahkan kredit ke bilik lain jenis yang sama.",
       "creditNightLabel": "Guna malam percuma untuk {{room}} pada {{date}}"
-    }
+    },
+    "offerPrefilled": "Kod tawaran diprapilih: {{code}}. Pilih bilik yang layak untuk menggunakannya."
   },
   "booking": {
     "bookingNumber": "Nombor Tempahan",
@@ -525,7 +526,41 @@
         "uploadTitle": "Muat naik resit pembayaran",
         "uploading": "Memuat naik…",
         "downloadReceiptPdf": "Muat turun resit PDF",
-        "verifyQrCaption": "Imbas untuk sahkan e-resit"
+        "verifyQrCaption": "Imbas untuk sahkan e-resit",
+        "downloadInvoicePdf": "Muat Turun Invois PDF",
+        "downloadingInvoice": "Memuat Turun Invois…",
+        "invoiceDownloadFailed": "Tidak dapat memuat turun invois PDF.",
+        "preCheckInLink": "Pra-Daftar Masuk",
+        "requestsTitle": "Permintaan & Keutamaan Penginapan",
+        "requestsEmptyError": "Sila masukkan waktu ketibaan, pilihan merokok, atau permintaan khas.",
+        "requestsSaved": "Permintaan penginapan anda telah dikemas kini.",
+        "requestsSaveFailed": "Tidak dapat menyimpan permintaan penginapan anda.",
+        "arrivalTimeLabel": "Jangkaan Waktu Ketibaan",
+        "smokingPrefLabel": "Pilihan Merokok",
+        "smokingNoPref": "Tiada Keutamaan",
+        "smokingNonSmoking": "Bilik Tidak Merokok",
+        "smokingSmoking": "Bilik Merokok",
+        "specialRequestsLabel": "Permintaan Khas",
+        "specialRequestsPlaceholder": "Tingkat tinggi, bantal tambahan, nota ketibaan lewat...",
+        "saveRequests": "Simpan Permintaan",
+        "reviewTitle": "Nilaikan Penginapan Anda",
+        "reviewSubtitle": "Kongsi maklum balas penginapan anda bersama pasukan kami.",
+        "reviewOverall": "Penilaian Keseluruhan",
+        "reviewCleanliness": "Kebersihan",
+        "reviewService": "Perkhidmatan",
+        "reviewComfort": "Keselesaan",
+        "reviewLocation": "Lokasi",
+        "reviewValue": "Nilai",
+        "reviewHeadlineLabel": "Tajuk Ringkas (pilihan)",
+        "reviewHeadlinePlaceholder": "Ringkaskan pengalaman anda...",
+        "reviewContentLabel": "Ulasan Anda (pilihan)",
+        "reviewContentPlaceholder": "Beritahu kami apa yang menarik atau boleh diperbaiki...",
+        "reviewProsLabel": "Kelebihan (pilihan)",
+        "reviewConsLabel": "Perlu diperbaiki (pilihan)",
+        "reviewSubmit": "Hantar Ulasan",
+        "reviewSubmitted": "Terima kasih! Ulasan anda telah dihantar.",
+        "reviewAlreadySubmitted": "Ulasan telah pun dihantar untuk tempahan ini.",
+        "reviewSubmitFailed": "Tidak dapat menghantar ulasan anda."
       },
       "empty": "Anda belum mempunyai tempahan pada rekod.",
       "emptySearch": "Tiada penginapan sepadan dengan “{{search}}”.",
@@ -742,7 +777,10 @@
       "pointsAvailable": "Mata tersedia",
       "recentActivity": "Aktiviti terkini",
       "tierMember": "Ahli {{tier}}",
-      "title": "Sejarah mata"
+      "title": "Sejarah mata",
+      "joinLoyalty": "Sertai program kesetiaan",
+      "enrolling": "Mendaftar…",
+      "enrollError": "Tidak dapat mendaftar dalam program kesetiaan sekarang."
     },
     "preferences": {
       "description": "Pilih cara anda mahu kami menghubungi anda.",
@@ -927,6 +965,67 @@
       "description": "Simpan tawaran yang anda tuntut di satu tempat yang mudah dicari.",
       "eyebrow": "Dompet anda",
       "title": "Baucar saya"
+    },
+    "concierge": {
+      "title": "Concierge Penginapan & Panggilan Bangun",
+      "subtitle": "Minta kemudahan bilik, pengemasan, pengangkutan, atau jadualkan panggilan bangun.",
+      "tabRequests": "Permintaan Perkhidmatan ({{count}})",
+      "tabWakeup": "Panggilan Bangun ({{count}})",
+      "loadFailed": "Tidak dapat memuatkan permintaan concierge anda.",
+      "bookingLabel": "Tempahan",
+      "requestTypeLabel": "Jenis Permintaan",
+      "priorityLabel": "Keutamaan",
+      "subjectLabel": "Subjek",
+      "subjectPlaceholder": "cth. Tuala mandi tambahan, teksi lapangan terbang 9 pagi...",
+      "detailsLabel": "Butiran (pilihan)",
+      "detailsPlaceholder": "Sebarang catatan tambahan untuk staf kami...",
+      "submitRequest": "Hantar Permintaan",
+      "requestCreated": "Permintaan perkhidmatan anda telah dihantar kepada pasukan kami.",
+      "requestFailed": "Tidak dapat menghantar permintaan perkhidmatan.",
+      "emptyRequests": "Tiada permintaan perkhidmatan concierge lagi.",
+      "wakeupTimeLabel": "Tarikh & Masa Panggilan Bangun",
+      "wakeupNotesLabel": "Nota (pilihan)",
+      "wakeupNotesPlaceholder": "cth. Panggilan peringatan untuk bas ulang-alik...",
+      "scheduleWakeup": "Jadualkan Panggilan Bangun",
+      "wakeupInvalidTime": "Sila masukkan tarikh dan masa yang sah.",
+      "wakeupCreated": "Panggilan bangun dijadualkan.",
+      "wakeupFailed": "Tidak dapat menjadualkan panggilan bangun.",
+      "wakeupCancelled": "Panggilan bangun dibatalkan.",
+      "wakeupCancelFailed": "Tidak dapat membatalkan panggilan bangun.",
+      "emptyWakeup": "Tiada panggilan bangun dijadualkan.",
+      "cancelWakeup": "Batalkan panggilan bangun",
+      "types": {
+        "amenities": "Kemudahan",
+        "housekeeping": "Pengemasan",
+        "maintenance": "Penyelenggaraan",
+        "transport": "Pengangkutan",
+        "luggage": "Bantuan Bagasi",
+        "extra_towels": "Tuala Tambahan",
+        "late_checkout": "Daftar Keluar Lewat",
+        "room_service": "Perkhidmatan Bilik",
+        "other": "Lain-lain"
+      },
+      "priorities": {
+        "low": "Rendah",
+        "normal": "Biasa",
+        "high": "Tinggi",
+        "urgent": "Segera"
+      }
+    },
+    "events": {
+      "eyebrow": "Di hotel",
+      "title": "Acara hotel akan datang",
+      "dressCode": "Kod pakaian: {{value}}",
+      "types": {
+        "conference": "Persidangan",
+        "wedding": "Perkahwinan",
+        "gala_dinner": "Makan malam gala",
+        "live_music": "Muzik langsung",
+        "workshop": "Bengkel",
+        "private_party": "Majlis peribadi",
+        "corporate": "Korporat",
+        "other": "Acara"
+      }
     }
   },
   "errorBoundary": {
@@ -1004,7 +1103,31 @@
     "signInToClaim": "Log masuk untuk menuntut",
     "stayDates": "Tarikh penginapan: {{start}} – {{end}}",
     "terms": "Terma",
-    "termsNote": "Tawaran tertakluk kepada ketersediaan dan terma yang ditunjukkan pada setiap tawaran."
+    "termsNote": "Tawaran tertakluk kepada ketersediaan dan terma yang ditunjukkan pada setiap tawaran.",
+    "bookWithOffer": "Tempah dengan Tawaran",
+    "filters": {
+      "kindAria": "Tapis tawaran mengikut jenis",
+      "all": "Semua",
+      "deals": "Tawaran",
+      "vouchers": "Baucar",
+      "roomType": "Jenis bilik",
+      "allRoomTypes": "Semua jenis bilik",
+      "noMatchesTitle": "Tiada tawaran sepadan dengan penapis ini",
+      "noMatchesBody": "Cuba kosongkan penapis jenis tawaran atau jenis bilik."
+    },
+    "badges": {
+      "nonCancellable": "Tidak boleh dibatalkan",
+      "minSpend": "Belanja min {{amount}}",
+      "advanceMin": "Tempah {{days}}h+ awal",
+      "advanceMax": "Tempah sehingga {{days}}h awal",
+      "roomTypesCount_one": "{{count}} jenis bilik",
+      "roomTypesCount_other": "{{count}} jenis bilik",
+      "channelRestricted": "Saluran terpilih",
+      "tierRestricted": "Tahap kesetiaan",
+      "claimsRemaining_one": "{{count}} tuntutan berbaki",
+      "claimsRemaining_other": "{{count}} tuntutan berbaki",
+      "budgetRemaining": "Baki bajet {{amount}}"
+    }
   },
   "payment": {
     "acceptTermsFirst": "Sila terima Terma Pembayaran di atas untuk meneruskan ke PayPal.",
@@ -1244,7 +1367,9 @@
     "stayVoucher": "Baucar penginapan",
     "subtitle": "Salin kod sekarang, atau pilih baucar semasa anda menempah.",
     "totalCount": "{{count}} keseluruhan",
-    "validUntil": "Sah sehingga {{date}}"
+    "validUntil": "Sah sehingga {{date}}",
+    "qrTitle": "Kod QR baucar {{code}}",
+    "balanceLabel": "Baki berbaki: {{remaining}}"
   },
   "seasonalBanner": {
     "defaultCta": "Terokai penginapan",

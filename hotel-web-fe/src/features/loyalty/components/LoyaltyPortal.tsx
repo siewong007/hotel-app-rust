@@ -432,7 +432,23 @@ const MembersTab: React.FC = () => {
                 </TableRow>
               ) : (
                 members.map((m) => (
-                  <TableRow key={m.id} hover sx={{ cursor: 'pointer' }} onClick={() => setSelected(m.id)}>
+                  <TableRow
+                    key={m.id}
+                    hover
+                    tabIndex={0}
+                    aria-label={m.guest_name}
+                    sx={{
+                      cursor: 'pointer',
+                      '&:focus-visible': { outline: '2px solid var(--hotel-focus-ring)', outlineOffset: '-2px' },
+                    }}
+                    onClick={() => setSelected(m.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelected(m.id);
+                      }
+                    }}
+                  >
                     <TableCell>{m.member_number}</TableCell>
                     <TableCell>
                       <Typography variant="body2">{m.guest_name}</Typography>
@@ -740,7 +756,23 @@ const RewardsTab: React.FC = () => {
                 </TableRow>
               ) : (
                 rewards.map((r) => (
-                  <TableRow key={r.id} hover sx={{ cursor: 'pointer' }} onClick={() => openEdit(r)}>
+                  <TableRow
+                    key={r.id}
+                    hover
+                    tabIndex={0}
+                    aria-label={r.name}
+                    sx={{
+                      cursor: 'pointer',
+                      '&:focus-visible': { outline: '2px solid var(--hotel-focus-ring)', outlineOffset: '-2px' },
+                    }}
+                    onClick={() => openEdit(r)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openEdit(r);
+                      }
+                    }}
+                  >
                     <TableCell>{r.name}</TableCell>
                     <TableCell>{r.category}</TableCell>
                     <TableCell align="right">{fmt(r.points_cost)}</TableCell>

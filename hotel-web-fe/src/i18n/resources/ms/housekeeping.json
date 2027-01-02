@@ -28,13 +28,22 @@
     "createTask": "Gagal mencipta tugas",
     "updateTask": "Gagal mengemas kini tugas",
     "createTicket": "Gagal mencipta tiket",
-    "updateTicket": "Gagal mengemas kini tiket"
+    "updateTicket": "Gagal mengemas kini tiket",
+    "deleteTask": "Gagal memadamkan tugas",
+    "inspectTask": "Gagal merekodkan pemeriksaan"
+  },
+  "taskTypes": {
+    "turndown": "Servis petang",
+    "deep_clean": "Pembersihan mendalam"
   },
   "success": {
     "taskStarted": "Bilik {{room}} — tugas dimulakan.",
     "taskCompleted": "Bilik {{room}} — tugas selesai.",
     "taskAssigned": "Bilik {{room}} — tugas ditugaskan kepada anda.",
     "taskVoided": "Bilik {{room}} — tugas dibatalkan.",
+    "taskDeleted": "Bilik {{room}} — tugas dipadamkan.",
+    "taskInspectedPassed": "Bilik {{room}} — pemeriksaan lulus.",
+    "taskInspectedFailed": "Bilik {{room}} — pemeriksaan direkodkan (perlu kerja semula).",
     "taskCreated": "Tugas dicipta untuk bilik {{room}}.",
     "taskUpdated": "Tugas dikemas kini.",
     "roomStatus": "Bilik {{room}} → {{status}}.",
@@ -48,7 +57,10 @@
     "completeConfirm": "Selesai",
     "voidTitle": "Batalkan tugas ini?",
     "voidBody": "Tugas {{type}} pada bilik {{room}} akan dibatalkan. Bilik mengekalkan status semasanya.",
-    "voidConfirm": "Batalkan tugas"
+    "voidConfirm": "Batalkan tugas",
+    "deleteTitle": "Padam tugas ini?",
+    "deleteBody": "Padam tugas {{type}} pada bilik {{room}} secara kekal? Tindakan ini tidak boleh dibuat asal.",
+    "deleteConfirm": "Padam tugas"
   },
   "roomStatusHint": {
     "reserved_dirty": "Ketibaan dijangka — mesti dikemas sebelum daftar masuk",
@@ -96,9 +108,11 @@
     "addTask": "Tambah tugas",
     "noOpenTask": "Tiada tugas terbuka",
     "menuRoomDetails": "Butiran bilik",
+    "menuInspectTask": "Periksa & sahkan…",
     "menuEditTask": "Sunting tugas…",
     "menuReassign": "Tugas semula / nyah tugas…",
     "menuVoidTask": "Batalkan tugas…",
+    "menuDeleteTask": "Padam tugas…",
     "menuUpdateStatus": "Kemas kini status bilik…",
     "menuReportMaintenance": "Laporkan penyelenggaraan…",
     "priorityPrefix": "Keutamaan: {{name}}"
@@ -128,6 +142,8 @@
     "editTaskAria": "Sunting tugas untuk bilik {{room}}",
     "voidTask": "Batalkan tugas",
     "voidTaskAria": "Batalkan tugas untuk bilik {{room}}",
+    "deleteTask": "Padam tugas",
+    "deleteTaskAria": "Padam tugas untuk bilik {{room}}",
     "colRoom": "Bilik",
     "colTask": "Tugas",
     "colPriority": "Keutamaan",
@@ -230,5 +246,36 @@
     "resolved": "Diselesaikan",
     "scheduled": "Dijadualkan",
     "created": "Dicipta"
+  },
+  "details": {
+    "checklistTitle": "Senarai semak",
+    "checklistEmpty": "Belum ada item senarai semak.",
+    "checklistPlaceholder": "Tambah item senarai semak…",
+    "removeChecklistAria": "Alih keluar item senarai semak {{item}}",
+    "checklistProgress": "Senarai semak {{done}}/{{total}}",
+    "itemsUsedTitle": "Item & bekalan digunakan",
+    "itemsUsedEmpty": "Tiada item direkodkan.",
+    "itemPlaceholder": "SKU atau nama item (cth. TOWEL)",
+    "qty": "Kuantiti",
+    "itemChip": "{{item}} × {{qty}}",
+    "itemsUsedCount": "{{count}} item",
+    "add": "Tambah"
+  },
+  "inspect": {
+    "title": "Periksa & sahkan — Bilik {{room}}",
+    "actionButton": "Periksa",
+    "actionTooltip": "Periksa & sahkan",
+    "actionAria": "Periksa tugas untuk bilik {{room}}",
+    "outcomeAria": "Keputusan pemeriksaan",
+    "passOption": "Lulus pemeriksaan",
+    "failOption": "Gagal / perlu kerja semula",
+    "passHint": "Kelulusan menandakan tugas terbuka sebagai selesai dan melepaskan bilik kotor/sedang dikemas kepada tersedia.",
+    "failHint": "Kegagalan merekodkan nota pemeriksaan anda dan mengekalkan status bilik.",
+    "notesPlaceholder": "Nota pengesahan penyelia (pilihan)…",
+    "submit": "Simpan pemeriksaan",
+    "submitting": "Menyimpan…",
+    "badgePassed": "Diperiksa · Lulus",
+    "badgeFailed": "Diperiksa · Gagal",
+    "signedOffMeta": "Disahkan oleh {{inspector}} · {{date}}"
   }
 }

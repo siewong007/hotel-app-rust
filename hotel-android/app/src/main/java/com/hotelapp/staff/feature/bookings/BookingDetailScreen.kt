@@ -58,6 +58,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,6 +88,8 @@ import com.hotelapp.staff.core.format.MoneyFormatter
 import com.hotelapp.staff.core.format.StatusFormatter
 import com.hotelapp.staff.core.print.InvoicePdfPrinter
 import com.hotelapp.staff.core.ui.CollectEffects
+import com.hotelapp.staff.data.dto.BookingPaymentRecordDto
+import com.hotelapp.staff.data.dto.BookingServiceItemDto
 import com.hotelapp.staff.data.dto.BookingTimelineEntryDto
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -108,10 +112,12 @@ fun BookingDetailScreen(
     val config by serverConfigStore.config.collectAsStateWithLifecycle()
     val currency = config.currency
     val canUpdate = session.hasPermission("bookings:update")
+    val canManageBookings = session.hasPermission("bookings:manage")
     val canDelete = session.hasPermission("bookings:delete")
     val canReadPayments = session.hasPermission("payments:read")
     val canCreatePayments = session.hasPermission("payments:create")
     val canRefundPayments = session.hasPermission("payments:refund")
+    val canDeletePayments = session.hasPermission("payments:delete")
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val isEmbeddedPane = onBack == null
 
@@ -127,6 +133,9 @@ fun BookingDetailScreen(
     var showGroupCheckInConfirm by remember { mutableStateOf(false) }
     var showGroupCheckOutConfirm by remember { mutableStateOf(false) }
     var showGroupCancelDialog by remember { mutableStateOf(false) }
+    var showAddServiceSheet by remember { mutableStateOf(false) }
+    var voidServiceTarget by remember { mutableStateOf<BookingServiceItemDto?>(null) }
+    var voidPaymentTarget by remember { mutableStateOf<BookingPaymentRecordDto?>(null) }
 
     fun copyAndNotify(label: String, value: String) {
         if (copyToClipboard(context, label, value)) {
@@ -174,7 +183,7 @@ fun BookingDetailScreen(
                             state.booking?.bookingNumber?.let { num ->
                                 IconButton(
                                     onClick = { copyAndNotify("Booking #", num) },
-                                    modifier = Modifier.size(28.dp),
+                                    modifier = Modifier.size(48.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.ContentCopy,
@@ -316,9 +325,15 @@ fun BookingDetailScreen(
                         }
                         if (state.advisory?.needsAttention == true && !state.advisory?.message.isNullOrBlank()) {
                             item {
+                                val adv = state.advisory!!
+                                val bannerText = when {
+                                    adv.isBlacklisted -> adv.message!!
+                                    adv.reason == "vip_guest" -> adv.message!!
+                                    else -> "Company Advisory: ${adv.message}"
+                                }
                                 InlineAlertBanner(
-                                    message = "Company Advisory: ${state.advisory!!.message}",
-                                    tone = colors.warning,
+                                    message = bannerText,
+                                    tone = if (adv.isBlacklisted) colors.danger else colors.warning,
                                 )
                             }
                         }
@@ -353,6 +368,31 @@ fun BookingDetailScreen(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
+                                            }
+                                            val adv = state.advisory
+                                            val hasVipBadge = !adv?.vipStatus.isNullOrBlank() &&
+                                                !adv?.vipStatus.equals("none", ignoreCase = true)
+                                            if (adv?.isBlacklisted == true || hasVipBadge) {
+                                                Spacer(modifier = Modifier.height(6.dp))
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    if (adv?.isBlacklisted == true) {
+                                                        StatusPill(
+                                                            label = "DNR / Blacklisted",
+                                                            tone = colors.danger,
+                                                        )
+                                                    }
+                                                    if (hasVipBadge) {
+                                                        val vipLabel = if (adv?.vipStatus.equals("vip", ignoreCase = true)) {
+                                                            "VIP"
+                                                        } else {
+                                                            "VIP ${StatusFormatter.humanize(adv?.vipStatus)}"
+                                                        }
+                                                        StatusPill(label = vipLabel, tone = colors.warning)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -474,6 +514,7 @@ fun BookingDetailScreen(
                                             text = "Group Booking · ${groupDetail.group.groupNumber}",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = colors.textPrimary,
+                                            modifier = Modifier.semantics { heading() },
                                         )
                                         StatusPill(
                                             label = StatusFormatter.humanize(groupDetail.group.paymentStatus),
@@ -612,6 +653,7 @@ fun BookingDetailScreen(
                                         text = "Folio & Payment",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = colors.textPrimary,
+                                        modifier = Modifier.semantics { heading() },
                                     )
                                     b.paymentStatus?.let { payStatus ->
                                         StatusPill(
@@ -747,6 +789,7 @@ fun BookingDetailScreen(
                                     currency = currency,
                                     canCreatePayment = canPayThisBooking,
                                     canReadPayment = canReadPayments,
+                                    canVoidPayment = canDeletePayments,
                                     isLoadingInvoice = state.isLoadingInvoice,
                                     isGroupBooking = !b.groupNumber.isNullOrBlank(),
                                     onRecordPayment = {
@@ -754,14 +797,44 @@ fun BookingDetailScreen(
                                         showRecordPaymentSheet = true
                                     },
                                     onOpenInvoice = { viewModel.openInvoicePreview() },
+                                    onVoidPayment = { payment ->
+                                        viewModel.clearFeedback()
+                                        voidPaymentTarget = payment
+                                    },
                                 )
                             }
+                        }
+
+                        val canEditServices = canUpdate &&
+                            b.status.lowercase() !in setOf("voided", "comp_void", "no_show")
+                        item {
+                            FolioServicesCard(
+                                services = state.bookingServices,
+                                currency = currency,
+                                canAddOrVoid = canEditServices,
+                                onOpenAddService = {
+                                    viewModel.clearFeedback()
+                                    if (state.serviceCatalog.isEmpty()) {
+                                        viewModel.loadServiceCatalog()
+                                    }
+                                    showAddServiceSheet = true
+                                },
+                                onVoidService = { svcItem ->
+                                    viewModel.clearFeedback()
+                                    voidServiceTarget = svcItem
+                                },
+                            )
                         }
 
                         if (!b.specialRequests.isNullOrBlank() || !b.remarks.isNullOrBlank()) {
                             item {
                                 HotelCard {
-                                    Text("Notes & Requests", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                                    Text(
+                                        "Notes & Requests",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colors.textPrimary,
+                                        modifier = Modifier.semantics { heading() },
+                                    )
                                     Spacer(modifier = Modifier.height(8.dp))
                                     if (!b.specialRequests.isNullOrBlank()) {
                                         Text(
@@ -798,6 +871,7 @@ fun BookingDetailScreen(
                                     text = "Activity Timeline (${state.timeline.size})",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = colors.textPrimary,
+                                    modifier = Modifier.semantics { heading() },
                                 )
                             }
                             item {
@@ -826,13 +900,15 @@ fun BookingDetailScreen(
             currency = currency,
             isSubmitting = state.isSubmittingAction,
             canCollectPayment = canCreatePayments,
+            advisory = state.advisory,
+            canOverrideDnr = canManageBookings,
             errorMessage = state.actionError,
             onDismiss = {
                 viewModel.clearFeedback()
                 showCheckInSheet = false
             },
-            onSubmit = { first, last, phone, icNumber, amt, method ->
-                viewModel.checkIn(first, last, phone, icNumber, amt, method) {
+            onSubmit = { first, last, phone, icNumber, amt, method, dnrReason ->
+                viewModel.checkIn(first, last, phone, icNumber, amt, method, dnrReason) {
                     showCheckInSheet = false
                 }
             },
@@ -1059,6 +1135,66 @@ fun BookingDetailScreen(
             onDismiss = {
                 viewModel.clearFeedback()
                 showGroupCancelDialog = false
+            },
+        )
+    }
+
+    if (showAddServiceSheet) {
+        AddBookingServiceSheet(
+            catalog = state.serviceCatalog,
+            isLoadingCatalog = state.isLoadingServiceCatalog,
+            currency = currency,
+            isSubmitting = state.isSubmittingAction,
+            errorMessage = state.actionError,
+            onDismiss = {
+                viewModel.clearFeedback()
+                showAddServiceSheet = false
+            },
+            onRetryCatalog = { viewModel.loadServiceCatalog() },
+            onSubmit = { serviceId, quantity, folioWindow, notes ->
+                viewModel.addBookingService(serviceId, quantity, folioWindow, notes) {
+                    showAddServiceSheet = false
+                }
+            },
+        )
+    }
+
+    voidServiceTarget?.let { svcTarget ->
+        BookingReasonDialog(
+            title = "Void ${svcTarget.serviceName}",
+            requireReason = true,
+            minReasonLength = 3,
+            confirmLabel = "Void Service",
+            isSubmitting = state.isSubmittingAction,
+            errorMessage = state.actionError,
+            onConfirm = { reason ->
+                viewModel.voidBookingService(svcTarget.id, reason) {
+                    voidServiceTarget = null
+                }
+            },
+            onDismiss = {
+                viewModel.clearFeedback()
+                voidServiceTarget = null
+            },
+        )
+    }
+
+    voidPaymentTarget?.let { payTarget ->
+        BookingReasonDialog(
+            title = "Void Payment (${MoneyFormatter.format(payTarget.totalAmount, currency)})",
+            requireReason = true,
+            minReasonLength = 4,
+            confirmLabel = "Void Payment",
+            isSubmitting = state.isSubmittingAction,
+            errorMessage = state.actionError,
+            onConfirm = { reason ->
+                viewModel.voidPayment(payTarget.id, reason) {
+                    voidPaymentTarget = null
+                }
+            },
+            onDismiss = {
+                viewModel.clearFeedback()
+                voidPaymentTarget = null
             },
         )
     }

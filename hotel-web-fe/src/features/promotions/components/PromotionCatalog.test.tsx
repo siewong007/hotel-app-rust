@@ -191,4 +191,27 @@ describe('PromotionCatalog', () => {
 
     expect(screen.getByText('No offers are available right now')).toBeTruthy();
   });
+
+  it('filters by deal vs voucher and deep-links Book with Offer', () => {
+    mocks.publicCatalog.data = {
+      items: [
+        buildPromotion({ id: 1, slug: 'deal-one', name: 'Deal One', promotion_kind: 'deal' }),
+        buildPromotion({ id: 2, slug: 'voucher-two', name: 'Voucher Two', promotion_kind: 'voucher' }),
+      ],
+      total: 2,
+      page: 1,
+      page_size: 50,
+    };
+
+    render(<PromotionCatalog />);
+    expect(screen.getByText('Deal One')).toBeTruthy();
+    expect(screen.getByText('Voucher Two')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Vouchers' }));
+    expect(screen.queryByText('Deal One')).toBeNull();
+    expect(screen.getByText('Voucher Two')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Book with Offer' }));
+    expect(navigate).toHaveBeenCalledWith('/guest-portal?view=booking&offer=voucher-two');
+  });
 });

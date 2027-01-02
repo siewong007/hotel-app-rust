@@ -49,6 +49,7 @@ const BookingsPage: React.FC = () => {
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const isAdmin = hasPermission('bookings:update') || hasPermission('bookings:manage');
+  const canPayGroup = hasPermission('payments:create') || hasPermission('payments:manage');
   const [drawerBookingId, setDrawerBookingId] = useState<string | null>(null);
   const PAYMENT_METHODS = getHotelSettings().payment_methods;
   const ONLINE_CHANNELS = getHotelSettings()
@@ -63,7 +64,8 @@ const BookingsPage: React.FC = () => {
     setError,
     totalBookings,
     statsData,
-    sortField,
+    sorting,
+    setSorting,
     searchQuery,
     setSearchQuery,
     roomNumberFilter,
@@ -87,7 +89,6 @@ const BookingsPage: React.FC = () => {
     currentPage,
     setCurrentPage,
     reload: loadData,
-    handleSort,
     clearFilters,
   } = useBookings();
 
@@ -490,8 +491,8 @@ const BookingsPage: React.FC = () => {
               totalBookings={totalBookings}
               bookingView={bookingView}
               onOpenBooking={(booking) => setDrawerBookingId(String(booking.id))}
-              sortField={sortField}
-              onToggleSort={() => handleSort(sortField === 'check_in_date' ? 'guest_name' : 'check_in_date')}
+              sorting={sorting}
+              onSortingChange={setSorting}
               pagination={bookingPagination}
               onPageChange={setCurrentPage}
               onCheckIn={bookingActionCallbacks.onCheckIn}
@@ -554,6 +555,7 @@ const BookingsPage: React.FC = () => {
         open={Boolean(drawerBookingId)}
         onClose={() => setDrawerBookingId(null)}
         isAdmin={isAdmin}
+        canPayGroup={canPayGroup}
         onOpenFullDetails={(booking) => navigate(`/bookings/${booking.id}`)}
         onError={setError}
         onCompleted={reloadBookingData}

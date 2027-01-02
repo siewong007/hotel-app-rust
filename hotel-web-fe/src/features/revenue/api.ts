@@ -1,5 +1,11 @@
 import { api } from '../../api/client';
-import type { Receivables, RevenueOverview, RevenueOverviewParams } from './types';
+import type {
+  Receivables,
+  RevenueForecast,
+  RevenueOverview,
+  RevenueOverviewParams,
+  RevenuePace,
+} from './types';
 
 function toSearchParams(params: RevenueOverviewParams): URLSearchParams {
   const searchParams = new URLSearchParams();
@@ -20,5 +26,17 @@ export const RevenueApi = {
 
   receivables(): Promise<Receivables> {
     return api.get('revenue/receivables').json<Receivables>();
+  },
+
+  forecast(days: number): Promise<RevenueForecast> {
+    return api
+      .get('revenue/forecast', { searchParams: { days } })
+      .json<RevenueForecast>();
+  },
+
+  pace(days: number): Promise<RevenuePace> {
+    return api
+      .get('revenue/pace', { searchParams: { days } })
+      .json<RevenuePace>();
   },
 };

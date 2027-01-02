@@ -135,3 +135,41 @@ pub async fn revoke_user_session_handler(
     svc::revoke_user_session(&pool, admin_user_id, user_id, &session_id).await?;
     Ok(Json(serde_json::json!({"message": "Session revoked"})))
 }
+
+pub async fn reset_mfa_handler(
+    State(pool): State<DbPool>,
+    Extension(admin_user_id): Extension<i64>,
+    Path(user_id): Path<i64>,
+) -> Result<Json<UserResponse>, ApiError> {
+    Ok(Json(svc::reset_mfa(&pool, admin_user_id, user_id).await?))
+}
+
+pub async fn force_password_reset_handler(
+    State(pool): State<DbPool>,
+    Extension(admin_user_id): Extension<i64>,
+    Path(user_id): Path<i64>,
+) -> Result<Json<UserResponse>, ApiError> {
+    Ok(Json(
+        svc::force_password_reset(&pool, admin_user_id, user_id).await?,
+    ))
+}
+
+pub async fn bulk_roles_handler(
+    State(pool): State<DbPool>,
+    Extension(admin_user_id): Extension<i64>,
+    Json(input): Json<BulkUserRolesInput>,
+) -> Result<Json<BulkUserOpResult>, ApiError> {
+    Ok(Json(
+        svc::bulk_update_roles(&pool, admin_user_id, input).await?,
+    ))
+}
+
+pub async fn bulk_status_handler(
+    State(pool): State<DbPool>,
+    Extension(admin_user_id): Extension<i64>,
+    Json(input): Json<BulkUserStatusInput>,
+) -> Result<Json<BulkUserOpResult>, ApiError> {
+    Ok(Json(
+        svc::bulk_update_status(&pool, admin_user_id, input).await?,
+    ))
+}

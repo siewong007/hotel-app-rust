@@ -139,6 +139,13 @@ fun GuestsScreen(
                 onQueryChange = viewModel::setSearch,
                 placeholder = "Search name, nickname, email, phone",
             )
+            if (state.isShowingCachedData) {
+                Spacer(modifier = Modifier.height(8.dp))
+                InlineAlertBanner(
+                    message = "Showing cached guest directory — pull to refresh when online.",
+                    tone = colors.warning,
+                )
+            }
             if (!state.isLoading) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(

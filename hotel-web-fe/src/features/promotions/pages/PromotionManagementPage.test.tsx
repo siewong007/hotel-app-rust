@@ -26,7 +26,14 @@ const mocks = vi.hoisted(() => ({
   summary: { data: undefined as unknown, isLoading: false },
 }));
 
-const emptyMutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false, error: null };
+const emptyMutation = {
+  mutate: vi.fn(),
+  mutateAsync: vi.fn(),
+  reset: vi.fn(),
+  isPending: false,
+  error: null,
+  data: undefined,
+};
 
 vi.mock('../../../auth/AuthContext', () => ({
   useAuth: () => ({ hasPermission: mocks.hasPermission }),
@@ -40,15 +47,26 @@ vi.mock('../hooks/usePromotionAdmin', () => ({
   useAdminPromotions: () => mocks.promotions,
   useAdminVouchers: () => mocks.vouchers,
   useVoucherSummary: () => mocks.summary,
+  useVoucherBatches: () => ({ data: { items: [], total: 0 }, isLoading: false, error: null, refetch: vi.fn() }),
   useCreatePromotion: () => emptyMutation,
   useUpdatePromotion: () => emptyMutation,
+  useClonePromotion: () => emptyMutation,
+  useSimulatePromotions: () => emptyMutation,
   usePromotionTransition: () => emptyMutation,
   useIssueVoucher: () => emptyMutation,
   useRevokeVoucher: () => emptyMutation,
+  useRevealVoucher: () => emptyMutation,
+  useUpdateVoucherExpiry: () => emptyMutation,
+  useBulkRevokeVouchers: () => emptyMutation,
+  useBulkExtendVouchers: () => emptyMutation,
+  useCreateVoucherBatch: () => emptyMutation,
+  useValidateVoucher: () => emptyMutation,
+  useRedeemBookingVoucher: () => emptyMutation,
   useTargetingOptions: () => ({ data: undefined, isLoading: false }),
   useAdminVoucher: () => ({ data: undefined, isLoading: false }),
   useAdminPromotion: () => ({ data: undefined, isLoading: false }),
   useCampaignPerformance: () => ({ data: undefined, isLoading: false }),
+  useVoucherRedemptions: () => ({ data: undefined, isLoading: false }),
 }));
 
 import PromotionManagementPage from './PromotionManagementPage';

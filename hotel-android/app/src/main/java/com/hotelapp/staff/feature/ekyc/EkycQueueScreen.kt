@@ -155,6 +155,13 @@ fun EkycQueueScreen(
                 selected = state.statusFilter,
                 onSelect = viewModel::setStatusFilter,
             )
+            if (state.isShowingCachedData) {
+                Spacer(modifier = Modifier.height(6.dp))
+                InlineAlertBanner(
+                    message = "Showing cached eKYC queue — pull to refresh when online.",
+                    tone = colors.warning,
+                )
+            }
             if (state.metrics.totalSubmitted > 0 && state.metrics.pendingReview > 0) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(

@@ -3,7 +3,8 @@
   "tabs": {
     "campaigns": "Kempen E-mel",
     "templates": "Templat",
-    "suppressions": "Sekatan"
+    "suppressions": "Sekatan",
+    "sms": "Saluran SMS"
   },
   "campaigns": {
     "title": "Kempen",
@@ -113,6 +114,70 @@
       "guest_portal": "Portal tetamu",
       "staff": "Kakitangan",
       "unsubscribe_link": "Pautan berhenti melanggan"
+    }
+  },
+  "sms": {
+    "providers": {
+      "disabled": "Dilumpuhkan",
+      "webhook": "Webhook",
+      "twilio": "Twilio"
+    },
+    "config": {
+      "title": "Konfigurasi Pembekal SMS",
+      "description": "Konfigurasikan penghantaran SMS keluar melalui webhook atau Twilio.",
+      "loadError": "Tidak dapat memuatkan konfigurasi SMS.",
+      "provider": "Pembekal",
+      "webhookUrl": "URL Webhook",
+      "webhookPlaceholder": "https://hooks.example.com/sms",
+      "webhookHelp": "Titik akhir HTTPS yang menerima muatan JSON SMS.",
+      "twilioSid": "SID Akaun Twilio",
+      "twilioFrom": "Nombor Pengirim Twilio",
+      "twilioToken": "Token Pengesahan Twilio",
+      "twilioTokenSaved": "Token pengesahan telah dikonfigurasi (biarkan kosong untuk mengekalkan token sedia ada).",
+      "twilioTokenUnset": "Tiada token pengesahan disimpan lagi.",
+      "save": "Simpan konfigurasi",
+      "saving": "Menyimpan…",
+      "saved": "Konfigurasi SMS disimpan.",
+      "saveError": "Gagal menyimpan konfigurasi SMS."
+    },
+    "send": {
+      "title": "Hantar & Uji SMS",
+      "description": "Hantar SMS keluar atau hantar mesej ujian pantas.",
+      "recipientPhone": "Telefon penerima",
+      "phonePlaceholder": "+60123456789",
+      "templateCode": "Kod templat (pilihan)",
+      "templatePlaceholder": "cth. booking_confirmed",
+      "messageBody": "Isi mesej",
+      "messagePlaceholder": "Masukkan teks mesej SMS (pilihan untuk SMS ujian)…",
+      "sendTest": "Hantar SMS ujian",
+      "sendNow": "Hantar SMS",
+      "sending": "Menghantar…",
+      "sentSuccess": "SMS dihantar ke {{recipient}}.",
+      "skippedNotice": "SMS dilangkau: {{reason}}",
+      "failedError": "Gagal menghantar SMS."
+    },
+    "deliveries": {
+      "title": "Log Penghantaran SMS",
+      "totalCount": "{{count}} rekod penghantaran",
+      "filterStatus": "Status",
+      "allStatuses": "Semua status",
+      "filterProvider": "Pembekal",
+      "allProviders": "Semua pembekal",
+      "refresh": "Muat semula",
+      "loadError": "Tidak dapat memuatkan penghantaran SMS.",
+      "emptyTitle": "Belum ada penghantaran SMS",
+      "emptyBody": "SMS yang dihantar dan ujian akan dipaparkan di sini.",
+      "tableAria": "Penghantaran SMS",
+      "colRecipient": "Penerima",
+      "colProvider": "Pembekal",
+      "colStatus": "Status",
+      "colTemplate": "Templat",
+      "colAttempts": "Percubaan",
+      "colError": "Ralat",
+      "colTimestamp": "Cap masa",
+      "prevPage": "Sebelumnya",
+      "nextPage": "Seterusnya",
+      "pageInfo": "Halaman {{page}} daripada {{total}}"
     }
   }
 }

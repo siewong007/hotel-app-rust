@@ -117,7 +117,7 @@ export interface Copy {
     address: string;
   };
   faq: { eyebrow: string; title: string; blurb: string; items: { q: string; a: string }[] };
-  cta: { title: string; book: string; call: string };
+  cta: { title: string; book: string; offers: string; call: string };
   footer: {
     osm: string;
     rights: string;
@@ -474,7 +474,7 @@ export const en: Copy = {
       { alt: 'Salim Inn Deluxe King room with bed and bedside furniture', title: 'Deluxe King', caption: 'A larger bed and practical floor plan' },
       { alt: 'Salim Inn Superior Twin room with two separate beds', title: 'Superior Twin', caption: 'Separate beds for a flexible stay' },
       { alt: 'Salim Inn family room with multiple beds', title: 'Family Room', caption: 'Space to stay together' },
-      { alt: 'Salim Inn family suite with queen bed and work desk', title: 'Family Suite', caption: 'Room to spread out together' },
+      { alt: 'Salim Inn family suite with two beds, white linen and a green wall', title: 'Family Suite', caption: 'Room to spread out together' },
       { alt: 'Salim Inn guest room with window, television, work desk and air-conditioning', title: 'Inside your room', caption: 'TV, workspace and air-conditioning' },
       { alt: 'Salim Inn bathroom with fresh towels on a chrome rack above the toilet', title: 'Private bathroom', caption: 'Fresh towels, ready on arrival' },
       { alt: 'Salim Inn bathroom with pedestal sink and frosted window', title: 'Ensuite bathroom', caption: 'Bright, clean and practical' },
@@ -552,6 +552,7 @@ export const en: Copy = {
   cta: {
     title: 'Make Sibu feel<br>a little more like home.',
     book: 'Book your stay',
+    offers: 'View offers',
     call: 'Call Salim Inn',
   },
   footer: {

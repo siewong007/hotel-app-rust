@@ -89,8 +89,9 @@ export class LedgerService {
     ui_status?: 'draft' | 'ready_to_invoice' | 'invoiced' | 'partial' | 'paid' | 'overdue' | 'voided';
     sort_by?: string;
     sort_order?: string;
+    sort?: string;
   } = {}): Promise<{ data: CustomerLedger[]; total: number; page: number; page_size: number }> {
-    if (grpcEnabled('ledgers')) {
+    if (grpcEnabled('ledgers') && !params.sort?.includes(',')) {
       return await grpcLedgers.getLedgersPage(params);
     }
     const pageParams = toPaginationSearchParams({ page: params.page, pageSize: params.page_size });
@@ -111,6 +112,7 @@ export class LedgerService {
     if (params.ui_status) searchParams.ui_status = params.ui_status;
     if (params.sort_by)      searchParams.sort_by      = params.sort_by;
     if (params.sort_order)   searchParams.sort_order   = params.sort_order;
+    if (params.sort)         searchParams.sort         = params.sort;
 
     const resp = await withRetry(
       () => api.get('ledgers', { searchParams }).json<any>(),

@@ -1,0 +1,269 @@
+{
+  "kicker": "前檯與宴會統籌",
+  "title": "宴會與活動管理",
+  "subtitle": "統籌宴會場地、衝突檢測預訂、宴會活動單 (BEO)、執行任務與帳冊入帳。",
+  "tabs": {
+    "events": "活動與日程",
+    "venues": "場地管理"
+  },
+  "views": {
+    "table": "列表檢視",
+    "schedule": "日程檢視"
+  },
+  "kpi": {
+    "totalEvents": "活動總數",
+    "upcomingEvents": "即將舉辦",
+    "confirmedInProgress": "已確認與進行中",
+    "totalRevenue": "活動總營收",
+    "totalPaid": "已收款總額",
+    "activeVenues": "可用場地"
+  },
+  "eventTypes": {
+    "conference": "會議",
+    "wedding": "婚禮",
+    "banquet": "宴會",
+    "meeting": "商務會談",
+    "seminar": "研討會",
+    "private_party": "私人派對",
+    "hotel_hosted": "飯店自辦",
+    "other": "其他"
+  },
+  "setupStyles": {
+    "theater": "劇院式",
+    "banquet": "宴會式",
+    "classroom": "課桌式",
+    "boardroom": "董事會式",
+    "cocktail": "雞尾酒會式",
+    "custom": "自訂"
+  },
+  "statuses": {
+    "inquiry": "詢問中",
+    "tentative": "暫定",
+    "confirmed": "已確認",
+    "in_progress": "進行中",
+    "completed": "已完成",
+    "cancelled": "已取消"
+  },
+  "venueTypes": {
+    "ballroom": "大宴會廳",
+    "conference_room": "會議廳",
+    "meeting_room": "小型會議室",
+    "boardroom": "董事會議室",
+    "banquet_hall": "宴會廳",
+    "rooftop": "屋頂露台",
+    "outdoor": "戶外場地",
+    "other": "其他"
+  },
+  "venueStatuses": {
+    "active": "啟用",
+    "maintenance": "維護中",
+    "inactive": "停用"
+  },
+  "lineItemCategories": {
+    "venue": "場地費",
+    "catering": "餐飲",
+    "av_equipment": "視聽設備",
+    "decor": "佈置裝飾",
+    "staffing": "人員服務",
+    "other": "其他"
+  },
+  "taskDepartments": {
+    "banquet": "宴會部",
+    "av": "視聽組",
+    "housekeeping": "房務部",
+    "front_desk": "前檯部",
+    "kitchen": "廚房",
+    "security": "安全部"
+  },
+  "taskStatuses": {
+    "pending": "待處理",
+    "in_progress": "進行中",
+    "completed": "已完成",
+    "cancelled": "已取消"
+  },
+  "folioTypes": {
+    "city_ledger": "掛帳帳冊 (City Ledger)",
+    "master_folio": "主帳單 (Master Folio)"
+  },
+  "events": {
+    "add": "新增活動",
+    "edit": "編輯活動",
+    "empty": "暫無活動紀錄",
+    "searchPlaceholder": "搜尋活動編號、名稱或主辦方…",
+    "allStatuses": "全部狀態",
+    "allTypes": "全部類型",
+    "allVenues": "全部場地",
+    "conflictTitle": "場地檔期衝突 (409)",
+    "setupTeardown": "佈場 {{setup}}分鐘 · 撤場 {{teardown}}分鐘",
+    "attendeesLabel": "預計 {{expected}} 人",
+    "guaranteedLabel": "保證 {{guaranteed}} 人",
+    "publicEventBadge": "賓客入口顯示",
+    "postedToLedger": "已入帳至帳冊 #{{id}}",
+    "postToLedger": "過帳至帳冊",
+    "postToLedgerTitle": "將活動過帳至帳冊",
+    "alreadyPosted": "已關聯帳冊 #{{id}}",
+    "printBeo": "列印 BEO 單",
+    "scheduleEmpty": "目前篩選條件下暫無活動日程。",
+    "cols": {
+      "codeTitle": "活動 / 編號",
+      "venue": "場地",
+      "schedule": "時間安排",
+      "attendees": "人數與桌型",
+      "total": "總額 / 已付",
+      "status": "狀態"
+    },
+    "fields": {
+      "eventCode": "活動編號",
+      "title": "活動名稱",
+      "eventType": "活動類型",
+      "venue": "活動場地",
+      "startAt": "開始時間",
+      "endAt": "結束時間",
+      "setupMinutes": "佈場緩衝 (分鐘)",
+      "teardownMinutes": "撤場緩衝 (分鐘)",
+      "expectedAttendees": "預計人數",
+      "guaranteedAttendees": "保證人數",
+      "setupStyle": "擺台方式",
+      "status": "狀態",
+      "organizerName": "主辦方聯絡人",
+      "organizerEmail": "聯絡人信箱",
+      "organizerPhone": "聯絡電話",
+      "company": "關聯公司",
+      "guest": "關聯賓客",
+      "allotment": "關聯留房配額",
+      "venueFee": "場地費用",
+      "depositAmount": "訂金金額",
+      "paidAmount": "已付金額",
+      "currency": "幣別",
+      "isPublicGuestEvent": "於賓客入口公開顯示",
+      "publicDescription": "公開活動簡介",
+      "avNotes": "視聽與技術需求",
+      "dietaryNotes": "餐飲與忌口備註",
+      "internalNotes": "內部執行備註"
+    }
+  },
+  "detail": {
+    "overview": "基本資訊",
+    "lineItems": "費用明細",
+    "tasks": "執行任務單",
+    "beo": "BEO 預覽",
+    "venueFee": "場地費",
+    "packagesTotal": "方案明細",
+    "taxAmount": "稅費",
+    "totalAmount": "合計金額",
+    "depositAmount": "訂金",
+    "paidAmount": "已付",
+    "balanceDue": "待結餘額",
+    "quickStatus": "更新狀態",
+    "folioType": "帳冊類型",
+    "dueDate": "到期日",
+    "postingNotes": "入帳備註",
+    "ledgerNumber": "帳冊 #{{id}}"
+  },
+  "lineItems": {
+    "add": "新增費用項",
+    "edit": "編輯費用項",
+    "empty": "暫無費用明細",
+    "subtotal": "小計",
+    "tax": "稅額",
+    "total": "總計",
+    "liveTotal": "即時合計預覽：{{amount}}",
+    "cols": {
+      "category": "類別",
+      "description": "項目說明",
+      "qty": "數量",
+      "unitPrice": "單價",
+      "tax": "稅額",
+      "total": "總價"
+    },
+    "fields": {
+      "category": "類別",
+      "description": "項目說明",
+      "quantity": "數量",
+      "unitPrice": "單價",
+      "taxAmount": "稅額",
+      "totalPrice": "總價（可選覆蓋）",
+      "notes": "備註"
+    }
+  },
+  "tasks": {
+    "add": "新增任務",
+    "edit": "編輯任務",
+    "empty": "暫無執行任務",
+    "markComplete": "標記完成",
+    "reopen": "重新開啟",
+    "cols": {
+      "title": "任務內容",
+      "department": "負責部門",
+      "dueAt": "截止時間",
+      "assignee": "負責人",
+      "status": "狀態"
+    },
+    "fields": {
+      "title": "任務標題",
+      "department": "負責部門",
+      "dueAt": "截止時間",
+      "assignedTo": "指派員工",
+      "status": "狀態",
+      "notes": "備註"
+    }
+  },
+  "beo": {
+    "title": "宴會活動通知單 (BEO)",
+    "eventCode": "活動編號",
+    "venueDetails": "場地與擺台資訊",
+    "organizerDetails": "主辦方與聯絡方式",
+    "linkedRecords": "關聯帳戶與團體留房",
+    "lineItemsSummary": "費用與方案分類明細",
+    "financialSummary": "財務彙總",
+    "runSheet": "各部門執行流程表",
+    "operationalNotes": "作業注意事項",
+    "noNotes": "暫無特殊作業備註。",
+    "preparedBy": "宴會與會議統籌部",
+    "printedAt": "產生時間 {{date}}",
+    "setupWindow": "提前 {{setup}} 分鐘佈場 · 延後 {{teardown}} 分鐘撤場",
+    "guaranteedCount": "保證人數：{{count}}",
+    "expectedCount": "預計人數：{{count}}",
+    "vip": "VIP"
+  },
+  "venues": {
+    "add": "新增場地",
+    "edit": "編輯場地",
+    "empty": "暫未設定宴會場地",
+    "searchPlaceholder": "搜尋場地編碼、名稱或位置…",
+    "allTypes": "全部場地類型",
+    "allStatuses": "全部狀態",
+    "capacities": "各擺台方式容納人數",
+    "amenitiesPlaceholder": "舞台、投影機、音響系統、Wi-Fi",
+    "cols": {
+      "codeName": "場地 / 編碼",
+      "typeLocation": "類型與位置",
+      "area": "面積",
+      "rates": "價格（小時 / 半天 / 全天）",
+      "capacities": "容納人數",
+      "status": "狀態"
+    },
+    "fields": {
+      "code": "場地編碼",
+      "name": "場地名稱",
+      "venueType": "場地類型",
+      "floor": "樓層",
+      "location": "位置",
+      "areaSqm": "面積 (平方公尺)",
+      "hourlyRate": "小時價",
+      "halfDayRate": "半天價",
+      "fullDayRate": "全天價",
+      "amenities": "設施配置（逗號分隔）",
+      "status": "狀態",
+      "notes": "備註"
+    }
+  },
+  "errors": {
+    "loadFailed": "載入宴會與活動資料失敗",
+    "saveFailed": "儲存活動紀錄失敗",
+    "deleteFailed": "刪除活動紀錄失敗",
+    "actionFailed": "執行活動操作失敗",
+    "requiredFields": "請填寫所有必填欄位並確保數值有效。",
+    "endBeforeStart": "結束時間必須晚於開始時間。"
+  }
+}

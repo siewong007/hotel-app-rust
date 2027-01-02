@@ -201,3 +201,93 @@ export interface ChannelMatrix {
   currency: string;
   cells: ChannelMatrixCell[];
 }
+
+/** Mirrors `modules/ical/models.rs`. */
+export type IcalFeedDirection = 'export' | 'import';
+
+export interface IcalFeed {
+  id: number;
+  room_id: number | null;
+  room_number: string | null;
+  room_type_id: number | null;
+  room_type_name: string | null;
+  channel_id: number | null;
+  channel_name: string | null;
+  name: string;
+  direction: IcalFeedDirection | string;
+  external_url: string | null;
+  is_active: boolean;
+  last_synced_at: string | null;
+  last_sync_status: string | null;
+  last_sync_error: string | null;
+  created_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IcalFeedCreateResponse extends IcalFeed {
+  export_url?: string | null;
+}
+
+export interface IcalExternalEvent {
+  id: number;
+  feed_id: number;
+  external_uid: string;
+  summary: string | null;
+  start_date: string;
+  end_date: string;
+  has_conflict: boolean;
+  conflict_booking_id: number | null;
+  raw_status: string | null;
+  synced_at: string;
+}
+
+export interface IcalConflictItem {
+  event_id: number;
+  feed_id: number;
+  feed_name: string;
+  room_id: number | null;
+  room_number: string | null;
+  room_type_id: number | null;
+  external_uid: string;
+  summary: string | null;
+  start_date: string;
+  end_date: string;
+  conflict_booking_id: number | null;
+  conflict_booking_number: string | null;
+  synced_at: string;
+}
+
+export interface IcalSyncResult {
+  feed_id: number;
+  events_parsed: number;
+  events_upserted: number;
+  conflicts_detected: number;
+  synced_at: string;
+}
+
+export interface IcalFeedListQuery {
+  direction?: IcalFeedDirection;
+  room_id?: number;
+  room_type_id?: number;
+  is_active?: boolean;
+}
+
+export interface CreateIcalFeedRequest {
+  name: string;
+  direction: IcalFeedDirection;
+  room_id?: number | null;
+  room_type_id?: number | null;
+  channel_id?: number | null;
+  external_url?: string | null;
+  is_active?: boolean;
+}
+
+export interface UpdateIcalFeedRequest {
+  name?: string;
+  room_id?: number | null;
+  room_type_id?: number | null;
+  channel_id?: number | null;
+  external_url?: string | null;
+  is_active?: boolean;
+}

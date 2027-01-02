@@ -27,6 +27,7 @@ pub struct RatePlan {
     pub max_nights: Option<i32>,
     pub min_advance_booking: i32,
     pub max_advance_booking: Option<i32>,
+    pub blackout_dates: Option<Vec<String>>,
     pub is_active: bool,
     pub priority: i32,
     pub created_at: DateTime<Utc>,
@@ -88,7 +89,7 @@ pub struct RatePlanCreateValues {
 }
 
 /// Input for updating a rate plan
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct RatePlanUpdateInput {
     pub name: Option<String>,
     pub code: Option<String>,
@@ -109,6 +110,8 @@ pub struct RatePlanUpdateInput {
     pub max_nights: Option<i32>,
     pub min_advance_booking: Option<i32>,
     pub max_advance_booking: Option<i32>,
+    #[serde(default)]
+    pub blackout_dates: Option<Vec<String>>,
     pub is_active: Option<bool>,
     pub priority: Option<i32>,
 }
@@ -135,6 +138,7 @@ pub struct RatePlanUpdateValues {
     pub max_nights: Option<i32>,
     pub min_advance_booking: Option<i32>,
     pub max_advance_booking: Option<i32>,
+    pub blackout_dates: Option<Vec<String>>,
     pub is_active: Option<bool>,
     pub priority: Option<i32>,
 }
@@ -231,15 +235,115 @@ pub struct RoomRateBulkValues {
 }
 
 /// Query for applicable rate lookup.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct ApplicableRateQuery {
     pub room_type_id: i64,
     pub date: String,
+    #[serde(default)]
+    pub check_in_date: Option<String>,
+    #[serde(default)]
+    pub check_out_date: Option<String>,
+    #[serde(default)]
+    pub nights: Option<i32>,
+}
+
+/// Per-date yield/restriction record for a rate plan.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RatePlanRestriction {
+    pub id: i64,
+    pub rate_plan_id: i64,
+    pub restriction_date: NaiveDate,
+    pub stop_sell: bool,
+    pub closed_to_arrival: bool,
+    pub closed_to_departure: bool,
+    pub min_stay_override: Option<i32>,
+    pub max_stay_override: Option<i32>,
+    pub notes: Option<String>,
+    pub updated_by: Option<i64>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Single item in a bulk restriction upsert payload.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RateRestrictionUpsertItem {
+    pub restriction_date: NaiveDate,
+    #[serde(default)]
+    pub stop_sell: bool,
+    #[serde(default)]
+    pub closed_to_arrival: bool,
+    #[serde(default)]
+    pub closed_to_departure: bool,
+    pub min_stay_override: Option<i32>,
+    pub max_stay_override: Option<i32>,
+    pub notes: Option<String>,
+}
+
+/// Accepts either `{ "restrictions": [...] }` or a bare `[...]`.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum BulkRateRestrictionsInput {
+    Wrapped {
+        restrictions: Vec<RateRestrictionUpsertItem>,
+    },
+    List(Vec<RateRestrictionUpsertItem>),
+}
+
+impl BulkRateRestrictionsInput {
+    pub fn into_items(self) -> Vec<RateRestrictionUpsertItem> {
+        match self {
+            BulkRateRestrictionsInput::Wrapped { restrictions } => restrictions,
+            BulkRateRestrictionsInput::List(items) => items,
+        }
+    }
+}
+
+/// Optional date range filters for `GET /api/rates/plans/{id}/restrictions`.
+#[derive(Debug, Deserialize, Default)]
+pub struct ListRateRestrictionsQuery {
+    pub from_date: Option<NaiveDate>,
+    pub to_date: Option<NaiveDate>,
+}
+
+/// Stay-level rate quote query enforcing restrictions + blackout dates.
+#[derive(Debug, Deserialize)]
+pub struct RateStayQuoteQuery {
+    pub room_type_id: i64,
+    pub check_in_date: NaiveDate,
+    pub check_out_date: NaiveDate,
+    pub rate_plan_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RateStayQuoteNight {
+    pub date: NaiveDate,
+    pub rate: Decimal,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RateStayQuote {
+    pub room_type_id: i64,
+    pub rate_plan_id: Option<i64>,
+    pub rate_plan_code: String,
+    pub rate_plan_name: String,
+    pub check_in_date: NaiveDate,
+    pub check_out_date: NaiveDate,
+    pub nights: i32,
+    pub total_amount: Decimal,
+    pub average_nightly_rate: Decimal,
+    pub is_base_rate: bool,
+    pub nightly_rates: Vec<RateStayQuoteNight>,
 }
 
 impl<'r> sqlx::FromRow<'r, crate::core::db::DbRow> for RatePlan {
     fn from_row(row: &'r crate::core::db::DbRow) -> Result<Self, sqlx::Error> {
         use sqlx::Row;
+        let blackout_dates = row
+            .try_get::<Option<sqlx::types::Json<Vec<String>>>, _>("blackout_dates")
+            .ok()
+            .flatten()
+            .map(|j| j.0);
         Ok(RatePlan {
             id: row.try_get("id")?,
             name: row.try_get("name")?,
@@ -261,6 +365,7 @@ impl<'r> sqlx::FromRow<'r, crate::core::db::DbRow> for RatePlan {
             max_nights: row.try_get("max_nights")?,
             min_advance_booking: row.try_get("min_advance_booking")?,
             max_advance_booking: row.try_get("max_advance_booking")?,
+            blackout_dates,
             is_active: row.try_get("is_active")?,
             priority: row.try_get("priority")?,
             created_at: row.try_get("created_at")?,

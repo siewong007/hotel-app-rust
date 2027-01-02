@@ -3,8 +3,11 @@ package com.hotelapp.staff.feature.guests
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hotelapp.staff.core.network.RealtimeSocketClient
+import com.hotelapp.staff.core.sync.OfflineOpsCoordinator
 import com.hotelapp.staff.data.dto.GuestDto
+import com.hotelapp.staff.data.dto.GuestPaginatedResponseDto
 import com.hotelapp.staff.data.dto.GuestProfileDto
+import com.hotelapp.staff.data.dto.UpdateGuestTrustRequestDto
 import com.hotelapp.staff.data.repository.GuestsRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -19,6 +22,7 @@ data class GuestsUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
+    val isShowingCachedData: Boolean = false,
     val endReached: Boolean = false,
     val items: List<GuestDto> = emptyList(),
     val page: Long = 1,
@@ -29,6 +33,7 @@ data class GuestsUiState(
 class GuestsViewModel(
     private val repository: GuestsRepository,
     realtimeSocketClient: RealtimeSocketClient,
+    private val offlineOps: OfflineOpsCoordinator? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GuestsUiState())
@@ -88,6 +93,9 @@ class GuestsViewModel(
             }
             repository.list(search = queryAtDispatch, page = page)
                 .onSuccess { res ->
+                    if (page == 1L && queryAtDispatch.isBlank()) {
+                        offlineOps?.saveCache(CACHE_KEY, GuestPaginatedResponseDto.serializer(), res)
+                    }
                     _uiState.update { cur ->
                         if (cur.search != queryAtDispatch) {
                             return@update cur.copy(
@@ -119,6 +127,7 @@ class GuestsViewModel(
                             isLoading = false,
                             isRefreshing = false,
                             isLoadingMore = false,
+                            isShowingCachedData = false,
                             endReached = reachedEnd,
                             items = nextItems,
                             page = nextPage,
@@ -128,6 +137,9 @@ class GuestsViewModel(
                     }
                 }
                 .onFailure { err ->
+                    val cached = if (replace && queryAtDispatch.isBlank() && _uiState.value.items.isEmpty()) {
+                        offlineOps?.loadCache(CACHE_KEY, GuestPaginatedResponseDto.serializer())
+                    } else null
                     _uiState.update { cur ->
                         if (cur.search != queryAtDispatch) {
                             return@update cur.copy(
@@ -136,24 +148,46 @@ class GuestsViewModel(
                                 isLoadingMore = false,
                             )
                         }
-                        cur.copy(
-                            isLoading = false,
-                            isRefreshing = false,
-                            isLoadingMore = false,
-                            error = if (silent && cur.items.isNotEmpty()) cur.error else err.message,
-                        )
+                        if (cached != null) {
+                            cur.copy(
+                                isLoading = false,
+                                isRefreshing = false,
+                                isLoadingMore = false,
+                                isShowingCachedData = true,
+                                endReached = true,
+                                items = cached.data,
+                                page = cached.page,
+                                total = cached.total,
+                                error = null,
+                            )
+                        } else {
+                            cur.copy(
+                                isLoading = false,
+                                isRefreshing = false,
+                                isLoadingMore = false,
+                                isShowingCachedData = cur.items.isNotEmpty() && cur.isShowingCachedData,
+                                error = if (silent && cur.items.isNotEmpty()) cur.error else err.message,
+                            )
+                        }
                     }
                 }
         }
+    }
+
+    companion object {
+        private const val CACHE_KEY = "guests_list_v1"
     }
 }
 
 data class GuestDetailUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isUpdatingTrust: Boolean = false,
     val profile: GuestProfileDto? = null,
     val error: String? = null,
     val refreshError: String? = null,
+    val actionNotice: String? = null,
+    val actionError: String? = null,
 )
 
 class GuestDetailViewModel(
@@ -215,6 +249,54 @@ class GuestDetailViewModel(
                         )
                     }
                 }
+        }
+    }
+
+    fun clearFeedback() {
+        _uiState.update { it.copy(actionNotice = null, actionError = null) }
+    }
+
+    fun updateTrustStatus(
+        isBlacklisted: Boolean,
+        blacklistReason: String?,
+        vipStatus: String?,
+        onSuccess: () -> Unit = {},
+    ) {
+        if (_uiState.value.isUpdatingTrust) return
+        val trimmedReason = blacklistReason?.trim().orEmpty()
+        if (isBlacklisted && trimmedReason.isEmpty()) {
+            _uiState.update { it.copy(actionError = "Please enter a DNR / blacklist reason.") }
+            return
+        }
+        val targetId = guestId
+        _uiState.update { it.copy(isUpdatingTrust = true, actionError = null, actionNotice = null) }
+        viewModelScope.launch {
+            val normalizedVip = vipStatus?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "none"
+            repository.updateGuestTrust(
+                id = targetId,
+                request = UpdateGuestTrustRequestDto(
+                    vipStatus = normalizedVip,
+                    isBlacklisted = isBlacklisted,
+                    blacklistReason = if (isBlacklisted) trimmedReason else "",
+                ),
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isUpdatingTrust = false,
+                        actionError = null,
+                        actionNotice = "Guest DNR / VIP profile updated.",
+                    )
+                }
+                refresh(silent = true)
+                onSuccess()
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isUpdatingTrust = false,
+                        actionError = err.message ?: "Unable to update guest profile.",
+                    )
+                }
+            }
         }
     }
 }

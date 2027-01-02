@@ -74,15 +74,16 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
       aria-live="polite"
       data-testid="urgent-staff-alerts-banner"
       sx={{
-        bgcolor: (theme) => (theme.palette.mode === 'dark' ? '#991B1B' : 'error.dark'),
-        color: '#FFFFFF',
+        bgcolor: 'var(--hotel-danger-bg)',
+        color: 'var(--hotel-danger)',
         px: { xs: 1.25, sm: 2.5 },
         py: { xs: 0.75, sm: 0.75 },
         display: 'flex',
         alignItems: 'center',
         flexWrap: { xs: 'nowrap', sm: 'wrap' },
         gap: 1,
-        borderTop: '1px solid rgba(255,255,255,0.16)',
+        borderTop: '1px solid var(--hotel-danger-border)',
+        borderBottom: '1px solid var(--hotel-danger-border)',
         animation: `${pulse} 2s infinite`,
         '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
       }}
@@ -92,8 +93,8 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
         max={99}
         sx={{
           '& .MuiBadge-badge': {
-            bgcolor: 'common.white',
-            color: (theme) => (theme.palette.mode === 'dark' ? '#991B1B' : 'error.dark'),
+            bgcolor: 'var(--hotel-danger)',
+            color: 'var(--hotel-bg)',
             fontWeight: 700,
           },
         }}
@@ -137,11 +138,11 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
         variant="contained"
         onClick={handleAction}
         sx={{
-          bgcolor: 'common.white',
-          color: (theme) => (theme.palette.mode === 'dark' ? '#991B1B' : 'error.dark'),
+          bgcolor: 'var(--hotel-danger)',
+          color: 'var(--hotel-bg)',
           fontWeight: 700,
           textTransform: 'none',
-          '&:hover': { bgcolor: 'grey.100' },
+          '&:hover': { bgcolor: 'var(--hotel-danger)', filter: 'brightness(0.92)' },
           flexShrink: 0,
         }}
       >
@@ -155,11 +156,14 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
           onClick={() => navigate('/notifications?filter=urgent')}
           sx={{
             display: { xs: 'none', sm: 'inline-flex' },
-            borderColor: 'rgba(255,255,255,0.65)',
-            color: 'common.white',
+            borderColor: 'var(--hotel-danger-border)',
+            color: 'var(--hotel-danger)',
             textTransform: 'none',
             flexShrink: 0,
-            '&:hover': { borderColor: 'common.white', bgcolor: 'rgba(255,255,255,0.1)' },
+            '&:hover': {
+              borderColor: 'var(--hotel-danger)',
+              bgcolor: 'color-mix(in srgb, var(--hotel-danger) 10%, transparent)',
+            },
           }}
         >
           {t('common:actions.viewAll')}
@@ -171,7 +175,7 @@ export const UrgentStaffAlertsBanner: React.FC = () => {
           size="small"
           onClick={() => markRead.mutate(top.id)}
           aria-label={t('center.acknowledge')}
-          sx={{ color: 'common.white', flexShrink: 0 }}
+          sx={{ color: 'var(--hotel-danger)', flexShrink: 0 }}
         >
           <CheckCircleOutlineIcon fontSize="small" />
         </IconButton>

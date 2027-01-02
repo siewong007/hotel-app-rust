@@ -3,6 +3,7 @@ import { Alert, Box, Button, Skeleton, Stack, Typography } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 
+import { ResponsiveTabs, type ResponsiveTabItem } from '../../../components';
 import EmptyState from '../../../components/common/EmptyState';
 import PageHeader from '../../../components/common/PageHeader';
 import { addLocalDays, formatLocalDate, formatHotelDate } from '../../../utils/date';
@@ -12,10 +13,13 @@ import { downloadPdfBlob, renderTableReportPdf } from '../../../wasm/pdfClient';
 import { useTranslation } from '../../../i18n';
 import ChannelMixTable from '../components/ChannelMixTable';
 import RevenueFilters from '../components/RevenueFilters';
+import RevenueForecastPaceView from '../components/RevenueForecastPaceView';
 import RevenueKpiGrid from '../components/RevenueKpiGrid';
 import RevenueTrendChart from '../components/RevenueTrendChart';
 import { useRevenueOverview } from '../hooks/useRevenueOverview';
 import type { RevenueOverviewParams } from '../types';
+
+type RevenueTab = 'overview' | 'forecast';
 
 const defaultRange = () => ({
   from: formatLocalDate(addLocalDays(new Date(), -29)),
@@ -24,12 +28,20 @@ const defaultRange = () => ({
 
 const RevenueOverviewPage: React.FC = () => {
   const { t } = useTranslation('revenue');
+  const [tab, setTab] = useState<RevenueTab>('overview');
   const [filters, setFilters] = useState<RevenueOverviewParams>(defaultRange);
-  const overview = useRevenueOverview(filters);
+  const overview = useRevenueOverview(filters, tab === 'overview');
   const data = overview.data;
   const isEmpty = useMemo(
     () => data !== undefined && data.daily.length === 0 && data.channels.length === 0,
     [data],
+  );
+  const tabs: ResponsiveTabItem[] = useMemo(
+    () => [
+      { value: 'overview', label: t('tabs.overview') },
+      { value: 'forecast', label: t('tabs.forecastPace') },
+    ],
+    [t],
   );
 
   const handleExportRevenueCsv = async () => {
@@ -150,7 +162,7 @@ const RevenueOverviewPage: React.FC = () => {
       <PageHeader
         title={t('overview.title')}
         subtitle={
-          data
+          tab === 'overview' && data
             ? t('overview.rangeSubtitle', {
                 from: formatHotelDate(data.range.from),
                 to: formatHotelDate(data.range.to),
@@ -160,77 +172,95 @@ const RevenueOverviewPage: React.FC = () => {
             : t('overview.subtitle')
         }
         actions={
-          <Stack direction="row" spacing={1}>
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<DownloadIcon />}
-              disabled={!data || isEmpty}
-              onClick={() => void handleExportRevenueCsv()}
-            >
-              {t('common:actions.exportCsv')}
-            </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<PictureAsPdfIcon />}
-              disabled={!data || isEmpty}
-              onClick={() => void handleExportRevenuePdf()}
-            >
-              {t('common:actions.exportPdf')}
-            </Button>
-          </Stack>
+          tab === 'overview' ? (
+            <Stack direction="row" spacing={1}>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<DownloadIcon />}
+                disabled={!data || isEmpty}
+                onClick={() => void handleExportRevenueCsv()}
+              >
+                {t('common:actions.exportCsv')}
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<PictureAsPdfIcon />}
+                disabled={!data || isEmpty}
+                onClick={() => void handleExportRevenuePdf()}
+              >
+                {t('common:actions.exportPdf')}
+              </Button>
+            </Stack>
+          ) : undefined
         }
       />
-      <RevenueFilters value={filters} onChange={setFilters} />
 
-      {overview.isLoading && (
-        <Box sx={{ display: 'grid', gap: 2 }}>
-          <Skeleton variant="rounded" height={120} />
-          <Skeleton variant="rounded" height={300} />
-        </Box>
-      )}
-
-      {overview.isError && (
-        <Alert
-          severity="error"
-          action={
-            <Button color="inherit" size="small" onClick={() => overview.refetch()}>
-              {t('common:state.retry')}
-            </Button>
-          }
-        >
-          {t('overview.loadError')}
-        </Alert>
-      )}
-
-      {data && isEmpty && (
-        <EmptyState
-          title={t('overview.emptyTitle')}
-          description={t('overview.emptyDescription')}
+      <Box sx={{ mb: 2 }}>
+        <ResponsiveTabs
+          tabs={tabs}
+          value={tab}
+          onChange={(next) => setTab(next as RevenueTab)}
+          ariaLabel={t('tabs.aria')}
         />
-      )}
+      </Box>
 
-      {data && !isEmpty && (
+      {tab === 'forecast' ? (
+        <RevenueForecastPaceView />
+      ) : (
         <>
-          <RevenueKpiGrid
-            kpis={data.kpis}
-            deltas={data.deltas_pct}
-            currency={data.currency}
-          />
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: { xs: '1fr', lg: '3fr 2fr' },
-              gap: 2,
-            }}
-          >
-            <RevenueTrendChart daily={data.daily} />
-            <ChannelMixTable channels={data.channels} />
-          </Box>
-          <Typography variant="caption" color="text.secondary" sx={{ mt: 2, display: 'block' }}>
-            {t('overview.methodology')}
-          </Typography>
+          <RevenueFilters value={filters} onChange={setFilters} />
+
+          {overview.isLoading && (
+            <Box sx={{ display: 'grid', gap: 2 }}>
+              <Skeleton variant="rounded" height={120} />
+              <Skeleton variant="rounded" height={300} />
+            </Box>
+          )}
+
+          {overview.isError && (
+            <Alert
+              severity="error"
+              action={
+                <Button color="inherit" size="small" onClick={() => overview.refetch()}>
+                  {t('common:state.retry')}
+                </Button>
+              }
+            >
+              {t('overview.loadError')}
+            </Alert>
+          )}
+
+          {data && isEmpty && (
+            <EmptyState
+              title={t('overview.emptyTitle')}
+              description={t('overview.emptyDescription')}
+            />
+          )}
+
+          {data && !isEmpty && (
+            <>
+              <RevenueKpiGrid
+                kpis={data.kpis}
+                deltas={data.deltas_pct}
+                currency={data.currency}
+              />
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', lg: '3fr 2fr' },
+                  gap: 2,
+                }}
+              >
+                <RevenueTrendChart daily={data.daily} />
+                <ChannelMixTable channels={data.channels} />
+              </Box>
+              <Typography variant="caption" color="text.secondary" sx={{ mt: 2, display: 'block' }}>
+                {t('overview.methodology')}
+              </Typography>
+            </>
+          )}
         </>
       )}
     </Box>

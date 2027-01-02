@@ -179,17 +179,19 @@ pub struct LedgerGrpc {
 
 impl LedgerGrpc {
     pub fn new(pool: DbPool) -> Self {
+        let idem = IdempotencyCache::with_pool(pool.clone());
         Self {
             pool,
-            idem: IdempotencyCache::default(),
+            idem,
             data_change_hub: None,
         }
     }
 
     pub fn with_hub(pool: DbPool, data_change_hub: DataChangeHub) -> Self {
+        let idem = IdempotencyCache::with_pool(pool.clone());
         Self {
             pool,
-            idem: IdempotencyCache::default(),
+            idem,
             data_change_hub: Some(data_change_hub),
         }
     }
@@ -255,6 +257,7 @@ impl LedgerService for LedgerGrpc {
             search: req.search,
             sort_by: req.sort_by,
             sort_order: req.sort_order,
+            sort: None,
         };
         let res = svc::list_customer_ledgers(&self.pool, query)
             .await

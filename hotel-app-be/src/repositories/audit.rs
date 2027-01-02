@@ -129,6 +129,28 @@ impl AuditRepository {
         invert_category: bool,
         page: AuditLogPage<'_>,
     ) -> Result<(i64, Vec<AuditLogRow>), ApiError> {
+        let order_by = format!("a.{} {}", page.sort_column, page.sort_direction);
+        Self::list_logs_ordered(
+            pool,
+            params,
+            category_types,
+            invert_category,
+            &order_by,
+            page.page_size,
+            page.offset,
+        )
+        .await
+    }
+
+    pub async fn list_logs_ordered(
+        pool: &DbPool,
+        params: &AuditLogQuery,
+        category_types: Option<&[String]>,
+        invert_category: bool,
+        order_by: &str,
+        page_size: i64,
+        offset: i64,
+    ) -> Result<(i64, Vec<AuditLogRow>), ApiError> {
         let (where_clause, bind_index) =
             build_log_where_clause(params, category_types, invert_category, true);
 
@@ -139,12 +161,11 @@ impl AuditRepository {
             FROM audit_logs a
             LEFT JOIN users u ON a.user_id = u.id
             {}
-            ORDER BY a.{} {}
+            ORDER BY {}
             LIMIT ${} OFFSET ${}
             "#,
             where_clause,
-            page.sort_column,
-            page.sort_direction,
+            order_by,
             bind_index,
             bind_index + 1
         );
@@ -155,13 +176,13 @@ impl AuditRepository {
             category_types,
             invert_category,
         )
-        .bind(page.page_size)
-        .bind(page.offset)
+        .bind(page_size)
+        .bind(offset)
         .fetch_all(pool)
         .await
         .map_err(|e| ApiError::Database(format!("Failed to fetch audit logs: {}", e)))?;
 
-        if let Some(total) = total_from_short_page(rows.len(), page.page_size, page.offset) {
+        if let Some(total) = total_from_short_page(rows.len(), page_size, offset) {
             return Ok((total, rows));
         }
 

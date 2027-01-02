@@ -1866,6 +1866,12 @@ CREATE TABLE public.booking_services (
     delivered_by bigint,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     created_by bigint,
+    tax_amount numeric(10,2) DEFAULT 0 NOT NULL,
+    folio_window character varying(20) DEFAULT 'guest'::character varying NOT NULL,
+    voided_at timestamp with time zone,
+    voided_by bigint,
+    void_reason text,
+    CONSTRAINT booking_services_folio_window_check CHECK (((folio_window)::text = ANY (ARRAY[('guest'::character varying)::text, ('company'::character varying)::text]))),
     CONSTRAINT booking_services_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'in_progress'::character varying, 'completed'::character varying, 'void'::character varying])::text[])))
 );
 
@@ -1875,6 +1881,93 @@ CREATE TABLE public.booking_services (
 --
 
 COMMENT ON TABLE public.booking_services IS 'Services ordered by guests';
+
+
+--
+-- Name: booking_waitlist; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.booking_waitlist (
+    id bigint NOT NULL,
+    guest_id bigint,
+    guest_name character varying(160) NOT NULL,
+    guest_email character varying(255),
+    guest_phone character varying(60),
+    room_type_id bigint NOT NULL,
+    check_in_date date NOT NULL,
+    check_out_date date NOT NULL,
+    adults integer DEFAULT 1 NOT NULL,
+    children integer DEFAULT 0 NOT NULL,
+    max_rate numeric(10,2),
+    priority integer DEFAULT 0 NOT NULL,
+    status character varying(24) DEFAULT 'waiting'::character varying NOT NULL,
+    notes text,
+    converted_booking_id bigint,
+    notified_at timestamp with time zone,
+    created_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT booking_waitlist_dates_check CHECK ((check_out_date > check_in_date)),
+    CONSTRAINT booking_waitlist_status_check CHECK (((status)::text = ANY (ARRAY[('waiting'::character varying)::text, ('notified'::character varying)::text, ('converted'::character varying)::text, ('expired'::character varying)::text, ('cancelled'::character varying)::text])))
+);
+
+
+--
+-- Name: booking_waitlist_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.booking_waitlist ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.booking_waitlist_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: cashier_shifts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cashier_shifts (
+    id bigint NOT NULL,
+    shift_date date NOT NULL,
+    shift_name character varying(24) NOT NULL,
+    drawer_code character varying(40) DEFAULT 'FRONT_DESK_1'::character varying NOT NULL,
+    cashier_user_id bigint NOT NULL,
+    status character varying(20) DEFAULT 'open'::character varying NOT NULL,
+    opening_float numeric(12,2) DEFAULT 0 NOT NULL,
+    expected_cash numeric(12,2) DEFAULT 0 NOT NULL,
+    expected_card numeric(12,2) DEFAULT 0 NOT NULL,
+    expected_bank_transfer numeric(12,2) DEFAULT 0 NOT NULL,
+    expected_other numeric(12,2) DEFAULT 0 NOT NULL,
+    counted_cash numeric(12,2),
+    cash_variance numeric(12,2),
+    closing_notes text,
+    opened_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    closed_at timestamp with time zone,
+    verified_by bigint,
+    verified_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT cashier_shifts_shift_name_check CHECK (((shift_name)::text = ANY (ARRAY[('morning'::character varying)::text, ('afternoon'::character varying)::text, ('night'::character varying)::text]))),
+    CONSTRAINT cashier_shifts_status_check CHECK (((status)::text = ANY (ARRAY[('open'::character varying)::text, ('closed'::character varying)::text, ('verified'::character varying)::text])))
+);
+
+
+--
+-- Name: cashier_shifts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cashier_shifts ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.cashier_shifts_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 --
@@ -2132,6 +2225,10 @@ END),
     smoking_preference character varying(20),
     booking_group_id bigint,
     group_voucher_share numeric(12,2) DEFAULT 0 NOT NULL,
+    dnr_override_by bigint,
+    dnr_override_reason text,
+    review_submitted_at timestamp with time zone,
+    allotment_id bigint,
     CONSTRAINT bookings_extra_bed_charge_non_negative CHECK (((extra_bed_charge IS NULL) OR (extra_bed_charge >= (0)::numeric))),
     CONSTRAINT bookings_extra_bed_count_non_negative CHECK (((extra_bed_count IS NULL) OR (extra_bed_count >= 0))),
     CONSTRAINT bookings_group_voucher_share_check CHECK ((group_voucher_share >= (0)::numeric)),
@@ -2428,6 +2525,7 @@ CREATE TABLE public.room_types (
     sort_order integer DEFAULT 0,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    image_captions jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT room_types_extra_bed_charge_check CHECK ((extra_bed_charge >= (0)::numeric)),
     CONSTRAINT room_types_max_extra_beds_check CHECK ((max_extra_beds >= 0))
 );
@@ -2509,6 +2607,8 @@ CREATE TABLE public.rooms (
     last_posted_date date,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    wing character varying(50),
+    bed_override character varying(50),
     CONSTRAINT rooms_status_check CHECK (((status)::text = ANY ((ARRAY['available'::character varying, 'occupied'::character varying, 'reserved'::character varying, 'reserved_dirty'::character varying, 'cleaning'::character varying, 'dirty'::character varying, 'maintenance'::character varying, 'out_of_order'::character varying])::text[])))
 );
 
@@ -3438,6 +3538,126 @@ ALTER TABLE public.email_templates ALTER COLUMN id ADD GENERATED ALWAYS AS IDENT
 
 
 --
+-- Name: event_line_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.event_line_items (
+    id bigint NOT NULL,
+    event_id bigint NOT NULL,
+    category character varying(24) NOT NULL,
+    description character varying(255) NOT NULL,
+    quantity numeric(10,2) DEFAULT 1 NOT NULL,
+    unit_price numeric(12,2) NOT NULL,
+    tax_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    total_price numeric(12,2) NOT NULL,
+    notes text,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT event_line_items_category_check CHECK (((category)::text = ANY (ARRAY[('venue'::character varying)::text, ('catering'::character varying)::text, ('av_equipment'::character varying)::text, ('decor'::character varying)::text, ('staffing'::character varying)::text, ('other'::character varying)::text]))),
+    CONSTRAINT event_line_items_quantity_check CHECK ((quantity > (0)::numeric)),
+    CONSTRAINT event_line_items_tax_amount_check CHECK ((tax_amount >= (0)::numeric)),
+    CONSTRAINT event_line_items_total_price_check CHECK ((total_price >= (0)::numeric)),
+    CONSTRAINT event_line_items_unit_price_check CHECK ((unit_price >= (0)::numeric))
+);
+
+
+--
+-- Name: event_line_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.event_line_items ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.event_line_items_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: event_tasks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.event_tasks (
+    id bigint NOT NULL,
+    event_id bigint NOT NULL,
+    title character varying(200) NOT NULL,
+    department character varying(24) NOT NULL,
+    due_at timestamp with time zone,
+    assigned_to bigint,
+    status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
+    notes text,
+    completed_at timestamp with time zone,
+    created_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT event_tasks_department_check CHECK (((department)::text = ANY (ARRAY[('banquet'::character varying)::text, ('av'::character varying)::text, ('housekeeping'::character varying)::text, ('front_desk'::character varying)::text, ('kitchen'::character varying)::text, ('security'::character varying)::text]))),
+    CONSTRAINT event_tasks_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('in_progress'::character varying)::text, ('completed'::character varying)::text, ('cancelled'::character varying)::text])))
+);
+
+
+--
+-- Name: event_tasks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.event_tasks ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.event_tasks_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: event_venues; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.event_venues (
+    id bigint NOT NULL,
+    code character varying(32) NOT NULL,
+    name character varying(160) NOT NULL,
+    venue_type character varying(24) NOT NULL,
+    floor character varying(40),
+    location character varying(160),
+    area_sqm numeric(8,2),
+    capacities_json jsonb DEFAULT '{}'::jsonb NOT NULL,
+    hourly_rate numeric(10,2) DEFAULT 0 NOT NULL,
+    half_day_rate numeric(10,2) DEFAULT 0 NOT NULL,
+    full_day_rate numeric(10,2) DEFAULT 0 NOT NULL,
+    amenities_json jsonb DEFAULT '[]'::jsonb NOT NULL,
+    status character varying(20) DEFAULT 'active'::character varying NOT NULL,
+    notes text,
+    created_by bigint,
+    updated_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT event_venues_full_day_rate_check CHECK ((full_day_rate >= (0)::numeric)),
+    CONSTRAINT event_venues_half_day_rate_check CHECK ((half_day_rate >= (0)::numeric)),
+    CONSTRAINT event_venues_hourly_rate_check CHECK ((hourly_rate >= (0)::numeric)),
+    CONSTRAINT event_venues_status_check CHECK (((status)::text = ANY (ARRAY[('active'::character varying)::text, ('maintenance'::character varying)::text, ('inactive'::character varying)::text]))),
+    CONSTRAINT event_venues_venue_type_check CHECK (((venue_type)::text = ANY (ARRAY[('ballroom'::character varying)::text, ('conference_room'::character varying)::text, ('meeting_room'::character varying)::text, ('boardroom'::character varying)::text, ('banquet_hall'::character varying)::text, ('rooftop'::character varying)::text, ('outdoor'::character varying)::text, ('other'::character varying)::text])))
+);
+
+
+--
+-- Name: event_venues_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.event_venues ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.event_venues_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: guest_complimentary_credits; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3631,6 +3851,21 @@ ALTER TABLE public.guest_preferences ALTER COLUMN id ADD GENERATED ALWAYS AS IDE
 
 
 --
+-- Name: grpc_idempotency_keys; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.grpc_idempotency_keys (
+    idempotency_key character varying(255) NOT NULL,
+    method_path character varying(255) NOT NULL,
+    user_id bigint,
+    request_fingerprint character varying(128) NOT NULL,
+    response_bytes bytea NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+
+--
 -- Name: guest_reviews; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3730,6 +3965,114 @@ CREATE VIEW public.room_current_occupancy AS
 
 
 --
+-- Name: guest_service_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.guest_service_requests (
+    id bigint NOT NULL,
+    booking_id bigint NOT NULL,
+    room_id bigint,
+    guest_id bigint,
+    request_type character varying(32) NOT NULL,
+    priority character varying(16) DEFAULT 'normal'::character varying NOT NULL,
+    subject character varying(160) NOT NULL,
+    details text,
+    requested_for timestamp with time zone,
+    status character varying(24) DEFAULT 'pending'::character varying NOT NULL,
+    assigned_to bigint,
+    sla_due_at timestamp with time zone,
+    completed_at timestamp with time zone,
+    staff_notes text,
+    source character varying(20) DEFAULT 'guest_portal'::character varying NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT guest_service_requests_priority_check CHECK (((priority)::text = ANY (ARRAY[('low'::character varying)::text, ('normal'::character varying)::text, ('high'::character varying)::text, ('urgent'::character varying)::text]))),
+    CONSTRAINT guest_service_requests_request_type_check CHECK (((request_type)::text = ANY (ARRAY[('amenities'::character varying)::text, ('housekeeping'::character varying)::text, ('maintenance'::character varying)::text, ('transport'::character varying)::text, ('luggage'::character varying)::text, ('extra_towels'::character varying)::text, ('late_checkout'::character varying)::text, ('room_service'::character varying)::text, ('other'::character varying)::text]))),
+    CONSTRAINT guest_service_requests_source_check CHECK (((source)::text = ANY (ARRAY[('guest_portal'::character varying)::text, ('front_desk'::character varying)::text, ('android'::character varying)::text]))),
+    CONSTRAINT guest_service_requests_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('acknowledged'::character varying)::text, ('in_progress'::character varying)::text, ('completed'::character varying)::text, ('cancelled'::character varying)::text])))
+);
+
+
+--
+-- Name: guest_service_requests_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.guest_service_requests ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.guest_service_requests_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: hotel_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.hotel_events (
+    id bigint NOT NULL,
+    event_code character varying(32) NOT NULL,
+    title character varying(200) NOT NULL,
+    event_type character varying(24) NOT NULL,
+    venue_id bigint NOT NULL,
+    start_at timestamp with time zone NOT NULL,
+    end_at timestamp with time zone NOT NULL,
+    setup_minutes integer DEFAULT 0 NOT NULL,
+    teardown_minutes integer DEFAULT 0 NOT NULL,
+    expected_attendees integer DEFAULT 1 NOT NULL,
+    guaranteed_attendees integer,
+    setup_style character varying(24) DEFAULT 'banquet'::character varying NOT NULL,
+    status character varying(20) DEFAULT 'inquiry'::character varying NOT NULL,
+    organizer_name character varying(160),
+    organizer_email character varying(255),
+    organizer_phone character varying(60),
+    company_id bigint,
+    guest_id bigint,
+    allotment_id bigint,
+    venue_fee numeric(12,2) DEFAULT 0 NOT NULL,
+    packages_total numeric(12,2) DEFAULT 0 NOT NULL,
+    tax_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    total_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    deposit_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    paid_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    currency character varying(3) DEFAULT public.hotel_currency() NOT NULL,
+    ledger_id bigint,
+    is_public_guest_event boolean DEFAULT false NOT NULL,
+    public_description text,
+    av_notes text,
+    dietary_notes text,
+    internal_notes text,
+    created_by bigint,
+    updated_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT hotel_events_check CHECK ((end_at > start_at)),
+    CONSTRAINT hotel_events_event_type_check CHECK (((event_type)::text = ANY (ARRAY[('conference'::character varying)::text, ('wedding'::character varying)::text, ('banquet'::character varying)::text, ('meeting'::character varying)::text, ('seminar'::character varying)::text, ('private_party'::character varying)::text, ('hotel_hosted'::character varying)::text, ('other'::character varying)::text]))),
+    CONSTRAINT hotel_events_expected_attendees_check CHECK ((expected_attendees > 0)),
+    CONSTRAINT hotel_events_setup_minutes_check CHECK ((setup_minutes >= 0)),
+    CONSTRAINT hotel_events_setup_style_check CHECK (((setup_style)::text = ANY (ARRAY[('theater'::character varying)::text, ('banquet'::character varying)::text, ('classroom'::character varying)::text, ('boardroom'::character varying)::text, ('cocktail'::character varying)::text, ('custom'::character varying)::text]))),
+    CONSTRAINT hotel_events_status_check CHECK (((status)::text = ANY (ARRAY[('inquiry'::character varying)::text, ('tentative'::character varying)::text, ('confirmed'::character varying)::text, ('in_progress'::character varying)::text, ('completed'::character varying)::text, ('cancelled'::character varying)::text]))),
+    CONSTRAINT hotel_events_teardown_minutes_check CHECK ((teardown_minutes >= 0))
+);
+
+
+--
+-- Name: hotel_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.hotel_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.hotel_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: hotel_occupancy_summary; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -3771,6 +4114,10 @@ CREATE TABLE public.housekeeping_tasks (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     created_by bigint,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    checklist_json jsonb DEFAULT '[]'::jsonb NOT NULL,
+    inspected_by bigint,
+    inspected_at timestamp with time zone,
+    inspection_passed boolean,
     CONSTRAINT housekeeping_tasks_priority_check CHECK (((priority)::text = ANY ((ARRAY['low'::character varying, 'normal'::character varying, 'high'::character varying, 'urgent'::character varying])::text[]))),
     CONSTRAINT housekeeping_tasks_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'in_progress'::character varying, 'completed'::character varying, 'void'::character varying])::text[])))
 );
@@ -3789,6 +4136,76 @@ COMMENT ON TABLE public.housekeeping_tasks IS 'Housekeeping task assignments';
 
 ALTER TABLE public.housekeeping_tasks ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.housekeeping_tasks_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: ical_external_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ical_external_events (
+    id bigint NOT NULL,
+    feed_id bigint NOT NULL,
+    external_uid character varying(255) NOT NULL,
+    summary character varying(255),
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    has_conflict boolean DEFAULT false NOT NULL,
+    conflict_booking_id bigint,
+    raw_status character varying(40),
+    synced_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: ical_external_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ical_external_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.ical_external_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: ical_feeds; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ical_feeds (
+    id bigint NOT NULL,
+    room_id bigint,
+    room_type_id bigint,
+    channel_id bigint,
+    name character varying(120) NOT NULL,
+    direction character varying(16) NOT NULL,
+    export_token_hash character varying(128),
+    external_url text,
+    is_active boolean DEFAULT true NOT NULL,
+    last_synced_at timestamp with time zone,
+    last_sync_status character varying(24),
+    last_sync_error text,
+    created_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT ical_feeds_direction_check CHECK (((direction)::text = ANY (ARRAY[('export'::character varying)::text, ('import'::character varying)::text])))
+);
+
+
+--
+-- Name: ical_feeds_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ical_feeds ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.ical_feeds_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -3860,6 +4277,54 @@ COMMENT ON COLUMN public.invoices.line_items IS 'Invoice line items as JSON arra
 
 ALTER TABLE public.invoices ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.invoices_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: lost_and_found_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.lost_and_found_items (
+    id bigint NOT NULL,
+    item_code character varying(32) NOT NULL,
+    title character varying(160) NOT NULL,
+    category character varying(40) NOT NULL,
+    description text,
+    found_location character varying(160) NOT NULL,
+    room_id bigint,
+    booking_id bigint,
+    guest_id bigint,
+    found_date date NOT NULL,
+    found_by_name character varying(120),
+    storage_location character varying(120),
+    status character varying(24) DEFAULT 'stored'::character varying NOT NULL,
+    claimed_by_name character varying(120),
+    claimed_id_number character varying(80),
+    claimed_at timestamp with time zone,
+    shipping_tracking character varying(120),
+    disposal_notes text,
+    disposed_at timestamp with time zone,
+    photo_url text,
+    notes text,
+    created_by bigint,
+    updated_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT lost_and_found_items_status_check CHECK (((status)::text = ANY (ARRAY[('stored'::character varying)::text, ('matched'::character varying)::text, ('claimed'::character varying)::text, ('shipped'::character varying)::text, ('disposed'::character varying)::text])))
+);
+
+
+--
+-- Name: lost_and_found_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.lost_and_found_items ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.lost_and_found_items_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -4409,6 +4874,8 @@ CREATE TABLE public.users (
     updated_by bigint,
     deleted_at timestamp with time zone,
     google_subject character varying(255),
+    must_change_password boolean DEFAULT false NOT NULL,
+    password_reset_required_at timestamp with time zone,
     CONSTRAINT users_email_check CHECK (((email)::text = lower((email)::text))),
     CONSTRAINT users_username_check CHECK (((username)::text = lower((username)::text))),
     CONSTRAINT valid_email CHECK (((email)::text ~ '^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'::text)),
@@ -4938,6 +5405,17 @@ CREATE TABLE public.promotion_channels (
 
 
 --
+-- Name: promotion_exclusions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.promotion_exclusions (
+    promotion_id bigint NOT NULL,
+    excluded_promotion_id bigint NOT NULL,
+    CONSTRAINT promotion_exclusions_check CHECK ((promotion_id <> excluded_promotion_id))
+);
+
+
+--
 -- Name: promotion_loyalty_tiers; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4945,6 +5423,16 @@ CREATE TABLE public.promotion_loyalty_tiers (
     promotion_id bigint NOT NULL,
     loyalty_tier_id bigint NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: promotion_rate_plans; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.promotion_rate_plans (
+    promotion_id bigint NOT NULL,
+    rate_plan_id bigint NOT NULL
 );
 
 
@@ -4994,6 +5482,16 @@ CREATE TABLE public.promotions (
     updated_by bigint,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    budget_cap numeric(12,2),
+    budget_spent numeric(12,2) DEFAULT 0 NOT NULL,
+    auto_pause_on_budget boolean DEFAULT false NOT NULL,
+    stacking_mode character varying(24) DEFAULT 'exclusive'::character varying NOT NULL,
+    exclusion_group character varying(64),
+    advance_booking_min_days integer,
+    advance_booking_max_days integer,
+    allowed_checkin_days smallint[],
+    allowed_stay_days smallint[],
+    cloned_from_id bigint,
     CONSTRAINT promotions_claim_limit_valid CHECK (((claim_limit IS NULL) OR (claim_limit >= 0))),
     CONSTRAINT promotions_claim_window_valid CHECK (((claim_starts_at IS NULL) OR (claim_ends_at IS NULL) OR (claim_ends_at > claim_starts_at))),
     CONSTRAINT promotions_claimed_count_valid CHECK (((claimed_count >= 0) AND ((claim_limit IS NULL) OR (claimed_count <= claim_limit)))),
@@ -5008,6 +5506,7 @@ CREATE TABLE public.promotions (
     CONSTRAINT promotions_per_guest_limit_valid CHECK ((per_guest_limit >= 1)),
     CONSTRAINT promotions_promotion_kind_check CHECK (((promotion_kind)::text = ANY ((ARRAY['deal'::character varying, 'voucher'::character varying])::text[]))),
     CONSTRAINT promotions_slug_not_blank CHECK ((length(TRIM(BOTH FROM slug)) > 0)),
+    CONSTRAINT promotions_stacking_mode_check CHECK (((stacking_mode)::text = ANY (ARRAY[('exclusive'::character varying)::text, ('stackable_with_loyalty'::character varying)::text, ('stackable'::character varying)::text]))),
     CONSTRAINT promotions_status_check CHECK (((status)::text = ANY ((ARRAY['draft'::character varying, 'published'::character varying, 'paused'::character varying, 'cancelled'::character varying, 'archived'::character varying])::text[]))),
     CONSTRAINT promotions_stay_window_valid CHECK (((stay_starts_on IS NULL) OR (stay_ends_on IS NULL) OR (stay_ends_on >= stay_starts_on))),
     CONSTRAINT promotions_version_valid CHECK ((version >= 1))
@@ -5036,6 +5535,40 @@ CREATE TABLE public.rate_limit_buckets (
     bucket text NOT NULL,
     window_start timestamp with time zone NOT NULL,
     count integer NOT NULL
+);
+
+
+--
+-- Name: rate_plan_restrictions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.rate_plan_restrictions (
+    id bigint NOT NULL,
+    rate_plan_id bigint NOT NULL,
+    restriction_date date NOT NULL,
+    stop_sell boolean DEFAULT false NOT NULL,
+    closed_to_arrival boolean DEFAULT false NOT NULL,
+    closed_to_departure boolean DEFAULT false NOT NULL,
+    min_stay_override integer,
+    max_stay_override integer,
+    notes text,
+    updated_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: rate_plan_restrictions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.rate_plan_restrictions ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.rate_plan_restrictions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 
@@ -5293,6 +5826,101 @@ COMMENT ON TABLE public.roles IS 'Role definitions for role-based access control
 
 ALTER TABLE public.roles ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.roles_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: room_allotments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.room_allotments (
+    id bigint NOT NULL,
+    allotment_code character varying(32) NOT NULL,
+    name character varying(160) NOT NULL,
+    company_id bigint,
+    room_type_id bigint NOT NULL,
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    rooms_blocked integer NOT NULL,
+    rooms_picked_up integer DEFAULT 0 NOT NULL,
+    cutoff_date date NOT NULL,
+    negotiated_rate numeric(10,2),
+    status character varying(20) DEFAULT 'active'::character varying NOT NULL,
+    contact_name character varying(120),
+    contact_email character varying(255),
+    notes text,
+    created_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT room_allotments_dates_check CHECK ((end_date > start_date)),
+    CONSTRAINT room_allotments_rooms_blocked_check CHECK ((rooms_blocked > 0)),
+    CONSTRAINT room_allotments_rooms_picked_up_check CHECK ((rooms_picked_up >= 0)),
+    CONSTRAINT room_allotments_status_check CHECK (((status)::text = ANY (ARRAY[('active'::character varying)::text, ('released'::character varying)::text, ('cancelled'::character varying)::text, ('completed'::character varying)::text])))
+);
+
+
+--
+-- Name: room_allotments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.room_allotments ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.room_allotments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: room_amenities; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.room_amenities (
+    room_id bigint NOT NULL,
+    amenity_id bigint NOT NULL,
+    is_complimentary boolean DEFAULT true NOT NULL,
+    notes text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: room_blocks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.room_blocks (
+    id bigint NOT NULL,
+    room_id bigint NOT NULL,
+    block_type character varying(24) NOT NULL,
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    reason text NOT NULL,
+    maintenance_ticket_id bigint,
+    status character varying(20) DEFAULT 'active'::character varying NOT NULL,
+    created_by bigint,
+    released_by bigint,
+    released_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT room_blocks_block_type_check CHECK (((block_type)::text = ANY (ARRAY[('out_of_order'::character varying)::text, ('out_of_service'::character varying)::text, ('renovation'::character varying)::text, ('management_hold'::character varying)::text]))),
+    CONSTRAINT room_blocks_dates_check CHECK ((end_date >= start_date)),
+    CONSTRAINT room_blocks_status_check CHECK (((status)::text = ANY (ARRAY[('active'::character varying)::text, ('released'::character varying)::text])))
+);
+
+
+--
+-- Name: room_blocks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.room_blocks ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.room_blocks_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -5660,7 +6288,11 @@ CREATE TABLE public.services (
     is_active boolean DEFAULT true,
     image_url text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    code character varying(40),
+    department_code character varying(40) DEFAULT 'extras'::character varying NOT NULL,
+    is_guest_selectable boolean DEFAULT false NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL
 );
 
 
@@ -5677,6 +6309,88 @@ COMMENT ON TABLE public.services IS 'Additional service catalog';
 
 ALTER TABLE public.services ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.services_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: shift_handovers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shift_handovers (
+    id bigint NOT NULL,
+    shift_date date NOT NULL,
+    shift_name character varying(24) NOT NULL,
+    category character varying(32) DEFAULT 'general'::character varying NOT NULL,
+    priority character varying(16) DEFAULT 'normal'::character varying NOT NULL,
+    title character varying(160) NOT NULL,
+    body text NOT NULL,
+    room_id bigint,
+    booking_id bigint,
+    is_pinned boolean DEFAULT false NOT NULL,
+    status character varying(20) DEFAULT 'open'::character varying NOT NULL,
+    created_by bigint,
+    acknowledged_by bigint,
+    acknowledged_at timestamp with time zone,
+    resolved_by bigint,
+    resolved_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT shift_handovers_category_check CHECK (((category)::text = ANY (ARRAY[('general'::character varying)::text, ('vip'::character varying)::text, ('arrival'::character varying)::text, ('departure'::character varying)::text, ('maintenance'::character varying)::text, ('billing'::character varying)::text, ('urgent'::character varying)::text]))),
+    CONSTRAINT shift_handovers_priority_check CHECK (((priority)::text = ANY (ARRAY[('low'::character varying)::text, ('normal'::character varying)::text, ('high'::character varying)::text, ('urgent'::character varying)::text]))),
+    CONSTRAINT shift_handovers_shift_name_check CHECK (((shift_name)::text = ANY (ARRAY[('morning'::character varying)::text, ('afternoon'::character varying)::text, ('night'::character varying)::text]))),
+    CONSTRAINT shift_handovers_status_check CHECK (((status)::text = ANY (ARRAY[('open'::character varying)::text, ('acknowledged'::character varying)::text, ('resolved'::character varying)::text])))
+);
+
+
+--
+-- Name: shift_handovers_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.shift_handovers ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.shift_handovers_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: sms_deliveries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sms_deliveries (
+    id bigint NOT NULL,
+    guest_id bigint,
+    booking_id bigint,
+    recipient_phone character varying(40) NOT NULL,
+    template_code character varying(64),
+    message_body text NOT NULL,
+    provider character varying(32) DEFAULT 'webhook'::character varying NOT NULL,
+    provider_message_id character varying(160),
+    status character varying(20) DEFAULT 'queued'::character varying NOT NULL,
+    error_message text,
+    attempts integer DEFAULT 0 NOT NULL,
+    sent_at timestamp with time zone,
+    created_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT sms_deliveries_status_check CHECK (((status)::text = ANY (ARRAY[('queued'::character varying)::text, ('sent'::character varying)::text, ('failed'::character varying)::text, ('skipped'::character varying)::text])))
+);
+
+
+--
+-- Name: sms_deliveries_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sms_deliveries ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.sms_deliveries_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -6108,7 +6822,10 @@ CREATE TABLE public.user_permissions (
     user_id bigint NOT NULL,
     permission_id bigint NOT NULL,
     assigned_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    assigned_by bigint
+    assigned_by bigint,
+    effect character varying(10) DEFAULT 'allow'::character varying NOT NULL,
+    expires_at timestamp with time zone,
+    CONSTRAINT user_permissions_effect_check CHECK (((effect)::text = ANY (ARRAY[('allow'::character varying)::text, ('deny'::character varying)::text])))
 );
 
 
@@ -6143,6 +6860,238 @@ COMMENT ON TABLE public.user_sessions IS 'Active user sessions for tracking';
 
 ALTER TABLE public.user_sessions ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.user_sessions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: utility_bill_meters; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.utility_bill_meters (
+    bill_id bigint NOT NULL,
+    meter_id bigint NOT NULL
+);
+
+
+--
+-- Name: utility_bills; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.utility_bills (
+    id bigint NOT NULL,
+    bill_code character varying(40) NOT NULL,
+    utility_type character varying(24) NOT NULL,
+    provider_name character varying(160) NOT NULL,
+    invoice_number character varying(100),
+    period_start date NOT NULL,
+    period_end date NOT NULL,
+    billed_consumption numeric(14,4),
+    unit character varying(16),
+    subtotal_amount numeric(12,2) NOT NULL,
+    tax_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    total_amount numeric(12,2) NOT NULL,
+    currency character varying(3) DEFAULT public.hotel_currency() NOT NULL,
+    due_date date NOT NULL,
+    status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
+    paid_at timestamp with time zone,
+    payment_reference character varying(120),
+    notes text,
+    created_by bigint,
+    updated_by bigint,
+    approved_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT utility_bills_check CHECK ((period_end >= period_start)),
+    CONSTRAINT utility_bills_status_check CHECK (((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('approved'::character varying)::text, ('paid'::character varying)::text, ('overdue'::character varying)::text, ('cancelled'::character varying)::text]))),
+    CONSTRAINT utility_bills_subtotal_amount_check CHECK ((subtotal_amount >= (0)::numeric)),
+    CONSTRAINT utility_bills_tax_amount_check CHECK ((tax_amount >= (0)::numeric)),
+    CONSTRAINT utility_bills_total_amount_check CHECK ((total_amount >= (0)::numeric)),
+    CONSTRAINT utility_bills_unit_check CHECK (((unit IS NULL) OR ((unit)::text = ANY (ARRAY[('kWh'::character varying)::text, ('m3'::character varying)::text, ('L'::character varying)::text, ('GB'::character varying)::text])))),
+    CONSTRAINT utility_bills_utility_type_check CHECK (((utility_type)::text = ANY (ARRAY[('electricity'::character varying)::text, ('water'::character varying)::text, ('gas'::character varying)::text, ('internet'::character varying)::text, ('chilled_water'::character varying)::text, ('solar'::character varying)::text, ('waste'::character varying)::text])))
+);
+
+
+--
+-- Name: utility_bills_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.utility_bills ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.utility_bills_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: utility_meter_readings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.utility_meter_readings (
+    id bigint NOT NULL,
+    meter_id bigint NOT NULL,
+    reading_at timestamp with time zone NOT NULL,
+    reading_value numeric(14,4) NOT NULL,
+    previous_reading numeric(14,4),
+    consumption numeric(14,4),
+    estimated_cost numeric(12,2),
+    is_anomaly boolean DEFAULT false NOT NULL,
+    anomaly_reason character varying(64),
+    anomaly_acknowledged_by bigint,
+    anomaly_acknowledged_at timestamp with time zone,
+    photo_url text,
+    notes text,
+    recorded_by bigint,
+    idempotency_key character varying(128),
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT utility_meter_readings_anomaly_reason_check CHECK (((anomaly_reason IS NULL) OR ((anomaly_reason)::text = ANY (ARRAY[('negative_jump'::character varying)::text, ('spike_vs_avg'::character varying)::text, ('vacant_room_usage'::character varying)::text, ('above_daily_max'::character varying)::text])))),
+    CONSTRAINT utility_meter_readings_reading_value_check CHECK ((reading_value >= (0)::numeric))
+);
+
+
+--
+-- Name: utility_meter_readings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.utility_meter_readings ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.utility_meter_readings_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: utility_meters; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.utility_meters (
+    id bigint NOT NULL,
+    meter_number character varying(64) NOT NULL,
+    name character varying(160) NOT NULL,
+    utility_type character varying(24) NOT NULL,
+    unit character varying(16) NOT NULL,
+    scope character varying(20) NOT NULL,
+    room_id bigint,
+    floor integer,
+    location character varying(160),
+    provider_name character varying(160),
+    provider_account character varying(100),
+    tariff_id bigint,
+    max_daily_usage numeric(14,4),
+    vacant_threshold numeric(14,4),
+    is_active boolean DEFAULT true NOT NULL,
+    notes text,
+    created_by bigint,
+    updated_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT utility_meters_check CHECK ((((scope)::text <> 'room'::text) OR (room_id IS NOT NULL))),
+    CONSTRAINT utility_meters_scope_check CHECK (((scope)::text = ANY (ARRAY[('property'::character varying)::text, ('zone'::character varying)::text, ('floor'::character varying)::text, ('room'::character varying)::text]))),
+    CONSTRAINT utility_meters_unit_check CHECK (((unit)::text = ANY (ARRAY[('kWh'::character varying)::text, ('m3'::character varying)::text, ('L'::character varying)::text, ('GB'::character varying)::text]))),
+    CONSTRAINT utility_meters_utility_type_check CHECK (((utility_type)::text = ANY (ARRAY[('electricity'::character varying)::text, ('water'::character varying)::text, ('gas'::character varying)::text, ('internet'::character varying)::text, ('chilled_water'::character varying)::text, ('solar'::character varying)::text, ('waste'::character varying)::text])))
+);
+
+
+--
+-- Name: utility_meters_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.utility_meters ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.utility_meters_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: utility_tariffs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.utility_tariffs (
+    id bigint NOT NULL,
+    code character varying(40) NOT NULL,
+    name character varying(120) NOT NULL,
+    utility_type character varying(24) NOT NULL,
+    unit character varying(16) NOT NULL,
+    rate_per_unit numeric(12,4) NOT NULL,
+    fixed_monthly_charge numeric(12,2) DEFAULT 0 NOT NULL,
+    tax_rate numeric(6,4) DEFAULT 0 NOT NULL,
+    currency character varying(3) DEFAULT public.hotel_currency() NOT NULL,
+    effective_from date NOT NULL,
+    effective_to date,
+    tier_config_json jsonb DEFAULT '[]'::jsonb NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    notes text,
+    created_by bigint,
+    updated_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT utility_tariffs_check CHECK (((effective_to IS NULL) OR (effective_to >= effective_from))),
+    CONSTRAINT utility_tariffs_fixed_monthly_charge_check CHECK ((fixed_monthly_charge >= (0)::numeric)),
+    CONSTRAINT utility_tariffs_rate_per_unit_check CHECK ((rate_per_unit >= (0)::numeric)),
+    CONSTRAINT utility_tariffs_tax_rate_check CHECK ((tax_rate >= (0)::numeric)),
+    CONSTRAINT utility_tariffs_unit_check CHECK (((unit)::text = ANY (ARRAY[('kWh'::character varying)::text, ('m3'::character varying)::text, ('L'::character varying)::text, ('GB'::character varying)::text]))),
+    CONSTRAINT utility_tariffs_utility_type_check CHECK (((utility_type)::text = ANY (ARRAY[('electricity'::character varying)::text, ('water'::character varying)::text, ('gas'::character varying)::text, ('internet'::character varying)::text, ('chilled_water'::character varying)::text, ('solar'::character varying)::text, ('waste'::character varying)::text])))
+);
+
+
+--
+-- Name: utility_tariffs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.utility_tariffs ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.utility_tariffs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: voucher_batches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.voucher_batches (
+    id bigint NOT NULL,
+    promotion_id bigint NOT NULL,
+    batch_code character varying(40) NOT NULL,
+    prefix character varying(16) DEFAULT 'VCH'::character varying NOT NULL,
+    quantity integer NOT NULL,
+    voucher_kind character varying(24) DEFAULT 'promo'::character varying NOT NULL,
+    initial_value numeric(12,2),
+    max_uses integer DEFAULT 1 NOT NULL,
+    expires_at timestamp with time zone,
+    notes text,
+    created_by bigint,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT voucher_batches_max_uses_check CHECK ((max_uses > 0)),
+    CONSTRAINT voucher_batches_quantity_check CHECK ((quantity > 0)),
+    CONSTRAINT voucher_batches_voucher_kind_check CHECK (((voucher_kind)::text = ANY (ARRAY[('promo'::character varying)::text, ('gift_card'::character varying)::text, ('stored_value'::character varying)::text])))
+);
+
+
+--
+-- Name: voucher_batches_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.voucher_batches ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.voucher_batches_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -6207,6 +7156,8 @@ CREATE TABLE public.voucher_redemptions (
     reversal_reason text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    balance_before numeric(12,2),
+    balance_after numeric(12,2),
     CONSTRAINT voucher_redemptions_check CHECK (((discount_value >= (0)::numeric) AND (((discount_type)::text <> 'percentage'::text) OR (discount_value <= (100)::numeric)))),
     CONSTRAINT voucher_redemptions_check1 CHECK (((discount_amount >= (0)::numeric) AND (discount_amount <= gross_subtotal))),
     CONSTRAINT voucher_redemptions_check2 CHECK (((net_total >= (0)::numeric) AND (net_total = (gross_subtotal - discount_amount)))),
@@ -6237,7 +7188,7 @@ ALTER TABLE public.voucher_redemptions ALTER COLUMN id ADD GENERATED ALWAYS AS I
 CREATE TABLE public.vouchers (
     id bigint NOT NULL,
     promotion_id bigint NOT NULL,
-    guest_id bigint NOT NULL,
+    guest_id bigint,
     code character varying(64) NOT NULL,
     status character varying(16) DEFAULT 'available'::character varying NOT NULL,
     source character varying(16) NOT NULL,
@@ -6251,9 +7202,19 @@ CREATE TABLE public.vouchers (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     source_reference character varying(64),
+    batch_id bigint,
+    voucher_kind character varying(24) DEFAULT 'promo'::character varying NOT NULL,
+    initial_value numeric(12,2),
+    remaining_balance numeric(12,2),
+    currency character varying(3),
+    max_uses integer DEFAULT 1 NOT NULL,
+    uses_count integer DEFAULT 0 NOT NULL,
     CONSTRAINT vouchers_code_not_blank CHECK ((length(TRIM(BOTH FROM code)) > 0)),
+    CONSTRAINT vouchers_max_uses_check CHECK ((max_uses > 0)),
     CONSTRAINT vouchers_source_check CHECK (((source)::text = ANY ((ARRAY['guest_claim'::character varying, 'admin_issue'::character varying])::text[]))),
-    CONSTRAINT vouchers_status_check CHECK (((status)::text = ANY ((ARRAY['available'::character varying, 'redeemed'::character varying, 'revoked'::character varying])::text[])))
+    CONSTRAINT vouchers_status_check CHECK (((status)::text = ANY ((ARRAY['available'::character varying, 'redeemed'::character varying, 'revoked'::character varying])::text[]))),
+    CONSTRAINT vouchers_uses_count_check CHECK ((uses_count >= 0)),
+    CONSTRAINT vouchers_voucher_kind_check CHECK (((voucher_kind)::text = ANY (ARRAY[('promo'::character varying)::text, ('gift_card'::character varying)::text, ('stored_value'::character varying)::text])))
 );
 
 
@@ -6263,6 +7224,41 @@ CREATE TABLE public.vouchers (
 
 ALTER TABLE public.vouchers ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.vouchers_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: wakeup_calls; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.wakeup_calls (
+    id bigint NOT NULL,
+    booking_id bigint NOT NULL,
+    room_id bigint,
+    guest_id bigint,
+    scheduled_for timestamp with time zone NOT NULL,
+    status character varying(20) DEFAULT 'scheduled'::character varying NOT NULL,
+    notes text,
+    created_by bigint,
+    completed_by bigint,
+    completed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT wakeup_calls_status_check CHECK (((status)::text = ANY (ARRAY[('scheduled'::character varying)::text, ('triggered'::character varying)::text, ('answered'::character varying)::text, ('snoozed'::character varying)::text, ('missed'::character varying)::text, ('cancelled'::character varying)::text])))
+);
+
+
+--
+-- Name: wakeup_calls_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.wakeup_calls ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.wakeup_calls_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -6367,6 +7363,14 @@ ALTER TABLE ONLY public.booking_services
 
 
 --
+-- Name: booking_waitlist booking_waitlist_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.booking_waitlist
+    ADD CONSTRAINT booking_waitlist_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: bookings bookings_booking_number_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6396,6 +7400,14 @@ ALTER TABLE ONLY public.bookings
 
 ALTER TABLE ONLY public.bookings
     ADD CONSTRAINT bookings_uuid_key UNIQUE (uuid);
+
+
+--
+-- Name: cashier_shifts cashier_shifts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cashier_shifts
+    ADD CONSTRAINT cashier_shifts_pkey PRIMARY KEY (id);
 
 
 --
@@ -6679,6 +7691,38 @@ ALTER TABLE ONLY public.email_templates
 
 
 --
+-- Name: event_line_items event_line_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_line_items
+    ADD CONSTRAINT event_line_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: event_tasks event_tasks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_tasks
+    ADD CONSTRAINT event_tasks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: event_venues event_venues_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_venues
+    ADD CONSTRAINT event_venues_code_key UNIQUE (code);
+
+
+--
+-- Name: event_venues event_venues_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_venues
+    ADD CONSTRAINT event_venues_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: guest_complimentary_credits guest_complimentary_credits_guest_id_room_type_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6751,6 +7795,22 @@ ALTER TABLE ONLY public.guest_reviews
 
 
 --
+-- Name: grpc_idempotency_keys grpc_idempotency_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.grpc_idempotency_keys
+    ADD CONSTRAINT grpc_idempotency_keys_pkey PRIMARY KEY (idempotency_key);
+
+
+--
+-- Name: guest_service_requests guest_service_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guest_service_requests
+    ADD CONSTRAINT guest_service_requests_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: guests guests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6783,11 +7843,59 @@ ALTER TABLE ONLY public.guest_segments
 
 
 --
+-- Name: hotel_events hotel_events_event_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hotel_events
+    ADD CONSTRAINT hotel_events_event_code_key UNIQUE (event_code);
+
+
+--
+-- Name: hotel_events hotel_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hotel_events
+    ADD CONSTRAINT hotel_events_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: housekeeping_tasks housekeeping_tasks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.housekeeping_tasks
     ADD CONSTRAINT housekeeping_tasks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ical_external_events ical_external_events_feed_id_external_uid_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ical_external_events
+    ADD CONSTRAINT ical_external_events_feed_id_external_uid_key UNIQUE (feed_id, external_uid);
+
+
+--
+-- Name: ical_external_events ical_external_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ical_external_events
+    ADD CONSTRAINT ical_external_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ical_feeds ical_feeds_export_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ical_feeds
+    ADD CONSTRAINT ical_feeds_export_token_hash_key UNIQUE (export_token_hash);
+
+
+--
+-- Name: ical_feeds ical_feeds_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ical_feeds
+    ADD CONSTRAINT ical_feeds_pkey PRIMARY KEY (id);
 
 
 --
@@ -6812,6 +7920,22 @@ ALTER TABLE ONLY public.invoices
 
 ALTER TABLE ONLY public.invoices
     ADD CONSTRAINT invoices_uuid_key UNIQUE (uuid);
+
+
+--
+-- Name: lost_and_found_items lost_and_found_items_item_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lost_and_found_items
+    ADD CONSTRAINT lost_and_found_items_item_code_key UNIQUE (item_code);
+
+
+--
+-- Name: lost_and_found_items lost_and_found_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lost_and_found_items
+    ADD CONSTRAINT lost_and_found_items_pkey PRIMARY KEY (id);
 
 
 --
@@ -7119,11 +8243,27 @@ ALTER TABLE ONLY public.promotion_channels
 
 
 --
+-- Name: promotion_exclusions promotion_exclusions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotion_exclusions
+    ADD CONSTRAINT promotion_exclusions_pkey PRIMARY KEY (promotion_id, excluded_promotion_id);
+
+
+--
 -- Name: promotion_loyalty_tiers promotion_loyalty_tiers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.promotion_loyalty_tiers
     ADD CONSTRAINT promotion_loyalty_tiers_pkey PRIMARY KEY (promotion_id, loyalty_tier_id);
+
+
+--
+-- Name: promotion_rate_plans promotion_rate_plans_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotion_rate_plans
+    ADD CONSTRAINT promotion_rate_plans_pkey PRIMARY KEY (promotion_id, rate_plan_id);
 
 
 --
@@ -7156,6 +8296,22 @@ ALTER TABLE ONLY public.promotions
 
 ALTER TABLE ONLY public.rate_limit_buckets
     ADD CONSTRAINT rate_limit_buckets_pkey PRIMARY KEY (bucket, window_start);
+
+
+--
+-- Name: rate_plan_restrictions rate_plan_restrictions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rate_plan_restrictions
+    ADD CONSTRAINT rate_plan_restrictions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: rate_plan_restrictions rate_plan_restrictions_rate_plan_id_restriction_date_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rate_plan_restrictions
+    ADD CONSTRAINT rate_plan_restrictions_rate_plan_id_restriction_date_key UNIQUE (rate_plan_id, restriction_date);
 
 
 --
@@ -7252,6 +8408,38 @@ ALTER TABLE ONLY public.roles
 
 ALTER TABLE ONLY public.roles
     ADD CONSTRAINT roles_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: room_allotments room_allotments_allotment_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.room_allotments
+    ADD CONSTRAINT room_allotments_allotment_code_key UNIQUE (allotment_code);
+
+
+--
+-- Name: room_allotments room_allotments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.room_allotments
+    ADD CONSTRAINT room_allotments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: room_amenities room_amenities_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.room_amenities
+    ADD CONSTRAINT room_amenities_pkey PRIMARY KEY (room_id, amenity_id);
+
+
+--
+-- Name: room_blocks room_blocks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.room_blocks
+    ADD CONSTRAINT room_blocks_pkey PRIMARY KEY (id);
 
 
 --
@@ -7400,6 +8588,22 @@ ALTER TABLE ONLY public.self_checkin_events
 
 ALTER TABLE ONLY public.services
     ADD CONSTRAINT services_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: shift_handovers shift_handovers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shift_handovers
+    ADD CONSTRAINT shift_handovers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sms_deliveries sms_deliveries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_deliveries
+    ADD CONSTRAINT sms_deliveries_pkey PRIMARY KEY (id);
 
 
 --
@@ -7631,6 +8835,86 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: utility_bill_meters utility_bill_meters_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_bill_meters
+    ADD CONSTRAINT utility_bill_meters_pkey PRIMARY KEY (bill_id, meter_id);
+
+
+--
+-- Name: utility_bills utility_bills_bill_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_bills
+    ADD CONSTRAINT utility_bills_bill_code_key UNIQUE (bill_code);
+
+
+--
+-- Name: utility_bills utility_bills_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_bills
+    ADD CONSTRAINT utility_bills_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: utility_meter_readings utility_meter_readings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_meter_readings
+    ADD CONSTRAINT utility_meter_readings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: utility_meters utility_meters_meter_number_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_meters
+    ADD CONSTRAINT utility_meters_meter_number_key UNIQUE (meter_number);
+
+
+--
+-- Name: utility_meters utility_meters_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_meters
+    ADD CONSTRAINT utility_meters_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: utility_tariffs utility_tariffs_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_tariffs
+    ADD CONSTRAINT utility_tariffs_code_key UNIQUE (code);
+
+
+--
+-- Name: utility_tariffs utility_tariffs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_tariffs
+    ADD CONSTRAINT utility_tariffs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: voucher_batches voucher_batches_batch_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.voucher_batches
+    ADD CONSTRAINT voucher_batches_batch_code_key UNIQUE (batch_code);
+
+
+--
+-- Name: voucher_batches voucher_batches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.voucher_batches
+    ADD CONSTRAINT voucher_batches_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: voucher_redemption_allocations voucher_redemption_allocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7668,6 +8952,14 @@ ALTER TABLE ONLY public.vouchers
 
 ALTER TABLE ONLY public.vouchers
     ADD CONSTRAINT vouchers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: wakeup_calls wakeup_calls_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wakeup_calls
+    ADD CONSTRAINT wakeup_calls_pkey PRIMARY KEY (id);
 
 
 --
@@ -7866,6 +9158,13 @@ CREATE INDEX idx_booking_services_date ON public.booking_services USING btree (s
 --
 
 CREATE INDEX idx_booking_services_service ON public.booking_services USING btree (service_id);
+
+
+--
+-- Name: idx_booking_waitlist_room_type_dates; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_booking_waitlist_room_type_dates ON public.booking_waitlist USING btree (room_type_id, check_in_date, check_out_date) WHERE ((status)::text = ANY (ARRAY[('waiting'::character varying)::text, ('notified'::character varying)::text]));
 
 
 --
@@ -8441,6 +9740,20 @@ CREATE INDEX idx_guest_segments_active ON public.guest_segments USING btree (is_
 
 
 --
+-- Name: idx_grpc_idempotency_keys_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_grpc_idempotency_keys_expires_at ON public.grpc_idempotency_keys USING btree (expires_at);
+
+
+--
+-- Name: idx_guest_service_requests_booking_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_guest_service_requests_booking_status ON public.guest_service_requests USING btree (booking_id, status);
+
+
+--
 -- Name: idx_guests_ic_number; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8494,6 +9807,20 @@ CREATE INDEX idx_guests_tourism_type ON public.guests USING btree (tourism_type)
 --
 
 CREATE INDEX idx_guests_vip ON public.guests USING btree (vip_status) WHERE (vip_status IS NOT NULL);
+
+
+--
+-- Name: idx_hotel_events_public_upcoming; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_hotel_events_public_upcoming ON public.hotel_events USING btree (is_public_guest_event, start_at) WHERE (is_public_guest_event = true);
+
+
+--
+-- Name: idx_hotel_events_venue_window; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_hotel_events_venue_window ON public.hotel_events USING btree (venue_id, start_at, end_at);
 
 
 --
@@ -8565,6 +9892,13 @@ CREATE INDEX idx_invoices_issue_date ON public.invoices USING btree (issue_date 
 --
 
 CREATE INDEX idx_invoices_status ON public.invoices USING btree (status);
+
+
+--
+-- Name: idx_lost_and_found_items_status_found_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_lost_and_found_items_status_found_date ON public.lost_and_found_items USING btree (status, found_date DESC);
 
 
 --
@@ -8929,6 +10263,13 @@ CREATE INDEX idx_reward_redemptions_status ON public.reward_redemptions USING bt
 CREATE INDEX idx_role_permissions_permission_id ON public.role_permissions USING btree (permission_id);
 
 
+--
+-- Name: idx_room_blocks_active_range; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_room_blocks_active_range ON public.room_blocks USING btree (room_id, start_date, end_date) WHERE ((status)::text = 'active'::text);
+
+
 
 --
 -- Name: idx_room_changes_booking; Type: INDEX; Schema: public; Owner: -
@@ -9084,6 +10425,20 @@ CREATE INDEX idx_services_active ON public.services USING btree (is_active) WHER
 --
 
 CREATE INDEX idx_services_category ON public.services USING btree (category);
+
+
+--
+-- Name: idx_shift_handovers_shift_date_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_shift_handovers_shift_date_status ON public.shift_handovers USING btree (shift_date DESC, status);
+
+
+--
+-- Name: idx_sms_deliveries_status_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_sms_deliveries_status_created_at ON public.sms_deliveries USING btree (status, created_at DESC);
 
 
 --
@@ -9567,6 +10922,20 @@ CREATE INDEX idx_users_lower_email ON public.users USING btree (lower((email)::t
 
 
 --
+-- Name: idx_utility_meter_readings_meter_reading_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_utility_meter_readings_meter_reading_at ON public.utility_meter_readings USING btree (meter_id, reading_at DESC);
+
+
+--
+-- Name: idx_utility_meter_readings_unacked_anomalies; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_utility_meter_readings_unacked_anomalies ON public.utility_meter_readings USING btree (is_anomaly, reading_at DESC) WHERE ((is_anomaly = true) AND (anomaly_acknowledged_at IS NULL));
+
+
+--
 -- Name: idx_voucher_redemptions_booking_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9588,6 +10957,13 @@ CREATE INDEX idx_voucher_redemptions_voucher_id ON public.voucher_redemptions US
 
 
 --
+-- Name: idx_vouchers_batch_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_vouchers_batch_id ON public.vouchers USING btree (batch_id) WHERE (batch_id IS NOT NULL);
+
+
+--
 -- Name: idx_vouchers_lower_code; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9602,10 +10978,24 @@ CREATE INDEX idx_vouchers_status_expires ON public.vouchers USING btree (status,
 
 
 --
+-- Name: idx_wakeup_calls_scheduled_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_wakeup_calls_scheduled_status ON public.wakeup_calls USING btree (scheduled_for, status);
+
+
+--
 -- Name: uq_bookings_guest_portal_request; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX uq_bookings_guest_portal_request ON public.bookings USING btree (guest_id, portal_request_id) WHERE (portal_request_id IS NOT NULL);
+
+
+--
+-- Name: uq_cashier_shifts_open_drawer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_cashier_shifts_open_drawer ON public.cashier_shifts USING btree (drawer_code) WHERE ((status)::text = 'open'::text);
 
 
 --
@@ -9638,6 +11028,13 @@ CREATE UNIQUE INDEX uq_users_google_subject ON public.users USING btree (google_
 
 
 --
+-- Name: uq_utility_meter_readings_idempotency; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_utility_meter_readings_idempotency ON public.utility_meter_readings USING btree (meter_id, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+
+
+--
 -- Name: uq_voucher_redemptions_active_booking; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9648,14 +11045,14 @@ CREATE UNIQUE INDEX uq_voucher_redemptions_active_booking ON public.voucher_rede
 -- Name: uq_voucher_redemptions_active_voucher; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX uq_voucher_redemptions_active_voucher ON public.voucher_redemptions USING btree (voucher_id) WHERE ((status)::text = 'applied'::text);
+CREATE UNIQUE INDEX uq_voucher_redemptions_active_voucher ON public.voucher_redemptions USING btree (voucher_id) WHERE (((status)::text = 'applied'::text) AND (balance_after IS NULL));
 
 
 --
 -- Name: uq_vouchers_promotion_guest; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX uq_vouchers_promotion_guest ON public.vouchers USING btree (promotion_id, guest_id);
+CREATE UNIQUE INDEX uq_vouchers_promotion_guest ON public.vouchers USING btree (promotion_id, guest_id) WHERE ((guest_id IS NOT NULL) AND (batch_id IS NULL));
 
 
 --
@@ -9856,10 +11253,24 @@ CREATE TRIGGER update_booking_channels_updated_at BEFORE UPDATE ON public.bookin
 
 
 --
+-- Name: booking_waitlist update_booking_waitlist_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_booking_waitlist_updated_at BEFORE UPDATE ON public.booking_waitlist FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
 -- Name: bookings update_bookings_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER update_bookings_updated_at BEFORE UPDATE ON public.bookings FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: cashier_shifts update_cashier_shifts_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_cashier_shifts_updated_at BEFORE UPDATE ON public.cashier_shifts FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 
 
 --
@@ -9905,6 +11316,27 @@ CREATE TRIGGER update_email_templates_updated_at BEFORE UPDATE ON public.email_t
 
 
 --
+-- Name: event_line_items update_event_line_items_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_event_line_items_updated_at BEFORE UPDATE ON public.event_line_items FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: event_tasks update_event_tasks_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_event_tasks_updated_at BEFORE UPDATE ON public.event_tasks FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: event_venues update_event_venues_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_event_venues_updated_at BEFORE UPDATE ON public.event_venues FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
 -- Name: guest_notes update_guest_notes_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -9926,6 +11358,20 @@ CREATE TRIGGER update_guest_reviews_updated_at BEFORE UPDATE ON public.guest_rev
 
 
 --
+-- Name: guest_service_requests update_guest_service_requests_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_guest_service_requests_updated_at BEFORE UPDATE ON public.guest_service_requests FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: hotel_events update_hotel_events_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_hotel_events_updated_at BEFORE UPDATE ON public.hotel_events FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
 -- Name: guests update_guests_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -9940,10 +11386,24 @@ CREATE TRIGGER update_housekeeping_updated_at BEFORE UPDATE ON public.housekeepi
 
 
 --
+-- Name: ical_feeds update_ical_feeds_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_ical_feeds_updated_at BEFORE UPDATE ON public.ical_feeds FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
 -- Name: invoices update_invoices_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER update_invoices_updated_at BEFORE UPDATE ON public.invoices FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: lost_and_found_items update_lost_and_found_items_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_lost_and_found_items_updated_at BEFORE UPDATE ON public.lost_and_found_items FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 
 
 --
@@ -10010,6 +11470,13 @@ CREATE TRIGGER update_promotions_updated_at BEFORE UPDATE ON public.promotions F
 
 
 --
+-- Name: rate_plan_restrictions update_rate_plan_restrictions_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_rate_plan_restrictions_updated_at BEFORE UPDATE ON public.rate_plan_restrictions FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
 -- Name: rate_plans update_rate_plans_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -10028,6 +11495,20 @@ CREATE TRIGGER update_reward_catalog_updated_at BEFORE UPDATE ON public.reward_c
 --
 
 CREATE TRIGGER update_roles_updated_at BEFORE UPDATE ON public.roles FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: room_allotments update_room_allotments_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_room_allotments_updated_at BEFORE UPDATE ON public.room_allotments FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: room_blocks update_room_blocks_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_room_blocks_updated_at BEFORE UPDATE ON public.room_blocks FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 
 
 --
@@ -10066,6 +11547,20 @@ CREATE TRIGGER update_services_updated_at BEFORE UPDATE ON public.services FOR E
 
 
 --
+-- Name: shift_handovers update_shift_handovers_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_shift_handovers_updated_at BEFORE UPDATE ON public.shift_handovers FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: sms_deliveries update_sms_deliveries_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_sms_deliveries_updated_at BEFORE UPDATE ON public.sms_deliveries FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
 -- Name: support_conversations update_support_conversations_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -10101,6 +11596,34 @@ CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON public.users FOR EACH RO
 
 
 --
+-- Name: utility_bills update_utility_bills_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_utility_bills_updated_at BEFORE UPDATE ON public.utility_bills FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: utility_meter_readings update_utility_meter_readings_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_utility_meter_readings_updated_at BEFORE UPDATE ON public.utility_meter_readings FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: utility_meters update_utility_meters_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_utility_meters_updated_at BEFORE UPDATE ON public.utility_meters FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: utility_tariffs update_utility_tariffs_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_utility_tariffs_updated_at BEFORE UPDATE ON public.utility_tariffs FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
 -- Name: voucher_redemptions update_voucher_redemptions_updated_at; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -10112,6 +11635,13 @@ CREATE TRIGGER update_voucher_redemptions_updated_at BEFORE UPDATE ON public.vou
 --
 
 CREATE TRIGGER update_vouchers_updated_at BEFORE UPDATE ON public.vouchers FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
+
+--
+-- Name: wakeup_calls update_wakeup_calls_updated_at; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER update_wakeup_calls_updated_at BEFORE UPDATE ON public.wakeup_calls FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 
 
 --
@@ -10203,6 +11733,38 @@ ALTER TABLE ONLY public.booking_services
 
 
 --
+-- Name: booking_services booking_services_voided_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.booking_services
+    ADD CONSTRAINT booking_services_voided_by_fkey FOREIGN KEY (voided_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: booking_waitlist booking_waitlist_converted_booking_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.booking_waitlist
+    ADD CONSTRAINT booking_waitlist_converted_booking_id_fkey FOREIGN KEY (converted_booking_id) REFERENCES public.bookings(id) ON DELETE SET NULL;
+
+
+--
+-- Name: booking_waitlist booking_waitlist_room_type_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.booking_waitlist
+    ADD CONSTRAINT booking_waitlist_room_type_id_fkey FOREIGN KEY (room_type_id) REFERENCES public.room_types(id) ON DELETE CASCADE;
+
+
+--
+-- Name: bookings bookings_allotment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bookings
+    ADD CONSTRAINT bookings_allotment_id_fkey FOREIGN KEY (allotment_id) REFERENCES public.room_allotments(id) ON DELETE SET NULL;
+
+
+--
 -- Name: bookings bookings_booking_channel_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10243,6 +11805,14 @@ ALTER TABLE ONLY public.bookings
 
 
 --
+-- Name: bookings bookings_dnr_override_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bookings
+    ADD CONSTRAINT bookings_dnr_override_by_fkey FOREIGN KEY (dnr_override_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: bookings bookings_guest_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10280,6 +11850,14 @@ ALTER TABLE ONLY public.bookings
 
 ALTER TABLE ONLY public.bookings
     ADD CONSTRAINT bookings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: cashier_shifts cashier_shifts_cashier_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cashier_shifts
+    ADD CONSTRAINT cashier_shifts_cashier_user_id_fkey FOREIGN KEY (cashier_user_id) REFERENCES public.users(id) ON DELETE RESTRICT;
 
 
 --
@@ -10723,6 +12301,38 @@ ALTER TABLE ONLY public.email_deliveries
 
 
 --
+-- Name: event_line_items event_line_items_event_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_line_items
+    ADD CONSTRAINT event_line_items_event_id_fkey FOREIGN KEY (event_id) REFERENCES public.hotel_events(id) ON DELETE CASCADE;
+
+
+--
+-- Name: event_tasks event_tasks_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_tasks
+    ADD CONSTRAINT event_tasks_assigned_to_fkey FOREIGN KEY (assigned_to) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: event_tasks event_tasks_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_tasks
+    ADD CONSTRAINT event_tasks_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: event_tasks event_tasks_event_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.event_tasks
+    ADD CONSTRAINT event_tasks_event_id_fkey FOREIGN KEY (event_id) REFERENCES public.hotel_events(id) ON DELETE CASCADE;
+
+
+--
 -- Name: guest_complimentary_credits fk_guest_credits_room_type; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10851,6 +12461,38 @@ ALTER TABLE ONLY public.guest_reviews
 
 
 --
+-- Name: guest_service_requests guest_service_requests_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guest_service_requests
+    ADD CONSTRAINT guest_service_requests_assigned_to_fkey FOREIGN KEY (assigned_to) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: guest_service_requests guest_service_requests_booking_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guest_service_requests
+    ADD CONSTRAINT guest_service_requests_booking_id_fkey FOREIGN KEY (booking_id) REFERENCES public.bookings(id) ON DELETE CASCADE;
+
+
+--
+-- Name: guest_service_requests guest_service_requests_guest_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guest_service_requests
+    ADD CONSTRAINT guest_service_requests_guest_id_fkey FOREIGN KEY (guest_id) REFERENCES public.guests(id) ON DELETE SET NULL;
+
+
+--
+-- Name: guest_service_requests guest_service_requests_room_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.guest_service_requests
+    ADD CONSTRAINT guest_service_requests_room_id_fkey FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE SET NULL;
+
+
+--
 -- Name: guests guests_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10883,6 +12525,46 @@ ALTER TABLE ONLY public.guest_segments
 
 
 --
+-- Name: hotel_events hotel_events_allotment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hotel_events
+    ADD CONSTRAINT hotel_events_allotment_id_fkey FOREIGN KEY (allotment_id) REFERENCES public.room_allotments(id) ON DELETE SET NULL;
+
+
+--
+-- Name: hotel_events hotel_events_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hotel_events
+    ADD CONSTRAINT hotel_events_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE SET NULL;
+
+
+--
+-- Name: hotel_events hotel_events_guest_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hotel_events
+    ADD CONSTRAINT hotel_events_guest_id_fkey FOREIGN KEY (guest_id) REFERENCES public.guests(id) ON DELETE SET NULL;
+
+
+--
+-- Name: hotel_events hotel_events_ledger_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hotel_events
+    ADD CONSTRAINT hotel_events_ledger_id_fkey FOREIGN KEY (ledger_id) REFERENCES public.customer_ledgers(id) ON DELETE SET NULL;
+
+
+--
+-- Name: hotel_events hotel_events_venue_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hotel_events
+    ADD CONSTRAINT hotel_events_venue_id_fkey FOREIGN KEY (venue_id) REFERENCES public.event_venues(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: housekeeping_tasks housekeeping_tasks_assigned_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10899,11 +12581,59 @@ ALTER TABLE ONLY public.housekeeping_tasks
 
 
 --
+-- Name: housekeeping_tasks housekeeping_tasks_inspected_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housekeeping_tasks
+    ADD CONSTRAINT housekeeping_tasks_inspected_by_fkey FOREIGN KEY (inspected_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: housekeeping_tasks housekeeping_tasks_room_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.housekeeping_tasks
     ADD CONSTRAINT housekeeping_tasks_room_id_fkey FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ical_external_events ical_external_events_conflict_booking_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ical_external_events
+    ADD CONSTRAINT ical_external_events_conflict_booking_id_fkey FOREIGN KEY (conflict_booking_id) REFERENCES public.bookings(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ical_external_events ical_external_events_feed_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ical_external_events
+    ADD CONSTRAINT ical_external_events_feed_id_fkey FOREIGN KEY (feed_id) REFERENCES public.ical_feeds(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ical_feeds ical_feeds_channel_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ical_feeds
+    ADD CONSTRAINT ical_feeds_channel_id_fkey FOREIGN KEY (channel_id) REFERENCES public.booking_channels(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ical_feeds ical_feeds_room_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ical_feeds
+    ADD CONSTRAINT ical_feeds_room_id_fkey FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ical_feeds ical_feeds_room_type_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ical_feeds
+    ADD CONSTRAINT ical_feeds_room_type_id_fkey FOREIGN KEY (room_type_id) REFERENCES public.room_types(id) ON DELETE CASCADE;
 
 
 --
@@ -10936,6 +12666,30 @@ ALTER TABLE ONLY public.invoices
 
 ALTER TABLE ONLY public.invoices
     ADD CONSTRAINT invoices_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: lost_and_found_items lost_and_found_items_booking_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lost_and_found_items
+    ADD CONSTRAINT lost_and_found_items_booking_id_fkey FOREIGN KEY (booking_id) REFERENCES public.bookings(id) ON DELETE SET NULL;
+
+
+--
+-- Name: lost_and_found_items lost_and_found_items_guest_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lost_and_found_items
+    ADD CONSTRAINT lost_and_found_items_guest_id_fkey FOREIGN KEY (guest_id) REFERENCES public.guests(id) ON DELETE SET NULL;
+
+
+--
+-- Name: lost_and_found_items lost_and_found_items_room_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lost_and_found_items
+    ADD CONSTRAINT lost_and_found_items_room_id_fkey FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE SET NULL;
 
 
 --
@@ -11323,6 +13077,22 @@ ALTER TABLE ONLY public.promotion_channels
 
 
 --
+-- Name: promotion_exclusions promotion_exclusions_excluded_promotion_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotion_exclusions
+    ADD CONSTRAINT promotion_exclusions_excluded_promotion_id_fkey FOREIGN KEY (excluded_promotion_id) REFERENCES public.promotions(id) ON DELETE CASCADE;
+
+
+--
+-- Name: promotion_exclusions promotion_exclusions_promotion_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotion_exclusions
+    ADD CONSTRAINT promotion_exclusions_promotion_id_fkey FOREIGN KEY (promotion_id) REFERENCES public.promotions(id) ON DELETE CASCADE;
+
+
+--
 -- Name: promotion_loyalty_tiers promotion_loyalty_tiers_loyalty_tier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11336,6 +13106,22 @@ ALTER TABLE ONLY public.promotion_loyalty_tiers
 
 ALTER TABLE ONLY public.promotion_loyalty_tiers
     ADD CONSTRAINT promotion_loyalty_tiers_promotion_id_fkey FOREIGN KEY (promotion_id) REFERENCES public.promotions(id) ON DELETE CASCADE;
+
+
+--
+-- Name: promotion_rate_plans promotion_rate_plans_promotion_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotion_rate_plans
+    ADD CONSTRAINT promotion_rate_plans_promotion_id_fkey FOREIGN KEY (promotion_id) REFERENCES public.promotions(id) ON DELETE CASCADE;
+
+
+--
+-- Name: promotion_rate_plans promotion_rate_plans_rate_plan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotion_rate_plans
+    ADD CONSTRAINT promotion_rate_plans_rate_plan_id_fkey FOREIGN KEY (rate_plan_id) REFERENCES public.rate_plans(id) ON DELETE CASCADE;
 
 
 --
@@ -11355,6 +13141,14 @@ ALTER TABLE ONLY public.promotion_room_types
 
 
 --
+-- Name: promotions promotions_cloned_from_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.promotions
+    ADD CONSTRAINT promotions_cloned_from_id_fkey FOREIGN KEY (cloned_from_id) REFERENCES public.promotions(id) ON DELETE SET NULL;
+
+
+--
 -- Name: promotions promotions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11368,6 +13162,14 @@ ALTER TABLE ONLY public.promotions
 
 ALTER TABLE ONLY public.promotions
     ADD CONSTRAINT promotions_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: rate_plan_restrictions rate_plan_restrictions_rate_plan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rate_plan_restrictions
+    ADD CONSTRAINT rate_plan_restrictions_rate_plan_id_fkey FOREIGN KEY (rate_plan_id) REFERENCES public.rate_plans(id) ON DELETE CASCADE;
 
 
 --
@@ -11448,6 +13250,54 @@ ALTER TABLE ONLY public.role_permissions
 
 ALTER TABLE ONLY public.role_permissions
     ADD CONSTRAINT role_permissions_role_id_fkey FOREIGN KEY (role_id) REFERENCES public.roles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: room_allotments room_allotments_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.room_allotments
+    ADD CONSTRAINT room_allotments_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE SET NULL;
+
+
+--
+-- Name: room_allotments room_allotments_room_type_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.room_allotments
+    ADD CONSTRAINT room_allotments_room_type_id_fkey FOREIGN KEY (room_type_id) REFERENCES public.room_types(id) ON DELETE CASCADE;
+
+
+--
+-- Name: room_amenities room_amenities_amenity_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.room_amenities
+    ADD CONSTRAINT room_amenities_amenity_id_fkey FOREIGN KEY (amenity_id) REFERENCES public.amenities(id) ON DELETE CASCADE;
+
+
+--
+-- Name: room_amenities room_amenities_room_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.room_amenities
+    ADD CONSTRAINT room_amenities_room_id_fkey FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE;
+
+
+--
+-- Name: room_blocks room_blocks_maintenance_ticket_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.room_blocks
+    ADD CONSTRAINT room_blocks_maintenance_ticket_id_fkey FOREIGN KEY (maintenance_ticket_id) REFERENCES public.maintenance_tickets(id) ON DELETE SET NULL;
+
+
+--
+-- Name: room_blocks room_blocks_room_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.room_blocks
+    ADD CONSTRAINT room_blocks_room_id_fkey FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE;
 
 
 --
@@ -11608,6 +13458,22 @@ ALTER TABLE ONLY public.self_checkin_events
 
 ALTER TABLE ONLY public.self_checkin_events
     ADD CONSTRAINT self_checkin_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: sms_deliveries sms_deliveries_booking_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_deliveries
+    ADD CONSTRAINT sms_deliveries_booking_id_fkey FOREIGN KEY (booking_id) REFERENCES public.bookings(id) ON DELETE SET NULL;
+
+
+--
+-- Name: sms_deliveries sms_deliveries_guest_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sms_deliveries
+    ADD CONSTRAINT sms_deliveries_guest_id_fkey FOREIGN KEY (guest_id) REFERENCES public.guests(id) ON DELETE SET NULL;
 
 
 --
@@ -11907,6 +13773,78 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: utility_bill_meters utility_bill_meters_bill_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_bill_meters
+    ADD CONSTRAINT utility_bill_meters_bill_id_fkey FOREIGN KEY (bill_id) REFERENCES public.utility_bills(id) ON DELETE CASCADE;
+
+
+--
+-- Name: utility_bill_meters utility_bill_meters_meter_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_bill_meters
+    ADD CONSTRAINT utility_bill_meters_meter_id_fkey FOREIGN KEY (meter_id) REFERENCES public.utility_meters(id) ON DELETE CASCADE;
+
+
+--
+-- Name: utility_meter_readings utility_meter_readings_anomaly_acknowledged_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_meter_readings
+    ADD CONSTRAINT utility_meter_readings_anomaly_acknowledged_by_fkey FOREIGN KEY (anomaly_acknowledged_by) REFERENCES public.users(id);
+
+
+--
+-- Name: utility_meter_readings utility_meter_readings_meter_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_meter_readings
+    ADD CONSTRAINT utility_meter_readings_meter_id_fkey FOREIGN KEY (meter_id) REFERENCES public.utility_meters(id) ON DELETE CASCADE;
+
+
+--
+-- Name: utility_meter_readings utility_meter_readings_recorded_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_meter_readings
+    ADD CONSTRAINT utility_meter_readings_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES public.users(id);
+
+
+--
+-- Name: utility_meters utility_meters_room_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_meters
+    ADD CONSTRAINT utility_meters_room_id_fkey FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE SET NULL;
+
+
+--
+-- Name: utility_meters utility_meters_tariff_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.utility_meters
+    ADD CONSTRAINT utility_meters_tariff_id_fkey FOREIGN KEY (tariff_id) REFERENCES public.utility_tariffs(id) ON DELETE SET NULL;
+
+
+--
+-- Name: voucher_batches voucher_batches_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.voucher_batches
+    ADD CONSTRAINT voucher_batches_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: voucher_batches voucher_batches_promotion_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.voucher_batches
+    ADD CONSTRAINT voucher_batches_promotion_id_fkey FOREIGN KEY (promotion_id) REFERENCES public.promotions(id) ON DELETE CASCADE;
+
+
+--
 -- Name: voucher_redemption_allocations voucher_redemption_allocations_booking_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11971,6 +13909,14 @@ ALTER TABLE ONLY public.voucher_redemptions
 
 
 --
+-- Name: vouchers vouchers_batch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vouchers
+    ADD CONSTRAINT vouchers_batch_id_fkey FOREIGN KEY (batch_id) REFERENCES public.voucher_batches(id) ON DELETE SET NULL;
+
+
+--
 -- Name: vouchers vouchers_guest_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12000,6 +13946,14 @@ ALTER TABLE ONLY public.vouchers
 
 ALTER TABLE ONLY public.vouchers
     ADD CONSTRAINT vouchers_revoked_by_fkey FOREIGN KEY (revoked_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: wakeup_calls wakeup_calls_booking_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.wakeup_calls
+    ADD CONSTRAINT wakeup_calls_booking_id_fkey FOREIGN KEY (booking_id) REFERENCES public.bookings(id) ON DELETE CASCADE;
 
 
 -- The partition function is defined above. Pre-create this month plus the next 11,
@@ -12145,7 +14099,9 @@ BEGIN
         'public.booking_history',
         'public.booking_modifications',
         'public.booking_services',
+        'public.booking_waitlist',
         'public.bookings',
+        'public.cashier_shifts',
         'public.channel_commission_rules',
         'public.channel_pricing_rules',
         'public.channel_rate_plan_mappings',
@@ -12169,6 +14125,10 @@ BEGIN
         'public.email_deliveries',
         'public.email_suppressions',
         'public.email_templates',
+        'public.event_line_items',
+        'public.event_tasks',
+        'public.event_venues',
+        'public.grpc_idempotency_keys',
         'public.guest_complimentary_credits',
         'public.guest_documents',
         'public.guest_notes',
@@ -12176,10 +14136,15 @@ BEGIN
         'public.guest_preferences',
         'public.guest_reviews',
         'public.guest_segments',
+        'public.guest_service_requests',
         'public.guests',
+        'public.hotel_events',
         'public.housekeeping_tasks',
+        'public.ical_external_events',
+        'public.ical_feeds',
         'public.invoices',
         'public.job_runs',
+        'public.lost_and_found_items',
         'public.loyalty_accounts',
         'public.loyalty_members',
         'public.loyalty_memberships',
@@ -12206,16 +14171,22 @@ BEGIN
         'public.permissions',
         'public.points_transactions',
         'public.promotion_channels',
+        'public.promotion_exclusions',
         'public.promotion_loyalty_tiers',
+        'public.promotion_rate_plans',
         'public.promotion_room_types',
         'public.promotions',
         'public.rate_limit_buckets',
+        'public.rate_plan_restrictions',
         'public.rate_plans',
         'public.refresh_tokens',
         'public.reward_catalog',
         'public.reward_redemptions',
         'public.role_permissions',
         'public.roles',
+        'public.room_allotments',
+        'public.room_amenities',
+        'public.room_blocks',
         'public.room_changes',
         'public.room_events',
         'public.room_history',
@@ -12229,6 +14200,8 @@ BEGIN
         'public.seasonal_theme_schedules',
         'public.self_checkin_events',
         'public.services',
+        'public.shift_handovers',
+        'public.sms_deliveries',
         'public.staff_notification_reads',
         'public.staff_notifications',
         'public.support_action_idempotency_keys',
@@ -12247,9 +14220,16 @@ BEGIN
         'public.user_roles',
         'public.user_sessions',
         'public.users',
+        'public.utility_bill_meters',
+        'public.utility_bills',
+        'public.utility_meter_readings',
+        'public.utility_meters',
+        'public.utility_tariffs',
+        'public.voucher_batches',
         'public.voucher_redemption_allocations',
         'public.voucher_redemptions',
-        'public.vouchers'
+        'public.vouchers',
+        'public.wakeup_calls'
     ])) THEN
         RAISE EXCEPTION 'Table is not eligible for import' USING ERRCODE = '42501';
     END IF;

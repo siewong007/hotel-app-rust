@@ -28,7 +28,7 @@ export const strip_image_metadata: (a: number, b: number) => [number, number];
 export const strip_jpeg_exif: (a: number, b: number) => [number, number];
 export const sum_money_json: (a: number, b: number) => [number, number, number, number];
 export const validate_mrz_json: (a: number, b: number) => [number, number, number, number];
-export const validate_mykad_json: (a: number, b: number) => [number, number, number, number];
+export const validate_mykad_json: (a: number, b: number, c: number) => [number, number, number, number];
 export const __wbindgen_externrefs: WebAssembly.Table;
 export const __wbindgen_malloc: (a: number, b: number) => number;
 export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

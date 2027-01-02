@@ -12,6 +12,9 @@ use std::fmt::Write;
 use crate::core::db::{DbPool, DbTransaction, hotel_today};
 use crate::core::error::ApiError;
 use crate::core::settings_cache;
+use crate::core::sorting::{
+    DEFAULT_MAX_SORT_KEYS, ResolvedSort, SortColumn, SortDirection, SortExpr, resolve_sort,
+};
 use crate::models::row_mappers::{
     get_decimal, row_to_customer_ledger, row_to_customer_ledger_payment,
 };
@@ -149,6 +152,68 @@ const DELETE_LEDGER_PAYMENTS_QUERY: &str =
 // PostgreSQL query for deleting ledger
 const DELETE_LEDGER_QUERY: &str = "DELETE FROM customer_ledgers WHERE id = $1";
 
+const LEDGER_SORT_COLUMNS: &[SortColumn] = &[
+    SortColumn::new(
+        "created_at",
+        SortExpr::Column("created_at"),
+        SortDirection::Desc,
+    ),
+    SortColumn::new(
+        "posting_date",
+        SortExpr::Column("COALESCE(posting_date, created_at::date)"),
+        SortDirection::Desc,
+    ),
+    SortColumn::new("due_date", SortExpr::Column("due_date"), SortDirection::Asc).with_nulls_last(),
+    SortColumn::new(
+        "company_name",
+        SortExpr::Column("company_name"),
+        SortDirection::Asc,
+    ),
+    SortColumn::new(
+        "description",
+        SortExpr::Column("description"),
+        SortDirection::Asc,
+    ),
+    SortColumn::new(
+        "invoice_number",
+        SortExpr::Column("invoice_number"),
+        SortDirection::Asc,
+    )
+    .with_nulls_last(),
+    SortColumn::new(
+        "room_number",
+        SortExpr::NaturalRoom("room_number"),
+        SortDirection::Asc,
+    )
+    .with_nulls_last(),
+    SortColumn::new("status", SortExpr::Column("status"), SortDirection::Asc),
+    SortColumn::new("amount", SortExpr::Column("amount"), SortDirection::Desc),
+    SortColumn::new(
+        "paid_amount",
+        SortExpr::Column("paid_amount"),
+        SortDirection::Desc,
+    )
+    .with_aliases(&["paid"]),
+    SortColumn::new(
+        "balance_due",
+        SortExpr::Column("balance_due"),
+        SortDirection::Desc,
+    )
+    .with_aliases(&["balance"]),
+];
+
+fn resolve_ledger_sort(query: &LedgerListQuery) -> ResolvedSort {
+    resolve_sort(
+        query.sort.as_deref(),
+        query.sort_by.as_deref(),
+        query.sort_order.as_deref(),
+        LEDGER_SORT_COLUMNS,
+        &[("created_at", SortDirection::Desc)],
+        "id DESC",
+        DEFAULT_MAX_SORT_KEYS,
+    )
+}
+
 /// List all customer ledgers with optional filters
 pub async fn list_customer_ledgers(
     pool: &DbPool,
@@ -162,20 +227,8 @@ pub async fn list_customer_ledgers(
         500,
     );
 
-    // Whitelisted sort column and direction — safe to interpolate via format!
-    let sort_col = match query.sort_by.as_deref() {
-        Some("company_name") => "company_name",
-        Some("amount") => "amount",
-        Some("balance_due") => "balance_due",
-        Some("status") => "status",
-        Some("due_date") => "due_date",
-        _ => "created_at",
-    };
-    let sort_dir = if query.sort_order.as_deref() == Some("asc") {
-        "ASC"
-    } else {
-        "DESC"
-    };
+    // Allow-listed sort clauses — safe to interpolate via format!
+    let resolved_sort = resolve_ledger_sort(&query);
 
     // Normalise the free-text search (None when blank)
     let company_name_pattern = query.company_name.as_deref().map(|s| {
@@ -243,7 +296,8 @@ pub async fn list_customer_ledgers(
         );
         let count = format!("SELECT COUNT(*) FROM customer_ledgers {base_where}");
         let data = format!(
-            "SELECT {LEDGER_SELECT_FIELDS} FROM customer_ledgers {base_where} ORDER BY {sort_col} {sort_dir} LIMIT $12 OFFSET $13"
+            "SELECT {LEDGER_SELECT_FIELDS} FROM customer_ledgers {base_where} ORDER BY {} LIMIT $12 OFFSET $13",
+            resolved_sort.order_by
         );
         (count, data)
     };
@@ -2407,4 +2461,32 @@ pub async fn delete_ledger_payment(
         "message": "Payment deleted successfully",
         "payment_id": payment_id
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ledger_multi_sort_resolves_whitelisted_and_rejects_injection() {
+        let query = LedgerListQuery {
+            sort: Some("balance_due:desc, room_number:asc, due_date:asc".to_string()),
+            ..Default::default()
+        };
+        let resolved = resolve_ledger_sort(&query);
+        assert!(resolved.order_by.starts_with(
+            "balance_due DESC, substring(room_number FROM '^[^0-9]*') ASC NULLS LAST"
+        ));
+        assert!(
+            resolved
+                .order_by
+                .ends_with("due_date ASC NULLS LAST, id DESC")
+        );
+
+        let fallback = resolve_ledger_sort(&LedgerListQuery {
+            sort: Some("amount; DROP TABLE customer_ledgers:asc".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(fallback.order_by, "created_at DESC, id DESC");
+    }
 }

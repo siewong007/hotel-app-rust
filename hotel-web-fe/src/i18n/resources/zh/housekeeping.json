@@ -28,13 +28,22 @@
     "createTask": "创建任务失败",
     "updateTask": "更新任务失败",
     "createTicket": "创建工单失败",
-    "updateTicket": "更新工单失败"
+    "updateTicket": "更新工单失败",
+    "deleteTask": "删除任务失败",
+    "inspectTask": "记录检查结果失败"
+  },
+  "taskTypes": {
+    "turndown": "夜床服务",
+    "deep_clean": "深度清洁"
   },
   "success": {
     "taskStarted": "客房 {{room}} — 任务已开始。",
     "taskCompleted": "客房 {{room}} — 任务已完成。",
     "taskAssigned": "客房 {{room}} — 任务已分配给您。",
     "taskVoided": "客房 {{room}} — 任务已作废。",
+    "taskDeleted": "客房 {{room}} — 任务已删除。",
+    "taskInspectedPassed": "客房 {{room}} — 检查已通过。",
+    "taskInspectedFailed": "客房 {{room}} — 已记录检查（需返工）。",
     "taskCreated": "已为客房 {{room}} 创建任务。",
     "taskUpdated": "任务已更新。",
     "roomStatus": "客房 {{room}} → {{status}}。",
@@ -48,7 +57,10 @@
     "completeConfirm": "完成",
     "voidTitle": "作废此任务？",
     "voidBody": "客房 {{room}} 的 {{type}} 任务将被取消，客房保持当前状态。",
-    "voidConfirm": "作废任务"
+    "voidConfirm": "作废任务",
+    "deleteTitle": "删除此任务？",
+    "deleteBody": "确定永久删除客房 {{room}} 的 {{type}} 任务？此操作不可撤销。",
+    "deleteConfirm": "删除任务"
   },
   "roomStatusHint": {
     "reserved_dirty": "有客人即将抵达 — 入住前必须清洁",
@@ -96,9 +108,11 @@
     "addTask": "添加任务",
     "noOpenTask": "无未完成任务",
     "menuRoomDetails": "客房详情",
+    "menuInspectTask": "检查并签收…",
     "menuEditTask": "编辑任务…",
     "menuReassign": "重新分配 / 取消分配…",
     "menuVoidTask": "作废任务…",
+    "menuDeleteTask": "删除任务…",
     "menuUpdateStatus": "更新房态…",
     "menuReportMaintenance": "报告维修…",
     "priorityPrefix": "优先级：{{name}}"
@@ -128,6 +142,8 @@
     "editTaskAria": "编辑客房 {{room}} 的任务",
     "voidTask": "作废任务",
     "voidTaskAria": "作废客房 {{room}} 的任务",
+    "deleteTask": "删除任务",
+    "deleteTaskAria": "删除客房 {{room}} 的任务",
     "colRoom": "客房",
     "colTask": "任务",
     "colPriority": "优先级",
@@ -230,5 +246,36 @@
     "resolved": "解决时间",
     "scheduled": "排期",
     "created": "创建时间"
+  },
+  "details": {
+    "checklistTitle": "检查清单",
+    "checklistEmpty": "暂无检查项。",
+    "checklistPlaceholder": "添加检查项…",
+    "removeChecklistAria": "移除检查项 {{item}}",
+    "checklistProgress": "清单 {{done}}/{{total}}",
+    "itemsUsedTitle": "领用物品与耗材",
+    "itemsUsedEmpty": "未记录物品。",
+    "itemPlaceholder": "物品 SKU 或名称（如 TOWEL）",
+    "qty": "数量",
+    "itemChip": "{{item}} × {{qty}}",
+    "itemsUsedCount": "{{count}} 项物品",
+    "add": "添加"
+  },
+  "inspect": {
+    "title": "检查并签收 — 客房 {{room}}",
+    "actionButton": "检查",
+    "actionTooltip": "检查并签收",
+    "actionAria": "检查客房 {{room}} 的任务",
+    "outcomeAria": "检查结果",
+    "passOption": "通过检查",
+    "failOption": "未通过 / 需返工",
+    "passHint": "通过后将自动完成未完结任务，并将脏房/清洁中客房设为可售。",
+    "failHint": "未通过将记录检查备注，客房不会释放为可售。",
+    "notesPlaceholder": "可选的主管签收备注…",
+    "submit": "保存检查结果",
+    "submitting": "保存中…",
+    "badgePassed": "已查验 · 通过",
+    "badgeFailed": "已查验 · 未通过",
+    "signedOffMeta": "签收人 {{inspector}} · {{date}}"
   }
 }

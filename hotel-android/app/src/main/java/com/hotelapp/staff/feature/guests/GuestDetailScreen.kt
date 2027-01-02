@@ -30,6 +30,8 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Hotel
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,16 +39,23 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,15 +63,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hotelapp.staff.core.config.ServerConfigStore
 import com.hotelapp.staff.core.design.DetailScreenSkeleton
 import com.hotelapp.staff.core.design.ErrorStateView
+import com.hotelapp.staff.core.design.FilterChipRow
+import com.hotelapp.staff.core.design.FilterOption
 import com.hotelapp.staff.core.design.HotelAvatar
 import com.hotelapp.staff.core.design.HotelCard
+import com.hotelapp.staff.core.design.HotelOutlinedButton
+import com.hotelapp.staff.core.design.HotelPrimaryButton
 import com.hotelapp.staff.core.design.HotelPullToRefreshBox
 import com.hotelapp.staff.core.design.HotelSnackbarHost
 import com.hotelapp.staff.core.design.HotelTheme
@@ -72,6 +89,7 @@ import com.hotelapp.staff.core.design.KeyValueRow
 import com.hotelapp.staff.core.design.OnResumeRefreshEffect
 import com.hotelapp.staff.core.design.StatusPill
 import com.hotelapp.staff.core.design.copyToClipboard
+import com.hotelapp.staff.core.design.hotelTextFieldColors
 import com.hotelapp.staff.core.design.rememberPlatformHaptics
 import com.hotelapp.staff.core.format.DateFormatter
 import com.hotelapp.staff.core.format.MoneyFormatter
@@ -88,6 +106,7 @@ fun GuestDetailScreen(
     onOpenBookingDetail: (Long) -> Unit,
     modifier: Modifier = Modifier,
     canReadBookings: Boolean = true,
+    canUpdateGuest: Boolean = false,
 ) {
     val colors = HotelTheme.colors
     val context = LocalContext.current
@@ -98,6 +117,16 @@ fun GuestDetailScreen(
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var showTrustDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.actionNotice) {
+        state.actionNotice?.let { msg ->
+            haptics.confirm()
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearFeedback()
+        }
+    }
 
     fun showToast(message: String) {
         scope.launch {
@@ -268,6 +297,12 @@ fun GuestDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
+                                    if (g.isBlacklisted == true) {
+                                        StatusPill(
+                                            label = "DNR / Blacklisted",
+                                            tone = colors.danger,
+                                        )
+                                    }
                                     StatusPill(
                                         label = "eKYC: ${StatusFormatter.humanize(p.ekycSummary.status)}",
                                         tone = StatusFormatter.ekycTone(p.ekycSummary.status, colors),
@@ -354,6 +389,18 @@ fun GuestDetailScreen(
                                 g.companyName?.takeIf { it.isNotBlank() }?.let { KeyValueRow("Company", it) }
                                 KeyValueRow("Guest Type", StatusFormatter.humanize(g.guestType))
                                 g.tourismType?.takeIf { it.isNotBlank() }?.let { KeyValueRow("Tourism Type", StatusFormatter.humanize(it)) }
+                                if (canUpdateGuest) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    HotelOutlinedButton(
+                                        text = "Manage DNR / VIP Status",
+                                        icon = Icons.Outlined.VerifiedUser,
+                                        onClick = {
+                                            viewModel.clearFeedback()
+                                            showTrustDialog = true
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
 
@@ -370,6 +417,7 @@ fun GuestDetailScreen(
                                         text = "Sensitive Identification",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = colors.textPrimary,
+                                        modifier = Modifier.semantics { heading() },
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
                                     if (!hasAnySensitive) {
@@ -392,7 +440,12 @@ fun GuestDetailScreen(
                         if (!g.specialRequests.isNullOrBlank() || !g.notes.isNullOrBlank()) {
                             item {
                                 HotelCard {
-                                    Text("Guest Preferences & Notes", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                                    Text(
+                                        "Guest Preferences & Notes",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colors.textPrimary,
+                                        modifier = Modifier.semantics { heading() },
+                                    )
                                     Spacer(modifier = Modifier.height(8.dp))
                                     g.specialRequests?.takeIf { it.isNotBlank() }?.let {
                                         Text("Special Requests", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
@@ -409,7 +462,12 @@ fun GuestDetailScreen(
 
                         item {
                             HotelCard {
-                                Text("Stay Summary", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                                Text(
+                                    "Stay Summary",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.semantics { heading() },
+                                )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -455,6 +513,7 @@ fun GuestDetailScreen(
                                 text = "Stay History (${p.reservations.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.textPrimary,
+                                modifier = Modifier.semantics { heading() },
                             )
                         }
 
@@ -519,6 +578,109 @@ fun GuestDetailScreen(
                 }
             }
         }
+    }
+
+    if (showTrustDialog && state.profile != null) {
+        val currentGuest = state.profile!!.guest
+        var dnrChecked by remember(currentGuest.id, showTrustDialog) {
+            mutableStateOf(currentGuest.isBlacklisted == true)
+        }
+        var dnrReason by remember(currentGuest.id, showTrustDialog) {
+            mutableStateOf(currentGuest.blacklistReason.orEmpty())
+        }
+        var selectedVip by remember(currentGuest.id, showTrustDialog) {
+            mutableStateOf(currentGuest.vipStatus?.lowercase()?.takeIf { it.isNotBlank() } ?: "none")
+        }
+        AlertDialog(
+            onDismissRequest = { if (!state.isUpdatingTrust) showTrustDialog = false },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            shape = RoundedCornerShape(20.dp),
+            containerColor = colors.surfaceOverlay,
+            title = {
+                Text(
+                    text = "DNR & VIP Controls",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textPrimary,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!state.actionError.isNullOrBlank()) {
+                        InlineAlertBanner(message = state.actionError!!, tone = colors.danger)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Do Not Rent (DNR)", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                            Text(
+                                "Blocks online bookings and desk check-ins unless overridden",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                            )
+                        }
+                        Switch(
+                            checked = dnrChecked,
+                            enabled = !state.isUpdatingTrust,
+                            onCheckedChange = { dnrChecked = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.primaryContrastText,
+                                checkedTrackColor = colors.danger.fg,
+                            ),
+                        )
+                    }
+                    if (dnrChecked) {
+                        OutlinedTextField(
+                            value = dnrReason,
+                            onValueChange = { dnrReason = it },
+                            enabled = !state.isUpdatingTrust,
+                            label = { Text("DNR Reason (required)") },
+                            minLines = 2,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = hotelTextFieldColors(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Text("VIP Tier", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                    FilterChipRow(
+                        options = listOf(
+                            FilterOption("none", "Standard"),
+                            FilterOption("vip", "VIP"),
+                            FilterOption("silver", "Silver"),
+                            FilterOption("gold", "Gold"),
+                            FilterOption("platinum", "Platinum"),
+                        ),
+                        selected = selectedVip,
+                        onSelect = { if (!state.isUpdatingTrust) selectedVip = it },
+                    )
+                }
+            },
+            confirmButton = {
+                HotelPrimaryButton(
+                    text = if (state.isUpdatingTrust) "Saving..." else "Save",
+                    isLoading = state.isUpdatingTrust,
+                    enabled = !state.isUpdatingTrust && (!dnrChecked || dnrReason.trim().isNotEmpty()),
+                    onClick = {
+                        viewModel.updateTrustStatus(
+                            isBlacklisted = dnrChecked,
+                            blacklistReason = dnrReason,
+                            vipStatus = selectedVip,
+                            onSuccess = { showTrustDialog = false },
+                        )
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showTrustDialog = false },
+                    enabled = !state.isUpdatingTrust,
+                ) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            },
+        )
     }
 }
 

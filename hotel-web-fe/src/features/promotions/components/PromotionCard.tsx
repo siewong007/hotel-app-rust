@@ -16,10 +16,11 @@ import {
 import { useIsPhone } from '../../../hooks/useIsPhone';
 import { useTranslation } from '../../../i18n';
 import type { Promotion } from '../types';
-import { formatPromotionDate, formatPromotionDiscount } from '../utils';
+import { formatCurrencyAmount, formatPromotionDate, formatPromotionDiscount } from '../utils';
 
 interface PromotionCardProps {
   promotion: Promotion;
+  roomTypeNamesById?: ReadonlyMap<number, string>;
   isPortal?: boolean;
   canClaim?: boolean;
   hasVoucher?: boolean;
@@ -27,10 +28,12 @@ interface PromotionCardProps {
   isClaiming?: boolean;
   onClaim?: () => void;
   onSignIn?: () => void;
+  onBookWithOffer?: () => void;
 }
 
 export function PromotionCard({
   promotion,
+  roomTypeNamesById,
   isPortal = false,
   canClaim = false,
   hasVoucher = false,
@@ -38,6 +41,7 @@ export function PromotionCard({
   isClaiming = false,
   onClaim,
   onSignIn,
+  onBookWithOffer,
 }: PromotionCardProps) {
   const { t } = useTranslation('guestPortal');
   const isPhone = useIsPhone();
@@ -45,6 +49,23 @@ export function PromotionCard({
   const claimEnd = formatPromotionDate(promotion.claim_ends_at);
   const stayStart = formatPromotionDate(promotion.stay_starts_on);
   const stayEnd = formatPromotionDate(promotion.stay_ends_on);
+
+  const remainingClaims =
+    promotion.claim_limit != null
+      ? Math.max(0, promotion.claim_limit - promotion.claimed_count)
+      : null;
+  const remainingBudget =
+    promotion.budget_cap != null
+      ? Math.max(0, promotion.budget_cap - (promotion.budget_spent ?? 0))
+      : null;
+  const roomTypeBadge =
+    promotion.room_type_ids.length === 0
+      ? null
+      : promotion.room_type_ids
+          .map((id) => roomTypeNamesById?.get(id))
+          .filter(Boolean)
+          .join(', ') ||
+        t('offers.badges.roomTypesCount', { count: promotion.room_type_ids.length });
 
   return (
     <Card
@@ -59,6 +80,9 @@ export function PromotionCard({
             size="small"
           />
           {hasVoucher ? <Chip label={t('offers.claimed')} color="success" size="small" /> : null}
+          {promotion.is_cancellable === false ? (
+            <Chip label={t('offers.badges.nonCancellable')} color="warning" variant="outlined" size="small" />
+          ) : null}
         </Stack>
 
         <Typography variant="h6" component="h2" gutterBottom>
@@ -77,11 +101,82 @@ export function PromotionCard({
             variant="body2"
             sx={{
               color: "text.secondary",
-              mb: 2
+              mb: 1.5
             }}>
             {promotion.description}
           </Typography>
         ) : null}
+
+        <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', mb: 1.5 }}>
+          {promotion.min_nights && promotion.min_nights > 1 ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t('offers.minNights', { count: promotion.min_nights })}
+            />
+          ) : null}
+          {promotion.min_subtotal && promotion.min_subtotal > 0 ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t('offers.badges.minSpend', {
+                amount: formatCurrencyAmount(promotion.min_subtotal, promotion.currency),
+              })}
+            />
+          ) : null}
+          {promotion.advance_booking_min_days != null ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t('offers.badges.advanceMin', {
+                days: promotion.advance_booking_min_days,
+              })}
+            />
+          ) : null}
+          {promotion.advance_booking_max_days != null ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t('offers.badges.advanceMax', {
+                days: promotion.advance_booking_max_days,
+              })}
+            />
+          ) : null}
+          {roomTypeBadge ? (
+            <Chip size="small" variant="outlined" label={roomTypeBadge} />
+          ) : null}
+          {(promotion.booking_channel_ids?.length ?? 0) > 0 ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t('offers.badges.channelRestricted')}
+            />
+          ) : null}
+          {(promotion.loyalty_tier_ids?.length ?? 0) > 0 ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t('offers.badges.tierRestricted')}
+            />
+          ) : null}
+          {remainingClaims !== null ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              color={remainingClaims <= 5 ? 'warning' : 'default'}
+              label={t('offers.badges.claimsRemaining', { count: remainingClaims })}
+            />
+          ) : null}
+          {remainingBudget !== null ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t('offers.badges.budgetRemaining', {
+                amount: formatCurrencyAmount(remainingBudget, promotion.currency),
+              })}
+            />
+          ) : null}
+        </Stack>
 
         <Divider sx={{ my: 1.5 }} />
         <Stack spacing={0.5}>
@@ -157,38 +252,45 @@ export function PromotionCard({
         </Stack>
       </CardContent>
       <CardActions sx={{ px: 2, pb: 2 }}>
-        {isPortal ? (
-          <Stack spacing={0.5} sx={{ width: '100%' }}>
-            <Button
-              variant="contained"
-              fullWidth
-              disabled={!canClaim || hasVoucher || isClaiming}
-              onClick={onClaim}
-            >
-              {isClaiming
-                ? t('offers.redeeming')
-                : hasVoucher
-                  ? t('offers.alreadyClaimed')
-                  : promotion.slug === 'july-deluxe-20-loyalty'
-                    ? t('offers.redeemPoints')
-                    : t('offers.claimDeal')}
+        <Stack spacing={1} sx={{ width: '100%' }}>
+          {isPortal ? (
+            <Stack spacing={0.5} sx={{ width: '100%' }}>
+              <Button
+                variant="contained"
+                fullWidth
+                disabled={!canClaim || hasVoucher || isClaiming}
+                onClick={onClaim}
+              >
+                {isClaiming
+                  ? t('offers.redeeming')
+                  : hasVoucher
+                    ? t('offers.alreadyClaimed')
+                    : promotion.slug === 'july-deluxe-20-loyalty'
+                      ? t('offers.redeemPoints')
+                      : t('offers.claimDeal')}
+              </Button>
+              {!canClaim && !hasVoucher && claimUnavailableReason ? (
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color: "text.secondary",
+                    textAlign: "center"
+                  }}>
+                  {claimUnavailableReason}
+                </Typography>
+              ) : null}
+            </Stack>
+          ) : (
+            <Button variant="contained" fullWidth onClick={onSignIn}>
+              {t('offers.signInToClaim')}
             </Button>
-            {!canClaim && !hasVoucher && claimUnavailableReason ? (
-              <Typography
-                variant="caption"
-                sx={{
-                  color: "text.secondary",
-                  textAlign: "center"
-                }}>
-                {claimUnavailableReason}
-              </Typography>
-            ) : null}
-          </Stack>
-        ) : (
-          <Button variant="contained" fullWidth onClick={onSignIn}>
-            {t('offers.signInToClaim')}
-          </Button>
-        )}
+          )}
+          {onBookWithOffer ? (
+            <Button variant="outlined" fullWidth onClick={onBookWithOffer}>
+              {t('offers.bookWithOffer')}
+            </Button>
+          ) : null}
+        </Stack>
       </CardActions>
     </Card>
   );

@@ -4,8 +4,65 @@
 
 use chrono::{Datelike, NaiveDate};
 
+use crate::core::sorting::{
+    DEFAULT_MAX_SORT_KEYS, SortColumn, SortDirection, SortExpr, resolve_sort,
+};
 use crate::models::BookingPaginationParams;
 use crate::utils::pagination::Pagination;
+
+const BOOKING_SORT_COLUMNS: &[SortColumn] = &[
+    SortColumn::new(
+        "check_in_date",
+        SortExpr::Column("b.check_in_date"),
+        SortDirection::Desc,
+    ),
+    SortColumn::new(
+        "check_out_date",
+        SortExpr::Column("b.check_out_date"),
+        SortDirection::Desc,
+    ),
+    SortColumn::new(
+        "guest_name",
+        SortExpr::Column("g.nick_name"),
+        SortDirection::Asc,
+    ),
+    SortColumn::new(
+        "room_number",
+        SortExpr::NaturalRoom("r.room_number"),
+        SortDirection::Asc,
+    )
+    .with_nulls_last(),
+    SortColumn::new("status", SortExpr::Column("b.status"), SortDirection::Asc),
+    SortColumn::new(
+        "folio_number",
+        SortExpr::Column("b.booking_number"),
+        SortDirection::Asc,
+    )
+    .with_aliases(&["booking_number"]),
+    SortColumn::new(
+        "invoice_number",
+        SortExpr::Column("invoice_number"),
+        SortDirection::Asc,
+    )
+    .with_nulls_last()
+    .with_full_query(),
+    SortColumn::new(
+        "created_at",
+        SortExpr::Column("b.created_at"),
+        SortDirection::Desc,
+    ),
+    SortColumn::new(
+        "total_amount",
+        SortExpr::Column("b.total_amount"),
+        SortDirection::Desc,
+    ),
+    SortColumn::new(
+        "balance_due",
+        SortExpr::Column("balance_due"),
+        SortDirection::Desc,
+    )
+    .with_full_query(),
+];
 
 /// Dynamic SQL and bind values for the booking list endpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -313,20 +370,15 @@ pub fn build_booking_list_query(
         format!("WHERE {}", conditions.join(" AND "))
     };
 
-    let sort_col = match params.sort_by.as_deref() {
-        Some("check_in_date") => "b.check_in_date",
-        Some("check_out_date") => "b.check_out_date",
-        Some("guest_name") => "g.nick_name",
-        Some("room_number") => "r.room_number",
-        Some("status") => "b.status",
-        Some("invoice_number") => "invoice_number",
-        Some("folio_number") | Some("booking_number") => "b.booking_number",
-        _ => "b.created_at",
-    };
-    let sort_dir = match params.sort_order.as_deref() {
-        Some("asc") => "ASC",
-        _ => "DESC",
-    };
+    let resolved_sort = resolve_sort(
+        params.sort.as_deref(),
+        params.sort_by.as_deref(),
+        params.sort_order.as_deref(),
+        BOOKING_SORT_COLUMNS,
+        &[("created_at", SortDirection::Desc)],
+        "b.id DESC",
+        DEFAULT_MAX_SORT_KEYS,
+    );
 
     // The count query joins only guests and rooms. A balance view's predicate
     // reads `bk_charge` / `bk_pay`, which live in the data query's base — so
@@ -366,7 +418,7 @@ pub fn build_booking_list_query(
     // empty-page fallback. It stays cheap because it omits the LATERAL joins.
     let can_push_pagination_before_laterals = pagination.offset > 0
         && !board_view.as_ref().is_some_and(|f| f.needs_balance_joins)
-        && sort_col != "invoice_number"
+        && !resolved_sort.requires_full_query
         && !base_query.trim_start().starts_with("WITH ");
 
     let data_sql = if can_push_pagination_before_laterals {
@@ -379,18 +431,22 @@ pub fn build_booking_list_query(
                 INNER JOIN guests g ON b.guest_id = g.id \
                 INNER JOIN rooms r ON b.room_id = r.id \
                 {where_clause} \
-                ORDER BY {sort_col} {sort_dir}, b.id DESC \
+                ORDER BY {} \
                 LIMIT {} OFFSET {}\
              ) \
              {base_query} \
              INNER JOIN _paged_bookings _pb ON _pb.id = b.id \
-             ORDER BY {sort_col} {sort_dir}, b.id DESC",
-            pagination.page_size, pagination.offset
+             ORDER BY {}",
+            resolved_sort.order_by, pagination.page_size, pagination.offset, resolved_sort.order_by
         )
     } else {
         format!(
-            "{}{} ORDER BY {} {} LIMIT {} OFFSET {}",
-            base_query, where_clause, sort_col, sort_dir, pagination.page_size, pagination.offset
+            "{}{} ORDER BY {} LIMIT {} OFFSET {}",
+            base_query,
+            where_clause,
+            resolved_sort.order_by,
+            pagination.page_size,
+            pagination.offset
         )
     };
 
@@ -449,6 +505,7 @@ mod tests {
             view: None,
             sort_by: None,
             sort_order: None,
+            sort: None,
         }
     }
 
@@ -465,11 +522,9 @@ mod tests {
         let query = build_booking_list_query(&params(), "SELECT * FROM bookings b ", pagination());
 
         assert!(query.count_sql.contains("WHERE b.status != 'voided'"));
-        assert!(
-            query.data_sql.ends_with(
-                "WHERE b.status != 'voided' ORDER BY b.created_at DESC LIMIT 50 OFFSET 0"
-            )
-        );
+        assert!(query.data_sql.ends_with(
+            "WHERE b.status != 'voided' ORDER BY b.created_at DESC, b.id DESC LIMIT 50 OFFSET 0"
+        ));
         assert_eq!(query.binds, BookingListBinds::default());
     }
 
@@ -807,7 +862,7 @@ mod tests {
         assert!(
             query
                 .data_sql
-                .ends_with("ORDER BY g.nick_name ASC LIMIT 50 OFFSET 0")
+                .ends_with("ORDER BY g.nick_name ASC, b.id DESC LIMIT 50 OFFSET 0")
         );
 
         params.sort_by = Some("created_at; DROP TABLE bookings".to_string());
@@ -817,8 +872,43 @@ mod tests {
         assert!(
             query
                 .data_sql
-                .ends_with("ORDER BY b.created_at DESC LIMIT 50 OFFSET 0")
+                .ends_with("ORDER BY b.created_at DESC, b.id DESC LIMIT 50 OFFSET 0")
         );
+    }
+
+    #[test]
+    fn multi_sort_supports_natural_room_and_disables_cte_pushdown_for_computed_columns() {
+        let mut params = params();
+        params.sort = Some("check_in_date:desc,room_number:asc,guest_name:asc".to_string());
+        let query = build_booking_list_query(
+            &params,
+            "SELECT b.id FROM bookings b ",
+            Pagination {
+                page: 2,
+                page_size: 50,
+                offset: 50,
+            },
+        );
+        assert!(query.data_sql.starts_with("WITH _paged_bookings AS ("));
+        assert!(query.data_sql.contains(
+            "ORDER BY b.check_in_date DESC, substring(r.room_number FROM '^[^0-9]*') ASC NULLS LAST"
+        ));
+        assert!(query.data_sql.contains("g.nick_name ASC, b.id DESC"));
+
+        params.sort = Some("balance_due:desc,check_in_date:asc".to_string());
+        let computed = build_booking_list_query(
+            &params,
+            "SELECT b.id FROM bookings b ",
+            Pagination {
+                page: 2,
+                page_size: 50,
+                offset: 50,
+            },
+        );
+        assert!(!computed.data_sql.starts_with("WITH _paged_bookings AS ("));
+        assert!(computed.data_sql.ends_with(
+            "ORDER BY balance_due DESC, b.check_in_date ASC, b.id DESC LIMIT 50 OFFSET 50"
+        ));
     }
 
     #[test]

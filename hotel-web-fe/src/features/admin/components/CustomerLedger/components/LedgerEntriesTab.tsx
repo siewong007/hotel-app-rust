@@ -25,6 +25,7 @@ import {
   Block as VoidIcon,
   OpenInNew as OpenInNewIcon,
 } from '@mui/icons-material';
+import type { OnChangeFn, SortingState } from '@tanstack/react-table';
 import type { CustomerLedger, CustomerLedgerPayment } from '../../../../../types';
 import type { EntryStatusFilter } from '../types';
 import { formatDateForDisplay, getLedgerUiStatus, isLedgerVoided } from '../helpers';
@@ -36,6 +37,7 @@ import { DataTable, type ColumnDef } from '../../../../../components/data-table/
 import { MobileCardRow } from '../../../../../components/data-table/MobileCardRow';
 import { ActionsMenu } from '../../../../../components/common/ActionsMenu';
 import { useTranslation } from '../../../../../i18n';
+import type { SortPreset } from '../../../../../utils/sorting';
 
 interface LedgerEntriesTabProps {
   search: string;
@@ -51,6 +53,9 @@ interface LedgerEntriesTabProps {
   onPageChange: (page: number) => void;
   pageSize: number;
   onPageSizeChange: (size: number) => void;
+  sorting: SortingState;
+  onSortingChange: OnChangeFn<SortingState>;
+  defaultSorting: SortingState;
   loadingInvoice: boolean;
   onRecordPayment: (entry: CustomerLedger) => void;
   onViewInvoice: (entry: CustomerLedger) => void;
@@ -101,6 +106,9 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
   onPageChange,
   pageSize,
   onPageSizeChange,
+  sorting,
+  onSortingChange,
+  defaultSorting,
   loadingInvoice,
   onRecordPayment,
   onViewInvoice,
@@ -116,8 +124,10 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
   const columns = useMemo<ColumnDef<CustomerLedger>[]>(
     () => [
       {
+        id: 'description',
         accessorKey: 'description',
         header: t('common:field.description'),
+        meta: { sortKind: 'text' },
         cell: ({ row }) => {
           const entry = row.original;
           const receiptNumber = (payments[entry.id] || [])
@@ -149,6 +159,7 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
         id: 'posting_date',
         header: t('ledger.field.stayLedgerDate'),
         accessorFn: (entry) => entry.posting_date || entry.created_at,
+        meta: { sortKind: 'date' },
         cell: ({ row }) => (
           <Typography sx={{ color: 'text.secondary', fontSize: 11.5, whiteSpace: 'nowrap' }}>
             {formatDateForDisplay(row.original.posting_date || row.original.created_at)}
@@ -159,6 +170,7 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
         id: 'invoice_number',
         header: t('ledger.field.invoiceNumber'),
         accessorFn: (entry) => entry.invoice_number ?? '',
+        meta: { sortKind: 'alphanumeric' },
         cell: ({ row }) => (
           <Typography
             sx={{
@@ -174,13 +186,14 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
         id: 'status',
         header: t('common:field.status'),
         accessorFn: (entry) => getLedgerUiStatus(entry),
+        meta: { sortKind: 'status' },
         cell: ({ row }) => <LedgerStatusBadge status={getLedgerUiStatus(row.original)} />,
       },
       {
         id: 'amount',
         header: t('common:field.amount'),
         accessorFn: (entry) => toMoneyNumber(entry.amount),
-        meta: { align: 'right' },
+        meta: { align: 'right', sortKind: 'number' },
         cell: ({ row }) => (
           <Typography
             sx={{
@@ -196,10 +209,10 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
         ),
       },
       {
-        id: 'paid',
+        id: 'paid_amount',
         header: t('ledger.col.paid'),
         accessorFn: (entry) => toMoneyNumber(entry.paid_amount),
-        meta: { align: 'right' },
+        meta: { align: 'right', sortKind: 'number' },
         cell: ({ row }) => {
           const paid = toMoneyNumber(row.original.paid_amount);
           return (
@@ -219,10 +232,10 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
         },
       },
       {
-        id: 'balance',
+        id: 'balance_due',
         header: t('ledger.col.balance'),
         accessorFn: (entry) => toMoneyNumber(entry.balance_due),
-        meta: { align: 'right' },
+        meta: { align: 'right', sortKind: 'number' },
         cell: ({ row }) => {
           const balance = toMoneyNumber(row.original.balance_due);
           return (
@@ -338,6 +351,41 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
   // four row actions collapse into the shared ActionsMenu (BottomSheet on
   // phone). The same condition gates map to `hidden`/`disabled`/`destructive`
   // so nothing is offered that the desktop row would hide.
+  const sortPresets = useMemo<SortPreset[]>(
+    () => [
+      {
+        id: 'newest',
+        label: t('ledgerSort.presets.newest'),
+        sorting: defaultSorting,
+      },
+      {
+        id: 'largest-balance',
+        label: t('ledgerSort.presets.largestBalance'),
+        sorting: [
+          { id: 'balance_due', desc: true },
+          { id: 'due_date', desc: false },
+        ],
+      },
+      {
+        id: 'due-soonest',
+        label: t('ledgerSort.presets.dueSoonest'),
+        sorting: [
+          { id: 'due_date', desc: false },
+          { id: 'balance_due', desc: true },
+        ],
+      },
+      {
+        id: 'status-amount',
+        label: t('ledgerSort.presets.statusAmount'),
+        sorting: [
+          { id: 'status', desc: false },
+          { id: 'amount', desc: true },
+        ],
+      },
+    ],
+    [defaultSorting, t],
+  );
+
   const entryCardFooter = (entry: CustomerLedger, busy: boolean) => (
     <>
       {canRecordPayment(entry) && (
@@ -576,6 +624,12 @@ const LedgerEntriesTab: React.FC<LedgerEntriesTabProps> = ({
             data={entries}
             columns={columns}
             getRowId={(entry) => String(entry.id)}
+            manualSorting
+            sorting={sorting}
+            onSortingChange={onSortingChange}
+            defaultSorting={defaultSorting}
+            sortPresets={sortPresets}
+            showSortBar="always"
             tableProps={{
               size: 'small',
               stickyHeader: true,

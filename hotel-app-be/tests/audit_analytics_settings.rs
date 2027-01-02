@@ -540,6 +540,7 @@ mod postgres_tests {
                 page_size: None,
                 sort_by: Some("id".to_string()),
                 sort_order: Some("asc".to_string()),
+                sort: None,
             },
         )
         .await
@@ -1191,6 +1192,8 @@ mod postgres_tests {
                 audit_date: audit_date.to_string(),
                 notes: Some("aud990 first run".to_string()),
                 force: false,
+                force_reason: None,
+                sweep_no_shows: false,
             },
         )
         .await
@@ -1211,6 +1214,8 @@ mod postgres_tests {
                 audit_date: audit_date.to_string(),
                 notes: None,
                 force: false,
+                force_reason: None,
+                sweep_no_shows: false,
             },
         )
         .await;
@@ -1233,6 +1238,8 @@ mod postgres_tests {
                 audit_date: audit_date.to_string(),
                 notes: Some("aud990 forced rerun".to_string()),
                 force: true,
+                force_reason: None,
+                sweep_no_shows: false,
             },
         )
         .await

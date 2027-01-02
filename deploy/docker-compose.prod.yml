@@ -186,6 +186,8 @@ services:
       ALERT_WEBHOOK_URL: "${ALERT_WEBHOOK_URL:-${SALIMINN_ALERT_WEBHOOK:-}}"
       ALERT_WEBHOOK_COOLDOWN_SECS: "${ALERT_WEBHOOK_COOLDOWN_SECS:-3600}"
       ALERT_WEBHOOK_FORMAT: "${ALERT_WEBHOOK_FORMAT:-text}"
+      # Optional shared secret for loopback vps-core `/platform/*` probes (empty = disabled).
+      PLATFORM_HUB_TOKEN: "${PLATFORM_HUB_TOKEN:-}"
     volumes:
       # These bind mounts survive image/container replacement. eKYC documents
       # are private and remain accessible only through authenticated handlers.

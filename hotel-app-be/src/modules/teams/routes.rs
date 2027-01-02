@@ -30,6 +30,7 @@ pub fn routes() -> Router<DbPool> {
         .route("/teams/{team_id}", patch(update_team))
         .route("/teams/{team_id}", delete(delete_team))
         .route("/teams/{team_id}/members", post(add_member))
+        .route("/teams/{team_id}/members/bulk", post(bulk_members))
         .route(
             "/teams/{team_id}/members/{member_user_id}",
             delete(remove_member),
@@ -94,6 +95,17 @@ async fn add_member(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let actor_user_id = require_auth(&headers).await?;
     handlers::add_member_handler(State(pool), path, actor_user_id, Json(input)).await
+}
+
+/// Team-scoped gate — see `add_member`.
+async fn bulk_members(
+    State(pool): State<DbPool>,
+    headers: HeaderMap,
+    path: Path<i64>,
+    Json(input): Json<models::BulkTeamMembersInput>,
+) -> Result<Json<models::BulkTeamMembersResult>, ApiError> {
+    let actor_user_id = require_auth(&headers).await?;
+    handlers::bulk_members_handler(State(pool), path, actor_user_id, Json(input)).await
 }
 
 /// Team-scoped gate — see `add_member`.

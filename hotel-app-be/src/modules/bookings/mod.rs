@@ -3,6 +3,7 @@
 mod checkin_advisory;
 mod complimentary;
 mod credits;
+mod credits_repository;
 pub mod group_actions;
 pub mod group_create;
 mod lifecycle;

@@ -125,4 +125,79 @@ class NewDtosSerializationTest {
         assertEquals("AQIDBA==", pk.challenge)
         assertEquals("AQID", pk.allowCredentials.single().id)
     }
+
+    @Test
+    fun `parses Wave C room parity, utility, and event DTOs`() {
+        val roomJson = """
+            {
+              "id": 15,
+              "room_number": "502",
+              "room_type": "Executive Suite",
+              "price_per_night": "450.00",
+              "available": true,
+              "status": "available",
+              "floor": 5,
+              "building": "North",
+              "wing": "West",
+              "bed_override": "King",
+              "is_accessible": true,
+              "has_view": true,
+              "view_type": "ocean",
+              "connecting_room_id": 16,
+              "status_notes": "VIP ready"
+            }
+        """.trimIndent()
+        val room = HotelJson.decodeFromString<RoomWithOccupancyDto>(roomJson)
+        assertEquals(5, room.floor)
+        assertEquals("North", room.building)
+        assertEquals(true, room.isAccessible)
+        assertEquals("ocean", room.viewType)
+        assertEquals(16L, room.connectingRoomId)
+
+        val readingJson = """
+            {
+              "id": 99,
+              "meter_id": 10,
+              "meter_number": "EL-01",
+              "meter_name": "Main Panel",
+              "utility_type": "electricity",
+              "unit": "kWh",
+              "scope": "property",
+              "reading_at": "2026-12-16T08:00:00Z",
+              "reading_value": "1234.50",
+              "previous_reading": "1000.00",
+              "consumption": "234.50",
+              "estimated_cost": "117.25",
+              "is_anomaly": true,
+              "anomaly_reason": "spike_vs_avg"
+            }
+        """.trimIndent()
+        val reading = HotelJson.decodeFromString<UtilityMeterReadingDto>(readingJson)
+        assertEquals(BigDecimal("1234.50"), reading.readingValue)
+        assertTrue(reading.isAnomaly)
+        assertEquals("spike_vs_avg", reading.anomalyReason)
+
+        val eventJson = """
+            {
+              "id": 5,
+              "event_code": "EVT-20261216-01",
+              "title": "Year-End Gala",
+              "event_type": "banquet",
+              "venue_id": 2,
+              "venue_name": "Ballroom",
+              "start_at": "2026-12-16T18:00:00Z",
+              "end_at": "2026-12-16T22:00:00Z",
+              "setup_minutes": 90,
+              "teardown_minutes": 60,
+              "expected_attendees": 220,
+              "guaranteed_attendees": 200,
+              "setup_style": "banquet",
+              "status": "confirmed"
+            }
+        """.trimIndent()
+        val event = HotelJson.decodeFromString<HotelEventDto>(eventJson)
+        assertEquals("EVT-20261216-01", event.eventCode)
+        assertEquals(90, event.setupMinutes)
+        assertEquals(200, event.guaranteedAttendees)
+    }
 }

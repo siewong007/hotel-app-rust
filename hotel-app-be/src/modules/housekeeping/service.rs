@@ -9,8 +9,9 @@ use crate::models::AuditEvent;
 use crate::models::{
     AssignableStaffMember, CreateHousekeepingTaskRequest, HousekeepingBoardResponse,
     HousekeepingTask, HousekeepingTaskListResponse, HousekeepingTaskPatch,
-    ListHousekeepingTasksQuery, UpdateHousekeepingTaskRequest,
+    InspectHousekeepingTaskRequest, ListHousekeepingTasksQuery, UpdateHousekeepingTaskRequest,
 };
+use crate::modules::rooms::queries as rooms_queries;
 use crate::modules::rooms::service as rooms;
 use crate::services::audit::AuditLog;
 use crate::utils::pagination::normalize_pagination;
@@ -19,8 +20,10 @@ use crate::utils::sanitization::Sanitizer;
 const VALID_PRIORITIES: &[&str] = &["low", "normal", "high", "urgent"];
 const VALID_TASK_TYPES: &[&str] = &[
     "cleaning",
-    "checkout_clean",
+    "turndown",
+    "deep_clean",
     "inspection",
+    "checkout_clean",
     "maintenance_followup",
 ];
 
@@ -109,6 +112,7 @@ fn patch_from_update(
         notes: sanitize_optional_notes(input.notes),
         inspection_notes: sanitize_optional_notes(input.inspection_notes),
         items_used: input.items_used,
+        checklist_json: input.checklist_json,
         clear_assignee: input.clear_assignee.unwrap_or(false),
     })
 }
@@ -181,6 +185,7 @@ pub async fn create_task(
             notes: notes.as_deref(),
             inspection_notes: inspection_notes.as_deref(),
             items_used: input.items_used,
+            checklist_json: input.checklist_json,
             created_by: user_id,
         },
     )
@@ -261,6 +266,108 @@ pub async fn update_task(
             resource_type: "housekeeping",
             resource_id: Some(task_id),
             details: Some(details),
+            ..Default::default()
+        },
+    )
+    .await?;
+
+    tx.commit()
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+
+    repository::find_task(pool, task_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("Housekeeping task not found".to_string()))
+}
+
+pub async fn delete_task(pool: &DbPool, user_id: i64, task_id: i64) -> Result<(), ApiError> {
+    let deleted = repository::delete_task(pool, task_id).await?;
+
+    let _ = AuditLog::log_event(
+        pool,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "housekeeping_task_deleted",
+            resource_type: "housekeeping",
+            resource_id: Some(task_id),
+            details: Some(serde_json::json!({
+                "room_id": deleted.room_id,
+                "task_type": deleted.task_type,
+                "status": deleted.status,
+            })),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    Ok(())
+}
+
+pub async fn inspect_task(
+    pool: &DbPool,
+    user_id: i64,
+    task_id: i64,
+    input: InspectHousekeepingTaskRequest,
+) -> Result<HousekeepingTask, ApiError> {
+    let inspection_notes = sanitize_optional_notes(input.inspection_notes);
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+    let existing = repository::find_task_for_update_tx(&mut tx, task_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("Housekeeping task not found".to_string()))?;
+
+    if existing.status == "void" {
+        return Err(ApiError::BadRequest(
+            "Cannot inspect a voided housekeeping task".to_string(),
+        ));
+    }
+
+    repository::inspect_task_tx(
+        &mut tx,
+        task_id,
+        user_id,
+        input.passed,
+        inspection_notes.as_deref(),
+        input.checklist_json,
+    )
+    .await?;
+
+    let mut room_status_after: Option<String> = None;
+    if input.passed {
+        let current_room_status = rooms_queries::room_status(&mut *tx, existing.room_id).await?;
+        if matches!(
+            current_room_status.as_deref(),
+            Some("dirty" | "cleaning" | "reserved_dirty")
+        ) {
+            let next = rooms::complete_housekeeping_cleaning_tx(
+                &mut tx,
+                existing.room_id,
+                user_id,
+                inspection_notes.as_deref().or(existing.notes.as_deref()),
+            )
+            .await?;
+            room_status_after = Some(next);
+        } else {
+            room_status_after = current_room_status;
+        }
+        repository::touch_room_inspected_at_tx(&mut tx, existing.room_id).await?;
+    }
+
+    AuditLog::log_event_tx(
+        &mut tx,
+        AuditEvent {
+            user_id: Some(user_id),
+            action: "housekeeping_task_inspected",
+            resource_type: "housekeeping",
+            resource_id: Some(task_id),
+            details: Some(serde_json::json!({
+                "room_id": existing.room_id,
+                "passed": input.passed,
+                "room_status": room_status_after,
+            })),
             ..Default::default()
         },
     )

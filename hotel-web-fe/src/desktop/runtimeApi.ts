@@ -188,11 +188,33 @@ export async function installUpdate(): Promise<{ installed: boolean; version: st
 }
 
 /**
+ * Open the desktop application's root data folder for troubleshooting or recovery.
+ */
+export async function openDataFolder(): Promise<void> {
+  const { invoke } = await getTauriCoreApi();
+  return invoke('open_data_folder', { accessToken: getAccessToken() });
+}
+
+/**
  * Open the desktop application's logs folder for offline troubleshooting.
  */
 export async function openLogsFolder(): Promise<void> {
   const { invoke } = await getTauriCoreApi();
   return invoke('open_logs_folder', { accessToken: getAccessToken() });
+}
+
+/**
+ * Sync the native Tauri window light/dark theme and seasonal tint with the UI.
+ */
+export async function setDesktopWindowTheme(
+  theme: 'light' | 'dark' | 'system',
+  season = 'normal',
+): Promise<void> {
+  if (!shouldUseDesktopRuntime() || !isTauriRuntime()) {
+    return;
+  }
+  const { invoke } = await getTauriCoreApi();
+  return invoke('set_window_theme', { theme, season });
 }
 
 /**

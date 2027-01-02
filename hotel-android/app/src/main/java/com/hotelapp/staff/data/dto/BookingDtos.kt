@@ -264,6 +264,9 @@ data class CheckInAdvisoryDto(
     @SerialName("prior_company_bookings") val priorCompanyBookings: Long = 0,
     @SerialName("suggested_company_id") val suggestedCompanyId: Long? = null,
     @SerialName("suggested_company_name") val suggestedCompanyName: String? = null,
+    @SerialName("is_blacklisted") val isBlacklisted: Boolean = false,
+    @SerialName("blacklist_reason") val blacklistReason: String? = null,
+    @SerialName("vip_status") val vipStatus: String? = null,
 )
 
 @Serializable
@@ -287,6 +290,7 @@ data class CheckInPaymentRecordDto(
 data class CheckInRequestDto(
     @SerialName("guest_update") val guestUpdate: CheckInGuestUpdateDto? = null,
     @SerialName("payment_record") val paymentRecord: CheckInPaymentRecordDto? = null,
+    @SerialName("dnr_override_reason") val dnrOverrideReason: String? = null,
 )
 
 @Serializable
@@ -340,4 +344,88 @@ data class GroupActionResultDto(
     val action: String,
     val processed: List<Long> = emptyList(),
     val skipped: List<SkippedRoomDto> = emptyList(),
+)
+
+@Serializable
+data class ServiceCatalogItemDto(
+    val id: Long,
+    val code: String? = null,
+    val name: String,
+    val category: String,
+    @SerialName("department_code") val departmentCode: String = "",
+    val description: String? = null,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("unit_price") val unitPrice: BigDecimal = BigDecimal.ZERO,
+    @SerialName("unit_type") val unitType: String? = null,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("tax_rate") val taxRate: BigDecimal = BigDecimal.ZERO,
+    @SerialName("is_taxable") val isTaxable: Boolean = false,
+    @SerialName("is_active") val isActive: Boolean = true,
+    @SerialName("is_guest_selectable") val isGuestSelectable: Boolean = false,
+    @SerialName("sort_order") val sortOrder: Int = 0,
+    @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("updated_at") val updatedAt: String = "",
+)
+
+@Serializable
+data class BookingServiceItemDto(
+    val id: String,
+    @SerialName("booking_id") val bookingId: Long,
+    @SerialName("service_id") val serviceId: Long,
+    @SerialName("service_code") val serviceCode: String? = null,
+    @SerialName("service_name") val serviceName: String,
+    @SerialName("service_category") val serviceCategory: String = "",
+    @SerialName("department_code") val departmentCode: String = "",
+    val quantity: Int = 1,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("unit_price") val unitPrice: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("tax_amount") val taxAmount: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("total_price") val totalPrice: BigDecimal = BigDecimal.ZERO,
+    @SerialName("folio_window") val folioWindow: String = "guest",
+    @SerialName("service_date") val serviceDate: String = "",
+    val status: String = "pending",
+    val notes: String? = null,
+    @SerialName("delivered_by") val deliveredBy: Long? = null,
+    @SerialName("created_by") val createdBy: Long? = null,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("voided_at") val voidedAt: String? = null,
+    @SerialName("voided_by") val voidedBy: Long? = null,
+    @SerialName("void_reason") val voidReason: String? = null,
+)
+
+@Serializable
+data class BookingServicesTotalsDto(
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("guest_subtotal") val guestSubtotal: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("guest_tax") val guestTax: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("company_subtotal") val companySubtotal: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("company_tax") val companyTax: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = FlexibleDecimalSerializer::class)
+    @SerialName("grand_total") val grandTotal: BigDecimal = BigDecimal.ZERO,
+)
+
+@Serializable
+data class BookingServicesResponseDto(
+    @SerialName("booking_id") val bookingId: Long,
+    val items: List<BookingServiceItemDto> = emptyList(),
+    val totals: BookingServicesTotalsDto = BookingServicesTotalsDto(),
+)
+
+@Serializable
+data class AddBookingServiceRequestDto(
+    @SerialName("service_id") val serviceId: Long,
+    val quantity: Int? = 1,
+    @SerialName("folio_window") val folioWindow: String? = "guest",
+    val notes: String? = null,
+)
+
+@Serializable
+data class VoidBookingServiceRequestDto(
+    @SerialName("void_reason") val voidReason: String,
 )

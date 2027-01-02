@@ -4,26 +4,33 @@ import AssessmentIcon from '@mui/icons-material/Assessment';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import CampaignIcon from '@mui/icons-material/Campaign';
 import CardGiftcardIcon from '@mui/icons-material/CardGiftcard';
+import CelebrationIcon from '@mui/icons-material/Celebration';
 import CableIcon from '@mui/icons-material/Cable';
 import CleaningServicesIcon from '@mui/icons-material/CleaningServices';
 import DashboardIcon from '@mui/icons-material/Dashboard';
+import DomainOutlinedIcon from '@mui/icons-material/DomainOutlined';
+import ElectricBoltIcon from '@mui/icons-material/ElectricBolt';
 import EventNoteIcon from '@mui/icons-material/EventNote';
 import GroupsIcon from '@mui/icons-material/Groups';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutlined';
 import HistoryIcon from '@mui/icons-material/History';
 import HomeWorkIcon from '@mui/icons-material/HomeWork';
+import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import KingBedIcon from '@mui/icons-material/KingBed';
 import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import LoyaltyIcon from '@mui/icons-material/Loyalty';
+import LuggageOutlinedIcon from '@mui/icons-material/LuggageOutlined';
 import MonitorHeartIcon from '@mui/icons-material/MonitorHeart';
 import NightsStayIcon from '@mui/icons-material/NightsStay';
 import NotificationsIcon from '@mui/icons-material/Notifications';
 import PaymentsIcon from '@mui/icons-material/Payments';
 import PeopleIcon from '@mui/icons-material/People';
+import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import PriceChangeIcon from '@mui/icons-material/PriceChange';
 import PersonIcon from '@mui/icons-material/Person';
 import GroupWorkIcon from '@mui/icons-material/GroupWork';
+import RoomServiceOutlinedIcon from '@mui/icons-material/RoomServiceOutlined';
 import SecurityIcon from '@mui/icons-material/Security';
 import SettingsIcon from '@mui/icons-material/Settings';
 import SupportAgentIcon from '@mui/icons-material/SupportAgent';
@@ -32,6 +39,7 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 import WorkHistoryIcon from '@mui/icons-material/WorkHistory';
 import { lazyRoute, type PreloadableRouteComponent } from './lazyRoute';
+import { policyAdmits, type PageRule } from './routeAccess';
 import type { RouteAccessPolicy } from '../types';
 
 export type RouteAnimation = 'fade' | 'slide' | 'grow';
@@ -67,6 +75,11 @@ export interface AppRouteDefinition {
    * `guest-relations` policy, like its file route's ProtectedRoute does).
    */
   policyId?: string;
+  /**
+   * Canonical permission rule from `seed.sql` matching backend routes.
+   * Used when `route_access_policies` has no seeded row yet for this route.
+   */
+  fallbackRule?: PageRule;
 }
 
 const LandingPage = lazyRoute(() => import('../components/layout/LandingPage'));
@@ -74,7 +87,6 @@ const DashboardRouter = lazyRoute(() => import('../features/dashboard/components
 const BookingsPage = lazyRoute(() => import('../features/bookings/components/Bookings'));
 const ReportLibraryPage = lazyRoute(() => import('../features/insights/pages/ReportLibraryPage'));
 const LoyaltyPortal = lazyRoute(() => import('../features/loyalty/components/LoyaltyPortal'));
-const LoyaltyDashboard = lazyRoute(() => import('../features/loyalty/components/LoyaltyDashboard'));
 const UserProfilePage = lazyRoute(() => import('../features/user/components/UserProfilePage'));
 const SettingsPage = lazyRoute(() => import('../features/user/components/SettingsPage'));
 const HelpCenterPage = lazyRoute(() => import('../features/help/pages/HelpCenterPage'));
@@ -84,6 +96,7 @@ const EkycManagementPage = lazyRoute(() => import('../features/ekyc/components/E
 const LoginPage = lazyRoute(() => import('../features/auth/components/LoginPage'));
 const RegisterPage = lazyRoute(() => import('../features/auth/components/RegisterPage'));
 const EmailVerificationPage = lazyRoute(() => import('../features/auth/components/EmailVerificationPage'));
+const AcceptInvitePage = lazyRoute(() => import('../features/auth/components/AcceptInvitePage'));
 const CompleteProfilePage = lazyRoute(() => import('../features/auth/components/CompleteProfilePage'));
 const EnrollTwoFactorPage = lazyRoute(() => import('../features/auth/components/EnrollTwoFactorPage'));
 const FirstLoginPasskeyPrompt = lazyRoute(() => import('../features/auth/components/FirstLoginPasskeyPrompt'));
@@ -117,6 +130,14 @@ const RevenueOverviewPage = lazyRoute(() => import('../features/revenue/pages/Re
 const RatesPage = lazyRoute(() => import('../features/rates/pages/RatesPage'));
 const SegmentsPage = lazyRoute(() => import('../features/segments/pages/SegmentsPage'));
 const ChannelsPage = lazyRoute(() => import('../features/channels/pages/ChannelsPage'));
+const ServicesPage = lazyRoute(() => import('../features/services/pages/ServicesPage'));
+const ShiftsPage = lazyRoute(() => import('../features/shifts/pages/ShiftsPage'));
+const LostAndFoundPage = lazyRoute(() => import('../features/lost-and-found/pages/LostAndFoundPage'));
+const ConciergePage = lazyRoute(() => import('../features/concierge/pages/ConciergePage'));
+const WaitlistPage = lazyRoute(() => import('../features/waitlist/pages/WaitlistPage'));
+const AllotmentsPage = lazyRoute(() => import('../features/allotments/pages/AllotmentsPage'));
+const UtilitiesPage = lazyRoute(() => import('../features/utilities/pages/UtilitiesPage'));
+const EventsPage = lazyRoute(() => import('../features/events/pages/EventsPage'));
 const LegalTermsPage = lazyRoute(() => import('../features/legal/pages/TermsPage'));
 const LegalPrivacyPage = lazyRoute(() => import('../features/legal/pages/PrivacyPage'));
 const LegalCookieUsagePage = lazyRoute(() => import('../features/legal/pages/CookieUsagePage'));
@@ -128,6 +149,7 @@ const routeDefinitions: AppRouteDefinition[] = [
   { id: 'login', path: '/login', component: LoginPage, animationType: 'fade', visibility: 'unauth' },
   { id: 'register', path: '/register', component: RegisterPage, animationType: 'fade', visibility: 'unauth' },
   { id: 'verify-email', path: '/verify-email', component: EmailVerificationPage, animationType: 'fade', visibility: 'unauth' },
+  { id: 'accept-invite', path: '/accept-invite', component: AcceptInvitePage, animationType: 'fade', visibility: 'unauth' },
   { id: 'complete-profile', path: '/complete-profile', component: CompleteProfilePage, animationType: 'fade', visibility: 'public' },
   { id: 'enroll-two-factor', path: '/enroll-two-factor', component: EnrollTwoFactorPage, animationType: 'fade', visibility: 'auth' },
   { id: 'guest-checkin', path: '/guest-checkin', component: GuestCheckInLanding, animationType: 'fade', visibility: 'public' },
@@ -203,6 +225,91 @@ const routeDefinitions: AppRouteDefinition[] = [
     navLabel: 'Housekeeping',
     navGroup: 'front_office',
     accessControlled: true,
+  },
+  {
+    id: 'shifts',
+    path: '/shifts',
+    component: ShiftsPage,
+    animationType: 'slide',
+    visibility: 'auth',
+    icon: PointOfSaleIcon,
+    breadcrumbLabel: 'Shifts & Cashier',
+    navLabel: 'Shifts',
+    navGroup: 'front_office',
+    accessControlled: true,
+    fallbackRule: {
+      required_permissions: ['bookings:read', 'payments:read'],
+      required_roles: [],
+      excluded_roles: ['guest'],
+    },
+  },
+  {
+    id: 'concierge',
+    path: '/concierge',
+    component: ConciergePage,
+    animationType: 'slide',
+    visibility: 'auth',
+    icon: RoomServiceOutlinedIcon,
+    breadcrumbLabel: 'Concierge & Wake-Up',
+    navLabel: 'Concierge',
+    navGroup: 'front_office',
+    accessControlled: true,
+    fallbackRule: {
+      required_permissions: ['bookings:read', 'housekeeping:read'],
+      required_roles: [],
+      excluded_roles: ['guest'],
+    },
+  },
+  {
+    id: 'lost-and-found',
+    path: '/lost-and-found',
+    component: LostAndFoundPage,
+    animationType: 'slide',
+    visibility: 'auth',
+    icon: LuggageOutlinedIcon,
+    breadcrumbLabel: 'Lost & Found',
+    navLabel: 'Lost & Found',
+    navGroup: 'front_office',
+    accessControlled: true,
+    fallbackRule: {
+      required_permissions: ['bookings:read', 'housekeeping:read'],
+      required_roles: [],
+      excluded_roles: ['guest'],
+    },
+  },
+  {
+    id: 'waitlist',
+    path: '/waitlist',
+    component: WaitlistPage,
+    animationType: 'slide',
+    visibility: 'auth',
+    icon: HourglassEmptyIcon,
+    breadcrumbLabel: 'Booking Waitlist',
+    navLabel: 'Waitlist',
+    navGroup: 'front_office',
+    accessControlled: true,
+    fallbackRule: {
+      required_permissions: ['bookings:read', 'bookings:create', 'bookings:update'],
+      required_roles: [],
+      excluded_roles: ['guest'],
+    },
+  },
+  {
+    id: 'events',
+    path: '/events',
+    component: EventsPage,
+    animationType: 'slide',
+    visibility: 'auth',
+    icon: CelebrationIcon,
+    breadcrumbLabel: 'Events & Banquets',
+    navLabel: 'Events',
+    navGroup: 'front_office',
+    accessControlled: true,
+    fallbackRule: {
+      required_permissions: ['bookings:read'],
+      required_roles: [],
+      excluded_roles: ['guest'],
+    },
   },
   // ── guests ──────────────────────────────────────────────────────────────
   {
@@ -341,6 +448,40 @@ const routeDefinitions: AppRouteDefinition[] = [
     navLabel: 'Online Inventory',
     navGroup: 'revenue',
     accessControlled: true,
+  },
+  {
+    id: 'services',
+    path: '/services',
+    component: ServicesPage,
+    animationType: 'slide',
+    visibility: 'auth',
+    icon: RoomServiceOutlinedIcon,
+    breadcrumbLabel: 'Services & Add-Ons',
+    navLabel: 'Services',
+    navGroup: 'revenue',
+    accessControlled: true,
+    fallbackRule: {
+      required_permissions: ['bookings:read', 'bookings:manage'],
+      required_roles: [],
+      excluded_roles: ['guest'],
+    },
+  },
+  {
+    id: 'allotments',
+    path: '/allotments',
+    component: AllotmentsPage,
+    animationType: 'slide',
+    visibility: 'auth',
+    icon: DomainOutlinedIcon,
+    breadcrumbLabel: 'Room Allotments',
+    navLabel: 'Allotments',
+    navGroup: 'revenue',
+    accessControlled: true,
+    fallbackRule: {
+      required_permissions: ['bookings:read', 'bookings:manage'],
+      required_roles: [],
+      excluded_roles: ['guest'],
+    },
   },
   // ── finance ─────────────────────────────────────────────────────────────
   {
@@ -501,6 +642,23 @@ const routeDefinitions: AppRouteDefinition[] = [
     navGroup: 'administration',
     accessControlled: true,
   },
+  {
+    id: 'utilities',
+    path: '/utilities',
+    component: UtilitiesPage,
+    animationType: 'slide',
+    visibility: 'auth',
+    icon: ElectricBoltIcon,
+    breadcrumbLabel: 'Utility Management',
+    navLabel: 'Utilities',
+    navGroup: 'administration',
+    accessControlled: true,
+    fallbackRule: {
+      required_permissions: ['maintenance:read'],
+      required_roles: [],
+      excluded_roles: ['guest'],
+    },
+  },
   // ── utility ─────────────────────────────────────────────────────────────
   {
     id: 'notifications',
@@ -529,13 +687,6 @@ const routeDefinitions: AppRouteDefinition[] = [
     accessControlled: true,
   },
   // ── non-nav auth routes (reachable by URL, not listed in navigation) ────
-  {
-    id: 'my-rewards',
-    path: '/my-rewards',
-    component: LoyaltyDashboard,
-    animationType: 'grow',
-    visibility: 'auth',
-  },
   {
     id: 'profile',
     path: '/profile',
@@ -588,6 +739,9 @@ export function canAccessNavigationRoute(route: AppRouteDefinition, access: Acce
   // permission that protects its API during that short transition.
   if (!policy && route.id === 'online-inventory') {
     return access.hasPermission('rooms:update') || access.hasPermission('rooms:manage');
+  }
+  if (!policy && route.fallbackRule) {
+    return policyAdmits(route.fallbackRule, access);
   }
   if (route.accessControlled && !policy) {
     return false;

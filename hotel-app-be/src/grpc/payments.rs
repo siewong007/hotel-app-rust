@@ -162,9 +162,10 @@ pub struct PaymentGrpc {
 
 impl PaymentGrpc {
     pub fn new(pool: DbPool) -> Self {
+        let idem = IdempotencyCache::with_pool(pool.clone());
         Self {
             pool,
-            idem: IdempotencyCache::default(),
+            idem,
             data_change_hub: None,
             availability_hub: None,
         }
@@ -175,9 +176,10 @@ impl PaymentGrpc {
         data_change_hub: DataChangeHub,
         availability_hub: AvailabilityHub,
     ) -> Self {
+        let idem = IdempotencyCache::with_pool(pool.clone());
         Self {
             pool,
-            idem: IdempotencyCache::default(),
+            idem,
             data_change_hub: Some(data_change_hub),
             availability_hub: Some(availability_hub),
         }
@@ -345,6 +347,7 @@ impl PaymentService for PaymentGrpc {
                             notes: req.notes.clone(),
                             payment_date: req.payment_date.clone(),
                             amount_change_reason: req.amount_change_reason.clone(),
+                            method_change_reason: None,
                         },
                     )
                     .await

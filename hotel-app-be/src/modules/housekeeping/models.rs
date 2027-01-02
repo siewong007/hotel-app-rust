@@ -22,6 +22,11 @@ pub struct HousekeepingTask {
     pub notes: Option<String>,
     pub inspection_notes: Option<String>,
     pub items_used: Option<Value>,
+    pub checklist_json: Value,
+    pub inspected_by: Option<i64>,
+    pub inspected_by_name: Option<String>,
+    pub inspected_at: Option<DateTime<Utc>>,
+    pub inspection_passed: Option<bool>,
     pub created_at: DateTime<Utc>,
     pub created_by: Option<i64>,
     pub updated_at: DateTime<Utc>,
@@ -37,9 +42,11 @@ pub struct CreateHousekeepingTaskRequest {
     pub notes: Option<String>,
     pub inspection_notes: Option<String>,
     pub items_used: Option<Value>,
+    #[serde(default)]
+    pub checklist_json: Option<Value>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct UpdateHousekeepingTaskRequest {
     pub priority: Option<String>,
     pub status: Option<String>,
@@ -48,9 +55,20 @@ pub struct UpdateHousekeepingTaskRequest {
     pub notes: Option<String>,
     pub inspection_notes: Option<String>,
     pub items_used: Option<Value>,
+    #[serde(default)]
+    pub checklist_json: Option<Value>,
     /// `assigned_to` is a COALESCE patch and cannot clear an assignee; this flag
     /// is the explicit "unassign" path.
     pub clear_assignee: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InspectHousekeepingTaskRequest {
+    #[serde(alias = "inspection_passed")]
+    pub passed: bool,
+    pub inspection_notes: Option<String>,
+    #[serde(default)]
+    pub checklist_json: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,5 +131,6 @@ pub struct HousekeepingTaskPatch {
     pub notes: Option<String>,
     pub inspection_notes: Option<String>,
     pub items_used: Option<Value>,
+    pub checklist_json: Option<Value>,
     pub clear_assignee: bool,
 }

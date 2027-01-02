@@ -50,6 +50,15 @@ export function useAuditUsers(enabled = true) {
   });
 }
 
+export function useDbStatements(limit = 20, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.audit.dbStatements(limit),
+    queryFn: () => AuditService.getDbStatements(limit),
+    enabled,
+    staleTime: queryStaleTime.short,
+  });
+}
+
 export function useExportAuditCsv() {
   return useMutation({
     mutationFn: (params: AuditLogQuery) => AuditService.downloadCSV(params),

@@ -3,20 +3,25 @@ package com.hotelapp.staff.core.design
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -129,6 +134,7 @@ private val HotelShapes = Shapes(
 fun HotelTheme(
     themePreference: ThemePreference = ThemePreference.SYSTEM,
     seasonalTheme: SeasonalTheme = SeasonalTheme.NORMAL,
+    useDynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val useDark = when (themePreference) {
@@ -137,10 +143,25 @@ fun HotelTheme(
         ThemePreference.LIGHT -> false
     }
 
+    val context = LocalContext.current
     val baseTokens = if (useDark) DarkHotelColors else LightHotelColors
-    val tokens = resolveSeasonalHotelColors(baseTokens, seasonalTheme)
+    val isDynamicActive = useDynamicColor &&
+        seasonalTheme == SeasonalTheme.NORMAL &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    val colorScheme = if (useDark) {
+    val dynamicScheme: ColorScheme? = if (isDynamicActive) {
+        if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        null
+    }
+
+    val tokens = if (dynamicScheme != null) {
+        applyDynamicColorTokens(baseTokens, dynamicScheme)
+    } else {
+        resolveSeasonalHotelColors(baseTokens, seasonalTheme)
+    }
+
+    val colorScheme = dynamicScheme ?: if (useDark) {
         darkColorScheme(
             primary = tokens.primaryMain,
             onPrimary = tokens.primaryContrastText,
@@ -224,6 +245,31 @@ fun HotelTheme(
         )
     }
 }
+
+internal fun applyDynamicColorTokens(
+    base: HotelExtendedColors,
+    scheme: ColorScheme,
+): HotelExtendedColors = base.copy(
+    surfaceApp = scheme.background,
+    surfaceBase = scheme.surface,
+    surfaceRaised = scheme.surfaceContainer,
+    surfaceOverlay = scheme.surfaceContainerHigh,
+    surfaceSunken = scheme.surfaceContainerLowest,
+    surfaceHover = scheme.surfaceContainerHighest,
+    surfaceActive = scheme.surfaceContainerHighest,
+    surfaceSelected = scheme.primaryContainer.copy(alpha = 0.28f),
+    textPrimary = scheme.onSurface,
+    textSecondary = scheme.onSurfaceVariant,
+    borderSubtle = scheme.outlineVariant,
+    borderBase = scheme.outline,
+    primaryMain = scheme.primary,
+    primaryContrastText = scheme.onPrimary,
+    primaryOnSurface = scheme.onPrimaryContainer,
+    primarySubtle = scheme.primaryContainer,
+    primarySubtleBorder = scheme.primary.copy(alpha = 0.35f),
+    secondaryMain = scheme.secondary,
+    secondaryContrastText = scheme.onSecondary,
+)
 
 object HotelTheme {
     val colors: HotelExtendedColors

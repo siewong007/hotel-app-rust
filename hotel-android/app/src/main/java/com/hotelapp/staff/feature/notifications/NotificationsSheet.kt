@@ -117,7 +117,7 @@ class NotificationsViewModel(
         refresh()
         viewModelScope.launch {
             realtimeSocketClient.domainEvents.collect { domain ->
-                if (domain in setOf("notifications", "support", "payments", "bookings", "ekyc", "housekeeping", "maintenance")) {
+                if (domain in setOf("notifications", "support", "payments", "bookings", "ekyc", "housekeeping", "maintenance", "night-audit")) {
                     refresh(silent = true)
                 }
             }
@@ -274,8 +274,13 @@ fun notificationActionLabel(item: StaffNotificationItemDto): String =
             "ekyc_pending_review" -> "Review eKYC"
             "maintenance_critical", "maintenance_high" -> "Open maintenance"
             "online_booking_created" -> "View booking"
-            "job_failure" -> "Inspect jobs"
-            else -> "Open"
+            "job_failure", "job_runs", "night_audit", "night_audit_completed", "night_audit_failed" -> "Open night audit"
+            "guest_service_request", "concierge_request", "wakeup_call", "wakeup_call_due" -> "Open concierge"
+            else -> when {
+                item.kind.lowercase().startsWith("shift_") || item.kind.lowercase().contains("handover") -> "Open shifts"
+                item.kind.lowercase().startsWith("lost_and_found") -> "Open lost & found"
+                else -> "Open"
+            }
         }
     }
 

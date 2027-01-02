@@ -24,7 +24,12 @@
     "year": "Tahun",
     "month": "Bulan",
     "notesOptional": "Nota (Pilihan)",
-    "notesPlaceholder": "Tambah sebarang nota tentang larian audit ini..."
+    "notesPlaceholder": "Tambah sebarang nota tentang larian audit ini...",
+    "sweepNoShows": "Tandakan ketibaan tertunggak sebagai tidak hadir",
+    "sweepNoShowsHint": "Tukar tempahan disahkan yang melepasi tarikh daftar masuk kepada tidak hadir semasa larian ini.",
+    "forceReason": "Sebab larian semula",
+    "forceReasonPlaceholder": "Terangkan sebab audit yang telah selesai ini dijalankan semula...",
+    "forceReasonRequired": "Sebab diperlukan apabila memaksa larian semula."
   },
   "status": {
     "alreadyCompleted": "Audit Sudah Selesai",
@@ -170,5 +175,21 @@
     "totals": "Jumlah : {{amount}}",
     "total": "Jumlah",
     "footer": "Dijana: {{time}} | Halaman {{page}} daripada {{total}}"
+  },
+  "preflight": {
+    "title": "Kesediaan Pra-Audit",
+    "subtitle": "Semakan operasi sebelum menutup hari perniagaan",
+    "ready": "Sedia",
+    "attentionNeeded": "Perlu perhatian",
+    "loadError": "Tidak dapat memuatkan semakan kesediaan pra-audit.",
+    "overdueArrivals": "Ketibaan tertunggak",
+    "overdueDepartures": "Pelepasan tertunggak",
+    "openShifts": "Syif juruwang terbuka",
+    "unpostedBalances": "Baki belum diposkan",
+    "unpostedNights_other": "{{count}} malam belum diposkan",
+    "showDetails": "Tunjukkan butiran",
+    "hideDetails": "Sembunyikan butiran",
+    "bookingLine": "{{booking}} · {{guest}} (Bilik {{room}}) · {{date}}",
+    "shiftLine": "{{shift}} · Laci {{drawer}} · {{cashier}} (dibuka {{openedAt}})"
   }
 }

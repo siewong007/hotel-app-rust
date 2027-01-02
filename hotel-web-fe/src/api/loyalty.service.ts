@@ -1,5 +1,6 @@
 import { api, toApiError } from './client';
 import { t } from '../i18n';
+import { SKIP_API_NOTIFICATION_HEADER } from '../utils/apiNotifications';
 import {
   UserLoyaltyMembership,
   LoyaltyReward,
@@ -123,6 +124,18 @@ export class LoyaltyService {
   static async getUserLoyaltyMembership(): Promise<UserLoyaltyMembership | null> {
     const data = await api.get('loyalty/me').json<BackendLoyaltyMeResponse>();
     return mapLoyaltyMeToMembership(data);
+  }
+
+  static async enroll(): Promise<unknown> {
+    try {
+      return await api
+        .post('loyalty/enroll', {
+          headers: { [SKIP_API_NOTIFICATION_HEADER]: 'true' },
+        })
+        .json();
+    } catch (error) {
+      throw toApiError(error, t('generic', undefined, 'errors'));
+    }
   }
 
   static async getLoyaltyRewards(): Promise<LoyaltyReward[]> {

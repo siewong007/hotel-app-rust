@@ -1,14 +1,42 @@
 import { useState, useCallback, useMemo } from 'react';
+import type { SortingState } from '@tanstack/react-table';
 import { BookingWithDetails, Room, BookingBoardView } from '../../../types';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
+import { useUrlSort } from '../../../hooks/useUrlSort';
 import { normalizePage, toPaginationSearchParams } from '../../../utils/pagination';
 import { formatLocalDate, addLocalDays } from '../../../utils/date';
+import { getDefaultDescForKind, toApiSortParams } from '../../../utils/sorting';
 import { useBookingStats, useBookingsPage } from './useBookingQueries';
 import { useRooms } from '../../rooms/hooks/useRoomQueries';
 
-export type SortField = 'check_in_date' | 'check_out_date' | 'guest_name' | 'room_number' | 'status' | 'folio_number' | 'invoice_number';
+export type SortField =
+  | 'check_in_date'
+  | 'check_out_date'
+  | 'guest_name'
+  | 'room_number'
+  | 'status'
+  | 'folio_number'
+  | 'invoice_number'
+  | 'created_at'
+  | 'total_amount'
+  | 'balance_due';
 export type SortOrder = 'asc' | 'desc';
 export type DateFilter = 'all' | 'today' | 'week' | 'month' | 'custom' | 'date_search' | 'calendar_month';
+
+export const BOOKING_SORT_ALLOWED: readonly SortField[] = [
+  'check_in_date',
+  'check_out_date',
+  'room_number',
+  'guest_name',
+  'status',
+  'created_at',
+  'total_amount',
+  'balance_due',
+  'folio_number',
+  'invoice_number',
+];
+
+export const DEFAULT_BOOKING_SORT: SortingState = [{ id: 'check_in_date', desc: true }];
 
 export const PAGE_SIZE = 50;
 
@@ -24,8 +52,17 @@ export function useBookings() {
   const [roomOverrides, setRooms] = useState<Room[] | null>(null);
 
   // Filter & sort state
-  const [sortField, setSortField] = useState<SortField>('check_in_date');
-  const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
+  const [currentPage, setCurrentPage] = useState(1);
+  const handleSortPageReset = useCallback(() => {
+    setCurrentPage(1);
+  }, []);
+  const { sorting, setSorting, resetSorting } = useUrlSort({
+    allowed: BOOKING_SORT_ALLOWED,
+    defaultSort: DEFAULT_BOOKING_SORT,
+    onSortChange: handleSortPageReset,
+  });
+  const sortField = (sorting[0]?.id as SortField | undefined) ?? 'check_in_date';
+  const sortOrder: SortOrder = sorting[0]?.desc ? 'desc' : 'asc';
   const [searchQuery, setSearchQuery] = useState('');
   const [roomNumberFilter, setRoomNumberFilter] = useState('');
   const [paymentMethodFilter, setPaymentMethodFilter] = useState('');
@@ -40,7 +77,6 @@ export function useBookings() {
   // full-table fetch. It goes into apiParams so the page, the total and the
   // paginator all describe the same set of rows.
   const [boardView, setBoardViewState] = useState<BookingBoardView>('all');
-  const [currentPage, setCurrentPage] = useState(1);
   const debouncedSearchQuery = useDebouncedValue(searchQuery, 700);
   const debouncedRoomNumberFilter = useDebouncedValue(roomNumberFilter, 700);
 
@@ -50,8 +86,7 @@ export function useBookings() {
 
     const params: Record<string, any> = {
       ...toPaginationSearchParams({ page: normalizePage(currentPage), pageSize: PAGE_SIZE }),
-      sort_by: sortField,
-      sort_order: sortOrder,
+      ...toApiSortParams(sorting),
       status: statusFilter,
     };
 
@@ -69,7 +104,7 @@ export function useBookings() {
     else if (dateFilter === 'calendar_month' && monthSearch) { params.month_search = `${monthSearch}-01`; }
 
     return params;
-  }, [currentPage, sortField, sortOrder, debouncedSearchQuery, debouncedRoomNumberFilter, paymentMethodFilter, onlineChannelFilter, statusFilter, dateFilter, customStartDate, customEndDate, searchDate, monthSearch, boardView]);
+  }, [currentPage, sorting, debouncedSearchQuery, debouncedRoomNumberFilter, paymentMethodFilter, onlineChannelFilter, statusFilter, dateFilter, customStartDate, customEndDate, searchDate, monthSearch, boardView]);
 
   const bookingsQuery = useBookingsPage(apiParams);
   const roomsQuery = useRooms();
@@ -101,13 +136,16 @@ export function useBookings() {
   }, [bookingsQuery, statsQuery, roomsQuery]);
 
   const handleSort = useCallback((field: SortField) => {
-    setSortField(prev => {
-      if (prev === field) setSortOrder(o => o === 'asc' ? 'desc' : 'asc');
-      else { setSortOrder('asc'); }
-      return field;
+    setSorting((prev) => {
+      if (prev[0]?.id === field) {
+        return [{ id: field, desc: !prev[0].desc }, ...prev.slice(1)];
+      }
+      const desc = field === 'room_number' || field === 'guest_name' || field === 'status' || field === 'folio_number' || field === 'invoice_number'
+        ? false
+        : getDefaultDescForKind('date');
+      return [{ id: field, desc }];
     });
-    setCurrentPage(1);
-  }, []);
+  }, [setSorting]);
 
   const clearFilters = useCallback(() => {
     setBoardViewState('all');
@@ -121,10 +159,9 @@ export function useBookings() {
     setCustomEndDate('');
     setSearchDate('');
     setMonthSearch('');
-    setSortField('check_in_date');
-    setSortOrder('desc');
+    resetSorting();
     setCurrentPage(1);
-  }, []);
+  }, [resetSorting]);
 
   const setBoardView = useCallback((value: BookingBoardView) => {
     setBoardViewState(value);
@@ -160,6 +197,9 @@ export function useBookings() {
     setError,
     totalBookings,
     statsData,
+    sorting,
+    setSorting,
+    resetSorting,
     sortField,
     sortOrder,
     searchQuery,

@@ -405,9 +405,10 @@ pub struct BookingGrpc {
 
 impl BookingGrpc {
     pub fn new(pool: DbPool) -> Self {
+        let idem = IdempotencyCache::with_pool(pool.clone());
         Self {
             pool,
-            idem: IdempotencyCache::default(),
+            idem,
             data_change_hub: None,
             availability_hub: None,
         }
@@ -418,9 +419,10 @@ impl BookingGrpc {
         data_change_hub: DataChangeHub,
         availability_hub: AvailabilityHub,
     ) -> Self {
+        let idem = IdempotencyCache::with_pool(pool.clone());
         Self {
             pool,
-            idem: IdempotencyCache::default(),
+            idem,
             data_change_hub: Some(data_change_hub),
             availability_hub: Some(availability_hub),
         }
@@ -470,6 +472,7 @@ impl BookingService for BookingGrpc {
             view: req.view,
             sort_by: req.sort_by,
             sort_order: req.sort_order,
+            sort: None,
         };
         let Json(res) =
             booking_handlers::get_bookings_handler(State(self.pool.clone()), Query(params))

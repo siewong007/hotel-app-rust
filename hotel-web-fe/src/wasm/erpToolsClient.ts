@@ -142,10 +142,25 @@ export function validateMrzFast(lines: string[]): MrzValidationResult {
   };
 }
 
-export function validateMykadFast(nric: string): MykadValidationResult {
+function resolveMykadBirthYearFallback(yy: number, referenceYear: number): number {
+  const refYear = Number.isFinite(referenceYear)
+    ? Math.min(9999, Math.max(1900, Math.trunc(referenceYear)))
+    : new Date().getFullYear();
+  const centuryBase = Math.floor(refYear / 100) * 100;
+  const pivot = refYear % 100;
+  return yy <= pivot ? centuryBase + yy : centuryBase - 100 + yy;
+}
+
+export function validateMykadFast(
+  nric: string,
+  referenceYear: number = new Date().getFullYear(),
+): MykadValidationResult {
+  const normalizedRefYear = Number.isFinite(referenceYear)
+    ? Math.min(9999, Math.max(1900, Math.trunc(referenceYear)))
+    : new Date().getFullYear();
   if (isErpWasmReady()) {
     try {
-      return JSON.parse(validate_mykad_json(nric)) as MykadValidationResult;
+      return JSON.parse(validate_mykad_json(nric, normalizedRefYear)) as MykadValidationResult;
     } catch {
       // Fall back to JS below
     }
@@ -164,7 +179,7 @@ export function validateMykadFast(nric: string): MykadValidationResult {
   const yy = Number(digits.slice(0, 2));
   const mm = Number(digits.slice(2, 4));
   const dd = Number(digits.slice(4, 6));
-  const year = yy <= 30 ? 2000 + yy : 1900 + yy;
+  const year = resolveMykadBirthYearFallback(yy, normalizedRefYear);
   const maxDays = new Date(year, mm, 0).getDate();
   const validDate = mm >= 1 && mm <= 12 && dd >= 1 && dd <= maxDays;
   const stateCode = digits.slice(6, 8);
@@ -248,6 +263,16 @@ export function extractTemplateVariablesFast(
   };
 }
 
+function splitRustLines(input: string): string[] {
+  if (input.length === 0) return [];
+  const trimmed = input.endsWith('\r\n')
+    ? input.slice(0, -2)
+    : input.endsWith('\n')
+      ? input.slice(0, -1)
+      : input;
+  return trimmed.split(/\r?\n/);
+}
+
 export function diffLinesFast(before: string, after: string): LineDiffResult {
   if (isErpWasmReady()) {
     try {
@@ -256,31 +281,141 @@ export function diffLinesFast(before: string, after: string): LineDiffResult {
       // Fall back to JS below
     }
   }
-  const a = before.split(/\r?\n/);
-  const b = after.split(/\r?\n/);
-  const aSet = new Set(a);
-  const bSet = new Set(b);
+  const a = splitRustLines(before);
+  const b = splitRustLines(after);
+
+  let prefix = 0;
+  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) {
+    prefix += 1;
+  }
+
+  let suffix = 0;
+  while (
+    suffix < a.length - prefix &&
+    suffix < b.length - prefix &&
+    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+
   const lines: DiffLineItem[] = [];
   let added = 0;
   let removed = 0;
   let unchanged = 0;
-  let oi = 1;
-  let ni = 1;
-  for (const line of a) {
-    if (bSet.has(line)) {
-      unchanged += 1;
-      lines.push({ kind: 'equal', text: line, oldLine: oi++, newLine: ni++ });
-    } else {
+
+  for (let idx = 0; idx < prefix; idx += 1) {
+    unchanged += 1;
+    lines.push({
+      kind: 'equal',
+      text: a[idx],
+      oldLine: idx + 1,
+      newLine: idx + 1,
+    });
+  }
+
+  const aMid = a.slice(prefix, a.length - suffix);
+  const bMid = b.slice(prefix, b.length - suffix);
+  const m = aMid.length;
+  const n = bMid.length;
+
+  if (m * n <= 400_000) {
+    const cols = n + 1;
+    const dp = new Int32Array((m + 1) * cols);
+    for (let i = m - 1; i >= 0; i -= 1) {
+      for (let j = n - 1; j >= 0; j -= 1) {
+        dp[i * cols + j] =
+          aMid[i] === bMid[j]
+            ? dp[(i + 1) * cols + (j + 1)] + 1
+            : Math.max(dp[(i + 1) * cols + j], dp[i * cols + (j + 1)]);
+      }
+    }
+
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (aMid[i] === bMid[j]) {
+        unchanged += 1;
+        lines.push({
+          kind: 'equal',
+          text: aMid[i],
+          oldLine: prefix + i + 1,
+          newLine: prefix + j + 1,
+        });
+        i += 1;
+        j += 1;
+      } else if (dp[(i + 1) * cols + j] >= dp[i * cols + (j + 1)]) {
+        removed += 1;
+        lines.push({
+          kind: 'remove',
+          text: aMid[i],
+          oldLine: prefix + i + 1,
+          newLine: null,
+        });
+        i += 1;
+      } else {
+        added += 1;
+        lines.push({
+          kind: 'add',
+          text: bMid[j],
+          oldLine: null,
+          newLine: prefix + j + 1,
+        });
+        j += 1;
+      }
+    }
+    while (i < m) {
       removed += 1;
-      lines.push({ kind: 'remove', text: line, oldLine: oi++, newLine: null });
+      lines.push({
+        kind: 'remove',
+        text: aMid[i],
+        oldLine: prefix + i + 1,
+        newLine: null,
+      });
+      i += 1;
     }
-  }
-  for (const line of b) {
-    if (!aSet.has(line)) {
+    while (j < n) {
       added += 1;
-      lines.push({ kind: 'add', text: line, oldLine: null, newLine: ni++ });
+      lines.push({
+        kind: 'add',
+        text: bMid[j],
+        oldLine: null,
+        newLine: prefix + j + 1,
+      });
+      j += 1;
+    }
+  } else {
+    for (let i = 0; i < m; i += 1) {
+      removed += 1;
+      lines.push({
+        kind: 'remove',
+        text: aMid[i],
+        oldLine: prefix + i + 1,
+        newLine: null,
+      });
+    }
+    for (let j = 0; j < n; j += 1) {
+      added += 1;
+      lines.push({
+        kind: 'add',
+        text: bMid[j],
+        oldLine: null,
+        newLine: prefix + j + 1,
+      });
     }
   }
+
+  for (let k = 0; k < suffix; k += 1) {
+    const oldIdx = a.length - suffix + k;
+    const newIdx = b.length - suffix + k;
+    unchanged += 1;
+    lines.push({
+      kind: 'equal',
+      text: a[oldIdx],
+      oldLine: oldIdx + 1,
+      newLine: newIdx + 1,
+    });
+  }
+
   return { added, removed, unchanged, lines };
 }
 

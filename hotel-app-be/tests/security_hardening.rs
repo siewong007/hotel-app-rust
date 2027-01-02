@@ -199,6 +199,7 @@ async fn rbac_and_teams_block_guest_accounts_and_super_admin_exclusion() {
         AssignRoleInput {
             user_id: guest_user_id,
             role_id,
+            expires_at: None,
         },
     )
     .await
@@ -853,6 +854,7 @@ async fn ekyc_search_gates_email_and_phone_on_reveal_permission() {
         search: Some(format!("secret-ekyc-{tag}")),
         sort_by: None,
         sort_order: None,
+        sort: None,
         page: Some(1),
         page_size: Some(20),
     };

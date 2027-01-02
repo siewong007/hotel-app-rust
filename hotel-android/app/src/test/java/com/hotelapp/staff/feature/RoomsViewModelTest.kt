@@ -5,6 +5,8 @@ import com.hotelapp.staff.core.storage.HotelLocalStore
 import com.hotelapp.staff.core.storage.StoredCacheEntry
 import com.hotelapp.staff.core.storage.StoredPendingMutation
 import com.hotelapp.staff.core.sync.OfflineOpsCoordinator
+import com.hotelapp.staff.data.dto.RoomBlockWithDetailsDto
+import com.hotelapp.staff.data.dto.RoomHistoryEntryDto
 import com.hotelapp.staff.data.dto.RoomWithOccupancyDto
 import com.hotelapp.staff.feature.rooms.RoomsViewModel
 import com.hotelapp.staff.testutil.FakeHousekeepingRepository
@@ -127,5 +129,92 @@ class RoomsViewModelTest {
         coordinator.replayPending(FakeHousekeepingRepository(), repo, FakeMaintenanceRepository())
         assertEquals(listOf(2L, 2L), repo.endMaintenanceCalls)
         assertEquals(0, coordinator.pendingCount.value)
+    }
+
+    @Test
+    fun `openRoomDetail loads blocks and history and supports block create, release, and event logging`() = runTest {
+        val repo = FakeRoomsRepository().apply {
+            roomsResult = Result.success(
+                listOf(
+                    RoomWithOccupancyDto(
+                        id = 1L,
+                        roomNumber = "301",
+                        roomType = "Deluxe",
+                        floor = 3,
+                        building = "Tower A",
+                        wing = "East",
+                        isAccessible = true,
+                        hasView = true,
+                        viewType = "sea_view",
+                    ),
+                ),
+            )
+            blocksResult = Result.success(
+                listOf(
+                    RoomBlockWithDetailsDto(
+                        id = 12L,
+                        roomId = 1L,
+                        roomNumber = "301",
+                        roomType = "Deluxe",
+                        blockType = "out_of_order",
+                        startDate = "2026-12-16",
+                        endDate = "2026-12-18",
+                        reason = "Plumbing maintenance",
+                        status = "active",
+                    ),
+                ),
+            )
+            historyResult = Result.success(
+                listOf(
+                    RoomHistoryEntryDto(
+                        id = "90",
+                        roomId = "1",
+                        fromStatus = "dirty",
+                        toStatus = "available",
+                        changedByName = "Aishah",
+                        changedAt = "2026-12-16T06:00:00Z",
+                    ),
+                ),
+            )
+        }
+        val vm = RoomsViewModel(repo, TestFixtures.idleSocketClient())
+        advanceUntilIdle()
+
+        vm.openRoomDetail(1L)
+        advanceUntilIdle()
+
+        assertEquals(1, vm.uiState.value.selectedRoomBlocks.size)
+        assertEquals("Plumbing maintenance", vm.uiState.value.selectedRoomBlocks.single().reason)
+        assertEquals(1, vm.uiState.value.selectedRoomHistory.size)
+        assertEquals("available", vm.uiState.value.selectedRoomHistory.single().toStatus)
+
+        var blockCreated = false
+        vm.createRoomBlock(
+            roomId = 1L,
+            blockType = "renovation",
+            startDate = "2026-12-20",
+            endDate = "2026-12-22",
+            reason = "Carpet upgrade",
+        ) { blockCreated = true }
+        advanceUntilIdle()
+        assertTrue(blockCreated)
+        assertEquals("renovation", repo.createdBlocks.single().blockType)
+
+        vm.releaseRoomBlock(roomId = 1L, blockId = 12L)
+        advanceUntilIdle()
+        assertEquals(listOf(12L), repo.releasedBlockIds)
+
+        var eventCreated = false
+        vm.createRoomEvent(
+            roomId = 1L,
+            eventType = "maintenance",
+            priority = "high",
+            scheduledDate = "2026-12-17",
+            notes = "Check AC thermostat",
+        ) { eventCreated = true }
+        advanceUntilIdle()
+        assertTrue(eventCreated)
+        assertEquals("maintenance", repo.createdEvents.single().second.eventType)
+        assertEquals("high", repo.createdEvents.single().second.priority)
     }
 }

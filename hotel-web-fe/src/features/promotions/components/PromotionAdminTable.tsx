@@ -3,12 +3,14 @@ import ArchiveIcon from "@mui/icons-material/Archive";
 import CampaignOutlinedIcon from "@mui/icons-material/CampaignOutlined";
 import CancelOutlinedIcon from "@mui/icons-material/CancelOutlined";
 import ConfirmationNumberOutlinedIcon from "@mui/icons-material/ConfirmationNumberOutlined";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import EditIcon from "@mui/icons-material/Edit";
 import InsightsOutlinedIcon from "@mui/icons-material/InsightsOutlined";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import PauseCircleOutlineIcon from "@mui/icons-material/PauseCircleOutlined";
 import PlayCircleOutlineIcon from "@mui/icons-material/PlayCircleOutlined";
 import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
+import ScienceOutlinedIcon from "@mui/icons-material/ScienceOutlined";
 import {
   Box,
   Button,
@@ -37,7 +39,10 @@ interface PromotionAdminTableProps {
   canManage: boolean;
   canApprove: boolean;
   isTransitioning: boolean;
+  isCloning?: boolean;
   onEdit: (promotion: Promotion) => void;
+  onClone?: (promotion: Promotion) => void;
+  onSimulate?: (promotion: Promotion) => void;
   onViewVouchers?: (promotion: Promotion) => void;
   onViewPerformance?: (promotion: Promotion) => void;
   onCancel: (promotion: Promotion) => void;
@@ -71,7 +76,10 @@ export function PromotionAdminTable({
   canManage,
   canApprove,
   isTransitioning,
+  isCloning = false,
   onEdit,
+  onClone,
+  onSimulate,
   onViewVouchers,
   onViewPerformance,
   onCancel,
@@ -84,6 +92,17 @@ export function PromotionAdminTable({
   const rowActions = useCallback(
     (promotion: Promotion) => (
       <>
+        {onSimulate ? (
+          <Tooltip title={t('campaigns.simulate')}>
+            <IconButton
+              size="small"
+              aria-label={t('campaigns.simulate')}
+              onClick={() => onSimulate(promotion)}
+            >
+              <ScienceOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        ) : null}
         {onViewVouchers ? (
           <Tooltip title={t('campaigns.viewVouchers')}>
             <IconButton size="small" onClick={() => onViewVouchers(promotion)}>
@@ -105,6 +124,18 @@ export function PromotionAdminTable({
                 <EditIcon fontSize="small" />
               </IconButton>
             </Tooltip>
+            {onClone ? (
+              <Tooltip title={t('campaigns.clone')}>
+                <IconButton
+                  size="small"
+                  disabled={isCloning}
+                  aria-label={t('campaigns.clone')}
+                  onClick={() => onClone(promotion)}
+                >
+                  <ContentCopyIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            ) : null}
             {canApprove &&
             (promotion.status === "draft" ||
             promotion.status === "paused") ? (
@@ -165,7 +196,7 @@ export function PromotionAdminTable({
         )}
       </>
     ),
-    [canApprove, canManage, isTransitioning, onCancel, onEdit, onTransition, onViewPerformance, onViewVouchers, t],
+    [canApprove, canManage, isCloning, isTransitioning, onCancel, onClone, onEdit, onSimulate, onTransition, onViewPerformance, onViewVouchers, t],
   );
 
   const columns = useMemo<ColumnDef<Promotion>[]>(
@@ -393,6 +424,9 @@ export function PromotionAdminTable({
               ? () => onEdit(promotion)
               : undefined;
           const phoneActions = [
+            ...(onSimulate
+              ? [{ id: 'simulate', label: t('campaigns.simulate'), icon: <ScienceOutlinedIcon fontSize="small" />, onClick: () => onSimulate(promotion) }]
+              : []),
             ...(onViewPerformance
               ? [{ id: 'perf', label: t('campaigns.viewPerformance'), icon: <InsightsOutlinedIcon fontSize="small" />, onClick: () => onViewPerformance(promotion) }]
               : []),
@@ -402,6 +436,9 @@ export function PromotionAdminTable({
             ...(canManage
               ? [
                   { id: 'edit', label: t('common:actions.edit'), icon: <EditIcon fontSize="small" />, onClick: () => onEdit(promotion) },
+                  ...(onClone
+                    ? [{ id: 'clone', label: t('campaigns.clone'), icon: <ContentCopyIcon fontSize="small" />, disabled: isCloning, onClick: () => onClone(promotion) }]
+                    : []),
                   ...(canApprove && (promotion.status === 'draft' || promotion.status === 'paused')
                     ? [{ id: 'publish', label: t('campaigns.publish'), icon: <PlayCircleOutlineIcon fontSize="small" />, disabled: isTransitioning, onClick: () => onTransition(promotion, 'publish') }]
                     : []),

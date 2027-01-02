@@ -166,3 +166,66 @@ describe('InvoicesService.recordPayment', () => {
     });
   });
 });
+
+describe('InvoicesService.adjustPaymentDate', () => {
+  beforeEach(() => {
+    post.mockReset();
+  });
+
+  it('POSTs payment_date, trimmed notes, untrimmed password, and optional totp_code', async () => {
+    const updated = { id: 12, payment_date: '2026-12-15' };
+    post.mockReturnValue({ json: () => Promise.resolve(updated) });
+
+    const result = await InvoicesService.adjustPaymentDate(12, {
+      payment_date: '2026-12-15',
+      notes: '  Terminal batch Dec 15  ',
+      password: '  keep-spaces  ',
+      totp_code: '   ',
+    });
+
+    expect(post).toHaveBeenCalledWith('payments/12/adjust-date', {
+      json: {
+        payment_date: '2026-12-15',
+        notes: 'Terminal batch Dec 15',
+        password: '  keep-spaces  ',
+      },
+    });
+    expect(result).toEqual(updated);
+  });
+
+  it('includes trimmed totp_code when provided and surfaces API errors', async () => {
+    post.mockReturnValue({ json: () => Promise.resolve({ id: 12 }) });
+
+    await InvoicesService.adjustPaymentDate(12, {
+      payment_date: '2026-12-15',
+      notes: 'Audit fix',
+      password: 'secret',
+      totp_code: ' 654321 ',
+    });
+
+    expect(post).toHaveBeenCalledWith('payments/12/adjust-date', {
+      json: {
+        payment_date: '2026-12-15',
+        notes: 'Audit fix',
+        password: 'secret',
+        totp_code: '654321',
+      },
+    });
+
+    const httpError = buildKyHttpError(401, {
+      error: 'Re-authentication failed — check your password and try again.',
+    });
+    post.mockReturnValue({ json: () => Promise.reject(httpError) });
+
+    await expect(
+      InvoicesService.adjustPaymentDate(12, {
+        payment_date: '2026-12-15',
+        notes: 'Audit fix',
+        password: 'wrong',
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 401,
+      message: 'Re-authentication failed — check your password and try again.',
+    });
+  });
+});

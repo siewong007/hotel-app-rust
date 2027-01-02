@@ -56,11 +56,26 @@ export interface AuditLogQuery {
   page_size?: number;
   sort_by?: string;
   sort_order?: 'asc' | 'desc';
+  sort?: string;
 }
 
 export interface AuditUser {
   id: number;
   username: string;
+}
+
+export interface DbStatementEntry {
+  query: string;
+  calls: number;
+  total_exec_time_ms: number;
+  mean_exec_time_ms: number;
+  rows: number;
+}
+
+export interface DbStatementsResponse {
+  available: boolean;
+  reason?: string;
+  statements: DbStatementEntry[];
 }
 
 // Helper function to get action label

@@ -10,10 +10,29 @@ use super::service;
 use crate::core::db::DbPool;
 use crate::core::error::ApiError;
 use crate::models::{
-    AuditDetailsResponse, ListAuditsQuery, NightAuditListResponse, NightAuditPreview,
-    NightAuditResponse, NightAuditRunWithUser, RunNightAuditRequest,
+    AuditDetailsResponse, ListAuditsQuery, NightAuditListResponse, NightAuditPreflight,
+    NightAuditPreview, NightAuditResponse, NightAuditRunWithUser, RunNightAuditRequest,
 };
 use std::collections::HashMap;
+
+/// Get preflight readiness summary for night audit.
+pub async fn get_night_audit_preflight(
+    State(pool): State<DbPool>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<NightAuditPreflight>, ApiError> {
+    let audit_date = match params
+        .get("date")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => Some(
+            NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+                .map_err(|_| ApiError::BadRequest("Invalid date. Use YYYY-MM-DD".to_string()))?,
+        ),
+        None => None,
+    };
+    Ok(Json(service::preflight(&pool, audit_date).await?))
+}
 
 /// Get preview of what will be posted for a given date
 pub async fn get_night_audit_preview(

@@ -3,7 +3,8 @@
   "tabs": {
     "campaigns": "Email Campaigns",
     "templates": "Templates",
-    "suppressions": "Suppressions"
+    "suppressions": "Suppressions",
+    "sms": "SMS Channel"
   },
   "campaigns": {
     "title": "Campaigns",
@@ -113,6 +114,70 @@
       "guest_portal": "Guest portal",
       "staff": "Staff",
       "unsubscribe_link": "Unsubscribe link"
+    }
+  },
+  "sms": {
+    "providers": {
+      "disabled": "Disabled",
+      "webhook": "Webhook",
+      "twilio": "Twilio"
+    },
+    "config": {
+      "title": "SMS Provider Configuration",
+      "description": "Configure outbound SMS delivery via webhook or Twilio.",
+      "loadError": "Could not load SMS configuration.",
+      "provider": "Provider",
+      "webhookUrl": "Webhook URL",
+      "webhookPlaceholder": "https://hooks.example.com/sms",
+      "webhookHelp": "HTTPS endpoint that receives JSON SMS payloads.",
+      "twilioSid": "Twilio Account SID",
+      "twilioFrom": "Twilio From Number",
+      "twilioToken": "Twilio Auth Token",
+      "twilioTokenSaved": "Auth token is configured (leave blank to keep existing token).",
+      "twilioTokenUnset": "No auth token saved yet.",
+      "save": "Save configuration",
+      "saving": "Saving…",
+      "saved": "SMS configuration saved.",
+      "saveError": "Failed to save SMS configuration."
+    },
+    "send": {
+      "title": "Send & Test SMS",
+      "description": "Dispatch an outbound SMS or send a quick test message.",
+      "recipientPhone": "Recipient phone",
+      "phonePlaceholder": "+60123456789",
+      "templateCode": "Template code (optional)",
+      "templatePlaceholder": "e.g. booking_confirmed",
+      "messageBody": "Message body",
+      "messagePlaceholder": "Enter SMS message text (optional for test SMS)…",
+      "sendTest": "Send test SMS",
+      "sendNow": "Send SMS",
+      "sending": "Sending…",
+      "sentSuccess": "SMS sent to {{recipient}}.",
+      "skippedNotice": "SMS skipped: {{reason}}",
+      "failedError": "Failed to send SMS."
+    },
+    "deliveries": {
+      "title": "SMS Delivery Log",
+      "totalCount": "{{count}} delivery record(s)",
+      "filterStatus": "Status",
+      "allStatuses": "All statuses",
+      "filterProvider": "Provider",
+      "allProviders": "All providers",
+      "refresh": "Refresh",
+      "loadError": "Could not load SMS deliveries.",
+      "emptyTitle": "No SMS deliveries yet",
+      "emptyBody": "Sent and test SMS deliveries will appear here.",
+      "tableAria": "SMS deliveries",
+      "colRecipient": "Recipient",
+      "colProvider": "Provider",
+      "colStatus": "Status",
+      "colTemplate": "Template",
+      "colAttempts": "Attempts",
+      "colError": "Error",
+      "colTimestamp": "Timestamp",
+      "prevPage": "Previous",
+      "nextPage": "Next",
+      "pageInfo": "Page {{page}} of {{total}}"
     }
   }
 }

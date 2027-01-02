@@ -1,11 +1,14 @@
 use crate::core::db::{DbPool, DbTransaction};
 use crate::core::error::ApiError;
+use crate::core::sorting::{
+    DEFAULT_MAX_SORT_KEYS, ResolvedSort, SortColumn, SortDirection, SortExpr, resolve_sort,
+};
 use crate::models::AuditEvent;
 use crate::models::{
     AuditCategoryCounts, AuditLogEntryWithUser, AuditLogExportJson, AuditLogQuery,
     AuditLogResponse, AuditLogRow, DbStatementsQuery,
 };
-use crate::repositories::audit::{AuditLogPage, AuditRepository};
+use crate::repositories::audit::AuditRepository;
 use crate::utils::pagination::normalize_pagination;
 use chrono::Utc;
 use serde_json::Value;
@@ -452,21 +455,21 @@ pub async fn get_audit_logs(
     params: AuditLogQuery,
 ) -> Result<AuditLogResponse, ApiError> {
     let pagination = normalize_pagination(params.page, params.page_size, 25, 100);
-    let sort_column = valid_sort_column(params.sort_by.as_deref());
-    let sort_direction = sort_direction(params.sort_order.as_deref());
+    let resolved_sort = resolve_audit_sort(
+        params.sort.as_deref(),
+        params.sort_by.as_deref(),
+        params.sort_order.as_deref(),
+    );
     let category = category_bind(params.category.as_deref());
 
-    let (total, rows) = AuditRepository::list_logs(
+    let (total, rows) = AuditRepository::list_logs_ordered(
         pool,
         &params,
         category.as_ref().map(|bind| bind.types.as_slice()),
         category.as_ref().is_some_and(|bind| bind.invert),
-        AuditLogPage {
-            sort_column,
-            sort_direction,
-            page_size: pagination.page_size,
-            offset: pagination.offset,
-        },
+        &resolved_sort.order_by,
+        pagination.page_size,
+        pagination.offset,
     )
     .await?;
 
@@ -996,26 +999,42 @@ fn category_for_resource(resource_type: &str) -> String {
         .unwrap_or_else(|| "other".to_string())
 }
 
-fn valid_sort_column(sort_by: Option<&str>) -> &'static str {
-    match sort_by {
-        Some("id") => "id",
-        Some("created_at") => "created_at",
-        Some("action") => "action",
-        Some("resource_type") => "resource_type",
-        Some("user_id") => "user_id",
-        _ => "created_at",
-    }
-}
+const AUDIT_SORT_COLUMNS: &[SortColumn] = &[
+    SortColumn::new(
+        "created_at",
+        SortExpr::Column("a.created_at"),
+        SortDirection::Desc,
+    ),
+    SortColumn::new("action", SortExpr::Column("a.action"), SortDirection::Asc),
+    SortColumn::new(
+        "resource_type",
+        SortExpr::Column("a.resource_type"),
+        SortDirection::Asc,
+    ),
+    SortColumn::new(
+        "username",
+        SortExpr::Column("u.username"),
+        SortDirection::Asc,
+    )
+    .with_nulls_last(),
+    SortColumn::new("user_id", SortExpr::Column("a.user_id"), SortDirection::Asc).with_nulls_last(),
+    SortColumn::new("id", SortExpr::Column("a.id"), SortDirection::Desc),
+];
 
-fn sort_direction(sort_order: Option<&str>) -> &'static str {
-    if sort_order
-        .map(|value| value.eq_ignore_ascii_case("asc"))
-        .unwrap_or(false)
-    {
-        "ASC"
-    } else {
-        "DESC"
-    }
+fn resolve_audit_sort(
+    sort: Option<&str>,
+    sort_by: Option<&str>,
+    sort_order: Option<&str>,
+) -> ResolvedSort {
+    resolve_sort(
+        sort,
+        sort_by,
+        sort_order,
+        AUDIT_SORT_COLUMNS,
+        &[("created_at", SortDirection::Desc)],
+        "a.id DESC",
+        DEFAULT_MAX_SORT_KEYS,
+    )
 }
 
 #[cfg(test)]

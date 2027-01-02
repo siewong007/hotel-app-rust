@@ -731,6 +731,26 @@ impl EkycRepository {
         offset: i64,
         can_reveal_sensitive: bool,
     ) -> Result<(i64, Vec<EkycApplicationSummaryRow>), ApiError> {
+        let order_by = format!("{sort_column} {sort_direction}, e.id DESC");
+        Self::list_admin_ordered(
+            pool,
+            params,
+            &order_by,
+            page_size,
+            offset,
+            can_reveal_sensitive,
+        )
+        .await
+    }
+
+    pub async fn list_admin_ordered(
+        pool: &DbPool,
+        params: &EkycListQuery,
+        order_by: &str,
+        page_size: i64,
+        offset: i64,
+        can_reveal_sensitive: bool,
+    ) -> Result<(i64, Vec<EkycApplicationSummaryRow>), ApiError> {
         let count_query = list_query("COUNT(*) AS count", "", "");
         let data_query = list_query(
             &format!(
@@ -747,7 +767,7 @@ impl EkycRepository {
              AND arrival.check_in_date <= CURRENT_DATE + {ARRIVAL_URGENT_DAYS}) AS arrival_imminent
             "#
             ),
-            &format!("ORDER BY {sort_column} {sort_direction}, e.id DESC"),
+            &format!("ORDER BY {order_by}"),
             "LIMIT $15 OFFSET $16",
         );
 

@@ -190,6 +190,7 @@
     "noBackup": "沒有可用的自動備份，應用程式無法安全升級。若要復原，請安裝對應 PostgreSQL {{fromVersion}} 的桌面版本以讀取現有資料，或使用 pg_upgrade 手動移轉資料目錄。您的現有資料保持原狀未動。",
     "upgrading": "正在升級資料庫。可能需要幾分鐘，請勿關閉應用程式。",
     "openDataFolder": "開啟資料夾",
+    "openLogsFolder": "開啟日誌資料夾",
     "retryNoUpgrade": "不升級直接重試",
     "restoreBackup": "從備份還原",
     "starting": "正在啟動桌面版服務",
@@ -222,7 +223,8 @@
       "subscribeFailed": "無法訂閱桌面版服務事件",
       "restartFailed": "無法重新啟動後端服務",
       "upgradeFailed": "資料庫升級失敗",
-      "openFolderFailed": "無法開啟資料夾"
+      "openFolderFailed": "無法開啟資料夾",
+      "openLogsFolderFailed": "無法開啟日誌資料夾"
     },
     "updates": {
       "title": "應用程式更新",
@@ -255,5 +257,33 @@
     "checking": "正在檢查……",
     "upToDate": "目前已是最新網站版本（{{version}}）。",
     "checkFailed": "無法檢查網站更新。"
+  },
+  "sort": {
+    "button": "排序",
+    "buttonCount": "排序 ({{count}})",
+    "title": "排序方式",
+    "presets": "快速預設",
+    "addLevel": "新增排序",
+    "clear": "清除",
+    "reset": "重設",
+    "empty": "預設順序",
+    "field": "欄位",
+    "direction": "方向",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "remove": "移除排序",
+    "priority": "優先順序 {{rank}}",
+    "headerHint": "點擊排序 · 按住 Shift 點擊可多欄排序",
+    "flipDirection": "切換排序方向",
+    "sortBy": "排序依據",
+    "thenBy": "次要排序",
+    "dir": {
+      "text": { "asc": "A → Z", "desc": "Z → A" },
+      "date": { "asc": "從舊到新", "desc": "從新到舊" },
+      "number": { "asc": "從低到高", "desc": "從高到低" },
+      "alphanumeric": { "asc": "A → Z / 1 → 9", "desc": "Z → A / 9 → 1" },
+      "status": { "asc": "升冪", "desc": "降冪" },
+      "default": { "asc": "升冪", "desc": "降冪" }
+    }
   }
 }

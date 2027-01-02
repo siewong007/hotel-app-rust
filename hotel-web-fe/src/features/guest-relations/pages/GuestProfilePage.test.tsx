@@ -28,6 +28,9 @@ vi.mock('../../guests/hooks/useGuestQueries', () => ({
   useGuestProfile: () => mocks.profileQuery,
   useGuests: () => ({ data: [], isPending: false }),
   useUpdateGuest: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useMyGuests: () => ({ data: [], isPending: false }),
+  useLinkGuest: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUnlinkGuest: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 vi.mock('../../rooms/hooks/useRoomQueries', () => ({
