@@ -119,6 +119,12 @@ BEGIN
            room_charges = CASE WHEN NOT v_has_ledger THEN v_booking_room_charges ELSE i.room_charges END,
            tax_amount = CASE WHEN NOT v_has_ledger THEN v_booking_tax ELSE i.tax_amount END,
            discount_amount = CASE WHEN NOT v_has_ledger THEN v_booking_discount ELSE i.discount_amount END,
+           -- Materialized line items are stale once the total changes; clearing
+           -- them lets the invoice be regenerated, as the app refresh does.
+           line_items = CASE
+               WHEN i.total_amount IS DISTINCT FROM v_total THEN '[]'::jsonb
+               ELSE i.line_items
+           END,
            total_amount = v_total,
            paid_amount = v_paid,
            status = CASE
@@ -227,19 +233,3 @@ CREATE TRIGGER trg_sync_invoice_from_ledger
     AFTER INSERT OR DELETE OR UPDATE OF booking_id, amount, paid_amount, status, void_at, post_type, is_reversal
     ON public.customer_ledgers
     FOR EACH ROW EXECUTE FUNCTION public.trg_sync_invoice_from_ledger();
-
--- A newly created invoice (checkout, night-audit number backfill) starts in step.
-CREATE OR REPLACE FUNCTION public.trg_sync_invoice_on_insert() RETURNS trigger
-    LANGUAGE plpgsql
-    SET search_path = pg_catalog, public, pg_temp
-    AS $$
-BEGIN
-    PERFORM public.sync_booking_invoice(NEW.booking_id);
-    RETURN NEW;
-END;
-$$;
-
-DROP TRIGGER IF EXISTS trg_sync_invoice_on_insert ON public.invoices;
-CREATE TRIGGER trg_sync_invoice_on_insert
-    AFTER INSERT ON public.invoices
-    FOR EACH ROW EXECUTE FUNCTION public.trg_sync_invoice_on_insert();

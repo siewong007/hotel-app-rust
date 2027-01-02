@@ -29,6 +29,44 @@ struct Fixture {
     invoice_number: String,
 }
 
+/// Remove every row these tests create (tag prefix "InvSync"), so later tests
+/// such as cashier shift totals, which sum every completed payment in the shift
+/// window, are unaffected. Runs even when an assertion fails.
+async fn cleanup_all(pool: &PgPool) {
+    let bookings = "SELECT b.id FROM bookings b JOIN guests g ON g.id = b.guest_id WHERE g.nick_name LIKE 'InvSync %'";
+    for sql in [
+        format!(
+            "DELETE FROM customer_ledger_payments WHERE ledger_id IN (SELECT id FROM customer_ledgers WHERE booking_id IN ({bookings}))"
+        ),
+        format!("DELETE FROM customer_ledgers WHERE booking_id IN ({bookings})"),
+        format!("DELETE FROM invoices WHERE booking_id IN ({bookings})"),
+        format!("DELETE FROM payments WHERE booking_id IN ({bookings})"),
+        format!("DELETE FROM booking_history WHERE booking_id IN ({bookings})"),
+        format!("DELETE FROM booking_modifications WHERE booking_id IN ({bookings})"),
+        format!("DELETE FROM bookings WHERE id IN ({bookings})"),
+        "DELETE FROM guests WHERE nick_name LIKE 'InvSync %'".to_string(),
+    ] {
+        let _ = sqlx::query(sqlx::AssertSqlSafe(sql)).execute(pool).await;
+    }
+}
+
+async fn isolated<F, Fut>(body: F)
+where
+    F: FnOnce(PgPool) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let Some(pool) = pool().await else { return };
+    // These tests share one tag prefix, so run them one at a time.
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = LOCK.lock().await;
+    cleanup_all(&pool).await;
+    let result = tokio::spawn(body(pool.clone())).await;
+    cleanup_all(&pool).await;
+    if let Err(e) = result {
+        std::panic::resume_unwind(e.into_panic());
+    }
+}
+
 async fn fixture(pool: &PgPool, tag: &str, total: &str) -> Fixture {
     let tag = &format!("{tag}-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
     let guest_id: i64 =
@@ -95,115 +133,118 @@ fn t(s: &str) -> String {
 
 #[tokio::test]
 async fn payment_lifecycle_keeps_invoice_in_step() {
-    let Some(pool) = pool().await else { return };
-    let f = fixture(&pool, "PAY", "100.00").await;
-    assert_eq!(invoice(&pool, &f).await.0, "issued");
+    isolated(|pool| async move {
+        let f = fixture(&pool, "PAY", "100.00").await;
+        assert_eq!(invoice(&pool, &f).await.0, "issued");
 
-    let pay_id: i64 = sqlx::query_scalar(
-        "INSERT INTO payments (booking_id, amount, payment_method, status, payment_type) \
+        let pay_id: i64 = sqlx::query_scalar(
+            "INSERT INTO payments (booking_id, amount, payment_method, status, payment_type) \
          VALUES ($1, 100, 'Cash', 'completed', 'booking') RETURNING id",
-    )
-    .bind(f.booking_id)
-    .fetch_one(&pool)
-    .await
-    .expect("insert payment");
-    assert_eq!(
-        invoice(&pool, &f).await,
-        (t("paid"), t("100.00"), t("100.00"), t("0.00"))
-    );
-
-    // Extension / rate change raises the booking total: invoice follows and reopens.
-    sqlx::query("UPDATE bookings SET total_amount = 150, subtotal = 150 WHERE id = $1")
+        )
         .bind(f.booking_id)
-        .execute(&pool)
+        .fetch_one(&pool)
         .await
-        .unwrap();
-    assert_eq!(
-        invoice(&pool, &f).await,
-        (t("issued"), t("150.00"), t("100.00"), t("50.00"))
-    );
+        .expect("insert payment");
+        assert_eq!(
+            invoice(&pool, &f).await,
+            (t("paid"), t("100.00"), t("100.00"), t("0.00"))
+        );
 
-    // Manager corrects the posted amount.
-    sqlx::query("UPDATE payments SET amount = 150 WHERE id = $1")
-        .bind(pay_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert_eq!(invoice(&pool, &f).await.0, "paid");
+        // Extension / rate change raises the booking total: invoice follows and reopens.
+        sqlx::query("UPDATE bookings SET total_amount = 150, subtotal = 150 WHERE id = $1")
+            .bind(f.booking_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            invoice(&pool, &f).await,
+            (t("issued"), t("150.00"), t("100.00"), t("50.00"))
+        );
 
-    // Method correction leaves settlement unchanged.
-    sqlx::query("UPDATE payments SET payment_method = 'Debit Card' WHERE id = $1")
-        .bind(pay_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        invoice(&pool, &f).await,
-        (t("paid"), t("150.00"), t("150.00"), t("0.00"))
-    );
+        // Manager corrects the posted amount.
+        sqlx::query("UPDATE payments SET amount = 150 WHERE id = $1")
+            .bind(pay_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(invoice(&pool, &f).await.0, "paid");
 
-    // Voiding the payment reopens the invoice.
-    sqlx::query("UPDATE payments SET status = 'void' WHERE id = $1")
-        .bind(pay_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        invoice(&pool, &f).await,
-        (t("issued"), t("150.00"), t("0.00"), t("150.00"))
-    );
+        // Method correction leaves settlement unchanged.
+        sqlx::query("UPDATE payments SET payment_method = 'Debit Card' WHERE id = $1")
+            .bind(pay_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            invoice(&pool, &f).await,
+            (t("paid"), t("150.00"), t("150.00"), t("0.00"))
+        );
 
-    // Voiding the booking voids its invoice; reactivating restores it.
-    sqlx::query("UPDATE bookings SET status = 'voided' WHERE id = $1")
-        .bind(f.booking_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert_eq!(invoice(&pool, &f).await.0, "void");
-    sqlx::query("UPDATE bookings SET status = 'checked_out' WHERE id = $1")
-        .bind(f.booking_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert_eq!(invoice(&pool, &f).await.0, "issued");
+        // Voiding the payment reopens the invoice.
+        sqlx::query("UPDATE payments SET status = 'void' WHERE id = $1")
+            .bind(pay_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            invoice(&pool, &f).await,
+            (t("issued"), t("150.00"), t("0.00"), t("150.00"))
+        );
+
+        // Voiding the booking voids its invoice; reactivating restores it.
+        sqlx::query("UPDATE bookings SET status = 'voided' WHERE id = $1")
+            .bind(f.booking_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(invoice(&pool, &f).await.0, "void");
+        sqlx::query("UPDATE bookings SET status = 'checked_out' WHERE id = $1")
+            .bind(f.booking_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(invoice(&pool, &f).await.0, "issued");
+    })
+    .await;
 }
 
 #[tokio::test]
 async fn extra_bed_and_tourism_tax_changes_update_invoice_total() {
-    let Some(pool) = pool().await else { return };
-    let f = fixture(&pool, "EXTRA", "100.00").await;
-    // Tourism tax is derived from the guest by a trigger, so mark the guest foreign.
-    sqlx::query(
+    isolated(|pool| async move {
+        let f = fixture(&pool, "EXTRA", "100.00").await;
+        // Tourism tax is derived from the guest by a trigger, so mark the guest foreign.
+        sqlx::query(
         "UPDATE guests SET tourism_type = 'foreign' WHERE id = (SELECT guest_id FROM bookings WHERE id = $1)",
     )
     .bind(f.booking_id)
     .execute(&pool)
     .await
     .unwrap();
-    sqlx::query(
+        sqlx::query(
         "UPDATE bookings SET extra_bed_count = 1, extra_bed_charge = 30, is_tourist = true WHERE id = $1",
     )
     .bind(f.booking_id)
     .execute(&pool)
     .await
     .unwrap();
-    let tax: String =
-        sqlx::query_scalar("SELECT tourism_billable_amount::text FROM bookings WHERE id = $1")
-            .bind(f.booking_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_ne!(tax, "0.00", "foreign guest should carry tourism tax");
-    let expected = format!("{:.2}", 130.0 + tax.parse::<f64>().unwrap());
-    let (_, total, _, _) = invoice(&pool, &f).await;
-    assert_eq!(total, expected);
+        let tax: String =
+            sqlx::query_scalar("SELECT tourism_billable_amount::text FROM bookings WHERE id = $1")
+                .bind(f.booking_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_ne!(tax, "0.00", "foreign guest should carry tourism tax");
+        let expected = format!("{:.2}", 130.0 + tax.parse::<f64>().unwrap());
+        let (_, total, _, _) = invoice(&pool, &f).await;
+        assert_eq!(total, expected);
+    }).await;
 }
 
 #[tokio::test]
 async fn city_ledger_invoice_stays_open_until_ledger_payment() {
-    let Some(pool) = pool().await else { return };
-    let f = fixture(&pool, "LEDGER", "105.00").await;
-    sqlx::query(
+    isolated(|pool| async move {
+        let f = fixture(&pool, "LEDGER", "105.00").await;
+        sqlx::query(
         "INSERT INTO customer_ledgers (company_name, description, expense_type, amount, booking_id, \
             post_type, status, invoice_number) \
          VALUES ('InvSync Co', 'room', 'room', 105, $1, 'room_charge', 'pending', $2)",
@@ -213,63 +254,65 @@ async fn city_ledger_invoice_stays_open_until_ledger_payment() {
     .execute(&pool)
     .await
     .expect("insert ledger");
-    assert_eq!(
-        invoice(&pool, &f).await,
-        (t("issued"), t("105.00"), t("0.00"), t("105.00"))
-    );
+        assert_eq!(
+            invoice(&pool, &f).await,
+            (t("issued"), t("105.00"), t("0.00"), t("105.00"))
+        );
 
-    sqlx::query(
-        "UPDATE customer_ledgers SET paid_amount = 105, status = 'paid' WHERE booking_id = $1",
-    )
-    .bind(f.booking_id)
-    .execute(&pool)
-    .await
-    .unwrap();
-    assert_eq!(
-        invoice(&pool, &f).await,
-        (t("paid"), t("105.00"), t("105.00"), t("0.00"))
-    );
-}
-
-#[tokio::test]
-async fn sync_never_touches_payments_or_bookings() {
-    let Some(pool) = pool().await else { return };
-    let f = fixture(&pool, "SAFE", "100.00").await;
-    sqlx::query(
-        "INSERT INTO payments (booking_id, amount, payment_method, status, payment_type) \
-         VALUES ($1, 40, 'Cash', 'completed', 'booking')",
-    )
-    .bind(f.booking_id)
-    .execute(&pool)
-    .await
-    .unwrap();
-    let q = "SELECT b.total_amount::text, b.status::text, COALESCE(b.payment_status, '')::text FROM bookings b WHERE b.id = $1";
-    let before: (String, String, String) = sqlx::query_as(q)
-        .bind(f.booking_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    sqlx::query("SELECT public.sync_booking_invoice($1)")
+        sqlx::query(
+            "UPDATE customer_ledgers SET paid_amount = 105, status = 'paid' WHERE booking_id = $1",
+        )
         .bind(f.booking_id)
         .execute(&pool)
         .await
         .unwrap();
-    let after: (String, String, String) = sqlx::query_as(q)
+        assert_eq!(
+            invoice(&pool, &f).await,
+            (t("paid"), t("105.00"), t("105.00"), t("0.00"))
+        );
+    }).await;
+}
+
+#[tokio::test]
+async fn sync_never_touches_payments_or_bookings() {
+    isolated(|pool| async move {
+        let f = fixture(&pool, "SAFE", "100.00").await;
+        sqlx::query(
+            "INSERT INTO payments (booking_id, amount, payment_method, status, payment_type) \
+         VALUES ($1, 40, 'Cash', 'completed', 'booking')",
+        )
         .bind(f.booking_id)
-        .fetch_one(&pool)
+        .execute(&pool)
         .await
         .unwrap();
-    assert_eq!(before, after);
-    let pays: i64 = sqlx::query_scalar(
+        let q = "SELECT b.total_amount::text, b.status::text, COALESCE(b.payment_status, '')::text FROM bookings b WHERE b.id = $1";
+        let before: (String, String, String) = sqlx::query_as(q)
+            .bind(f.booking_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        sqlx::query("SELECT public.sync_booking_invoice($1)")
+            .bind(f.booking_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let after: (String, String, String) = sqlx::query_as(q)
+            .bind(f.booking_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(before, after);
+        let pays: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM payments WHERE booking_id = $1 AND amount = 40 AND status = 'completed'",
     )
     .bind(f.booking_id)
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(pays, 1);
-    assert_eq!(
-        invoice(&pool, &f).await,
-        (t("issued"), t("100.00"), t("40.00"), t("60.00"))
-    );
+        assert_eq!(pays, 1);
+        assert_eq!(
+            invoice(&pool, &f).await,
+            (t("issued"), t("100.00"), t("40.00"), t("60.00"))
+        );
+    }).await;
 }
